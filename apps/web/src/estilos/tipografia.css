@@ -200,4 +200,24 @@
     padding: 0.05em 0.4em;
     font-weight: 500;
   }
+
+  /* Texto que corta (design/texto-truncado.tsx): reticências numa linha, ou
+     corte em N linhas com data-linhas (o JS escreve --linhas). O title com o
+     texto inteiro só existe quando corta de fato (ResizeObserver). Só texto
+     dentro: este overflow nunca hospeda diálogo (Lei 2). */
+  .texto-truncado {
+    --linhas: 1;
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .texto-truncado[data-linhas] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--linhas);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

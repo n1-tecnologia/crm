@@ -408,6 +408,111 @@ Cor só sai de `src/estilos/tokens.css`. `npm run verificar:tokens` falha se
 alguém escrever um hex direto no componente, com poucas exceções já registradas
 no próprio script.
 
+**Menus e popups na camada do topo (WP1).** `ActionMenu`, `Select`, `MultiSelect` e `StatusPicker` abrem o
+flutuante com `popover="manual"` e `showPopover()` (`design/posicao-flutuante.ts`, `useFlutuanteAncorado`). O nó
+continua DENTRO do componente, logo depois do gatilho, e nunca vai para um portal: foco, Tab, `useDismiss`, o Esc em
+camadas, a `LinhaDeProp`, o `within(linha)` dos testes, o `aria-modal` do hospedeiro e o vídeo do Financeiro dependem
+da árvore. A caixa é desenhada acima de todo `overflow`, `transform`, `filter` e `z-index` de ancestral.
+
+A posição é `calcularPosicao` (pura, testada em node):
+
+- fica no lado pedido se couber; vira para o outro se lá couber; senão fica no maior, com `max-height`, escrito só
+  quando aperta, para não soltar o `max-h-*` de quem chama;
+- com menos de `--flutuante-altura-min` dos dois lados, cobre o gatilho;
+- na horizontal, apoia na borda pedida, vira para a outra e limita a `--flutuante-margem` da área visível
+  (`visualViewport`).
+
+O gancho segue o gatilho na rolagem (captura), no redimensionamento, no `ResizeObserver`, no `MutationObserver` do
+`body` e no fim de animação ou transição de um ancestral, tudo num `requestAnimationFrame`. Fecha quando o gatilho sai
+da vista (`IntersectionObserver`) ou quando o foco vai para fora. Onde não há `showPopover` (jsdom, iOS 16) é o desenho
+de antes (`absolute`), sem ouvinte: a suíte roda esse caminho, e a camada do topo é provada por
+`flutuante-ancorado.test.tsx`, com dublês (a remedida, o `scrollTop` devolvido, a leitura dos tokens em rem e a remoção
+dos ouvintes inclusive), e no navegador.
+
+O menu (`.flutuante-ancorado[role="menu"]`) tem `width: min-content`: na reserva o `absolute` encolhia contra uma raiz
+de uns 32 px e o `min-w-48` vencia (rótulo, detalhe e motivo longos quebram linha em 12rem); o `fixed` iria ao
+max-content (541 px com um motivo de 80 caracteres, medido no Chrome 158). Uma largura de quem chama (`menuClassName`,
+em utilities) continua vencendo. A opção ativa só rola à vista pelas SETAS (`useListKeys` chama `aoNavegar` no próprio
+manipulador de tecla); o `onMouseEnter` troca a ativa sem rolar, senão a lista andaria sob o ponteiro.
+
+Regras:
+
+1. `autoFocus` não funciona dentro do popover, porque o filho foca antes de o pai mostrar: use `focoInicialRef`.
+2. Um elemento com `popover` sem `.flutuante-ancorado` recebe a folha do navegador: centralizado, `padding` de 0,25em,
+   texto preto, rolagem.
+3. `display` num flutuante, só com `:popover-open`.
+4. `top`, `left`, `max-height`, `max-width` e `width` do flutuante são do gancho, nunca de um `style` do chamador.
+5. Peça que se mede dentro de um flutuante mede por `ResizeObserver` ou no `pointerenter`, nunca só no layout effect
+   da montagem (o popover ainda está escondido).
+6. Os parâmetros do gancho terminam em `Ref`: o lint do React Compiler acusa a mutação de argumento.
+
+Fora de camada, em `controles.css`, `:has([data-flutuante="menu"])` deixa parada a peça que levanta no hover
+(`.item-solto`, `.flutua`, `.tabela tbody tr`, sem `transform` na transição) e mantém à vista quem só aparece no hover
+(`.opacity-0`, `.invisible`). Na camada do topo, o `:hover` não sobe do menu para a linha (medido no Chrome 158, em
+2026-11-24). O ⋯ padrão (`.btn-icone.btn-icone-nu`) não sobe mais no hover: a regra antiga perdia por especificidade
+para a do `.btn-icone` e o ⋯ subia 2 px, o que fazia o menu saltar no `transitionend`. O gatilho que ainda sobe (o
+"Mais ações" da Pasta é `gatilhoClassName="btn-icone"`, e um `.btn` pode ser gatilho) fica parado enquanto o popup
+está aberto: `:is(.btn-icone, .btn)[aria-expanded="true"]` tira o `transform` e o tira da transição, então o menu é
+medido com o gatilho parado e não salta quando o ponteiro passa para ele (medido: 2 px sem a regra, 0 com ela).
+
+O botão de ícone desligado sem `disabled` nativo fica apagado a 0,4 por `.btn-icone:where([aria-disabled="true"])`,
+com a especificidade do próprio `.btn-icone`: a regra de cada peça vence (o "Enviar a pergunta" do Início fica na
+opacidade 0,35 da `.caixa-do-assistente-enviar`), e `.btn-icone-enviar[aria-disabled="true"]` tem o mesmo 0,35 do
+`:disabled` dele.
+
+Popup novo: ref no gatilho e no flutuante, o gancho, `data-flutuante="menu"`, a classe `.flutuante-ancorado` na camada
+do topo e as classes de hoje na reserva. COMPONENTES.md ("São fixed sem portal") e a Lei 2 de DIRECAO-VISUAL continuam
+valendo para `SidePanel` e `ConfirmDialog`, e ficam por atualizar para os menus.
+
+**As peças novas do WP1** (todas no barril; nenhuma tela as usa ainda):
+
+- `Dica` (`design/dica.tsx`): o balão de um gatilho, no mesmo gancho (`data-flutuante="dica"`, `lado` "cima",
+  `alinhar` "centro"). Envolve UM elemento num `span` `display: contents` com `role="none"` (sem caixa, sem papel):
+  espaçamento entre irmãos por `gap`, não `space-x-*`. O texto vai ao `aria-describedby` por um nó escondido presente
+  desde o servidor (com `textoEhONome`, só o `detalhe`); o balão é `aria-hidden`. O filho tem de repassar a prop (um
+  `<button>`, um `<a>`, o `Button` do sistema, que agora aceita `aria-describedby` e o soma ao motivo, e o `BotaoLink`,
+  que o repassa ao `<a>`): prop com hífen escapa da checagem do JSX, então em desenvolvimento a Dica avisa no console
+  quando o gatilho a engole. Abre no hover (nunca no toque) e no foco que não veio de clique, depois de `--dur-dica`
+  (lido com `medidor`: não zera no movimento reduzido); com outra aberta há pouco, na hora. Fecha ao sair, no clique,
+  no Esc e na rolagem que move o gatilho (a
+  da página ou a de um ancestral; a de um vizinho, como o fio que rola sozinho, não). O Esc é dela primeiro só com o
+  foco no gatilho (Esc em camadas); aberta só pelo ponteiro, o Esc a fecha e segue para quem tem o foco (o campo que
+  cancela a edição, a lista de menções). Sem camada do topo, não desenha nem abre (sem espera, sem ouvinte de Esc ou
+  de rolagem: um Esc engolido por uma dica invisível): põe `title` no gatilho por efeito, nunca no HTML do servidor, e,
+  quando o texto já é o nome e não há detalhe, só onde o ponteiro paira (`(hover: hover)`; no toque o `title` só
+  repetiria o `aria-label` como descrição). Quem adota tira o `title` do gatilho.
+- `BotaoDeIcone`: quadrado (`.btn-icone.btn-icone-nu`, "xs" com `.btn-icone-xs`), ícone centrado, `rotulo` obrigatório
+  (o `aria-label` e a Dica), `desligadoPor` vira `aria-disabled` com o motivo na Dica e na descrição, sem `title`. Com
+  `href`, é um link (nunca desligado). `atalho` é a tecla em `<kbd>` na Dica, só visual; `teclas`, a mesma tecla na
+  sintaxe do `aria-keyshortcuts` ("/", "Control+K"), vai ao gatilho para o leitor de tela (declare as duas juntas, e só
+  se a tecla aciona ou foca aquele controle). O atalho do `AcoesDoCabecalho` repassa as duas.
+- `TextoTruncado` (`design/texto-truncado.tsx`): o `title` com o texto inteiro só quando corta de fato (medido no
+  layout effect, no `ResizeObserver` e em `document.fonts.ready`); `linhas` corta em N linhas. Só texto dentro. Numa
+  linha, `scrollWidth > clientWidth` é o atalho; no empate dos inteiros, desempata em frações (a largura do texto por um
+  Range contra a caixa de conteúdo), porque o texto que passa por menos de um pixel ganha as reticências com os dois
+  inteiros iguais (medido no Chrome 158). Sem medida em frações (o jsdom), o empate é "cabe".
+- `AcoesDoCabecalho` (`design/acoes-do-cabecalho.tsx`): atalhos de ícone, secundária(s), UMA primária sólida e o ⋯
+  (`ActionMenu`, nome "Ações" por padrão), com as destrutivas no fim depois de um separador (`ItemDeMenu.separador`, o
+  hairline sem título), em vermelho. Só gatilhos: o diálogo que um item abre mora FORA do `PageHeader` (sticky com
+  z-index cria contexto de empilhamento e o robô pinta sobre o véu). **A ordem é a do plano do pente fino e DIVERGE do
+  PADRÕES-TRANSVERSAIS §1**, que desenha `[primária] [secundária] [⋯]`: aqui a primária encosta no ⋯ (como na Lista do
+  Financeiro, "Nova série de parcelas" e depois "Nova conta a receber"). Pendente de veto do dono; desfazer é trocar de
+  lugar os blocos das secundárias e da primária no componente e o AC1 do teste.
+- `BotaoLink` e `Button variant="link"` (`.btn.btn-link`): link com cara de botão e botão com cara de link. O sublinhado
+  fica à vista em repouso (`--linha-acento-forte`, 3,1:1 ou mais sobre a página, o cartão e o `#2a2a2a`) e acende na cor
+  do texto no hover: o acento contra o texto vizinho fica abaixo de 3:1, e só a cor não separaria o link (WCAG 1.4.1).
+- `Abas`: `transbordo` (as que não cabem vão para "Mais", a ativa sempre à vista; a conta em
+  `design/transbordo-de-abas.ts`, a mesma na medida e no recorte do `ResizeObserver`), `densidade="compacta"`,
+  `ativacao="manual"` e `Aba.desligadoPor`/`Aba.marca`. Sem elas, nada muda. Os itens do "Mais" são os do último corte
+  também durante a passada de medida, e levam a chave da aba (`ItemDeMenu.chave`, a chave estável do item; sem ela vale
+  a posição e o rótulo): um contador que muda com o "Mais" aberto não esvazia o menu nem tira o foco do item. Escolher
+  no "Mais" leva o foco à aba só se ele ainda está no "Mais" ou caiu no `<body>` (um `ativa` que chega atrasado não puxa
+  o foco de onde a pessoa já foi).
+- `ConfirmDialog focoInicial="confirmar"`: Enter confirma (só sem campo; com o confirmar desligado, vale o padrão).
+- Tokens: `--dica-max-w`, `--dur-dica`, `--z-dica`, `--botao-icone-xs` (nos degraus), `--caixa-lista-w`,
+  `--coluna-lateral-w` e `--coluna-quadro-w` (este já no quadro e no esqueleto do quadro). A `Pilula` mora em
+  `design/pilula.tsx` (o grafo de `design/` não tem ciclo).
+
 **Configurações da Caixa, Fila, Canal e o popup das Listas pelo CRM novo (Fase 15,
 15-12).** A ficha do Canal (`configuracoes/canais/[canal]`) lê `GET /canais/:id`
 por `useCanal` e salva por `PATCH /canais/:id` (`editarCanal`); um id que a api

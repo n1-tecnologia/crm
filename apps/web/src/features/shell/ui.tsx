@@ -26,6 +26,7 @@ export {
   ActionMenu,
   ActivityTimeline,
   ActorAvatar,
+  BotaoLink,
   Button,
   CATEGORY_COLOR,
   CATEGORY_LABEL,
@@ -54,10 +55,25 @@ export type {
   ActivityEntry,
   ActorKind,
   ButtonVariant,
+  ItemDeMenu,
   Option,
   StatusCategory,
   ToastTone,
 } from "@/design/components";
+
+// As peças do WP1: a Dica e o botão só de ícone, o texto que corta, as ações do
+// cabeçalho e o gancho do flutuante preso ao gatilho (para os popups feitos à mão).
+export { BotaoDeIcone, Dica, type PropsDaDica, type PropsDoBotaoDeIcone } from "@/design/dica";
+export { TextoTruncado } from "@/design/texto-truncado";
+export { AcoesDoCabecalho, type AcaoDoCabecalho, type AtalhoDoCabecalho } from "@/design/acoes-do-cabecalho";
+export {
+  garantirVisivel,
+  useFlutuanteAncorado,
+  type AlinhamentoDoFlutuante,
+  type LadoDoFlutuante,
+  type LarguraDoFlutuante,
+  type MotivoDeDispensa,
+} from "@/design/posicao-flutuante";
 
 export { Icone, type TamanhoIcone } from "@/design/icone";
 export {

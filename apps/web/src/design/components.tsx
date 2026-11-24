@@ -35,6 +35,7 @@ import {
   type ReactEventHandler,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 import {
   AlertTriangle,
@@ -52,22 +53,40 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { cn } from "./cn";
 import { opcaoCasaComBusca } from "./busca-de-opcoes";
 import { Icone } from "./icone";
-import { Pilula } from "./basicos";
+import { Pilula } from "./pilula";
 import { lerDuracao, reduzido, usePresenca } from "./movimento";
+import { garantirVisivel, useFlutuanteAncorado, type MotivoDeDispensa } from "./posicao-flutuante";
 
 /* ------------------------------------------------------------------ button */
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "link";
 
 const BUTTON_CLASS: Record<ButtonVariant, string> = {
   primary: "btn-solido",
   secondary: "btn-fantasma",
   danger: "btn-perigo",
   ghost: "btn-sutil",
+  link: "btn-link",
 };
+
+/**
+ * A classe de um botão (e do link com cara de botão). O link dentro do texto
+ * não leva `alvo-toque`: os 44px do celular quebrariam a linha, e texto corrido
+ * é exceção de alvo (WCAG 2.5.8).
+ */
+function classeDoBotao(variant: ButtonVariant, size: "sm" | "md", full: boolean): string {
+  return cn("btn", variant !== "link" && "alvo-toque", BUTTON_CLASS[variant], size === "sm" && "btn-sm", full && "w-full");
+}
+
+/** Os ids de um `aria-describedby`, na ordem, sem os vazios; nenhum, `undefined` (o atributo some). */
+export function juntarIds(...ids: ReadonlyArray<string | false | null | undefined>): string | undefined {
+  const todos = ids.filter((id): id is string => typeof id === "string" && id !== "");
+  return todos.length > 0 ? todos.join(" ") : undefined;
+}
 
 export function Button({
   children,
@@ -80,6 +99,8 @@ export function Button({
   full = false,
   size = "md",
   carregando = false,
+  ref,
+  "aria-describedby": descritaPor,
 }: {
   readonly children: ReactNode;
   readonly onClick?: () => void;
@@ -97,6 +118,14 @@ export function Button({
    * a largura não muda. Exige `disabledReason` ("Enviando…", "Abrindo…").
    */
   readonly carregando?: boolean;
+  /** O `<button>` em si (o foco inicial do `ConfirmDialog`). */
+  readonly ref?: Ref<HTMLButtonElement>;
+  /**
+   * Uma descrição que vem de fora (a `Dica` em volta, que a põe por
+   * `cloneElement`): somada ao motivo do desligado, nunca trocada por ele. Prop
+   * com hífen escapa da checagem do JSX, então sem isto ela sumiria em silêncio.
+   */
+  readonly "aria-describedby"?: string;
 }) {
   const reasonId = useId();
   const inativo = disabled || carregando;
@@ -114,6 +143,7 @@ export function Button({
   return (
     <>
       <button
+        ref={ref}
         type={type}
         onClick={
           inativo
@@ -125,9 +155,9 @@ export function Button({
         }
         aria-disabled={inativo}
         aria-busy={carregando || undefined}
-        {...(inativo && disabledReason ? { "aria-describedby": reasonId } : {})}
+        aria-describedby={juntarIds(descritaPor, inativo && disabledReason ? reasonId : undefined)}
         title={inativo ? disabledReason : undefined}
-        className={cn("btn alvo-toque", BUTTON_CLASS[variant], size === "sm" && "btn-sm", full && "w-full")}
+        className={classeDoBotao(variant, size, full)}
       >
         {carregando ? <Icone de={Loader2} className="girando" /> : icon}
         {children}
@@ -143,6 +173,50 @@ export function Button({
         </span>
       ) : null}
     </>
+  );
+}
+
+/**
+ * O LINK COM CARA DE BOTÃO: navega (é um `<a>`), mas se veste como o `Button`
+ * da mesma variante. Sem estado desligado, pelo tipo: uma ação indisponível é
+ * um `Button` com `disabledReason`, nunca um link morto.
+ */
+export function BotaoLink({
+  href,
+  children,
+  variant = "secondary",
+  size = "md",
+  icon,
+  full = false,
+  externo = false,
+  "aria-describedby": descritaPor,
+}: {
+  readonly href: string;
+  readonly children: ReactNode;
+  /** Padrão "secondary". */
+  readonly variant?: ButtonVariant;
+  readonly size?: "sm" | "md";
+  readonly icon?: ReactNode;
+  readonly full?: boolean;
+  /** Abre noutra aba: `<a target="_blank" rel="noreferrer">` (o formulário público, um arquivo). */
+  readonly externo?: boolean;
+  /** A descrição que vem de fora (a `Dica` em volta), repassada ao `<a>`: o mesmo contrato do `Button`. */
+  readonly "aria-describedby"?: string;
+}) {
+  const classe = classeDoBotao(variant, size, full);
+  if (externo) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer" aria-describedby={descritaPor} className={classe}>
+        {icon}
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} aria-describedby={descritaPor} className={classe}>
+      {icon}
+      {children}
+    </Link>
   );
 }
 
@@ -325,12 +399,26 @@ export interface Option {
   readonly disabledReason?: string;
 }
 
-function BuscaDeOpcoes({ query, onChange }: { readonly query: string; readonly onChange: (q: string) => void }) {
+/**
+ * A busca no alto da lista. O campo não se foca sozinho: na camada do topo o
+ * filho focaria antes de o pai mostrar o popover, e o foco falharia em
+ * silêncio. Quem foca é o `useFlutuanteAncorado`, pelo `focoInicialRef` (este
+ * `campoRef`).
+ */
+function BuscaDeOpcoes({
+  query,
+  onChange,
+  campoRef,
+}: {
+  readonly query: string;
+  readonly onChange: (q: string) => void;
+  readonly campoRef: RefObject<HTMLInputElement | null>;
+}) {
   return (
     <div className="relative" style={{ borderBottom: "1px solid var(--linha)" }}>
       <Icone de={Search} tamanho="xs" className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--texto-4)" }} />
       <input
-        autoFocus
+        ref={campoRef}
         value={query}
         onChange={(event) => onChange(event.target.value)}
         placeholder="Buscar"
@@ -373,8 +461,26 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const gatilho = useRef<HTMLButtonElement>(null);
+  const painel = useRef<HTMLDivElement>(null);
+  const lista = useRef<HTMLUListElement>(null);
+  const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
   useDismiss(root, () => setOpen(false), open);
+  // O painel na camada do topo, com a largura do gatilho (mínimo 12rem): sai
+  // do corte do diálogo, do quadro e da tabela, e vira quando falta janela.
+  const { naCamadaDoTopo, atributos } = useFlutuanteAncorado(painel, {
+    aberto: open,
+    ancoraRef: gatilho,
+    largura: "ancora",
+    focoInicialRef: searchable ? busca : undefined,
+    aoDispensar: (motivo: MotivoDeDispensa) => {
+      const dentro = painel.current?.contains(document.activeElement) ?? false;
+      setOpen(false);
+      // Fora da vista: devolve o foco sem puxar a tela de volta até o gatilho.
+      if (motivo === "fora-de-vista" && dentro) gatilho.current?.focus({ preventScroll: true });
+    },
+  });
 
   const chosen = options.find((option) => option.value === value);
   const shown = query.trim() ? options.filter((option) => opcaoCasaComBusca(option, query)) : options;
@@ -386,11 +492,16 @@ export function Select({
     setOpen(false);
     setQuery("");
   };
-  const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, shown.length, choose);
+  // A opção das SETAS rola à vista (só a lista: a página e o diálogo ficam). O
+  // ponteiro também troca a ativa, mas nunca rola: a lista andaria sob ele.
+  const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, shown.length, choose, (index) =>
+    garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
+  );
 
   return (
     <div ref={root} className="relative min-w-0">
       <button
+        ref={gatilho}
         id={id}
         type="button"
         disabled={disabled}
@@ -417,9 +528,15 @@ export function Select({
       </button>
 
       {open ? (
-        <div className="flutuante surgir-rapido absolute z-20 mt-1 w-full overflow-hidden" style={{ minWidth: "12rem" }}>
-          {searchable ? <BuscaDeOpcoes query={query} onChange={setQuery} /> : null}
-          <ul id={listId} role="listbox" className="relative max-h-64 overflow-y-auto p-1">
+        <div
+          ref={painel}
+          data-flutuante="menu"
+          {...atributos}
+          className={cn("flutuante surgir-rapido overflow-hidden", naCamadaDoTopo ? "flutuante-ancorado" : "absolute z-20 mt-1 w-full")}
+          style={{ minWidth: "12rem" }}
+        >
+          {searchable ? <BuscaDeOpcoes query={query} onChange={setQuery} campoRef={busca} /> : null}
+          <ul ref={lista} id={listId} role="listbox" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">
                 {options.length === 0 && semOpcoes !== undefined ? semOpcoes : `Nenhuma opção corresponde a “${query}”.`}
@@ -480,22 +597,46 @@ export function MultiSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const campo = useRef<HTMLDivElement>(null);
+  const chevron = useRef<HTMLButtonElement>(null);
+  const painel = useRef<HTMLDivElement>(null);
+  const lista = useRef<HTMLUListElement>(null);
+  const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
   useDismiss(root, () => setOpen(false), open);
+  // Preso ao CAMPO inteiro (os chips quebram linha e ele cresce), não ao chevron.
+  const { naCamadaDoTopo, atributos } = useFlutuanteAncorado(painel, {
+    aberto: open,
+    ancoraRef: campo,
+    largura: "ancora",
+    lado: abrirParaCima ? "cima" : "baixo",
+    focoInicialRef: busca,
+    aoDispensar: (motivo: MotivoDeDispensa) => {
+      const dentro = painel.current?.contains(document.activeElement) ?? false;
+      setOpen(false);
+      if (motivo === "fora-de-vista" && dentro) chevron.current?.focus({ preventScroll: true });
+    },
+  });
 
   const shown = query.trim() ? options.filter((option) => opcaoCasaComBusca(option, query)) : options;
 
   const toggle = (value: string) => {
     onChange(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
   };
-  const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, shown.length, (index) => {
-    const option = shown[index];
-    if (option) toggle(option.value);
-  });
+  const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(
+    open,
+    shown.length,
+    (index) => {
+      const option = shown[index];
+      if (option) toggle(option.value);
+    },
+    // Só as setas rolam a lista (o ponteiro troca a ativa sem rolar).
+    (index) => garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
+  );
 
   return (
     <div ref={root} className="relative min-w-0">
-      <div className="campo flex h-auto min-h-[var(--controle-h)] flex-wrap items-center gap-1 py-1">
+      <div ref={campo} className="campo flex h-auto min-h-[var(--controle-h)] flex-wrap items-center gap-1 py-1">
         {values.length === 0 ? (
           <span className="app-base px-0.5" style={{ color: "var(--texto-4)" }}>
             {placeholder}
@@ -511,6 +652,7 @@ export function MultiSelect({
           })
         )}
         <button
+          ref={chevron}
           id={id}
           type="button"
           onClick={() => setOpen((current) => !current)}
@@ -529,9 +671,17 @@ export function MultiSelect({
       </div>
 
       {open ? (
-        <div className={cn("flutuante surgir-rapido absolute z-20 w-full overflow-hidden", abrirParaCima ? "bottom-full mb-1" : "mt-1")}>
-          <BuscaDeOpcoes query={query} onChange={setQuery} />
-          <ul id={listId} role="listbox" aria-multiselectable="true" className="relative max-h-64 overflow-y-auto p-1">
+        <div
+          ref={painel}
+          data-flutuante="menu"
+          {...atributos}
+          className={cn(
+            "flutuante surgir-rapido overflow-hidden",
+            naCamadaDoTopo ? "flutuante-ancorado" : cn("absolute z-20 w-full", abrirParaCima ? "bottom-full mb-1" : "mt-1"),
+          )}
+        >
+          <BuscaDeOpcoes query={query} onChange={setQuery} campoRef={busca} />
+          <ul ref={lista} id={listId} role="listbox" aria-multiselectable="true" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">Nenhuma opção corresponde a “{query}”.</li>
             ) : (
@@ -772,6 +922,7 @@ export function ConfirmDialog({
   footerStart,
   wide = false,
   extraLargo = false,
+  focoInicial = "campo",
   children,
 }: {
   readonly open: boolean;
@@ -792,14 +943,25 @@ export function ConfirmDialog({
   readonly wide?: boolean;
   /** Formulário com uma prévia ao lado (o Novo Grupo): a largura do `--modal-xl`. */
   readonly extraLargo?: boolean;
+  /**
+   * Onde o foco entra ao abrir. "campo" (padrão, o de hoje): o 1º campo; sem
+   * campo, o 1º botão que não é o Fechar (o Cancelar). "confirmar": o botão de
+   * confirmar, para Enter confirmar (só em confirmação sem campo; com o
+   * confirmar desligado, vale o padrão).
+   */
+  readonly focoInicial?: "campo" | "confirmar";
   readonly children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
+  const confirmar = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const { montado, estado } = usePresenca(open);
   const saindo = estado === "saindo";
-  useModal(open, onCancel, dialog);
+  // O argumento só muda se a prop mudar: o efeito do `useModal` não reroda quando
+  // o `confirmDisabledReason` muda com o diálogo aberto (rerodar devolveria o
+  // foco ao abridor no meio).
+  useModal(open, onCancel, dialog, focoInicial === "confirmar" ? confirmar : "campo");
   if (!montado) return null;
   return (
     <div
@@ -844,6 +1006,7 @@ export function ConfirmDialog({
               {cancelLabel}
             </Button>
             <Button
+              ref={confirmar}
               variant={destructive ? "danger" : "primary"}
               onClick={onConfirm}
               disabled={confirmDisabledReason !== undefined}
@@ -1021,6 +1184,14 @@ export interface ItemDeMenu {
   readonly detalhe?: string;
   /** Abre uma seção nova a partir deste item: um separador e o título dela. */
   readonly secao?: string;
+  /** Abre um grupo novo sem título: só o hairline. */
+  readonly separador?: boolean;
+  /**
+   * A chave estável do item. Sem ela vale a posição e o rótulo, e um rótulo
+   * que muda com o menu aberto (o contador de uma aba no "Mais") remonta o
+   * item e o foco cai no `<body>`.
+   */
+  readonly chave?: string;
 }
 
 export function ActionMenu({
@@ -1070,13 +1241,24 @@ export function ActionMenu({
   const focarAoAbrir = useRef<"primeiro" | "ultimo" | null>(null);
   const itensAtivos = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])];
   // Fechar com o foco DENTRO do menu devolve o foco ao gatilho: o item que o
-  // tinha desmonta, e o foco cairia no <body> sem aviso.
-  const fechar = useCallback(() => {
+  // tinha desmonta, e o foco cairia no <body> sem aviso. Com o gatilho fora da
+  // vista (`semRolar`), devolve o foco sem puxar a tela de volta até ele.
+  const fechar = useCallback((semRolar = false) => {
     const dentro = menu.current?.contains(document.activeElement) ?? false;
     setOpen(false);
-    if (dentro) gatilho.current?.focus();
+    if (dentro) gatilho.current?.focus({ preventScroll: semRolar });
   }, []);
+  // Chamado sem argumento: igual a sempre.
   useDismiss(root, fechar, open);
+  // O menu na camada do topo: inteiro por cima de tudo, vira quando falta
+  // janela, segue o gatilho e fecha quando ele sai da vista ou o foco sai.
+  const { naCamadaDoTopo, atributos } = useFlutuanteAncorado(menu, {
+    aberto: open,
+    ancoraRef: gatilho,
+    lado: abrirParaCima ? "cima" : "baixo",
+    alinhar,
+    aoDispensar: (motivo: MotivoDeDispensa) => fechar(motivo === "fora-de-vista"),
+  });
 
   useEffect(() => {
     if (!open || !focarAoAbrir.current) return;
@@ -1142,18 +1324,21 @@ export function ActionMenu({
           role="menu"
           aria-label={label}
           onKeyDown={navegar}
+          data-flutuante="menu"
+          {...atributos}
           className={cn(
-            "flutuante surgir-rapido absolute z-30 min-w-48 p-1",
-            alinhar === "inicio" ? "left-0" : "right-0",
-            abrirParaCima ? "bottom-full mb-1" : "mt-1",
+            "flutuante surgir-rapido min-w-48 p-1",
+            naCamadaDoTopo
+              ? "flutuante-ancorado"
+              : cn("absolute z-30", alinhar === "inicio" ? "left-0" : "right-0", abrirParaCima ? "bottom-full mb-1" : "mt-1"),
             menuClassName,
           )}
         >
           {items.map((item, i) => (
             <ItemDoMenu
-              key={`${i}:${item.label}`}
+              key={item.chave ?? `${i}:${item.label}`}
               item={item}
-              separar={item.secao !== undefined && i > 0}
+              separar={(item.secao !== undefined || item.separador === true) && i > 0}
               aoEscolher={() => {
                 item.onSelect();
                 setOpen(false);
@@ -1434,8 +1619,20 @@ export function StatusPicker({
   const isTerminal = (category: StatusCategory) => category === "concluido" || category === "fechado";
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  // O gatilho continua filho direto da raiz `inline-block` (o vídeo do
+  // Financeiro sobe três ancestrais a partir dele).
+  const gatilho = useRef<HTMLButtonElement>(null);
+  const painel = useRef<HTMLDivElement>(null);
+  const lista = useRef<HTMLUListElement>(null);
   const listId = useId();
   useDismiss(root, () => setOpen(false), open);
+  // O foco já está no gatilho (aria-activedescendant): dispensar só fecha.
+  const { naCamadaDoTopo, atributos } = useFlutuanteAncorado(painel, {
+    aberto: open,
+    ancoraRef: gatilho,
+    alinhar: "inicio",
+    aoDispensar: () => setOpen(false),
+  });
 
   const current = options.find((option) => option.id === value);
   const reasonOf = (option: (typeof options)[number]): string | undefined => {
@@ -1457,11 +1654,15 @@ export function StatusPicker({
     onChange(option.id);
     setOpen(false);
   };
-  const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, options.length, choose);
+  // Só as setas rolam a lista (o ponteiro troca a ativa sem rolar).
+  const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, options.length, choose, (index) =>
+    garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
+  );
 
   return (
     <div ref={root} className="relative inline-block">
       <button
+        ref={gatilho}
         type="button"
         role="combobox"
         aria-haspopup="listbox"
@@ -1485,8 +1686,14 @@ export function StatusPicker({
       </button>
 
       {open ? (
-        <div className="flutuante surgir-rapido absolute left-0 z-20 mt-1 overflow-hidden" style={{ minWidth: "16rem" }}>
-          <ul id={listId} role="listbox" className="relative max-h-72 overflow-y-auto p-1">
+        <div
+          ref={painel}
+          data-flutuante="menu"
+          {...atributos}
+          className={cn("flutuante surgir-rapido overflow-hidden", naCamadaDoTopo ? "flutuante-ancorado" : "absolute left-0 z-20 mt-1")}
+          style={{ minWidth: "16rem" }}
+        >
+          <ul ref={lista} id={listId} role="listbox" className="relative max-h-72 overflow-y-auto p-1">
             {options.map((option, index) => {
               const reason = reasonOf(option);
               const selected = option.id === value;
@@ -1566,8 +1773,10 @@ function useModal(
   close: () => void,
   ref: React.RefObject<HTMLElement | null>,
   /** "campo": o 1º campo (um formulário). "raiz": o próprio diálogo (um registro
-   *  inteiro, onde o 1º campo pode estar lá embaixo e rolaria tudo até ele). */
-  focoInicial: "campo" | "raiz" = "campo",
+   *  inteiro, onde o 1º campo pode estar lá embaixo e rolaria tudo até ele).
+   *  Um ref: aquele elemento (o confirmar do `ConfirmDialog`), se ele não estiver
+   *  desligado; senão, a regra do "campo". */
+  focoInicial: "campo" | "raiz" | RefObject<HTMLElement | null> = "campo",
 ) {
   // `close` costuma ser uma arrow nova a cada render. Ela vive num ref para que
   // o efeito abaixo rode UMA vez por abertura — se rodasse a cada render, cada
@@ -1584,12 +1793,15 @@ function useModal(
     // O foco inicial vai para o primeiro campo, se houver; senão para o primeiro
     // focável que não seja o "Fechar" do canto; senão para o próprio diálogo.
     const itens = focusables();
+    const alvo = typeof focoInicial === "object" ? focoInicial.current : null;
     const first =
-      focoInicial === "raiz"
-        ? undefined
-        : (itens.find((el) => el.matches("input, textarea, select, [contenteditable], [role=combobox]")) ??
-          itens.find((el) => el.getAttribute("aria-label") !== "Fechar") ??
-          itens[0]);
+      alvo && alvo.getAttribute("aria-disabled") !== "true"
+        ? alvo
+        : focoInicial === "raiz"
+          ? undefined
+          : (itens.find((el) => el.matches("input, textarea, select, [contenteditable], [role=combobox]")) ??
+            itens.find((el) => el.getAttribute("aria-label") !== "Fechar") ??
+            itens[0]);
     if (first) first.focus({ preventScroll: true });
     else node?.focus({ preventScroll: true });
     // Só o diálogo MAIS INTERNO responde: o último `aria-modal` na ordem do
@@ -1636,11 +1848,17 @@ function useModal(
  * Arrow-key navigation for a popup list. The handler is attached to the
  * TRIGGER, not to `document`: focus stays on the trigger (that is what
  * `aria-activedescendant` is for).
+ *
+ * `aoNavegar` roda SÓ quando a tecla troca a ativa (setas, Home, End), no
+ * próprio manipulador: o nó da opção já existe, com o id estável. O
+ * `setActiveIndex` do ponteiro (o `onMouseEnter`) nunca o chama, então passar
+ * o ponteiro sobre a opção cortada na borda não rola a lista sob ele.
  */
 function useListKeys(
   open: boolean,
   count: number,
   onChoose: (index: number) => void,
+  aoNavegar?: (index: number) => void,
 ): {
   readonly activeIndex: number;
   readonly setActiveIndex: (index: number) => void;
@@ -1651,21 +1869,25 @@ function useListKeys(
   const [highlight, setHighlight] = useState({ forOpen: false, index: 0 });
   const activeIndex = highlight.forOpen === open ? highlight.index : 0;
   const put = (index: number) => setHighlight({ forOpen: open, index });
+  const irPeloTeclado = (index: number) => {
+    put(index);
+    aoNavegar?.(index);
+  };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (!open) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      put(count === 0 ? 0 : (activeIndex + 1) % count);
+      irPeloTeclado(count === 0 ? 0 : (activeIndex + 1) % count);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      put(count === 0 ? 0 : (activeIndex - 1 + count) % count);
+      irPeloTeclado(count === 0 ? 0 : (activeIndex - 1 + count) % count);
     } else if (event.key === "Home") {
       event.preventDefault();
-      put(0);
+      irPeloTeclado(0);
     } else if (event.key === "End") {
       event.preventDefault();
-      put(Math.max(0, count - 1));
+      irPeloTeclado(Math.max(0, count - 1));
     } else if (event.key === "Enter" || event.key === " ") {
       if (count === 0) return;
       event.preventDefault();

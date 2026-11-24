@@ -140,7 +140,7 @@ const FORMAS: Record<Forma, ReactNode> = {
       <Barra />
       <div className="corpo-de-tela flex gap-3 overflow-hidden">
         {[0, 1, 2, 3].map((coluna) => (
-          <div key={coluna} className="flex w-[17.5rem] shrink-0 flex-col gap-2">
+          <div key={coluna} className="flex w-[var(--coluna-quadro-w)] shrink-0 flex-col gap-2">
             <div className="flex items-center gap-2 px-1 pb-1">
               <Peca w="50%" h="0.75rem" i={6 + coluna} />
               <Peca w="1.5rem" h="0.75rem" i={6 + coluna} />

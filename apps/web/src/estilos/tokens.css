@@ -262,6 +262,11 @@
   --painel-nav-w: 14.5rem;      /* 232px — etapa 2 (telas do assunto)         */
   --item-trilha: 2.25rem;       /* 36px — o quadrado clicável da trilha       */
   --item-nav-h: 1.75rem;        /* 28px — a linha do painel de navegação      */
+  /* Larguras de coluna que eram literais nas telas. Nascem com o valor de hoje:
+     quem adota (WP3, WP7) decide se crescem nos degraus. */
+  --caixa-lista-w: 24rem;       /* a lista da Caixa de Entrada (era w-96)            */
+  --coluna-lateral-w: 22rem;    /* a coluna de atributos, o painel do Contato         */
+  --coluna-quadro-w: 19.2rem;   /* a coluna do Quadro e a do esqueleto (eram 19,2 e 17,5) */
 
   /* Peças que antes eram literais dentro dos componentes. */
   --pilula-h: 1.375rem;         /* 22px                                       */
@@ -305,6 +310,16 @@
   --barra-rolagem-w: 0.5rem;
   /* Quanto uma peça sobe ao ser apontada.                                    */
   --lift: -2px;
+  /* O flutuante preso ao gatilho (design/posicao-flutuante.ts). O JS lê os três e
+     converte rem em px: valor simples ou var() de valor simples, nunca calc(). */
+  --flutuante-folga: var(--e-1);    /* o vão entre o gatilho e o menu (era o mt-1/mb-1)      */
+  --flutuante-margem: var(--e-2);   /* o menu nunca encosta na borda da janela               */
+  --flutuante-altura-min: 10rem;    /* menos que isto dos dois lados: o menu cobre o gatilho */
+  /* A Dica (design/dica.tsx): a largura do texto antes de quebrar linha. */
+  --dica-max-w: 20rem;
+  /* O botão só de ícone pequeno (BotaoDeIcone "xs", .btn-icone-xs): o "+" e o "⋯"
+     de linha densa. Nunca abaixo de 24 px; cresce nos degraus com o --icone-xs. */
+  --botao-icone-xs: 1.5rem;
 
   /* ── Espaçamento ─────────────────────────────────────────────────────── */
   --e-1: 0.25rem;
@@ -372,6 +387,7 @@
   --dur-pulso: 1.5s;            /* laço do esqueleto e do ícone pendente      */
   --dur-giro: 1s;               /* laço do spinner                            */
   --dur-aro-compositor: 7s;     /* a luz que percorre a borda do compositor   */
+  --dur-dica: 500ms;            /* a espera antes de a Dica abrir: intenção, não movimento (não zera no reduzido) */
   --fio: 2px;                   /* barra de rota, luz do trilho, régua        */
   --trilho-luz-h: 1.25rem;      /* a luz que desliza no trilho                */
   --brilho-fio: 0 0 8px var(--lanterna-halo);
@@ -550,6 +566,7 @@
   --z-modal: 50;
   --z-menu: 60;
   --z-aviso: 70;
+  --z-dica: 80;                 /* a Dica fora da camada do topo (o showPopover recusado): acima do cabeçalho, do robô e do aviso */
 
   /* ── Fontes ──────────────────────────────────────────────────────────────
      SF Pro Display é a tipografia da marca. Ela não se distribui por CDN: nos
@@ -691,6 +708,7 @@
     --icone-md: 1.375rem;
     --icone-tile: 1.625rem;
     --icone-lg: 3.25rem;
+    --botao-icone-xs: 1.625rem; /* o --icone-xs (16) e 5 px de respiro por lado */
     --barra-viz-h: 0.625rem;
     --colunas-h: 10rem;
     --gantt-dia: 2.5rem;
@@ -764,6 +782,7 @@
     --icone-md: 1.5rem;
     --icone-tile: 1.875rem;
     --icone-lg: 3.5rem;
+    --botao-icone-xs: 1.75rem;  /* o --icone-xs (18) e 5 px de respiro por lado */
     --barra-viz-h: 0.75rem;
     --colunas-h: 11rem;
     --gantt-dia: 2.875rem;
@@ -837,6 +856,7 @@
     --icone-md: 1.75rem;
     --icone-tile: 2.125rem;
     --icone-lg: 4rem;
+    --botao-icone-xs: 1.875rem; /* o --icone-xs (20) e 5 px de respiro por lado */
     --barra-viz-h: 0.875rem;
     --colunas-h: 12rem;
     --gantt-dia: 3.25rem;

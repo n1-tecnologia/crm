@@ -1,9 +1,12 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "./cn";
+import { ActionMenu } from "./components";
+import { Dica } from "./dica";
 import { Icone } from "./icone";
+import { abasQueCabem } from "./transbordo-de-abas";
 
 /**
  * Os componentes pequenos que não pedem arquivo próprio:
@@ -183,55 +186,8 @@ export function ReguaDeSecao({
 
 // ─── Pílula ──────────────────────────────────────────────────────────────────
 
-/**
- * PÍLULA — chip de situação, prioridade, canal ou etiqueta.
- * A cor NUNCA é passada como hex pelo chamador — só o nome do token, ou a cor
- * que veio do DADO (a cor de um Status é escolha do usuário, não estilo).
- */
-export type TomPilula = "neutro" | "acento" | "sucesso" | "info" | "aviso" | "erro";
-
-const TOM: Record<TomPilula, { readonly cor: string; readonly fundo: string }> = {
-  neutro: { cor: "var(--texto-3)", fundo: "var(--neutro-lavado)" },
-  acento: { cor: "var(--acento)", fundo: "var(--acento-lavado)" },
-  sucesso: { cor: "var(--sucesso)", fundo: "var(--sucesso-lavado)" },
-  info: { cor: "var(--info)", fundo: "var(--info-lavado)" },
-  aviso: { cor: "var(--aviso)", fundo: "var(--aviso-lavado)" },
-  erro: { cor: "var(--erro)", fundo: "var(--erro-lavado)" },
-};
-
-export function Pilula({
-  tom = "neutro",
-  cor,
-  comPonto = false,
-  contorno = false,
-  className,
-  children,
-  ...resto
-}: React.HTMLAttributes<HTMLSpanElement> & {
-  readonly tom?: TomPilula;
-  /** Sobrescreve o tom com uma cor de dado (a cor do Status) ou um token. */
-  readonly cor?: string;
-  readonly comPonto?: boolean;
-  readonly contorno?: boolean;
-}) {
-  const paleta = TOM[tom];
-  const corFinal = cor ?? paleta.cor;
-
-  return (
-    <span
-      className={cn("pilula", className)}
-      style={{
-        color: corFinal,
-        background: contorno ? "transparent" : cor ? `color-mix(in srgb, ${cor} 14%, transparent)` : paleta.fundo,
-        borderColor: contorno ? corFinal : undefined,
-      }}
-      {...resto}
-    >
-      {comPonto ? <span className="pilula-ponto" style={{ background: corFinal }} aria-hidden /> : null}
-      {children}
-    </span>
-  );
-}
+// Mora em `pilula.tsx` (o grafo de `design/` sem ciclo); continua saindo daqui.
+export { Pilula, type TomPilula } from "./pilula";
 
 // ─── Abas ────────────────────────────────────────────────────────────────────
 
@@ -239,7 +195,11 @@ export type Aba = {
   readonly chave: string;
   readonly rotulo: string;
   readonly icone?: LucideIcon;
+  /** Um ícone que não é do Lucide (a marca de um Canal), já na medida do token. Com `icone`, vale o `icone`. */
+  readonly marca?: ReactNode;
   readonly contador?: number;
+  /** §10: a aba existe mas não abre agora; o motivo vai numa Dica e no aria-describedby. */
+  readonly desligadoPor?: string;
 };
 
 /**
@@ -253,9 +213,48 @@ export type Aba = {
  * foco junto. Com `idBase`, cada aba ganha `id = {idBase}-aba-{chave}` e
  * `aria-controls = {idBase}-painel-{chave}`: o painel que a tela desenha usa o
  * mesmo par (`idDoPainel`/`idDaAba`) para devolver `aria-labelledby`.
+ *
+ * Opcionais (WP1; sem eles, o DOM e o comportamento são os de sempre):
+ *   `transbordo`: as que não cabem vão para "Mais" (a ativa fica sempre à
+ *     vista; a conta é `abasQueCabem`, em `transbordo-de-abas.ts`). Sem ele, a
+ *     fileira rola de lado como sempre.
+ *   `densidade="compacta"`: menos altura e respiro (o fio da conversa).
+ *   `ativacao="manual"`: as setas só movem o foco; Enter ou Espaço troca. Para
+ *     aba cuja troca muda de contexto (a Conversa de outro Canal).
+ *   `Aba.desligadoPor`: a aba fica, focável e na navegação das setas, mas não
+ *     abre; o motivo é a Dica e a descrição (não o nome).
  */
 export const idDaAba = (idBase: string, chave: string): string => `${idBase}-aba-${chave}`;
 export const idDoPainel = (idBase: string, chave: string): string => `${idBase}-painel-${chave}`;
+
+/** O corte do transbordo: quais abas foram para o "Mais", e para qual conjunto de abas isso foi medido. */
+interface CorteDasAbas {
+  readonly assinatura: string;
+  readonly escondidas: ReadonlySet<string>;
+}
+
+const NENHUMA: ReadonlySet<string> = new Set<string>();
+
+const mesmoConjunto = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((chave) => b.has(chave));
+
+/**
+ * As chaves que vão para o "Mais", das larguras guardadas: a mesma conta na
+ * medida (o efeito de layout) e no recorte por redimensionamento (o
+ * ResizeObserver), para o caminho testado cobrir os dois.
+ */
+function cortarAbas(lista: ReadonlyArray<Aba>, larguras: ReadonlyMap<string, number>, larguraDoMais: number, disponivel: number, ativa: string): ReadonlySet<string> {
+  const { escondidas } = abasQueCabem({
+    larguras: lista.map((a) => larguras.get(a.chave) ?? 0),
+    larguraDoMais,
+    disponivel,
+    indiceAtiva: lista.findIndex((a) => a.chave === ativa),
+  });
+  return new Set(escondidas.flatMap((i) => (lista[i] ? [lista[i].chave] : [])));
+}
+
+/** O corte novo, ou o MESMO objeto quando nada mudou (o efeito de layout não entra em laço). */
+const corteNovo = (atual: CorteDasAbas | null, assinatura: string, escondidas: ReadonlySet<string>): CorteDasAbas =>
+  atual && atual.assinatura === assinatura && mesmoConjunto(atual.escondidas, escondidas) ? atual : { assinatura, escondidas };
 
 export function Abas({
   abas,
@@ -265,6 +264,9 @@ export function Abas({
   acao,
   rotulo = "Abas",
   idBase,
+  transbordo = false,
+  densidade = "normal",
+  ativacao = "automatica",
 }: {
   readonly abas: ReadonlyArray<Aba>;
   readonly ativa: string;
@@ -273,74 +275,230 @@ export function Abas({
   readonly acao?: ReactNode;
   readonly rotulo?: string;
   readonly idBase?: string;
+  /** As que não cabem vão para "Mais" (a ativa fica sempre à vista). Padrão false: a fileira rola de lado como hoje. */
+  readonly transbordo?: boolean;
+  /** "compacta": menos altura e respiro (o fio da conversa). */
+  readonly densidade?: "normal" | "compacta";
+  /** "manual": as setas só movem o foco; Enter ou Espaço troca. Para aba cuja troca muda de contexto (a Conversa de outro Canal). */
+  readonly ativacao?: "automatica" | "manual";
 }) {
   const botoes = useRef(new Map<string, HTMLButtonElement>());
+  const faixa = useRef<HTMLDivElement>(null);
+  const mais = useRef<HTMLSpanElement>(null);
+  const larguras = useRef(new Map<string, number>());
+  const larguraDoMais = useRef(0);
+  const abasVivas = useRef(abas);
+  // Escolher no "Mais" leva o foco à aba quando ela aparece (o `ActionMenu` o devolve ao "Mais" antes).
+  const focarAtiva = useRef(false);
+  const compacta = densidade === "compacta";
+
+  // O corte vale para UM conjunto de abas: mudou rótulo, contador, ícone ou a densidade, mede de novo.
+  const assinatura = JSON.stringify([
+    densidade,
+    abas.map((a) => [a.chave, a.rotulo, a.contador ?? null, Boolean(a.icone), Boolean(a.marca), Boolean(a.desligadoPor)]),
+  ]);
+  const [corte, setCorte] = useState<CorteDasAbas | null>(null);
+  // Medindo, todas as abas aparecem (a passada de medida nunca é pintada).
+  const medindo = transbordo && corte?.assinatura !== assinatura;
+  // As do "Mais" são as do último corte, TAMBÉM durante a medida: um contador
+  // que muda com o "Mais" aberto não esvazia o menu, e o item focado fica (o
+  // foco não cai no <body>). Só o `hidden` das abas solta tudo para medir.
+  const doMais = transbordo && corte ? corte.escondidas : NENHUMA;
+  const escondidas = medindo ? NENHUMA : doMais;
+  const visiveis = abas.filter((a) => !escondidas.has(a.chave));
   const ativaExiste = abas.some((a) => a.chave === ativa);
+
+  useLayoutEffect(() => {
+    abasVivas.current = abas;
+  });
 
   // Em tela estreita a lista rola de lado: a aba ativa tem de estar à vista ao carregar com `?aba=`.
   useEffect(() => {
     botoes.current.get(ativa)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [ativa]);
 
-  const aoTeclar = (evento: KeyboardEvent<HTMLButtonElement>, indice: number): void => {
-    const ultimo = abas.length - 1;
+  // O transbordo. Mede (se a assinatura mudou) e corta, no efeito de layout: o
+  // corte entra antes da pintura. Devolve o MESMO corte quando nada mudou.
+  useLayoutEffect(() => {
+    const el = faixa.current;
+    if (!transbordo || !el) return;
+    const lista = abasVivas.current;
+    if (medindo) {
+      for (const a of lista) larguras.current.set(a.chave, botoes.current.get(a.chave)?.offsetWidth ?? 0);
+      larguraDoMais.current = mais.current?.offsetWidth ?? 0;
+    }
+    const novas = cortarAbas(lista, larguras.current, larguraDoMais.current, el.clientWidth, ativa);
+    setCorte((atual) => corteNovo(atual, assinatura, novas));
+  }, [transbordo, medindo, assinatura, ativa]);
+
+  // A faixa mudou de largura: recorta com as larguras guardadas (uma aba
+  // escondida mede 0, então não se remede aqui).
+  useLayoutEffect(() => {
+    const el = faixa.current;
+    if (!transbordo || !el || typeof ResizeObserver !== "function") return;
+    const observador = new ResizeObserver(() => {
+      const novas = cortarAbas(abasVivas.current, larguras.current, larguraDoMais.current, el.clientWidth, ativa);
+      setCorte((atual) => corteNovo(atual, assinatura, novas));
+    });
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, [transbordo, assinatura, ativa]);
+
+  // A fonte da marca chega e troca as larguras sem mudar a caixa: mede de novo.
+  // A assinatura vazia força a medida e guarda as do "Mais" (um menu aberto
+  // não perde os itens).
+  useEffect(() => {
+    if (!transbordo) return;
+    let vivo = true;
+    void document.fonts?.ready.then(() => {
+      if (vivo) setCorte((atual) => (atual ? { assinatura: "", escondidas: atual.escondidas } : atual));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [transbordo]);
+
+  useEffect(() => {
+    if (!focarAtiva.current) return;
+    const botao = botoes.current.get(ativa);
+    if (!botao || botao.hidden) return;
+    focarAtiva.current = false;
+    // Só se o foco ainda está no "Mais" (o `ActionMenu` o devolve ao gatilho) ou
+    // caiu no <body>: um `ativa` que chega atrasado (a navegação por ?aba=) não
+    // puxa o foco de onde a pessoa já foi.
+    const onde = document.activeElement;
+    if (onde === null || onde === document.body || (mais.current?.contains(onde) ?? false)) botao.focus();
+  }, [ativa, corte]);
+
+  // Setas, Home e End andam sobre as abas À VISTA (as do "Mais" ficam lá) e
+  // levam sempre o foco; trocar, só na ativação automática e nunca para uma
+  // desligada. Na manual, Enter e Espaço trocam pelo clique nativo do botão.
+  const aoTeclar = (evento: KeyboardEvent<HTMLButtonElement>, chave: string): void => {
+    const indice = visiveis.findIndex((a) => a.chave === chave);
+    if (indice < 0) return;
+    const ultimo = visiveis.length - 1;
     const alvo =
       evento.key === "ArrowRight" ? (indice === ultimo ? 0 : indice + 1)
       : evento.key === "ArrowLeft" ? (indice === 0 ? ultimo : indice - 1)
       : evento.key === "Home" ? 0
       : evento.key === "End" ? ultimo
       : -1;
-    const proxima = abas[alvo];
+    const proxima = visiveis[alvo];
     if (!proxima) return;
     evento.preventDefault();
-    aoTrocar(proxima.chave);
+    if (ativacao === "automatica" && proxima.desligadoPor === undefined) aoTrocar(proxima.chave);
     botoes.current.get(proxima.chave)?.focus();
   };
 
+  const escolherDoMais = (chave: string): void => {
+    focarAtiva.current = true;
+    aoTrocar(chave);
+  };
+
+  const primeiraVisivel = visiveis[0]?.chave;
+
+  const lista = (
+    <div role="tablist" aria-label={rotulo} className="sem-barra flex items-center overflow-x-auto">
+      {abas.map((a) => {
+        const selecionada = a.chave === ativa;
+        const desligada = a.desligadoPor !== undefined;
+        const botao = (
+          <button
+            key={a.chave}
+            ref={(no) => {
+              if (no) botoes.current.set(a.chave, no);
+              else botoes.current.delete(a.chave);
+            }}
+            type="button"
+            role="tab"
+            id={idBase ? idDaAba(idBase, a.chave) : undefined}
+            aria-selected={selecionada}
+            aria-controls={idBase ? idDoPainel(idBase, a.chave) : undefined}
+            aria-disabled={desligada || undefined}
+            tabIndex={selecionada || (!ativaExiste && a.chave === primeiraVisivel) ? 0 : -1}
+            // Escondida no "Mais": continua montada (o mapa dos botões e os ids de `idBase` ficam).
+            hidden={escondidas.has(a.chave) || undefined}
+            onClick={desligada ? undefined : () => aoTrocar(a.chave)}
+            onKeyDown={(evento) => aoTeclar(evento, a.chave)}
+            data-ativo={selecionada}
+            className={cn(
+              !desligada && "sublinhado",
+              compacta ? "app-sm" : "app-base",
+              "flex items-center gap-1.5 whitespace-nowrap",
+              compacta ? "px-2 py-1.5" : "px-3 py-2",
+              "transition-colors",
+              desligada && "cursor-not-allowed opacity-40",
+            )}
+            style={{
+              color: selecionada ? "var(--texto)" : "var(--texto-3)",
+              fontWeight: selecionada ? 500 : 400,
+            }}
+          >
+            {a.icone ? <Icone de={a.icone} tamanho="xs" /> : (a.marca ?? null)}
+            {a.rotulo}
+            {a.contador !== undefined ? (
+              <span className="app-xs app-numero rounded-full px-1.5" style={{ background: "var(--superficie-3)", color: "var(--texto-3)" }}>
+                {a.contador}
+              </span>
+            ) : null}
+          </button>
+        );
+        // O motivo no hover e no foco, como descrição (não como nome). O
+        // invólucro da Dica não tem caixa nem papel: a aba continua filha do
+        // tablist, no layout e na árvore de acessibilidade.
+        return desligada ? (
+          <Dica key={a.chave} texto={a.desligadoPor ?? ""} lado="baixo">
+            {botao}
+          </Dica>
+        ) : (
+          botao
+        );
+      })}
+    </div>
+  );
+
   return (
     <div
-      className={cn("flex shrink-0 items-center justify-between gap-2 px-4", className)}
+      className={cn("flex shrink-0 items-center justify-between gap-2", compacta ? "px-2" : "px-4", className)}
       style={{ borderBottom: "1px solid var(--linha)" }}
+      data-densidade={compacta ? "compacta" : undefined}
     >
-      <div role="tablist" aria-label={rotulo} className="sem-barra flex items-center overflow-x-auto">
-        {abas.map((a, indice) => {
-          const selecionada = a.chave === ativa;
-          return (
-            <button
-              key={a.chave}
-              ref={(no) => {
-                if (no) botoes.current.set(a.chave, no);
-                else botoes.current.delete(a.chave);
-              }}
-              type="button"
-              role="tab"
-              id={idBase ? idDaAba(idBase, a.chave) : undefined}
-              aria-selected={selecionada}
-              aria-controls={idBase ? idDoPainel(idBase, a.chave) : undefined}
-              tabIndex={selecionada || (!ativaExiste && indice === 0) ? 0 : -1}
-              onClick={() => aoTrocar(a.chave)}
-              onKeyDown={(evento) => aoTeclar(evento, indice)}
-              data-ativo={selecionada}
-              className="sublinhado app-base flex items-center gap-1.5 whitespace-nowrap px-3 py-2 transition-colors"
-              style={{
-                color: selecionada ? "var(--texto)" : "var(--texto-3)",
-                fontWeight: selecionada ? 500 : 400,
-              }}
-            >
-              {a.icone ? <Icone de={a.icone} tamanho="xs" /> : null}
-              {a.rotulo}
-              {a.contador !== undefined ? (
-                <span
-                  className="app-xs app-numero rounded-full px-1.5"
-                  style={{ background: "var(--superficie-3)", color: "var(--texto-3)" }}
-                >
-                  {a.contador}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      {transbordo ? (
+        <div ref={faixa} data-abas-faixa="" className="flex min-w-0 flex-1 items-center">
+          {lista}
+          {medindo || doMais.size > 0 ? (
+            // Só a medida de um "Mais" que ainda não estava à vista o esconde: o
+            // que já estava (talvez aberto, com o foco num item) fica visível.
+            <span ref={mais} data-abas-mais="" className="shrink-0" style={medindo && doMais.size === 0 ? { visibility: "hidden" } : undefined}>
+              <ActionMenu
+                label="Mais abas"
+                trigger={
+                  <>
+                    <span>Mais</span>
+                    <Icone de={ChevronDown} tamanho="xs" />
+                  </>
+                }
+                gatilhoClassName={cn(
+                  "sublinhado flex items-center gap-1.5 whitespace-nowrap transition-colors text-[var(--texto-3)] hover:text-[var(--texto)]",
+                  compacta ? "app-sm px-2 py-1.5" : "app-base px-3 py-2",
+                )}
+                items={abas
+                  .filter((a) => doMais.has(a.chave))
+                  .map((a) => ({
+                    // A chave da aba: o contador no rótulo muda sem remontar o item.
+                    chave: a.chave,
+                    label: a.contador !== undefined ? `${a.rotulo} · ${a.contador}` : a.rotulo,
+                    ...(a.icone ? { icone: a.icone } : {}),
+                    ...(a.desligadoPor !== undefined ? { disabledReason: a.desligadoPor } : {}),
+                    onSelect: () => escolherDoMais(a.chave),
+                  }))}
+              />
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        lista
+      )}
       {acao}
     </div>
   );

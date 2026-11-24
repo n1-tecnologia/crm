@@ -116,6 +116,33 @@
     background: var(--erro-lavado);
   }
 
+  /* Link: a ação dentro do texto ("Limpar filtros", "Criar Negócio"). O acento,
+     sem altura nem respiro, no corpo do texto em volta. O sublinhado fica À
+     VISTA em repouso, no acento a 65 % (3,1:1 ou mais sobre a página, o cartão e
+     o #2a2a2a): o acento contra o texto vizinho fica abaixo de 3:1 (2,6:1 com
+     --texto), e só a cor não separa o link do texto (WCAG 1.4.1). No hover, o
+     sublinhado acende na cor do texto. Duas classes (.btn.btn-link) para vencer
+     o .acoes-de-tela .btn e o .btn-sm, declarados antes. Sem transform. */
+  .btn.btn-link {
+    height: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-caixa);
+    background: transparent;
+    color: var(--acento);
+    font-size: inherit;
+    line-height: inherit;
+    text-decoration-line: underline;
+    text-decoration-color: var(--linha-acento-forte);
+    text-underline-offset: 0.2em;
+    transition:
+      color var(--dur-2) var(--easing),
+      text-decoration-color var(--dur-2) var(--easing);
+  }
+  .btn.btn-link:hover:not(:disabled):not([aria-disabled="true"]) {
+    text-decoration-color: currentColor;
+  }
+
   /* Ícone redondo — lift de 2px no hover, como o do sistema */
   .btn-icone {
     display: inline-flex;
@@ -169,10 +196,41 @@
     width: var(--controle-h-sm);
     height: var(--controle-h-sm);
   }
-  .btn-icone-nu:hover:not(:disabled) {
+  /* A mesma especificidade do hover do .btn-icone (0,4,0) e declarado depois:
+     vence. Com o seletor antigo (0,3,0) o "sem borda, sem lift" nunca valia, e
+     todo "⋯" padrão subia 2px e acendia o aro no hover (medido no Chrome). */
+  .btn-icone-nu:hover:not(:disabled):not([aria-disabled="true"]) {
     background: var(--superficie-hover);
     border-color: transparent;
+    box-shadow: none;
     transform: none;
+  }
+  /* Desligado sem `disabled` nativo (o foco e o motivo continuam): o mesmo
+     apagado. Em :where(), com a especificidade do .btn-icone (0,1,0): a regra
+     própria de cada peça vence (o "Enviar a pergunta" do Início fica nos 0,35
+     da .caixa-do-assistente-enviar, que componentes.css declara antes). */
+  .btn-icone:where([aria-disabled="true"]) {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  /* O de enviar desligado sem `disabled` nativo: o mesmo 0,35 do :disabled dele. */
+  .btn-icone-enviar[aria-disabled="true"] {
+    opacity: 0.35;
+    cursor: not-allowed;
+    transform: none;
+  }
+  /* O pequeno (BotaoDeIcone "xs"): o "+" e o "⋯" de linha densa. */
+  .btn-icone-xs {
+    width: var(--botao-icone-xs);
+    height: var(--botao-icone-xs);
+  }
+  /* A ação perigosa solta (a lixeira de uma linha): vermelha, e o fundo lavado no hover. */
+  .btn-icone[data-perigo="true"] {
+    color: var(--erro);
+  }
+  .btn-icone[data-perigo="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    color: var(--erro);
+    background: var(--erro-lavado);
   }
 
   /* Magnético — o wipe da esquerda para a direita em 500ms */
@@ -409,6 +467,102 @@
     border: 1px solid var(--linha);
     border-radius: var(--r-painel);
     box-shadow: var(--sombra-suspensa);
+  }
+
+  /* Flutuante preso ao gatilho na CAMADA DO TOPO (popover="manual",
+     design/posicao-flutuante.ts). O nó continua dentro do gatilho na árvore
+     (foco, Tab, clique fora, Esc em camadas, within(linha), aria-modal do
+     hospedeiro); a caixa é desenhada acima de tudo, fora de todo overflow,
+     transform, filter e z-index de ancestral. Aqui só se desfaz a folha do
+     navegador para [popover], medida no Chrome 158: inset 0 e margin auto
+     (centraliza), padding 0,25em, overflow auto e texto CanvasText (preto).
+     Fundo, borda, raio e sombra vêm do .flutuante; top, left, max-height,
+     max-width e width são do JS. Display aqui só com :popover-open: o display
+     do autor vence o display: none do popover fechado (medido). */
+  .flutuante-ancorado {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    overscroll-behavior: contain;
+    color: inherit;
+  }
+  /* O menu (ActionMenu) com a largura da reserva: lá, o absolute dentro de uma
+     raiz de uns 32 px encolhia até o min-content, o min-w-48 vencia e o rótulo,
+     o detalhe e o motivo longos quebravam linha em 12rem. O fixed mede contra a
+     janela e iria ao max-content (um motivo de 80 caracteres dava 541 px de
+     largo, medido no Chrome); min-content devolve os 192 px. Uma largura de quem
+     chama (o w-72 do compositor, em utilities) continua vencendo. */
+  .flutuante-ancorado[role="menu"] {
+    width: min-content;
+  }
+  .flutuante-ancorado[data-apertado] {
+    overflow-y: auto;
+  }
+  /* Busca + lista: com o max-height do JS, a busca fica e só a lista encolhe e rola. */
+  .flutuante-ancorado:popover-open:has(> [role="listbox"]) {
+    display: flex;
+    flex-direction: column;
+  }
+  .flutuante-ancorado > [role="listbox"] {
+    min-height: 0;
+    flex: 1 1 auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Dica (design/dica.tsx): pequena, no grafite do manual, na camada do topo pelo
+     mesmo gancho dos menus (.flutuante-ancorado desfaz a folha do navegador).
+     Fundo, aro, raio e sombra aqui; texto e respiro na .dica-conteudo, porque a
+     .flutuante-ancorado zera o padding e herda a cor. Sem display aqui (regra 3
+     do CONTEXT). A ponte (::before) cobre o vão --flutuante-folga até o gatilho:
+     o ponteiro passa do gatilho para a dica sem ela fechar (WCAG 1.4.13). */
+  .dica {
+    z-index: var(--z-dica);
+    background: var(--cinza-600);
+    border: 1px solid var(--linha-forte);
+    border-radius: var(--r-controle);
+    box-shadow: var(--sombra-suspensa);
+    animation: aparecer var(--dur-1) var(--easing);
+  }
+  .dica::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    height: var(--flutuante-folga);
+  }
+  .dica[data-lado="cima"]::before {
+    top: 100%;
+  }
+  .dica[data-lado="baixo"]::before {
+    bottom: 100%;
+  }
+  .dica-conteudo {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--e-1) / 2);
+    max-width: var(--dica-max-w);
+    padding: var(--e-1) var(--e-2);
+    color: var(--texto-1);
+    font-size: var(--app-xs);
+    line-height: var(--app-xs-lh);
+    overflow-wrap: anywhere;
+  }
+  .dica-linha {
+    display: flex;
+    align-items: center;
+    gap: var(--e-2);
+  }
+  .dica-detalhe {
+    color: var(--texto-3);
+  }
+  .dica-tecla {
+    padding-inline: var(--e-1);
+    border: 1px solid var(--linha-forte);
+    border-radius: var(--r-caixa);
+    color: var(--texto-2);
+    font-family: inherit;
+    line-height: var(--app-xs-lh);
   }
 
   /* Saída de SidePanel/ConfirmDialog: 150ms, só opacidade, véu e superfície
@@ -864,4 +1018,34 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: var(--e-2);
+}
+
+/* ── Com um menu aberto dentro (WP1) ─────────────────────────────────────── */
+/* Fora de camada de propósito: vence o :hover/:active das peças (components)
+   e os utilitários de quem só aparece no hover (utilities).
+   1. A peça que sobe no hover fica parada enquanto o menu dela está aberto: o
+      gatilho é a âncora, e na camada do topo o :hover não sobe do menu para a
+      linha (medido no Chrome 158). Sem isto ela desceria quando o ponteiro
+      entra no menu e subiria ao voltar. Transform sai da transição: com ele, a
+      peça desceria em 300 ms, depois de medida.
+   2. Quem só aparece no hover (o "+" e o "⋯" da árvore) continua à vista com
+      o menu aberto: o Safari não foca botão no clique (focus-within não segura)
+      e visibility é herdada até pela camada do topo.
+   3. O gatilho que sobe no hover (o "Mais ações" da Pasta é um .btn-icone, e
+      um .btn pode ser gatilho) fica parado enquanto o popup dele está aberto:
+      ele é a âncora. Sem isto, o ponteiro passa do gatilho para o menu, o
+      gatilho desce, o transitionend reposiciona e o menu salta 2 px, a cada
+      travessia. Com o transform fora da transição, o gatilho assenta no mesmo
+      quadro em que abre, e o menu já é medido com ele parado. */
+:is(.item-solto, .flutua, .tabela tbody tr):has([data-flutuante="menu"]) {
+  transform: none;
+  transition-property: background-color, border-color, box-shadow;
+}
+:is(.opacity-0, .invisible):has([data-flutuante="menu"]) {
+  opacity: 1;
+  visibility: visible;
+}
+:is(.btn-icone, .btn)[aria-expanded="true"] {
+  transform: none;
+  transition-property: color, border-color, background-color;
 }

@@ -58,7 +58,7 @@ export function ColunaDeQuadro({
   readonly rodape?: ReactNode;
 }) {
   return (
-    <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="trilho flex w-[19.2rem] shrink-0 flex-col p-3">
+    <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="trilho flex w-[var(--coluna-quadro-w)] shrink-0 flex-col p-3">
       <div className="mb-3 flex items-start gap-2.5">
         {/* A contagem em selo: é o que se lê primeiro ao varrer o quadro. */}
         <span
