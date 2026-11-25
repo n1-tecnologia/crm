@@ -215,6 +215,14 @@ function filhosDe(id: string): string[] {
   return [...itens].map((a) => a.id.replace("arvore-no-", ""));
 }
 
+/** O nome da linha que vem depois de `id` na árvore e não mora dentro dela (os filhos saem junto com ela). */
+function alvoDepoisDe(id: string): HTMLElement | undefined {
+  const item = linha(id).closest("li") as HTMLElement;
+  const alvos = [...document.querySelectorAll<HTMLElement>("[data-alvo-da-linha]")];
+  const daLinha = document.getElementById(`arvore-no-${id}`) as HTMLElement;
+  return alvos.slice(alvos.indexOf(daLinha) + 1).find((alvo) => !item.contains(alvo));
+}
+
 /** Os ids dos Espaços, na ordem da árvore. */
 function espacosNaArvore(): string[] {
   return [...document.querySelectorAll("a[id^='arvore-no-spc_']")].map((a) => a.id.replace("arvore-no-", ""));
@@ -341,25 +349,32 @@ describe("Subir e Descer — o traçador: «Descer» na primeira Lista da Pasta 
     expect(item("Descer").getAttribute("title")).toBe("Já está no fim.");
   });
 
-  it("WP2: as linhas de Espaço têm «Configurações», «Subir» e «Descer»; as de Pasta, Subpasta e Lista têm «Configurações», «Mover para…», «Subir» e «Descer», nessa ordem", async () => {
+  it("WP2 e U-043: o ⋯ do Espaço tem «Configurações», «Acessos», «Copiar link», «Arquivar», a ordem e, no fim, «Enviar à lixeira»; o de Pasta, Subpasta e Lista ganha «Mover para…» depois do link", async () => {
+    // Segunda passada (U-043): o ⋯ do Espaço tinha só «Configurações», «Subir» e «Descer».
     const { pasta: P, alfa } = pastaComTresListas();
     const sub = pasta("Sub A", P, "folder");
     await abrirArvore();
     await waitFor(() => expect(temLinha(alfa)).toBe(true));
 
-    expect(nomes(abrirMenuDaLinha("spc_com"))).toEqual(["Configurações", "Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha("spc_com"))).toEqual(["Configurações", "Acessos", "Copiar link", "Arquivar", "Subir", "Descer", "Enviar à lixeira"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    cleanup();
+    const comMover = ["Configurações", "Acessos", "Copiar link", "Mover para…", "Arquivar", "Subir", "Descer", "Enviar à lixeira"];
+    await abrirArvore();
+    expect(nomes(abrirMenuDaLinha(P))).toEqual(comMover);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     cleanup();
     await abrirArvore();
-    expect(nomes(abrirMenuDaLinha(P))).toEqual(["Configurações", "Mover para…", "Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha(sub))).toEqual(comMover);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     cleanup();
     await abrirArvore();
-    expect(nomes(abrirMenuDaLinha(sub))).toEqual(["Configurações", "Mover para…", "Subir", "Descer"]);
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    cleanup();
-    await abrirArvore();
-    expect(nomes(abrirMenuDaLinha(alfa))).toEqual(["Configurações", "Mover para…", "Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha(alfa))).toEqual(comMover);
+    // A destrutiva no fim, depois de um separador, em vermelho; todo item tem ícone.
+    const lixeira = item("Enviar à lixeira");
+    expect(lixeira.getAttribute("data-destrutivo")).toBe("true");
+    expect(lixeira.closest("li")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+    for (const opcao of screen.getAllByRole("menuitem")) expect(opcao.querySelector("svg")).not.toBeNull();
   });
 
   it("WP2: «Configurações» da linha leva às configurações do contêiner; a ordem vem depois de um separador", async () => {
@@ -740,5 +755,254 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
 
     await waitFor(() => expect(filhosDe(P)).toEqual([beta, alfa, gama]));
     expect(naPagina()).toEqual([beta, alfa, gama]);
+  });
+});
+
+/* ── Segunda passada · G4 ─────────────────────────────────────────────────── */
+
+/**
+ * Os casos da segunda passada montam a casca inteira e fazem vários gestos: com a máquina carregada (a suíte
+ * inteira, outros processos), passam dos 5 s padrão. O prazo é só deles (a nota do WP2 sobre a casca já previa
+ * um prazo por arquivo se a lentidão voltasse).
+ */
+const PRAZO_DA_CASCA = { timeout: 20_000 } as const;
+
+describe("U-043 — o ⋯ da linha faz o que o cabeçalho faz: Acessos, Copiar link e o ciclo de vida, com os diálogos fora da árvore", PRAZO_DA_CASCA, () => {
+  it("«Acessos» abre o diálogo de Acessos do contêiner, fora do painel que rola", async () => {
+    const { alfa } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    abrirMenuDaLinha(alfa);
+    fireEvent.click(item("Acessos"));
+    const dialogo = await screen.findByRole("dialog", { name: "Acessos · Lista Alfa" });
+    // Lei 2: o diálogo não mora dentro do painel da árvore (que rola).
+    expect(screen.getByRole("complementary", { name: "Navegação" }).contains(dialogo)).toBe(false);
+  });
+
+  it("«Arquivar» numa Lista vazia arquiva no clique, avisa e a linha sai da árvore, com o foco na vizinha", async () => {
+    const { alfa, beta } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    abrirMenuDaLinha(alfa);
+    await act(async () => {
+      fireEvent.click(item("Arquivar"));
+    });
+    await waitFor(() => expect(screen.getByText("Lista arquivada.")).toBeTruthy());
+    // Arquivada e sem "Mostrar arquivados", a linha sai da árvore.
+    await waitFor(() => expect(temLinha(alfa)).toBe(false));
+    // Revisão do U-043: o ⋯ que tinha o foco saiu com a linha; o foco vai à linha seguinte, não ao <body>.
+    expect(document.activeElement).toBe(document.getElementById(`arvore-no-${beta}`));
+  });
+
+  it("«Arquivar» numa Pasta com Listas confirma antes, dizendo quanto vai junto; «Enviar à lixeira» também confirma; o foco vai à vizinha à vista", async () => {
+    const { pasta: P } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(P)).toBe(true));
+    // A vizinha da Pasta é a linha depois dela que não mora dentro dela: as Listas da Pasta saem junto.
+    const depoisDaPasta = alvoDepoisDe(P);
+    expect(depoisDaPasta).toBeTruthy();
+    abrirMenuDaLinha(P);
+    fireEvent.click(item("Arquivar"));
+    const confirmacao = await screen.findByRole("alertdialog", { name: "Arquivar a Pasta “Origem A”?" });
+    expect(confirmacao.textContent).toContain("3 Listas");
+    await act(async () => {
+      fireEvent.click(within(confirmacao).getByRole("button", { name: "Arquivar" }));
+    });
+    await waitFor(() => expect(screen.getByText("Pasta arquivada. 3 Listas ficaram arquivadas.")).toBeTruthy());
+    await waitFor(() => expect(temLinha(P)).toBe(false));
+    expect(document.activeElement).toBe(depoisDaPasta);
+
+    cleanup();
+    state = buildSeed();
+    const { alfa, beta } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    abrirMenuDaLinha(alfa);
+    fireEvent.click(item("Enviar à lixeira"));
+    const lixeira = await screen.findByRole("alertdialog", { name: "Enviar a Lista “Alfa” à lixeira?" });
+    await act(async () => {
+      fireEvent.click(within(lixeira).getByRole("button", { name: "Enviar à lixeira" }));
+    });
+    await waitFor(() => expect(screen.getByText("Lista enviada à lixeira.")).toBeTruthy());
+    await waitFor(() => expect(temLinha(alfa)).toBe(false));
+    expect(document.activeElement).toBe(document.getElementById(`arvore-no-${beta}`));
+  });
+
+  it("revisão do U-043: sem linha depois, o foco vai à anterior; a linha que fica à vista («Mostrar arquivados») guarda o foco no ⋯ dela", async () => {
+    const { beta } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(beta)).toBe(true));
+    // A última linha da árvore não tem vizinha depois: o foco vai à de cima.
+    const alvos = [...document.querySelectorAll<HTMLElement>("[data-alvo-da-linha]")];
+    const ultima = alvos.at(-1) as HTMLElement;
+    const deCima = alvos.at(-2) as HTMLElement;
+    const id = ultima.id.replace("arvore-no-", "");
+    abrirMenuDaLinha(id);
+    await act(async () => {
+      fireEvent.click(item("Arquivar"));
+    });
+    // Com Tarefas dentro, Arquivar confirma antes.
+    const confirmacao = screen.queryByRole("alertdialog");
+    if (confirmacao) {
+      await act(async () => {
+        fireEvent.click(within(confirmacao).getByRole("button", { name: "Arquivar" }));
+      });
+    }
+    await waitFor(() => expect(temLinha(id)).toBe(false));
+    expect(document.activeElement).toBe(deCima);
+
+    // Com "Mostrar arquivados", a linha arquivada fica à vista: o foco fica no ⋯ dela, onde o menu o devolveu.
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar arquivados" }));
+    await waitFor(() => expect(temLinha(id)).toBe(true));
+    const acoesDeBeta = within(linha(beta)).getByRole("button", { name: "Ações de Beta" });
+    fireEvent.click(acoesDeBeta);
+    await act(async () => {
+      fireEvent.click(item("Arquivar"));
+    });
+    await waitFor(() => expect(screen.getAllByText("Lista arquivada.").length).toBeGreaterThan(0));
+    expect(temLinha(beta)).toBe(true);
+    expect(document.activeElement).toBe(acoesDeBeta);
+  });
+
+  it("quem não administra vê «Arquivar» e «Enviar à lixeira» desligados com a frase do domínio", async () => {
+    await abrirArvore(JULIA);
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    abrirMenuDaLinha("spc_com");
+    expect(desligado(item("Arquivar"))).toBe(true);
+    expect(item("Arquivar").getAttribute("title")).toBe(containerAdminRefusal(state, JULIA, "space", "spc_com"));
+    expect(desligado(item("Enviar à lixeira"))).toBe(true);
+  });
+
+  it("«Copiar link» copia o endereço inteiro da página do contêiner e avisa", async () => {
+    const escrever = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    try {
+      const { alfa } = pastaComTresListas();
+      await abrirArvore();
+      await waitFor(() => expect(temLinha(alfa)).toBe(true));
+      abrirMenuDaLinha(alfa);
+      await act(async () => {
+        fireEvent.click(item("Copiar link"));
+      });
+      expect(escrever).toHaveBeenCalledWith(`${window.location.origin}/estrutura/listas/${alfa}`);
+      await waitFor(() => expect(screen.getByText("Link copiado.")).toBeTruthy());
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+});
+
+describe("U-004 — a árvore tem um ponto de Tab só, e as setas andam nela", PRAZO_DA_CASCA, () => {
+  const links = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[data-alvo-da-linha]")];
+  const naOrdemDoTab = (): HTMLElement[] => links().filter((el) => el.tabIndex === 0);
+
+  it("só a linha da página aberta entra no Tab, com o «+» e o «⋯» dela; as setas de recolher saem do Tab", async () => {
+    const { alfa } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    await waitFor(() => expect(naOrdemDoTab()).toHaveLength(1));
+    expect(naOrdemDoTab()[0]?.id).toBe("arvore-no-spc_com");
+    expect(within(linha("spc_com")).getByRole("button", { name: "Ações de Comercial" }).tabIndex).toBe(0);
+    expect(within(linha(alfa)).getByRole("button", { name: "Ações de Alfa" }).tabIndex).toBe(-1);
+    expect(within(linha(alfa)).getByRole("button", { name: "Criar Tarefa em Alfa" }).tabIndex).toBe(-1);
+    for (const seta of document.querySelectorAll<HTMLElement>("[data-seta-da-linha]")) expect(seta.tabIndex).toBe(-1);
+  });
+
+  it("para baixo e para cima andam entre as linhas, e a da vez passa a ser a que tem o foco", async () => {
+    const { alfa } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    const comercial = document.getElementById("arvore-no-spc_com") as HTMLElement;
+    comercial.focus();
+    const seguinte = links()[links().indexOf(comercial) + 1] as HTMLElement;
+    fireEvent.keyDown(comercial, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(seguinte);
+    await waitFor(() => expect(naOrdemDoTab()).toEqual([seguinte]));
+    fireEvent.keyDown(seguinte, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(comercial);
+    fireEvent.keyDown(comercial, { key: "End" });
+    expect(document.activeElement).toBe(links().at(-1));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Home" });
+    expect(document.activeElement).toBe(links()[0]);
+  });
+
+  it("a seta para a esquerda recolhe a linha aberta e, recolhida, sobe ao pai; a para a direita abre e desce ao primeiro filho", async () => {
+    const { pasta: P, alfa } = pastaComTresListas();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    const daPasta = document.getElementById(`arvore-no-${P}`) as HTMLElement;
+    daPasta.focus();
+    fireEvent.keyDown(daPasta, { key: "ArrowLeft" });
+    await waitFor(() => expect(temLinha(alfa)).toBe(false));
+    expect(document.activeElement).toBe(daPasta);
+    fireEvent.keyDown(daPasta, { key: "ArrowRight" });
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    fireEvent.keyDown(daPasta, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(document.getElementById(`arvore-no-${filhosDe(P)[0]}`));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(daPasta);
+  });
+
+  it("revisão: o Convidado recolhe e abre Espaço e Pasta pelo teclado; sem link, a seta é o alvo da linha no Tab e nas setas", async () => {
+    const P = pasta("Origem A");
+    const ALFA = lista("Alfa", P);
+    for (const [resourceType, resourceId] of [["space", "spc_com"], ["list", ALFA]] as const) {
+      state.grants.push({
+        id: `gr_teste_${resourceId}`,
+        workspaceId: state.workspace.id,
+        subjectKind: "member",
+        subjectId: BEATRIZ,
+        action: "ver",
+        resourceType,
+        resourceId,
+        scope: "subarvore",
+        origin: "compartilhamento",
+        grantedBy: THIAGO,
+        grantedAt: new Date().toISOString(),
+      });
+    }
+    montar(<AppShell>{null}</AppShell>, BEATRIZ);
+    const painel = within(await screen.findByRole("complementary", { name: "Navegação" }));
+    await waitFor(() => expect(painel.getByText("Alfa")).toBeTruthy());
+    // Para o Convidado, o Espaço e a Pasta não têm link: a seta é a única peça deles.
+    expect(document.getElementById(`arvore-no-${P}`)).toBeNull();
+    const daPasta = painel.getByRole("button", { name: "Recolher Origem A" });
+
+    // Um ponto de Tab só na árvore, num alvo de linha (o nome com link ou a seta).
+    const paradas = () => [...document.querySelectorAll<HTMLElement>("[data-alvo-da-linha], [data-seta-da-linha]")].filter((el) => el.tabIndex === 0);
+    await waitFor(() => expect(paradas()).toHaveLength(1));
+    daPasta.focus();
+    await waitFor(() => expect(paradas()).toEqual([daPasta]));
+
+    // A esquerda recolhe, e o foco fica na seta; a direita abre e, aberta, desce ao primeiro filho.
+    fireEvent.keyDown(daPasta, { key: "ArrowLeft" });
+    await waitFor(() => expect(painel.queryByText("Alfa")).toBeNull());
+    expect(daPasta.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(daPasta);
+    fireEvent.keyDown(daPasta, { key: "ArrowRight" });
+    await waitFor(() => expect(painel.getByText("Alfa")).toBeTruthy());
+    expect(daPasta.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(daPasta, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(document.getElementById(`arvore-no-${ALFA}`));
+    // Da Lista, a esquerda sobe ao pai: a seta da Pasta, que é o alvo dela.
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(daPasta);
+    // E para cima anda até a linha de cima, como no nome.
+    fireEvent.keyDown(daPasta, { key: "ArrowUp" });
+    expect(document.activeElement).not.toBe(daPasta);
+    expect((document.activeElement as HTMLElement).closest("[data-linha-da-arvore]")).not.toBeNull();
+  });
+});
+
+describe("U-041 — o aviso de criar concorda com o tipo", PRAZO_DA_CASCA, () => {
+  it("criar um Espaço avisa «Espaço criado: …» (era «Espaço criada»)", async () => {
+    await abrirArvore();
+    fireEvent.click(screen.getByRole("button", { name: "Novo Espaço" }));
+    const dialogo = await screen.findByRole("alertdialog", { name: "Criar Espaço" });
+    fireEvent.change(within(dialogo).getByRole("textbox", { name: /Nome/ }), { target: { value: "Operações" } });
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Criar" }));
+    });
+    await waitFor(() => expect(screen.getByText("Espaço criado: Operações.")).toBeTruthy());
   });
 });

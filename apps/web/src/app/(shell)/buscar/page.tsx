@@ -55,6 +55,19 @@
  *  - os textos sem "(s)" nem jargão, os números no formato do pt-BR, a opção
  *    dos inativos também no endereço (`?inativos=1`) e um "Limpar a busca" do
  *    sistema no lugar do X nativo.
+ *
+ * Segunda passada (U-050, U-072):
+ *  - o código da Tarefa casa do jeito que a pessoa digita: "N1 6578" e
+ *    "N16578" acham a N1-6578 (`codigoDoTermo`, `normalizarCodigo`); com um só
+ *    resultado de código exato, Enter no campo abre a Tarefa (o mesmo destino
+ *    do cartão), e o campo diz isso;
+ *  - o vazio diz o termo entre aspas curvas, numa região viva que existe
+ *    sempre (a tela anunciava nada: digitar e não ouvir), sem "Registros" nem
+ *    "acima", com um "Limpar a busca"; o termo que é um código (o prefixo do
+ *    Espaço e um número; "Sprint 3" não é) lembra o formato ("Códigos têm o
+ *    formato N1-1234");
+ *  - o nome do cartão separa o título do resto ("Título, N1-6578 · Lista"):
+ *    antes o leitor de tela juntava os dois numa palavra só.
  */
 
 import Link from "next/link";
@@ -73,7 +86,16 @@ import { useContatos } from "@/dados/crm/contatos";
 import { useConversas } from "@/dados/crm/conversas";
 import { useEmpresas } from "@/dados/crm/empresas";
 import { useNegocios } from "@/dados/crm/negocios";
-import { NUMERO_DA_BUSCA, notaDoCasamento, ocorrencias, ordenarPorCasamento, resumoDaBusca } from "@/features/shell/busca-global";
+import {
+  NUMERO_DA_BUSCA,
+  codigoDoTermo,
+  normalizarCodigo,
+  notaDoCasamento,
+  ocorrencias,
+  ordenarPorCasamento,
+  resumoDaBusca,
+} from "@/features/shell/busca-global";
+import { useNavegar } from "@/features/shell/navegacao";
 import {
   BarraDeFiltros,
   BotaoDeIcone,
@@ -143,6 +165,16 @@ function reunir<T>(consultas: readonly ConsultaDoCrm<T>[], paraHit: (item: T) =>
 
 /** O nome do realce do termo (CSS Custom Highlight API). */
 const REALCE = "busca-termo";
+
+/** O `id` da frase que diz que Enter abre a Tarefa do código exato (U-050), a descrição do campo. */
+const ID_DO_ENTER = "busca-enter-abre";
+
+/** U-050 — o código da Tarefa É o termo: como foi digitado, ou normalizado ("n1 6578" e "N16578" são a N1-6578). */
+function codigoExato(task: Task, termo: string, codigo: string | null): boolean {
+  if (!task.readableId) return false;
+  if (task.readableId.toLowerCase() === termo) return true;
+  return codigo !== null && normalizarCodigo(task.readableId) === codigo;
+}
 
 /**
  * O estilo do realce, posto UMA vez no documento. Não mora em `estilos/`: o
@@ -285,6 +317,10 @@ export default function BuscarPage() {
 
   const term = query.trim().toLowerCase();
   const ready = term.length >= MIN_QUERY;
+  // U-050: o termo que é um código do Espaço ("N1 6578", "N16578") casa o código normalizado da Tarefa. Só com o
+  // prefixo dele (revisão): "Sprint 3" não é código, e o vazio dele não fala do formato do código.
+  const codigo = ready ? codigoDoTermo(term, state.workspace.taskReadableId.prefix) : null;
+  const [navegar] = useNavegar();
 
   const limites = mais.termo === term ? mais.limites : {};
   const limiteDe = (familia: string): number => limites[familia] ?? POR_GRUPO;
@@ -320,15 +356,20 @@ export default function BuscarPage() {
             label: "Tarefas",
             hits: state.tasks
               .filter((task) => memberSeesTask(state, memberId, task.id))
-              .filter((task) => keep(task.lifecycle) && matches(task.title, task.readableId, task.description))
+              .filter(
+                (task) =>
+                  keep(task.lifecycle) &&
+                  (matches(task.title, task.readableId, task.description) ||
+                    (codigo !== null && task.readableId !== undefined && normalizarCodigo(task.readableId).includes(codigo))),
+              )
               .map((task) => ({
                 id: task.id,
                 href: `/estrutura/tarefas/${task.id}`,
                 title: task.title,
                 detail: [task.readableId, state.lists.find((l) => l.id === task.listId)?.name].filter(Boolean).join(" · "),
                 lifecycle: task.lifecycle,
-                // O identificador digitado inteiro ("N1-123") é o casamento mais preciso que há.
-                nota: task.readableId?.toLowerCase() === term ? 0 : notaDoCasamento(term, task.title),
+                // O identificador digitado inteiro ("N1-123", "n1 123") é o casamento mais preciso que há.
+                nota: codigoExato(task, term, codigo) ? 0 : notaDoCasamento(term, task.title),
                 tarefa: task,
               })),
           },
@@ -398,6 +439,20 @@ export default function BuscarPage() {
 
   const countOf = (group: { readonly hits: readonly Hit[]; readonly total?: number }): number => group.total ?? group.hits.length;
   const total = groups.reduce((sum, group) => sum + countOf(group), 0);
+  // U-050: um só resultado com o código exato abre com Enter no campo (o mesmo destino do cartão).
+  const exatos =
+    codigo === null ? [] : (groups.find((group) => group.label === "Tarefas")?.hits ?? []).filter((hit) => hit.tarefa !== undefined && codigoExato(hit.tarefa, term, codigo));
+  const abreComEnter = exatos.length === 1 ? exatos[0] : undefined;
+  const limparBusca = () => {
+    setQuery("");
+    campo.current?.focus();
+  };
+  // U-072: o termo que tem cara de código e não achou nada lembra o formato.
+  const formatoDoCodigo = state.workspace.taskReadableId.enabled ? `${state.workspace.taskReadableId.prefix}-1234` : null;
+  const dicaDoVazio = [
+    codigo !== null && formatoDoCodigo ? `Códigos têm o formato ${formatoDoCodigo}. Confira o número` : "Confira a grafia",
+    includeInactive ? "ou tente outro termo." : "ou marque Incluir arquivados e itens da lixeira.",
+  ].join(", ");
   const consultando = ready && [crm.contatos, crm.empresas, crm.negocios, crm.conversas].some((grupo) => grupo.carregando);
   const recusaDoCrm = ready ? [crm.contatos, crm.empresas, crm.negocios, crm.conversas].find((grupo) => grupo.erro !== undefined)?.erro : undefined;
 
@@ -466,6 +521,13 @@ export default function BuscarPage() {
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                // U-050: o código exato abre a Tarefa sem ir ao mouse.
+                if (event.key !== "Enter" || !abreComEnter) return;
+                event.preventDefault();
+                navegar(abreComEnter.href);
+              }}
+              {...(abreComEnter ? { "aria-describedby": ID_DO_ENTER } : {})}
               placeholder="Nome, identificador (N1-123) ou conteúdo"
               className="campo campo-de-busca pl-9"
               style={{ height: "var(--controle-h-sm)", paddingRight: query ? "var(--controle-h-sm)" : undefined }}
@@ -507,21 +569,35 @@ export default function BuscarPage() {
             title="Escreva ao menos duas letras."
             hint="A busca cobre Tarefas, Listas, Contatos, Empresas, Negócios, Conversas, Documentos, Agentes e Automações."
           />
-        ) : total === 0 && consultando ? (
-          <p className="app-meta px-1" role="status">
-            Buscando…
-          </p>
-        ) : total === 0 ? (
-          <EmptyState
-            title={`Nada encontrado para "${query.trim()}".`}
-            hint={
-              includeInactive
-                ? "Nenhum registro visível para você corresponde a este termo."
-                : "Os arquivados e os itens da lixeira ficam fora desta busca. Marque a opção acima para incluí-los."
-            }
-          />
-        ) : (
+        ) : null}
+        {/*
+          U-072: a região viva existe SEMPRE (um leitor de tela só anuncia o que muda numa região que já
+          estava lá): "Buscando…", o vazio com o termo e, com resultados, quantos (o cabeçalho já os mostra).
+          O "Limpar a busca" do vazio mora fora dela, para não entrar no que é anunciado.
+        */}
+        <div aria-live="polite" aria-atomic="true" role="status">
+          {!ready ? null : total === 0 && consultando ? (
+            <p className="app-meta px-1">Buscando…</p>
+          ) : total === 0 ? (
+            <EmptyState title={`Nada encontrado para “${query.trim()}”.`} hint={dicaDoVazio} />
+          ) : (
+            <p className="sr-only">{`Busca pronta: ${resumoDaBusca(total, groups.map((group) => group.label))}.`}</p>
+          )}
+        </div>
+        {ready && total === 0 && !consultando ? (
+          <div className="flex justify-center">
+            <Button size="sm" onClick={limparBusca}>
+              Limpar a busca
+            </Button>
+          </div>
+        ) : null}
+        {ready && total > 0 ? (
           <div ref={resultados}>
+            {abreComEnter ? (
+              <p id={ID_DO_ENTER} className="app-meta px-1 pb-2">
+                {`Enter no campo abre ${abreComEnter.tarefa?.readableId ?? "a Tarefa"}, ${abreComEnter.title}.`}
+              </p>
+            ) : null}
             {groups.map((group) => {
               const limite = limiteDe(group.label);
               const mostrados = group.hits.slice(0, limite);
@@ -542,6 +618,8 @@ export default function BuscarPage() {
                               <TextoTruncado className="app-md text-[var(--texto)]">{hit.title}</TextoTruncado>
                               <StateSeal state={hit.lifecycle} />
                             </span>
+                            {/* U-050: o nome do link separa o título do resto ("Título, N1-6578 · Lista"). */}
+                            {detalhe ? <span className="sr-only">, </span> : null}
                             {detalhe ? <TextoTruncado className="app-sm text-[var(--texto-3)]">{detalhe}</TextoTruncado> : null}
                           </Link>
                         </li>
@@ -566,7 +644,7 @@ export default function BuscarPage() {
               );
             })}
           </div>
-        )}
+        ) : null}
       </CorpoDeTela>
     </div>
   );

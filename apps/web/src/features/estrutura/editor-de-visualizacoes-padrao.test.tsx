@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { containerAdminRefusal } from "@n1/dominio/derive";
 import { setContainerBlock, setContainerDefaultViews } from "@n1/dominio/operations/configuration";
@@ -118,20 +118,49 @@ describe("EditorDeVisualizacoesPadrao — o Espaço (EST-08)", () => {
     expect(radio("Quadro").disabled).toBe(false);
   });
 
-  it("«Voltar a herdar» grava null, sem confirmação, e a tela volta ao valor herdado", async () => {
+  it("«Voltar a herdar» confirma antes (segunda passada, U-048), grava null e a tela volta ao valor herdado, com o foco na tabela", async () => {
     const { chamadas } = montar({ tipo: "space", id: ESPACO });
     await act(async () => {
       fireEvent.click(caixa("Calendário"));
     });
+    const antes = chamadas.length;
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Voltar a herdar" }));
+    });
+    // Antes gravava na hora e descartava a inicial escolhida aqui: agora pergunta.
+    expect(chamadas.length).toBe(antes);
+    const dialogo = screen.getByRole("alertdialog", { name: "Voltar a herdar as Visualizações padrão?" });
+    expect(dialogo.textContent).toContain("inclusive a Visualização inicial");
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Voltar a herdar" }));
     });
 
     expect(chamadas.at(-1)).toEqual({ nome: "setContainerDefaultViews", args: ["space", ESPACO, null] });
     expect(caixa("Calendário").checked).toBe(true);
     expect(screen.queryByRole("button", { name: "Voltar a herdar" })).toBeNull();
     expect(screen.getByText("Visualizações padrão voltaram a ser herdadas.")).toBeTruthy();
+    expect(document.activeElement?.tagName).toBe("INPUT");
+  });
+
+  it("«Cancelar» na confirmação de «Voltar a herdar» não grava nada", async () => {
+    const { chamadas } = montar({ tipo: "space", id: ESPACO });
+    await act(async () => {
+      fireEvent.click(caixa("Calendário"));
+    });
+    const antes = chamadas.length;
+    fireEvent.click(screen.getByRole("button", { name: "Voltar a herdar" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    expect(chamadas.length).toBe(antes);
+    expect(screen.getByRole("button", { name: "Voltar a herdar" })).toBeTruthy();
+  });
+
+  it("U-070: o rádio «Inicial» mora numa célula que é o rótulo dele (o alvo deixa de ser o círculo de 16 px)", () => {
+    montar({ tipo: "space", id: ESPACO });
+    const celula = radio("Quadro").closest("label");
+    expect(celula?.className).toContain("celula-de-escolha");
+    fireEvent.click(celula as HTMLElement);
+    expect(radio("Quadro").checked).toBe(true);
   });
 });
 

@@ -26,13 +26,48 @@
  * O lugar vem da cena (`--balao-x`, `--balao-y` e `data-balao-lado` na raiz
  * da cena, `CenaSpline` com `balao`): a projeção de um ponto ao lado da cabeça,
  * a cada quadro desenhado — o balão anda com ela.
+ *
+ * Segunda passada (U-047): dita a resposta, as Tarefas e as telas que ela cita
+ * viram links (a Tarefa abre no popup da Lista dela; "Minhas Tarefas", no
+ * recorte das vencidas), e as perguntas que o robô sugere viram botões, depois
+ * da lista (fora do `log`, que anunciaria os botões como parte da resposta).
+ * Tocar uma sugestão pergunta e devolve o foco ao campo do chat. A resposta com
+ * os links é o mesmo nó durante e depois da fala: o `log` a anuncia uma vez só.
  */
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronUp, MessageSquare } from "lucide-react";
 import { Icone } from "@/design/icone";
 import { useHidratado } from "@/features/shell/hidratado";
-import type { AssistenteDoRobo } from "./use-assistente-do-robo";
+import { marcarSeMuda } from "@/features/shell/navegacao";
+import type { AssistenteDoRobo, RespostaDoRobo } from "./use-assistente-do-robo";
+
+/**
+ * A resposta em partes: os links das Tarefas e das telas citadas, e o texto corrido entre eles. `foraDoTab`:
+ * durante a fala ela está só para o leitor de tela (`sr-only`), e um link que não se vê não recebe o Tab.
+ */
+function RespostaLigada({ resposta, foraDoTab = false }: { readonly resposta: RespostaDoRobo; readonly foraDoTab?: boolean }) {
+  return (
+    <>
+      {(resposta.partes ?? [{ texto: resposta.texto }]).map((parte, indice) =>
+        parte.href ? (
+          <Link
+            key={indice}
+            href={parte.href}
+            tabIndex={foraDoTab ? -1 : undefined}
+            onNavigate={() => marcarSeMuda(parte.href ?? "")}
+            className="balao-do-robo-link"
+          >
+            {parte.texto}
+          </Link>
+        ) : (
+          <span key={indice}>{parte.texto}</span>
+        ),
+      )}
+    </>
+  );
+}
 
 /** Quão perto do fim a lista tem de estar para seguir a fala sozinha (px). */
 const PERTO_DO_FIM = 24;
@@ -45,7 +80,7 @@ export function BalaoDoRobo({
   /** Para onde o foco vai quando o balão some com o foco dentro dele (o campo do chat). */
   readonly focoAoFechar?: () => HTMLElement | null;
 }) {
-  const { mostrarTexto, respostas, respondendo, lerFala } = assistente;
+  const { mostrarTexto, respostas, respondendo, lerFala, perguntar } = assistente;
   // As respostas guardadas vêm do armazenamento do navegador: o balão só
   // desenha depois da hidratação, para o HTML do servidor bater.
   const hidratado = useHidratado();
@@ -111,6 +146,13 @@ export function BalaoDoRobo({
 
   if (!visivel) return null;
 
+  // U-047: as perguntas sugeridas pela última resposta, já dita, em botões (fora do `log`).
+  const ultima = respostas.at(-1);
+  const sugestoes = expandido && ultima && revelacao?.id !== ultima.id ? (ultima.sugestoes ?? []) : [];
+  const sugerir = (pergunta: string) => {
+    if (perguntar(pergunta)) focoAoFecharRef.current?.()?.focus();
+  };
+
   return (
     <section className="balao-do-robo surgir" aria-label="Respostas do robô" data-expandido={expandido ? "" : undefined}>
       {/* O MESMO botão nos dois estados: recolhido, o ícone de mensagem com a
@@ -170,13 +212,29 @@ export function BalaoDoRobo({
                     : `Você: ${resposta.pergunta}`}
               </p>
               <p className="app-sm balao-do-robo-resposta">
-                <span aria-hidden="true">{visto}</span>
-                <span className="sr-only">{resposta.texto}</span>
+                {/* Letra a letra no ritmo da fala, só para os olhos. */}
+                {emCurso ? <span aria-hidden="true">{visto}</span> : null}
+                {/* A resposta inteira é o MESMO nó do começo ao fim (revisão do U-047): o `log` a recebe uma vez, quando a
+                    troca entra. Durante a fala ela fica só para o leitor de tela, com os links fora do Tab; dita, aparece.
+                    Trocar de árvore no começo e no fim da fala punha a resposta de novo na região viva, e ela era lida
+                    duas ou três vezes. */}
+                <span className={emCurso ? "sr-only" : undefined}>
+                  <RespostaLigada resposta={resposta} foraDoTab={emCurso} />
+                </span>
               </p>
             </li>
           );
         })}
       </ol>
+      {sugestoes.length > 0 ? (
+        <div className="balao-do-robo-sugestoes" role="group" aria-label="Perguntas sugeridas">
+          {sugestoes.map((sugestao) => (
+            <button key={sugestao} type="button" className="app-xs balao-do-robo-sugestao" onClick={() => sugerir(sugestao)}>
+              {sugestao}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -3,23 +3,38 @@
 /**
  * O PANORAMA DO ROBÔ — o que ele sabe do Membro, lido do armazém NA HORA da
  * pergunta (não na renderização: a tela do Início nasce igual no servidor e no
- * navegador, e "vencida" depende de agora). Alimenta `responderEmTexto`.
+ * navegador, e "vencida" depende de agora). Alimenta `responderComLigacoes`.
  * Desde o 15-23 o CRM vem de `GET /crm/inicio/panorama`, não do store.
  */
 
 import { useCallback } from "react";
 import type { PanoramaDoCrm } from "@n1/dominio/crm/inicio";
-import { isOverdue, tarefasAbertasDoMembro, type NotificacoesDoMembro } from "@n1/dominio/derive";
+import { isOverdue, memberReachesContainer, tarefasAbertasDoMembro, type NotificacoesDoMembro } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
+import type { Task } from "@n1/dominio/types";
 import { usePanoramaDoCrm } from "@/dados/crm/inicio";
 import { useData, useSession } from "@/dados/store";
 import type { Formatters } from "@/features/shell/format";
 import { useNotificacoesDoMembro } from "@/features/shell/use-notificacoes";
 import { useFormat } from "@/features/shell/use-format";
-import { responderEmTexto, type Panorama } from "./respostas-do-robo";
+import { responderComLigacoes, type Panorama, type RespostaComLigacoes } from "./respostas-do-robo";
 
 /** Quantos títulos e nomes o robô cita. */
 const CITADOS = 3;
+
+/**
+ * Onde a Tarefa citada pelo robô abre (U-047): no popup da Lista dela, como nas
+ * Listas, quando o Membro alcança a Lista. Revisão: o robô cita as Tarefas em
+ * que ele é Responsável, e ele pode vê-las sem alcançar a Lista (um Campo que o
+ * nomeia, um compartilhamento da Tarefa); aí a página da Lista diz "Lista não
+ * encontrada" e o popup não abre. Nesse caso, a página da Tarefa, que confere
+ * quem a vê (a mesma da linha da Tarefa no Início).
+ */
+function destinoDaTarefaCitada(state: DataState, memberId: string | undefined, tarefa: Task): string {
+  return memberId !== undefined && memberReachesContainer(state, memberId, "list", tarefa.listId)
+    ? `/estrutura/listas/${tarefa.listId}?tarefa=${tarefa.id}`
+    : `/estrutura/tarefas/${tarefa.id}`;
+}
 
 /**
  * O que o robô sabe. As Tarefas saem do store; Contatos, Negócios e Conversas
@@ -45,7 +60,11 @@ export function montarPanorama(
       : null;
   return {
     nome: membro?.displayName.trim().split(/\s+/)[0] ?? "",
-    tarefas: { abertas: minhas.length, vencidas: vencidas.length, urgentes: vencidas.slice(0, CITADOS).map((tarefa) => tarefa.title) },
+    tarefas: {
+      abertas: minhas.length,
+      vencidas: vencidas.length,
+      urgentes: vencidas.slice(0, CITADOS).map((tarefa) => ({ titulo: tarefa.title, href: destinoDaTarefaCitada(state, memberId, tarefa) })),
+    },
     notificacoes: {
       total: notificacoes?.total ?? 0,
       mencoes: notificacoes?.mencoes.length ?? 0,
@@ -62,8 +81,8 @@ export function montarPanorama(
   };
 }
 
-/** A resposta em texto do robô a uma pergunta, com o panorama do instante. */
-export function useRespostaDoRobo(): (pergunta: string | null) => string {
+/** A resposta do robô a uma pergunta, com o panorama do instante: o texto corrido, os links e as perguntas sugeridas (U-047). */
+export function useRespostaDoRobo(): (pergunta: string | null) => RespostaComLigacoes {
   // O grafo é mutado no lugar: a referência não muda, e a leitura na hora da
   // pergunta vê o estado de agora sem re-renderizar a tela a cada operação.
   const dados = useData((estado) => estado);
@@ -74,7 +93,7 @@ export function useRespostaDoRobo(): (pergunta: string | null) => string {
   // O resto do CRM (Contatos, Negócios, Conversas abertas) é o que o servidor somou.
   const { panorama } = usePanoramaDoCrm();
   return useCallback(
-    (pergunta) => responderEmTexto(pergunta, montarPanorama(dados, memberId, formato, new Date(), memberId ? notificacoes : null, panorama)),
+    (pergunta) => responderComLigacoes(pergunta, montarPanorama(dados, memberId, formato, new Date(), memberId ? notificacoes : null, panorama)),
     [dados, memberId, formato, notificacoes, panorama],
   );
 }

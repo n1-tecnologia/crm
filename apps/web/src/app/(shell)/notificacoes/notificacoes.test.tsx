@@ -11,11 +11,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { conversaAntigaDeTeste } from "@/testes/crm-antigo-de-teste";
 import { addTaskComment, changeTaskStatus, updateTask } from "@n1/dominio/operations";
-import { effectiveLifecycleOfTask, isTerminalCategory, memberSeesTask, statusCategory } from "@n1/dominio/derive";
+import { effectiveLifecycleOfTask, isTerminalCategory, memberSeesTask, notificacoesDoMembro, statusCategory } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import { SWRConfig } from "swr";
 import { StoreProvider } from "@/dados/store";
@@ -23,7 +23,12 @@ import type { Transporte } from "@/dados/transporte";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import NotificacoesPage from "@/app/(shell)/notificacoes/page";
 
-const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
+const { obterSessao, parametros, substituir } = vi.hoisted(() => ({
+  obterSessao: vi.fn(),
+  // A aba da tela mora no endereço (U-052): o caso que abre em Vencidas põe o "?aba=" aqui.
+  parametros: { atual: new URLSearchParams() },
+  substituir: vi.fn(),
+}));
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
   clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
@@ -31,8 +36,8 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ replace: substituir, push: vi.fn() }),
+  useSearchParams: () => parametros.atual,
 }));
 
 const THIAGO = "mem_thiago";
@@ -139,6 +144,10 @@ describe("Notificações › WP2", () => {
   it("as vencidas vêm da mais atrasada à mais recente, só as dez mais atrasadas, com o caminho para todas", async () => {
     vencidasDaJulia(12);
     await montar();
+    // Segunda passada (U-052): as vencidas moram na aba delas.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: /^Vencidas/ }));
+    });
 
     const secao = screen.getByText("Tarefas vencidas").closest("section") ?? document.body;
     const datas = [...secao.querySelectorAll("a[href^='/estrutura/tarefas/']")].map((a) => /vence (\S+)/.exec(a.textContent ?? "")?.[1]);
@@ -227,5 +236,80 @@ describe("Notificações › Conversas atribuídas a você (15-14)", () => {
     expect(state.conversations.some((c) => c.assignee?.kind === "member" && c.assignee.id === JULIA)).toBe(true);
     await montar();
     expect(screen.queryByText("Conversas atribuídas a você")).toBeNull();
+  });
+});
+
+describe("Notificações › Novidades e Vencidas em abas (segunda passada, U-052)", () => {
+  /** Tarefas abertas da Júlia, vencidas em dias diferentes. */
+  function vencidas(quantas: number): void {
+    const abertas = state.tasks.filter(
+      (t) => effectiveLifecycleOfTask(state, t.id) === "ativo" && !isTerminalCategory(statusCategory(state, t)) && memberSeesTask(state, JULIA, t.id),
+    );
+    abertas.slice(0, quantas).forEach((t, i) => {
+      t.assignees = [{ kind: "member", id: JULIA }];
+      t.dueDate = { form: "civilDay", value: `2024-${String(12 - i).padStart(2, "0")}-01` };
+    });
+  }
+
+  /** O que o sino conta para o Membro, pela mesma derivação da tela (sem Conversa da api). */
+  const contas = (memberId: string) => notificacoesDoMembro(state, memberId, new Date(), { itens: [], total: 0 });
+
+  it("abre em Novidades: o comentário não some entre as vencidas, e cada aba diz quantas tem", async () => {
+    vencidas(12);
+    const c = addTaskComment(state, THIAGO, TAREFA, { content: "Júlia, olha isto", mentions: [{ type: "member", id: JULIA }] });
+    expect(c.ok).toBe(true);
+    const esperado = contas(JULIA);
+    await montar();
+
+    const novidades = screen.getByRole("tab", { name: /^Novidades/ });
+    const daVencidas = screen.getByRole("tab", { name: /^Vencidas/ });
+    expect(novidades.getAttribute("aria-selected")).toBe("true");
+    expect(novidades.textContent).toBe(`Novidades${esperado.total - esperado.vencidas.length}`);
+    expect(daVencidas.textContent).toBe(`Vencidas${esperado.vencidas.length}`);
+    expect(screen.getByText("Menções a você")).toBeTruthy();
+    expect(screen.queryByText("Tarefas vencidas")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(daVencidas);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/notificacoes?aba=vencidas", { scroll: false });
+    const painel = screen.getByRole("tabpanel");
+    expect(within(painel).getByText(`Você tem ${esperado.vencidas.length} Tarefas vencidas. Aqui estão as 10 mais atrasadas.`)).toBeTruthy();
+    expect(within(painel).queryByText("Menções a você")).toBeNull();
+  });
+
+  it("o endereço com ?aba=vencidas já abre a aba das vencidas", async () => {
+    const quantas = contas(JULIA).vencidas.length;
+    expect(quantas).toBeGreaterThan(0);
+    expect(quantas).toBeLessThanOrEqual(10);
+    parametros.atual = new URLSearchParams("aba=vencidas");
+    try {
+      await montar();
+      expect(screen.getByRole("tab", { name: /^Vencidas/ }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByText(`Você tem ${quantas} ${quantas === 1 ? "Tarefa vencida" : "Tarefas vencidas"}, da mais atrasada à mais recente.`)).toBeTruthy();
+    } finally {
+      parametros.atual = new URLSearchParams();
+    }
+  });
+
+  it("sem novidade, a aba diz isso e leva às vencidas", async () => {
+    // O Thiago do seed só tem a Aprovação e as vencidas: sem a Aprovação, as Novidades ficam vazias.
+    state.approvals = [];
+    const esperado = contas(THIAGO);
+    expect(esperado.total - esperado.vencidas.length).toBe(0);
+    expect(esperado.vencidas.length).toBeGreaterThan(1);
+    await montar(THIAGO);
+    expect(screen.getByText("Nenhuma novidade.")).toBeTruthy();
+    expect(screen.getByText(`As ${esperado.vencidas.length} Tarefas vencidas estão na aba Vencidas.`)).toBeTruthy();
+    const verAsVencidas = screen.getByRole("button", { name: "Ver as vencidas" });
+    verAsVencidas.focus();
+    await act(async () => {
+      fireEvent.click(verAsVencidas);
+    });
+    const aba = screen.getByRole("tab", { name: /^Vencidas/ });
+    expect(aba.getAttribute("aria-selected")).toBe("true");
+    // Revisão: o botão saiu com o painel de Novidades; o foco foi à aba Vencidas, não ao <body>.
+    expect(verAsVencidas.isConnected).toBe(false);
+    expect(document.activeElement).toBe(aba);
   });
 });

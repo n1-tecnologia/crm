@@ -15,6 +15,7 @@ import { SWRConfig } from "swr";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import { conferirJanelaDeEstatisticas, type EstatisticasDoCrm, type LeadAAtenderDoCrm, type PanoramaDoCrm } from "@n1/dominio/crm/inicio";
 import { qualificacoesDeLead } from "@n1/dominio/derive-resumo";
+import { containerPath, effectiveLifecycleOfTask, isTerminalCategory, memberReachesContainer, memberSeesTask, statusCategory } from "@n1/dominio/derive";
 import { diaCivilNoFuso, recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
 import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { buildSeed } from "@n1/dominio/seed";
@@ -301,17 +302,114 @@ describe("Início › Estatísticas (15-23)", () => {
     });
   });
 
-  it("recusa da api: as métricas do CRM ficam em zero e a tela diz que não carregaram, sem esconder as Tarefas", async () => {
+  it("recusa da api: as métricas do CRM ficam sem número (nunca um zero falso), a tela diz que não leu e tenta de novo, sem esconder as Tarefas", async () => {
+    // Segunda passada (U-016): antes a tela dizia "aparecem zeradas" e escrevia 0 em cada uma.
+    let recusar = true;
     fetchMock.mockImplementation(async (url: string) => {
       const alvo = new URL(url);
       if (alvo.pathname === "/crm/inicio/estatisticas") {
-        return { ok: false, status: 403, json: async () => ({ ok: false, error: "Sem acesso.", codigo: "SEM_PERMISSAO" }) } as Response;
+        if (recusar) return { ok: false, status: 403, json: async () => ({ ok: false, error: "Sem acesso.", codigo: "SEM_PERMISSAO" }) } as Response;
+        return resposta({ ok: true, dados: SEM_ESTATISTICAS });
       }
       return resposta({ ok: true, itens: [], total: 0 });
     });
     await montar();
-    await waitFor(() => expect(screen.getByText(/estatísticas do CRM não carregaram/i)).toBeTruthy());
-    expect(screen.getByRole("button", { name: /Tarefas concluídas/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Não consegui ler as estatísticas do CRM agora/)).toBeTruthy());
+    for (const metrica of ["Mensagens enviadas", "Conversas resolvidas", "Negócios ganhos"]) {
+      const botao = screen.getByRole("button", { name: new RegExp(metrica) });
+      expect(botao.textContent).toContain("Não consegui ler agora");
+      expect(botao.textContent).not.toMatch(/\d/);
+    }
+    expect(screen.getByRole("button", { name: /Tarefas concluídas/ }).textContent).toMatch(/\d/);
+
+    recusar = false;
+    const antes = chamadas("/crm/inicio/estatisticas").length;
+    await act(async () => {
+      fireEvent.click(within(screen.getByText(/Não consegui ler as estatísticas do CRM agora/).parentElement as HTMLElement).getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(chamadas("/crm/inicio/estatisticas").length).toBeGreaterThan(antes));
+    await waitFor(() => expect(screen.queryByText(/Não consegui ler as estatísticas do CRM agora/)).toBeNull());
+    expect(screen.getByRole("button", { name: /Mensagens enviadas/ }).textContent).toContain("0");
+  });
+
+  it("U-077: sem nada no período, o gráfico diz isso em palavras (não sete trilhos iguais); com valor, desenha as colunas", async () => {
+    await montar((dados) => {
+      // Nenhuma Tarefa do Membro concluída: a métrica escolhida (a que mais tem) fica em zero.
+      for (const tarefa of dados.tasks) tarefa.assignees = tarefa.assignees.filter((a) => a.id !== THIAGO);
+    });
+    await waitFor(() => expect(chamadas("/crm/inicio/estatisticas")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText("Nenhuma Tarefa concluída nos últimos 7 dias.")).toBeTruthy());
+    expect(document.querySelector("figure.colunas")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mês" }));
+    });
+    await waitFor(() => expect(screen.getByText("Nenhuma Tarefa concluída nos últimos 30 dias.")).toBeTruthy());
+  });
+
+  it("U-077: com um número no período, o gráfico desenha as colunas", async () => {
+    const dados = buildSeed();
+    const fuso = dados.workspace.locale.timezone;
+    const hoje = diaCivilNoFuso(new Date(), fuso);
+    estatisticas = (url) => {
+      const contemAgora = Date.parse(url.searchParams.get("desde") ?? "") <= Date.now() && Date.now() <= Date.parse(url.searchParams.get("ate") ?? "");
+      return { ...SEM_ESTATISTICAS, fuso, mensagensEnviadas: contemAgora ? [{ dia: hoje, quantidade: 3 }] : [] };
+    };
+    await montar((estado) => {
+      for (const tarefa of estado.tasks) tarefa.assignees = tarefa.assignees.filter((a) => a.id !== THIAGO);
+    });
+    await waitFor(() => expect(document.querySelector("figure.colunas")).not.toBeNull());
+    expect(screen.queryByText(/Nenhuma Mensagem enviada/)).toBeNull();
+  });
+});
+
+describe("Início › a leitura que falha não vira zero (segunda passada, U-016)", () => {
+  const falha = (): Response => ({ ok: false, status: 500, json: async () => ({ ok: false, error: "Erro interno." }) }) as Response;
+
+  it("sem resposta de GET /conversas, o atalho diz «Não consegui ler agora» com «Tentar de novo» (nunca «0 · nada novo»), e o bloco não diz «Nenhuma Mensagem nova.»", async () => {
+    let falhar = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/conversas") return falhar ? falha() : resposta({ ok: true, itens: conversas, total: conversas.length });
+      if (alvo.pathname === "/crm/inicio/estatisticas") return resposta({ ok: true, dados: SEM_ESTATISTICAS });
+      if (alvo.pathname === "/crm/inicio/leads-a-atender") return resposta({ ok: true, itens: [], total: 0 });
+      return resposta({ ok: true, itens: [], total: 0 });
+    });
+    await montar();
+    await waitFor(() => expect(within(bloco("Mensagens novas")).getByText("Não consegui ler as Mensagens agora.")).toBeTruthy());
+    expect(within(bloco("Mensagens novas")).queryByText("Nenhuma Mensagem nova.")).toBeNull();
+    expect(screen.queryByText("nada novo nas suas Conversas")).toBeNull();
+    const atalho = screen.getByText("Mensagens novas", { selector: "span" }).closest("li") as HTMLElement;
+    // Sem leitura, o atalho não é um link nem tem número.
+    expect(within(atalho).queryByRole("link")).toBeNull();
+    expect(atalho.textContent).toContain("Não consegui ler agora");
+    expect(atalho.textContent).not.toMatch(/\d/);
+
+    falhar = false;
+    await act(async () => {
+      fireEvent.click(within(atalho).getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(within(bloco("Mensagens novas")).getByText("Bianca Lemos do CRM")).toBeTruthy());
+    expect(screen.getByText("Mensagens novas", { selector: "span" }).closest("a")?.textContent).toContain("6");
+  });
+
+  it("sem resposta dos Leads, o bloco diz que não leu (nunca «Nenhum Lead esperando por você.») e «Tentar de novo» relê", async () => {
+    let falhar = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/crm/inicio/leads-a-atender") return falhar ? falha() : resposta({ ok: true, itens: leads, total: leads.length });
+      if (alvo.pathname === "/crm/inicio/estatisticas") return resposta({ ok: true, dados: SEM_ESTATISTICAS });
+      return resposta({ ok: true, itens: [], total: 0 });
+    });
+    await montar();
+    await waitFor(() => expect(within(bloco("Leads a atender")).getByText("Não consegui ler os Leads agora.")).toBeTruthy());
+    expect(within(bloco("Leads a atender")).queryByText("Nenhum Lead esperando por você.")).toBeNull();
+    const antes = chamadas("/crm/inicio/leads-a-atender").length;
+    falhar = false;
+    await act(async () => {
+      fireEvent.click(within(bloco("Leads a atender")).getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(chamadas("/crm/inicio/leads-a-atender").length).toBeGreaterThan(antes));
+    await waitFor(() => expect(within(bloco("Leads a atender")).getByRole("link", { name: /Marina Alves do CRM/ })).toBeTruthy());
   });
 });
 
@@ -337,6 +435,53 @@ describe("Início › Panorama do robô (15-23)", () => {
     expect(panorama.negocios.abertos).toBe(3);
     expect(panorama.negocios.valorPonderado).toBe(formato.money({ amount: 1500, currency: "BRL" }));
     expect(panorama.conversas.abertas).toBe(7);
+  });
+
+  it("revisão do U-047: a Tarefa citada abre no popup da Lista que o Membro alcança, e na página da Tarefa quando ele a vê sem alcançar a Lista", () => {
+    const dados = buildSeed();
+    const formato = makeFormatters(dados.workspace.locale);
+    const JULIA = "mem_julia";
+    const abertas = dados.tasks.filter(
+      (t) => !t.parentTaskId && effectiveLifecycleOfTask(dados, t.id) === "ativo" && !isTerminalCategory(statusCategory(dados, t)) && memberSeesTask(dados, JULIA, t.id),
+    );
+    const naLista = abertas[0];
+    const semALista = abertas.find((t) => t.listId !== naLista?.listId);
+    if (!naLista || !semALista) throw new Error("o seed precisa de duas Tarefas abertas da Júlia em Listas diferentes");
+    // A Júlia é Responsável só por estas duas, vencidas.
+    for (const t of dados.tasks) t.assignees = t.assignees.filter((a) => a.id !== JULIA);
+    for (const [t, titulo] of [[naLista, "Citada na Lista"], [semALista, "Citada sem a Lista"]] as const) {
+      t.title = titulo;
+      t.assignees = [{ kind: "member", id: JULIA }];
+      t.dueDate = { form: "civilDay", value: "2024-01-01" };
+    }
+    // A Lista da segunda fica privada para ela (nenhuma concessão no caminho), e a Tarefa, compartilhada com ela.
+    const caminho = new Set(containerPath(dados, "list", semALista.listId).map((no) => no.id));
+    dados.grants = dados.grants.filter((g) => !caminho.has(g.resourceId));
+    const privada = dados.lists.find((l) => l.id === semALista.listId);
+    if (!privada) throw new Error("sem a Lista");
+    privada.isPrivate = true;
+    dados.grants.push({
+      id: "gr_teste_tarefa",
+      workspaceId: dados.workspace.id,
+      subjectKind: "member",
+      subjectId: JULIA,
+      action: "ver",
+      resourceType: "task",
+      resourceId: semALista.id,
+      scope: "registro",
+      origin: "compartilhamento",
+      grantedBy: THIAGO,
+      grantedAt: new Date().toISOString(),
+    });
+    expect(memberReachesContainer(dados, JULIA, "list", semALista.listId)).toBe(false);
+    expect(memberSeesTask(dados, JULIA, semALista.id)).toBe(true);
+    expect(memberReachesContainer(dados, JULIA, "list", naLista.listId)).toBe(true);
+
+    const citadas = montarPanorama(dados, JULIA, formato, new Date(), null, undefined).tarefas.urgentes;
+    const destino = (titulo: string) => citadas.map((c) => (typeof c === "string" ? { titulo: c } : c)).find((c) => c.titulo === titulo)?.href;
+    expect(destino("Citada na Lista")).toBe(`/estrutura/listas/${naLista.listId}?tarefa=${naLista.id}`);
+    // Na Lista que ela não alcança, o popup cairia em "Lista não encontrada": a página da Tarefa confere quem a vê.
+    expect(destino("Citada sem a Lista")).toBe(`/estrutura/tarefas/${semALista.id}`);
   });
 
   it("sem panorama (carregando) ou com bloco null (Papel sem `ler`), zeros e sem valor: o robô não inventa número", () => {
@@ -376,10 +521,11 @@ describe("Início › Panorama do robô (15-23)", () => {
       </SWRConfig>
     );
     const { result } = renderHook(() => useRespostaDoRobo(), { wrapper: Envoltorio });
-    await waitFor(() => expect(result.current("quantos negócios abertos?")).toContain("3 negócios abertos"));
-    expect(result.current("quantos contatos?")).toContain("42 contatos");
-    expect(result.current("quantos contatos?")).toContain("Ana do CRM");
-    expect(result.current("tem conversa aberta?")).toContain("7 conversas abertas");
+    // U-047: a resposta vem com as partes ligadas; o texto corrido é o que a voz diz.
+    await waitFor(() => expect(result.current("quantos negócios abertos?").texto).toContain("3 negócios abertos"));
+    expect(result.current("quantos contatos?").texto).toContain("42 contatos");
+    expect(result.current("quantos contatos?").texto).toContain("Ana do CRM");
+    expect(result.current("tem conversa aberta?").texto).toContain("7 conversas abertas");
     expect(chamadas("/crm/inicio/panorama").length).toBeGreaterThan(0);
   });
 });

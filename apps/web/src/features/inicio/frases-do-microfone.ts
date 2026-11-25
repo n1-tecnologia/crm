@@ -30,7 +30,7 @@ export const PELO_SISTEMA: ReadonlySet<MotivoDaSimulacao> = new Set(["sistema", 
 /** O microfone de verdade, em palavras (desligado não diz nada). */
 export const FRASE_DO_MICROFONE: Readonly<Record<Exclude<EstadoDoMicrofone, "desligado">, string>> = {
   pedindo: "Libere o microfone para falar com o robô.",
-  ouvindo: "Pode falar — estou ouvindo.",
+  ouvindo: "Pode falar, estou ouvindo.",
   escutando: "Ouvindo você…",
 };
 
@@ -68,7 +68,7 @@ export function comoResolver(sistema: Sistema, motivo: MotivoDaSimulacao): strin
     case "indisponivel":
       return "Este navegador não libera o microfone nesta página.";
     case "perdido":
-      return `O microfone parou de responder — foi desconectado ou bloqueado.${DE_NOVO}`;
+      return `O microfone parou de responder: foi desconectado ou bloqueado.${DE_NOVO}`;
     case "erro":
       return `Não deu para abrir o microfone.${DE_NOVO}`;
   }
@@ -96,7 +96,7 @@ export function estadoEmPalavras({
 }): { readonly aviso: string; readonly agora: string } {
   if (simulacao) {
     return {
-      aviso: `${MOTIVO_CURTO[simulacao.motivo]} — simulando a sua fala.`,
+      aviso: `${MOTIVO_CURTO[simulacao.motivo]}: simulando a sua fala.`,
       agora: respondendo
         ? "Respondendo…"
         : simulacao.fase === "falando"

@@ -123,7 +123,13 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
   // trabalho-30 — o que foi para a lixeira some daqui e da contagem, como na árvore.
   const subpastas = subpastasAlcancaveis.filter((f) => f.lifecycle !== "naLixeira");
   // escritor-B-08 — com sprints, cada Lista da Pasta é uma sprint: a régua as mostra na ordem do período, uma vez só.
-  const listas: readonly Lista[] = record.sprint ? sprintsVisiveis(state, memberId, record.id) : listasAlcancaveis.filter((l) => l.lifecycle !== "naLixeira");
+  // Segunda passada (U-252): a Lista sem período não entra na sequência (ela nunca é a sprint seguinte, `proximaSprint`):
+  // mora numa régua própria, depois das sprints. Antes ela vinha no topo, acima da Sprint 1, como se fosse a primeira.
+  const dasSprints = record.sprint ? sprintsVisiveis(state, memberId, record.id) : [];
+  const listas: readonly Lista[] = record.sprint
+    ? dasSprints.filter((l) => l.plannedPeriod?.start !== undefined)
+    : listasAlcancaveis.filter((l) => l.lifecycle !== "naLixeira");
+  const semPeriodo: readonly Lista[] = dasSprints.filter((l) => l.plannedPeriod?.start === undefined);
   // O que a Lixeira mostra desta Pasta, em qualquer nível (a Lista na lixeira dentro de uma Subpasta também).
   const naLixeira = itensNaLixeiraSob(state, memberId, record.id);
   const recusaDeMover = containerAdminRefusal(state, memberId, "folder", record.id);
@@ -138,6 +144,70 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
     ? `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"} · ${subpastas.length} ${subpastas.length === 1 ? "Subpasta" : "Subpastas"}`
     : `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"}`;
   const recusaDasSprints = recusaDeSprints(state, memberId, record);
+
+  /*
+    A peça de uma Lista na régua. Com sprints, a peça não clica por inteiro: o nome é o link, e o ⋯ da ativa fecha
+    (escritor-B-09); vale para a régua das Sprints e para a das Listas sem período (revisão do U-252). Sem sprints,
+    a peça inteira é o link.
+  */
+  const linhaDaLista = (list: Lista) => {
+    const abertas = abertasEm(list.id);
+    const efetivo = effectiveLifecycleOfList(state, list.id);
+    const periodo = list.plannedPeriod?.start
+      ? `${fmt.civilDate(list.plannedPeriod.start)}${list.plannedPeriod.end ? ` a ${fmt.civilDate(list.plannedPeriod.end)}` : ""}`
+      : null;
+    const corpo = (
+      <>
+        <Icone de={List} tamanho="sm" style={{ color: "var(--texto-4)" }} />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-2">
+            {record.sprint ? (
+              <Link
+                id={idDoLinkDaSprint(list.id)}
+                href={`/estrutura/listas/${list.id}`}
+                className="app-md min-w-0 truncate hover:underline"
+                title={list.name}
+                style={{ color: "var(--texto)" }}
+              >
+                {list.name}
+              </Link>
+            ) : (
+              <span className="app-md min-w-0 truncate" title={list.name} style={{ color: "var(--texto)" }}>
+                {list.name}
+              </span>
+            )}
+            {/* C35 — o modelo é da Lista: a Pasta mistura os dois. */}
+            {list.modeloDeTarefa === "conversacional" ? <Pilula tom="acento">Conversacional</Pilula> : null}
+          </span>
+          {periodo ? <span className="app-meta app-numero block">{periodo}</span> : null}
+        </span>
+        {/* A sprint fechada é a Lista arquivada; com sprints, o termo é o da sprint (U-252: o selo dizia "arquivado", e
+            o painel e o aviso, "fechada"). */}
+        {efetivo === "arquivado" && record.sprint ? (
+          <Pilula tom="neutro">fechada</Pilula>
+        ) : efetivo !== "ativo" ? (
+          <StateSeal state={efetivo} />
+        ) : null}
+        <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
+          {abertas} {abertas === 1 ? "aberta" : "abertas"}
+        </span>
+      </>
+    );
+    return (
+      <li key={list.id}>
+        {record.sprint ? (
+          <div className="item-solto" data-estatico="true" data-atenuado={efetivo !== "ativo" ? "true" : undefined}>
+            {corpo}
+            {list.lifecycle === "ativo" ? <ActionMenu label={`Ações da sprint ${list.name}`} items={[fechamento.itemFechar(list)]} /> : null}
+          </div>
+        ) : (
+          <Link href={`/estrutura/listas/${list.id}`} className="item-solto" data-atenuado={efetivo !== "ativo" ? "true" : undefined}>
+            {corpo}
+          </Link>
+        )}
+      </li>
+    );
+  };
 
   const itensDoMenu: ItemDeMenu[] = [
     { label: "Acessos", icone: KeyRound, onSelect: () => setVendoAcessos(true) },
@@ -238,68 +308,25 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
                   />
                 )
               ) : (
-                <ul className="pilha-solta">
-                  {listas.map((list) => {
-                    const abertas = abertasEm(list.id);
-                    const efetivo = effectiveLifecycleOfList(state, list.id);
-                    const periodo = list.plannedPeriod?.start
-                      ? `${fmt.civilDate(list.plannedPeriod.start)}${list.plannedPeriod.end ? ` a ${fmt.civilDate(list.plannedPeriod.end)}` : ""}`
-                      : null;
-                    const corpo = (
-                      <>
-                        <Icone de={List} tamanho="sm" style={{ color: "var(--texto-4)" }} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex min-w-0 items-center gap-2">
-                            {record.sprint ? (
-                              // A peça da sprint não clica por inteiro: o nome é o link, e o ⋯ é dela (escritor-B-09).
-                              <Link
-                                id={idDoLinkDaSprint(list.id)}
-                                href={`/estrutura/listas/${list.id}`}
-                                className="app-md min-w-0 truncate hover:underline"
-                                title={list.name}
-                                style={{ color: "var(--texto)" }}
-                              >
-                                {list.name}
-                              </Link>
-                            ) : (
-                              <span className="app-md min-w-0 truncate" title={list.name} style={{ color: "var(--texto)" }}>
-                                {list.name}
-                              </span>
-                            )}
-                            {/* C35 — o modelo é da Lista: a Pasta mistura os dois. */}
-                            {list.modeloDeTarefa === "conversacional" ? <Pilula tom="acento">Conversacional</Pilula> : null}
-                          </span>
-                          {periodo ? (
-                            <span className="app-meta app-numero block">{periodo}</span>
-                          ) : record.sprint ? (
-                            <span className="app-meta block">sem período</span>
-                          ) : null}
-                        </span>
-                        {/* A sprint fechada é a Lista arquivada: o selo diz, num termo só. */}
-                        {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
-                        <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
-                          {abertas} {abertas === 1 ? "aberta" : "abertas"}
-                        </span>
-                      </>
-                    );
-                    return (
-                      <li key={list.id}>
-                        {record.sprint ? (
-                          <div className="item-solto" data-estatico="true" data-atenuado={efetivo !== "ativo" ? "true" : undefined}>
-                            {corpo}
-                            {list.lifecycle === "ativo" ? <ActionMenu label={`Ações da sprint ${list.name}`} items={[fechamento.itemFechar(list)]} /> : null}
-                          </div>
-                        ) : (
-                          <Link href={`/estrutura/listas/${list.id}`} className="item-solto" data-atenuado={efetivo !== "ativo" ? "true" : undefined}>
-                            {corpo}
-                          </Link>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                <ul className="pilha-solta">{listas.map(linhaDaLista)}</ul>
               )}
             </section>
+
+            {/* ------------------------------------------- listas sem período
+                U-252: com sprints, a Lista sem período fica fora da sequência, numa régua própria. Revisão: a peça
+                é a mesma da régua das Sprints, com o ⋯ "Fechar sprint…" na ativa: o domínio fecha a Lista sem
+                período como as outras (`closeSprint`), e as abertas dela vão à primeira sprint datada, como a
+                confirmação diz (`proximaSprint`). Na régua própria ela tinha ficado sem caminho nenhum para isso. */}
+            {record.sprint && semPeriodo.length > 0 ? (
+              <section>
+                <ReguaDeSecao rotulo="Listas sem período" contagem={semPeriodo.length} />
+                <p className="app-meta px-1 pb-2">
+                  Fora da sequência das sprints: nenhuma recebe o que fica aberto quando uma sprint fecha. Fechar uma delas leva
+                  as abertas para a primeira sprint.
+                </p>
+                <ul className="pilha-solta">{semPeriodo.map(linhaDaLista)}</ul>
+              </section>
+            ) : null}
 
             {/* --------------------------------------------------- subpastas
                 Só a Pasta de nível 1 tem Subpastas (A3.4). Zero itens custa uma

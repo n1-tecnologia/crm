@@ -29,6 +29,10 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
   Bell,
   BookUser,
   Briefcase,
@@ -36,21 +40,27 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  CloudOff,
   Contact,
   Folder as FolderIcon,
+  FolderInput,
   Handshake,
   Home,
   Inbox as InboxIcon,
+  KeyRound,
   LayoutDashboard,
   LayoutGrid,
   Layers,
+  Link2,
   ListTodo,
+  LogIn,
   MessageSquare,
   Plus,
   Settings,
   SlidersHorizontal,
   Sparkles,
   Split,
+  Trash2,
   Users,
   Workflow,
   Wrench,
@@ -64,7 +74,9 @@ import { ASSUNTO_FINANCEIRO, vePastaFinanceiro } from "@/features/financeiro/nav
 import { moraNasConfiguracoes, RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
 import { aprovacoesPendentes, ehConvidado, plural, veAssuntoIa } from "@/features/shell/assuntos-do-trilho";
 import { tituloDaRota, type TelaDoTitulo } from "./titulo-da-aba";
-import { BotaoDeIcone, Dica } from "./ui";
+import { BotaoDeIcone, Button, Dica, TextoTruncado } from "./ui";
+import { lerDuracao } from "@/design/movimento";
+import { relogio } from "@n1/dominio/relogio";
 import { GuiaDoFinanceiro } from "@/features/financeiro/guia/guia-do-financeiro-dialogo";
 import { BarraDeRota } from "./barra-de-rota";
 import { CascataDeNavegacao, Chegada } from "./chegada";
@@ -77,10 +89,10 @@ import { chaveDeChegada, formaDe } from "./rotas";
 import type { ContainerKind } from "@/features/estrutura/create-container-dialog";
 import { shortcutHref } from "@/features/estrutura/shortcuts";
 import { BrandMark } from "./brand";
-import { TreeRow } from "./linha-da-arvore";
+import { chaveDaVizinha, focarLinhaPelaChave, TreeRow, useFocoUnicoNaArvore } from "./linha-da-arvore";
 import { useArrastarNaArvore, type NoDaArvore, type PropsDeArrasto } from "./arrastar-na-arvore";
 
-import { useData, useIdsNaoConfirmados, useRun, useRunConfirmado, useSession } from "@/dados/store";
+import { useData, useIdsNaoConfirmados, useRun, useRunConfirmado, useSession, useSincronia } from "@/dados/store";
 import { moveChatSessionToFolder, recusaDeReordenar, reorderContainers, type PaiDeConteiner } from "@n1/dominio/operations";
 import { useChatFolderDialogs } from "@/features/ia/chat-folder-dialogs";
 import {
@@ -97,8 +109,11 @@ import {
   useCreateContainerDialog,
 } from "@/features/estrutura/create-container-dialog";
 import { MoverConteinerDialog, useMoverConteinerDialog } from "@/features/estrutura/mover-conteiner-dialog";
+import { AcessosDoConteinerDialog } from "@/features/estrutura/acessos-do-conteiner-dialog";
+import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
+import { containerTrashRefusal } from "@n1/dominio/operations/structure";
 import type { DataState, OperationResult } from "@n1/dominio/state";
-import type { Folder, Id, List, Space, SpaceShortcut } from "@n1/dominio/types";
+import type { Folder, Id, Lifecycle, List, Space, SpaceShortcut } from "@n1/dominio/types";
 
 // Mantido aqui pelos chamadores antigos (app/f, app/p); vive em ./hidratado.
 export { useHidratado } from "./hidratado";
@@ -310,8 +325,19 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
     window.addEventListener("popstate", limpar);
     return () => window.removeEventListener("popstate", limpar);
   }, []);
+  // Segunda passada (U-004): a cada troca de tela, o foco vai ao título da tela nova.
+  useFocoNaTelaNova(pathname);
   return (
     <div className="relative flex h-screen overflow-hidden" style={{ zIndex: "var(--z-conteudo)" }}>
+      {/*
+        U-004 — o PRIMEIRO focável da casca: some até receber o foco e leva ao
+        conteúdo (o título da tela, dentro do <main>), passando o trilho, o
+        painel e a barra global. Sem ele, a ação principal de uma tela ficava a
+        dezenas ou centenas de Tabs.
+      */}
+      <a href={`#${ID_DO_CONTEUDO}`} className="pular-para-o-conteudo app-base" onClick={pularParaOConteudo}>
+        Pular para o conteúdo
+      </a>
       {/* Recolher esconde só a 2ª etapa (o painel do assunto); o trilho de
           assuntos fica sempre à esquerda. */}
       <Navegacao recolhido={collapsed} onRecolher={toggle} />
@@ -319,6 +345,8 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
         {/* Irmã de <main>, nunca dentro dele: dentro, rolaria com o conteúdo. */}
         <BarraDeRota />
         <BarraGlobal />
+        {/* U-005: o servidor parou de responder às leituras de fundo; some quando ele volta. */}
+        <FaixaDeSincronia />
         {/*
           O conteúdo só entra depois da hidratação. O seed é construído em cada
           processo a partir de "hoje", e o servidor de desenvolvimento fica de
@@ -334,7 +362,7 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
           pathname alimenta isto). Depois, a tela dentro do invólucro de
           chegada, chaveado por rota: a cascata É a transição.
         */}
-        <main aria-busy={navegando || undefined} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: "var(--page)" }}>
+        <main id={ID_DO_CONTEUDO} aria-busy={navegando || undefined} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: "var(--page)" }}>
           {hidratado ? <Chegada key={chaveDeChegada(pathname)}>{children}</Chegada> : <EsqueletoDeTela forma={formaDe(pathname)} />}
         </main>
         {/* Navegação que passa da carência: os ícones no centro, sobre a tela velha (que continua inteira e responsiva). Irmã de <main>: não rola. */}
@@ -367,6 +395,209 @@ function TituloDaAba({ pathname }: { readonly pathname: string }) {
     };
   }, [titulo]);
   return null;
+}
+
+/* ── Segunda passada · G4: o foco que chega à tela (U-004) ─────────────────── */
+
+/** O `id` do `<main>`: o alvo do "Pular para o conteúdo". */
+export const ID_DO_CONTEUDO = "conteudo";
+
+/**
+ * O foco está livre para ir à tela nova: no `<body>`, num nó que saiu da página,
+ * ou com quem pediu a navegação, fora do `<main>` (o trilho, o painel, a barra
+ * global, o robô). Nunca o tira de um campo da tela que já o pegou (`autoFocus`,
+ * a busca de `/buscar`), nem de um diálogo aberto.
+ */
+export function focoLivreParaATela(): boolean {
+  // Com um diálogo modal aberto, o foco é dele (mesmo que ainda não tenha chegado): a tela de trás não o toma.
+  if (document.querySelector('[aria-modal="true"]') !== null) return false;
+  const ativo = document.activeElement;
+  if (!ativo || ativo === document.body || !ativo.isConnected) return true;
+  if (ativo.closest('[role="dialog"], [role="alertdialog"]') !== null) return false;
+  return !(document.getElementById(ID_DO_CONTEUDO)?.contains(ativo) ?? false);
+}
+
+/**
+ * Leva o foco ao título da tela (o primeiro `h1` do `<main>`, com `tabindex="-1"`,
+ * sem rolar). Sem título, `noMain` o leva ao próprio `<main>`, que só fica focável
+ * até perder o foco (um `<main>` focável roubaria o foco de todo clique no vazio).
+ */
+export function focarTituloDaTela(noMain = false): boolean {
+  const main = document.getElementById(ID_DO_CONTEUDO);
+  const titulo = main?.querySelector<HTMLElement>("h1") ?? null;
+  if (titulo) {
+    if (!titulo.hasAttribute("tabindex")) titulo.setAttribute("tabindex", "-1");
+    titulo.focus({ preventScroll: true });
+    return true;
+  }
+  if (!noMain || !main) return false;
+  if (!main.hasAttribute("tabindex")) {
+    main.setAttribute("tabindex", "-1");
+    main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  }
+  main.focus({ preventScroll: true });
+  return true;
+}
+
+/** O "Pular para o conteúdo": o foco vai ao título da tela, sem pôr `#conteudo` no endereço. */
+function pularParaOConteudo(evento: React.MouseEvent<HTMLAnchorElement>): void {
+  evento.preventDefault();
+  focarTituloDaTela(true);
+}
+
+/**
+ * O foco caiu: está no `<body>`, num nó que saiu da página ou num que ficou
+ * inerte (o diálogo que fecha, durante a saída), sem diálogo modal aberto. É o
+ * que sobra quando o elemento que tinha o foco sai do DOM.
+ */
+function focoCaiu(): boolean {
+  if (document.querySelector('[aria-modal="true"]') !== null) return false;
+  const ativo = document.activeElement;
+  return !ativo || ativo === document.body || !ativo.isConnected || ativo.closest("[inert]") !== null;
+}
+
+/**
+ * U-004 — a navegação suave deixava o foco no item clicado (no trilho, no painel)
+ * ou no `<body>`, e o Tab seguinte recomeçava de lá. A cada troca de tela (o
+ * caminho; a busca do endereço é a mesma tela), o foco vai ao título da tela
+ * nova, se ninguém da tela já o pegou (`focoLivreParaATela`). O título que chega
+ * depois (o esqueleto, a leitura da api) é esperado por `--dur-navegacao-max`. A
+ * primeira carga não move nada: o Tab começa pelo "Pular para o conteúdo".
+ *
+ * Revisão: o título focado também pode SAIR. As fichas do CRM abertas sem cache
+ * desenham um esqueleto com o próprio `h1` ("Contato") e, quando a api responde,
+ * outra árvore: o `h1` que tinha o foco sai, e o foco caía no `<body>` logo
+ * depois de chegar. Dentro da mesma janela, o `<main>` segue observado depois do
+ * primeiro foco: se o título focado saiu e o foco caiu (`focoCaiu`), ele vai ao
+ * `h1` novo. A pessoa que move o foco (um `focusin` em outro nó) ou clica
+ * encerra a observação: dali em diante o foco é dela.
+ */
+function useFocoNaTelaNova(pathname: string): void {
+  const anterior = useRef(pathname);
+  useEffect(() => {
+    if (anterior.current === pathname) return undefined;
+    anterior.current = pathname;
+    // Um campo da tela nova já pegou o foco (`autoFocus`), ou há um diálogo aberto: nada a fazer.
+    if (!focoLivreParaATela()) return undefined;
+    const main = document.getElementById(ID_DO_CONTEUDO);
+    // O título que esta navegação focou por último (`null` enquanto nenhum).
+    let focado: HTMLElement | null = null;
+    const focar = (): void => {
+      const titulo = main?.querySelector<HTMLElement>("h1") ?? null;
+      if (!titulo) return;
+      // Antes do `focus()`: o `focusin` que ele dispara é o deste título, não o da pessoa.
+      focado = titulo;
+      focarTituloDaTela();
+    };
+    focar();
+    if (!main || typeof MutationObserver !== "function") return undefined;
+    let prazo = 0;
+    const observador = new MutationObserver(() => {
+      if (focado === null) {
+        // Ainda sem título: o primeiro foco, se ninguém da tela o pegou no meio.
+        if (focoLivreParaATela()) focar();
+        else parar();
+        return;
+      }
+      // O título focado saiu (o esqueleto deu lugar à ficha) e o foco caiu: vai ao título novo.
+      if (!focado.isConnected && focoCaiu()) focar();
+    });
+    const aoFocar = (evento: FocusEvent) => {
+      if (evento.target !== focado) parar();
+    };
+    const parar = () => {
+      observador.disconnect();
+      window.clearTimeout(prazo);
+      document.removeEventListener("focusin", aoFocar, true);
+      document.removeEventListener("pointerdown", parar, true);
+    };
+    observador.observe(main, { childList: true, subtree: true });
+    document.addEventListener("focusin", aoFocar, true);
+    document.addEventListener("pointerdown", parar, true);
+    prazo = window.setTimeout(parar, lerDuracao("--dur-navegacao-max", { medidor: true }));
+    return parar;
+  }, [pathname]);
+}
+
+/* ── Segunda passada · G4: a faixa de sincronia (U-005) ────────────────────── */
+
+/**
+ * U-005 — as leituras de fundo (a revisão do Espaço, a re-hidratação) falhavam
+ * em silêncio, e a tela seguia mostrando um estado que podia estar velho como se
+ * estivesse em dia. Depois de `LIMIAR_SEM_SINCRONIA` falhas seguidas, uma faixa
+ * discreta entre a barra global e a tela diz isso, com a hora da última leitura
+ * boa e "Tentar de novo" (`tentarSincronizar`: `GET /estado` pela fila do
+ * store); some sozinha quando o servidor volta. As perguntas se espaçam enquanto
+ * ele não responde (`intervaloDaRevisao`, no store).
+ *
+ * A região viva existe sempre (vazia, recolhida pelo CSS): um leitor de tela só
+ * anuncia o que muda numa região que já estava lá. Vazia, é só `aria-live` (sem o
+ * papel de `status`): não é um aviso, e quem procura os avisos da tela pelo papel
+ * não a encontra; com a frase, ganha o papel.
+ *
+ * Revisão: a sessão que acabou (sem token, a pessoa que saiu da conta noutra aba,
+ * o 401) não é queda do servidor, e "Tentar de novo" nunca a resolveria. Ela vem
+ * primeiro, sem esperar o limiar: "Sua sessão expirou. Entre de novo.", com o
+ * link para `/entrar` que volta a esta tela (`?para=`). É um `<a>` comum, uma
+ * carga inteira: o store e os caches da sessão de antes não atravessam o login.
+ * E a tentativa manual que falhou é da queda em que aconteceu: quando a faixa sai,
+ * ela sai junto (a queda seguinte, horas depois, ainda dizia a hora da anterior).
+ */
+function FaixaDeSincronia() {
+  const { semConexao, ultimaLeituraBoaEm, tentarDeNovo, sessaoExpirada } = useSincronia();
+  const fuso = useData((data) => data.workspace.locale.timezone);
+  const hidratado = useHidratado();
+  const pathname = usePathname();
+  const busca = useSearchParams();
+  const [tentando, setTentando] = useState(false);
+  // A hora da tentativa manual que também falhou; vale enquanto a faixa da queda está de pé.
+  const [falhouAs, setFalhouAs] = useState<number | null>(null);
+  const semSessao = hidratado && sessaoExpirada;
+  const queda = hidratado && semConexao && !sessaoExpirada;
+  const aVista = semSessao || queda;
+  // A faixa da queda saiu (o servidor voltou numa leitura de fundo, ou a sessão passou à frente): a tentativa
+  // que falhou fica com ela. O ajuste é no render, sem efeito.
+  if (!queda && falhouAs !== null) setFalhouAs(null);
+  const tentar = () => {
+    if (tentando) return;
+    setTentando(true);
+    void tentarDeNovo().then((deuCerto) => {
+      setTentando(false);
+      setFalhouAs(deuCerto ? null : Date.now());
+    });
+  };
+  const hora = (instante: number) => relogio(new Date(instante), fuso).hora;
+  const aqui = `${pathname}${busca.size > 0 ? `?${busca.toString()}` : ""}`;
+  return (
+    <div className="faixa-de-sincronia" data-vazio={aVista ? undefined : ""}>
+      <p aria-live="polite" aria-atomic="true" role={aVista ? "status" : undefined} className="app-sm faixa-de-sincronia-texto">
+        {semSessao ? (
+          <>
+            <Icone de={LogIn} tamanho="xs" className="shrink-0" />
+            <span>Sua sessão expirou. Entre de novo.</span>
+          </>
+        ) : queda ? (
+          <>
+            <Icone de={CloudOff} tamanho="xs" className="shrink-0" />
+            <span>
+              {`Sem conexão com o servidor, tentando de novo · atualizado às ${hora(ultimaLeituraBoaEm)}`}
+              {falhouAs !== null ? `. A tentativa das ${hora(falhouAs)} também falhou.` : ""}
+            </span>
+          </>
+        ) : null}
+      </p>
+      {semSessao ? (
+        // A classe do `Button size="sm" variant="ghost"` ao lado: o mesmo desenho do "Tentar de novo".
+        <a href={`/entrar?para=${encodeURIComponent(aqui)}`} className="btn alvo-toque btn-sutil btn-sm">
+          Entrar
+        </a>
+      ) : queda ? (
+        <Button size="sm" variant="ghost" onClick={tentar} disabled={tentando} disabledReason="Tentando agora…">
+          {tentando ? "Tentando…" : "Tentar de novo"}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -421,8 +652,51 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
   const [noticeErro, setNoticeErro] = useState<string | null>(null);
   const { creating, openCreate, closeCreate } = useCreateContainerDialog();
   const { openMover } = useMoverConteinerDialog();
+  // U-043: os diálogos que o ⋯ da árvore abre moram aqui, fora do painel que rola.
+  const [acessosDe, setAcessosDe] = useState<{ readonly tipo: TipoDoGrupo; readonly id: Id } | null>(null);
+  const [pedidoDoCiclo, setPedidoDoCiclo] = useState<{ readonly tipo: TipoDoGrupo; readonly id: Id; readonly gesto: GestoDoCiclo; readonly vez: number } | null>(null);
+  const relatarDaArvore: Relato = (resultado, mensagem) => {
+    if (resultado.ok) {
+      setNoticeErro(null);
+      setNotice(mensagem);
+    } else {
+      setNotice(null);
+      setNoticeErro(resultado.error ?? "Não foi possível concluir a operação.");
+    }
+  };
+  /*
+    Revisão do U-043 — Arquivar e Enviar à lixeira pelo ⋯ tiram a linha da árvore no mesmo gesto (os arquivados
+    ficam escondidos sem "Mostrar arquivados", e o que vai à lixeira nunca aparece) com o foco ainda no ⋯ dela: o
+    menu e a confirmação o devolvem ao ⋯, que já saiu, e ele caía no <body>. O pedido guarda, ANTES do gesto, a
+    linha vizinha à vista (`chaveDaVizinha`); o sucesso leva o foco a ela num efeito, que roda depois de o diálogo
+    devolver o foco ao abridor. A linha que fica (a arquivada com "Mostrar arquivados", a desarquivada) já o tem.
+  */
+  const focoAposCiclo = useRef<{ readonly id: Id; readonly vizinha: string | null } | null>(null);
+  const [vezDoFocoAposCiclo, setVezDoFocoAposCiclo] = useState(0);
+  useEffect(() => {
+    const pedido = focoAposCiclo.current;
+    if (vezDoFocoAposCiclo === 0 || !pedido) return;
+    focoAposCiclo.current = null;
+    if (document.getElementById(`arvore-no-${pedido.id}`) !== null) return;
+    if (pedido.vizinha !== null && focoCaiu()) focarLinhaPelaChave(pedido.vizinha);
+  }, [vezDoFocoAposCiclo]);
+  const relatarDoCiclo: Relato = (resultado, mensagem) => {
+    relatarDaArvore(resultado, mensagem);
+    if (resultado.ok) setVezDoFocoAposCiclo((vez) => vez + 1);
+  };
   const workspace = useData((data) => data.workspace.name);
   const data = useData((current) => current);
+  const gestosDaArvore: GestosDaArvore = {
+    abrirAcessos: (tipo, id) => setAcessosDe({ tipo, id }),
+    pedirCiclo: (tipo, id, gesto) => {
+      focoAposCiclo.current = { id, vizinha: chaveDaVizinha(id) };
+      setPedidoDoCiclo((antes) => ({ tipo, id, gesto, vez: (antes?.vez ?? 0) + 1 }));
+    },
+    copiarLink: (href) => void copiarLinkDaArvore(href, relatarDaArvore),
+    motivoDeAdmin: (tipo, id) => containerAdminRefusal(data, memberId, tipo, id),
+    // Sem recusa de administrar não há a da lixeira: só pergunta a segunda quando a primeira recusa.
+    motivoDeLixeira: (tipo, id) => (containerAdminRefusal(data, memberId, tipo, id) === undefined ? undefined : containerTrashRefusal(data, memberId, tipo, id)),
+  };
   // As condicionais do trilho (D4-14): o item some, nunca aparece desativado.
   // Quem decide o alcance de verdade é o 403 do `apps/api`. Fase 9, D-03: o
   // assunto IA também some para o Convidado — o servidor já não manda as
@@ -585,9 +859,10 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
         style={{ width: "var(--painel-nav-w)", borderRight: "1px solid var(--linha)", background: "var(--page)" }}
       >
         <div className="flex items-center gap-1 px-2 py-2">
-          <span className="app-md min-w-0 flex-1 truncate px-2" style={{ color: "var(--texto)" }}>
+          {/* Segunda passada (varredura do G4): o nome do Espaço de Trabalho cortado tem o inteiro na dica. */}
+          <TextoTruncado className="app-md min-w-0 flex-1 px-2" style={{ color: "var(--texto)" }}>
             {workspace}
-          </span>
+          </TextoTruncado>
           <BotaoDeIcone
             ref={recolherMenu}
             icone={ChevronLeft}
@@ -645,7 +920,9 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
               <RotuloDeGrupo acao={<BotaoDeIcone tamanho="xs" icone={Plus} rotulo="Novo Espaço" onClick={() => openCreate("espaco")} />}>
                 Espaços
               </RotuloDeGrupo>
-              <StructureTree showArchived={showArchived} openCreate={openCreate} openMover={openMover} onErro={setNoticeErro} onAviso={setNotice} />
+              <GestosDaArvoreContext.Provider value={gestosDaArvore}>
+                <StructureTree showArchived={showArchived} openCreate={openCreate} openMover={openMover} onErro={setNoticeErro} onAviso={setNotice} />
+              </GestosDaArvoreContext.Provider>
               <button
                 type="button"
                 onClick={() => setShowArchived((value) => !value)}
@@ -696,6 +973,11 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
           setNotice(message);
         }}
       />
+      {/* U-043: os do ⋯ da árvore, também fora do painel que rola (Lei 2). */}
+      {acessosDe ? <AcessosDoConteinerDialog open type={acessosDe.tipo} id={acessosDe.id} onClose={() => setAcessosDe(null)} /> : null}
+      {pedidoDoCiclo ? (
+        <CicloNaArvore key={pedidoDoCiclo.vez} tipo={pedidoDoCiclo.tipo} id={pedidoDoCiclo.id} gesto={pedidoDoCiclo.gesto} relatar={relatarDoCiclo} />
+      ) : null}
     </div>
   );
 }
@@ -809,6 +1091,8 @@ function StructureTree({
 
   // D-10: o gesto de arrastar mora no hook; a árvore só dá o que ele precisa.
   const arrasto = useArrastarNaArvore({ data, memberId, gravando, irmaos, gravar, openMover, onErro, onAviso });
+  // Segunda passada (U-004): a árvore tem UM ponto de Tab; as setas andam entre as linhas.
+  const focoUnico = useFocoUnicoNaArvore<HTMLUListElement>(pathname);
 
   if (visibleSpaces.length === 0) {
     return <p className="app-meta px-3 py-1">Nenhum Espaço visível para você.</p>;
@@ -817,7 +1101,7 @@ function StructureTree({
   return (
     <OrdemDaArvoreContext.Provider value={{ ocupado: gravando, irmaos, reordenar, arrastar: arrasto.propsDaLinha }}>
       <ListaDaTarefaAbertaContext.Provider value={listaDaTarefaAberta}>
-        <ul aria-busy={gravando || undefined} {...arrasto.propsDaArvore}>
+        <ul aria-busy={gravando || undefined} {...arrasto.propsDaArvore} {...focoUnico}>
           {visibleSpaces.map((space) => (
             <TreeSpace
               key={space.id}
@@ -863,7 +1147,33 @@ const OrdemDaArvoreContext = createContext<OrdemDaArvore | null>(null);
 /** O motivo dos itens de comando enquanto uma reordenação grava (T-10-51). */
 const MOTIVO_GRAVANDO = "Gravando a ordem…";
 
-type ItemDeLinha = { readonly label: string; readonly onSelect: () => void; readonly disabledReason?: string; readonly separador?: boolean };
+type ItemDeLinha = {
+  readonly label: string;
+  readonly onSelect: () => void;
+  readonly disabledReason?: string;
+  readonly separador?: boolean;
+  readonly destructive?: boolean;
+  readonly icone?: LucideIcon;
+};
+
+/** O que o ciclo de vida pede pelo ⋯ da árvore (U-043). */
+type GestoDoCiclo = "arquivar" | "desarquivar" | "lixeira";
+
+/**
+ * Segunda passada (U-043) — os gestos do ⋯ da árvore que moram FORA dela: o
+ * diálogo de Acessos e as confirmações do ciclo de vida (o painel rola, e a Lei 2
+ * não deixa um `fixed` dentro de um ancestral com `overflow`), e o aviso de
+ * "Copiar link". Só a `Navegacao` fornece; sem ela, a linha não os oferece.
+ */
+interface GestosDaArvore {
+  readonly abrirAcessos: (tipo: TipoDoGrupo, id: Id) => void;
+  readonly pedirCiclo: (tipo: TipoDoGrupo, id: Id, gesto: GestoDoCiclo) => void;
+  readonly copiarLink: (href: string) => void;
+  /** Os motivos do ciclo de vida, lidos só com o menu aberto: a linha não assina o store por causa deles. */
+  readonly motivoDeAdmin: (tipo: TipoDoGrupo, id: Id) => string | undefined;
+  readonly motivoDeLixeira: (tipo: TipoDoGrupo, id: Id) => string | undefined;
+}
+const GestosDaArvoreContext = createContext<GestosDaArvore | null>(null);
 
 /**
  * WP2 — o menu "⋯" de uma linha da Estrutura: "Configurações" do contêiner
@@ -871,20 +1181,134 @@ type ItemDeLinha = { readonly label: string; readonly onSelect: () => void; read
  * achavam abrindo a página), depois as ações dele (`acoes`: «Mover para…») e,
  * depois de um separador, a ordem. Vazio para o Convidado e para a linha
  * salvando, como antes (sem "⋯").
+ *
+ * Segunda passada (U-043): depois de "Configurações", "Acessos" (o mesmo diálogo
+ * do cabeçalho) e "Copiar link"; depois das ações, o ciclo de vida do gancho
+ * das páginas (`useCicloDeVidaDoConteiner`): "Arquivar" (ou "Desarquivar", na
+ * linha arquivada) e, no fim, depois de um separador e em vermelho, "Enviar à
+ * lixeira", desligados com a frase do domínio. Todo item tem ícone, como no ⋯ do
+ * cabeçalho.
  */
-function useMenuDaLinha(
-  href: string,
-  acoes: ReadonlyArray<ItemDeLinha>,
-  ordem: ReadonlyArray<ItemDeLinha>,
-  inert: boolean,
-): ReadonlyArray<ItemDeLinha> {
+function useMenuDaLinha({
+  tipo,
+  id,
+  href,
+  lifecycle,
+  acoes,
+  ordem,
+  inert,
+}: {
+  readonly tipo: TipoDoGrupo;
+  readonly id: Id;
+  readonly href: string;
+  readonly lifecycle: Lifecycle;
+  readonly acoes: ReadonlyArray<ItemDeLinha>;
+  readonly ordem: ReadonlyArray<ItemDeLinha>;
+  readonly inert: boolean;
+}): ReadonlyArray<ItemDeLinha> {
   const [navegar] = useNavegar();
+  const gestos = useContext(GestosDaArvoreContext);
   if (inert) return [];
+  /*
+    Os motivos do ciclo de vida só são lidos com o menu aberto (o `ActionMenu` só desenha os itens aí): são
+    getters, e a árvore, que redesenha a cada revisão, não paga duas leituras de permissão por linha (nem duas
+    assinaturas do store a mais por linha: quem lê é a `Navegacao`).
+  */
+  const motivoDeAdmin = () => gestos?.motivoDeAdmin(tipo, id);
+  const motivoDeLixeira = () => gestos?.motivoDeLixeira(tipo, id);
+  const doGesto: ItemDeLinha[] = gestos
+    ? [
+        { label: "Acessos", icone: KeyRound, onSelect: () => gestos.abrirAcessos(tipo, id) },
+        { label: "Copiar link", icone: Link2, onSelect: () => gestos.copiarLink(href) },
+      ]
+    : [];
+  const ciclo: ItemDeLinha[] = !gestos
+    ? []
+    : lifecycle === "ativo"
+      ? [
+          {
+            label: "Arquivar",
+            icone: Archive,
+            onSelect: () => gestos.pedirCiclo(tipo, id, "arquivar"),
+            get disabledReason() {
+              return motivoDeAdmin();
+            },
+          },
+        ]
+      : lifecycle === "arquivado"
+        ? [
+            {
+              label: "Desarquivar",
+              icone: ArchiveRestore,
+              onSelect: () => gestos.pedirCiclo(tipo, id, "desarquivar"),
+              get disabledReason() {
+                return motivoDeAdmin();
+              },
+            },
+          ]
+        : [];
+  const lixeira: ItemDeLinha[] =
+    !gestos || lifecycle === "naLixeira"
+      ? []
+      : [
+          {
+            label: "Enviar à lixeira",
+            icone: Trash2,
+            destructive: true,
+            separador: true,
+            onSelect: () => gestos.pedirCiclo(tipo, id, "lixeira"),
+            get disabledReason() {
+              return motivoDeLixeira();
+            },
+          },
+        ];
   return [
-    { label: "Configurações", onSelect: () => navegar(`${href}/configuracoes`) },
+    { label: "Configurações", icone: Settings, onSelect: () => navegar(`${href}/configuracoes`) },
+    ...doGesto,
     ...acoes,
+    ...ciclo,
     ...ordem.map((item, indice) => (indice === 0 ? { ...item, separador: true } : item)),
+    ...lixeira,
   ];
+}
+
+/** O contêiner de uma linha, pelo tipo. */
+function conteinerDaArvore(data: DataState, tipo: TipoDoGrupo, id: Id): Space | Folder | List | undefined {
+  if (tipo === "space") return data.spaces.find((s) => s.id === id);
+  if (tipo === "folder") return data.folders.find((f) => f.id === id);
+  return data.lists.find((l) => l.id === id);
+}
+
+type Relato = (resultado: { readonly ok: boolean; readonly error?: string }, mensagem: string) => void;
+
+/**
+ * U-043 — o gesto do ciclo de vida pedido pelo ⋯ de uma linha: o MESMO gancho do
+ * cabeçalho e das Configurações (`useCicloDeVidaDoConteiner`), para um contêiner
+ * só, fora da árvore. O pedido é feito uma vez, ao montar (cada pedido é uma
+ * montagem nova, pela `key`); as confirmações ficam aqui até a próxima.
+ */
+function CicloNaArvore({ tipo, id, gesto, relatar }: { readonly tipo: TipoDoGrupo; readonly id: Id; readonly gesto: GestoDoCiclo; readonly relatar: Relato }) {
+  const container = useData((data) => conteinerDaArvore(data, tipo, id));
+  const ciclo = useCicloDeVidaDoConteiner({ kind: tipo, container, report: relatar });
+  const pedido = useRef(false);
+  useLayoutEffect(() => {
+    if (pedido.current) return;
+    pedido.current = true;
+    if (gesto === "arquivar") ciclo.arquivar();
+    else if (gesto === "desarquivar") ciclo.desarquivar();
+    else ciclo.pedirLixeira();
+  });
+  return <>{ciclo.dialogos}</>;
+}
+
+/** U-043 — "Copiar link" da linha: o endereço inteiro da página do contêiner. */
+async function copiarLinkDaArvore(href: string, relatar: Relato): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(`${window.location.origin}${href}`);
+    relatar({ ok: true }, "Link copiado.");
+  } catch {
+    relatar({ ok: false, error: "Não foi possível copiar o link: abra a página e copie o endereço do navegador." }, "");
+  }
 }
 
 /**
@@ -907,8 +1331,8 @@ function useMenuDeOrdem(tipo: TipoDoGrupo, id: Id, pai: PaiDeConteiner, inert: b
   const subir = motivo(posicao === 0 ? "Já está no topo." : undefined);
   const descer = motivo(posicao === irmaos.length - 1 ? "Já está no fim." : undefined);
   return [
-    { label: "Subir", onSelect: () => ordem.reordenar(tipo, pai, id, -1), ...(subir ? { disabledReason: subir } : {}) },
-    { label: "Descer", onSelect: () => ordem.reordenar(tipo, pai, id, 1), ...(descer ? { disabledReason: descer } : {}) },
+    { label: "Subir", icone: ArrowUp, onSelect: () => ordem.reordenar(tipo, pai, id, -1), ...(subir ? { disabledReason: subir } : {}) },
+    { label: "Descer", icone: ArrowDown, onSelect: () => ordem.reordenar(tipo, pai, id, 1), ...(descer ? { disabledReason: descer } : {}) },
   ];
 }
 
@@ -917,17 +1341,13 @@ function useMenuDeOrdem(tipo: TipoDoGrupo, id: Id, pai: PaiDeConteiner, inert: b
  * (D-10). Vazio, e então sem "⋯", para o Convidado (árvore inerte, D-09), para
  * a árvore que não passa `openMover`. Sem permissão, o item vem desligado com a frase do domínio.
  */
-function useMenuDeMover(
-  tipo: "folder" | "list",
-  id: Id,
-  openMover: ((id: Id) => void) | undefined,
-): ReadonlyArray<{ readonly label: string; readonly onSelect: () => void; readonly disabledReason?: string }> {
+function useMenuDeMover(tipo: "folder" | "list", id: Id, openMover: ((id: Id) => void) | undefined): ReadonlyArray<ItemDeLinha> {
   const ordem = useContext(OrdemDaArvoreContext);
   const { memberId } = useSession();
   const data = useData((current) => current);
   if (!openMover) return [];
   const recusa = containerAdminRefusal(data, memberId, tipo, id) ?? (ordem?.ocupado ? MOTIVO_GRAVANDO : undefined);
-  return [{ label: "Mover para…", onSelect: () => openMover(id), ...(recusa ? { disabledReason: recusa } : {}) }];
+  return [{ label: "Mover para…", icone: FolderInput, onSelect: () => openMover(id), ...(recusa ? { disabledReason: recusa } : {}) }];
 }
 
 /** As props de arrastar de uma linha da Estrutura: nenhuma fora da `StructureTree` e nenhuma para o Convidado (D-09). */
@@ -959,7 +1379,7 @@ function TreeSpace({
   const directLists = listsUnder(space.id);
   const href = `/estrutura/espacos/${space.id}`;
   const ordem = useMenuDeOrdem("space", space.id, null, inert || salvando);
-  const menu = useMenuDaLinha(href, [], ordem, inert || salvando);
+  const menu = useMenuDaLinha({ tipo: "space", id: space.id, href, lifecycle: space.lifecycle, acoes: [], ordem, inert: inert || salvando });
   const temFilhos = childFolders.length + directLists.length > 0;
   const arrastar = useArrastoDaLinha({ tipo: "space", id: space.id, aberto: open, temFilhosVisiveis: temFilhos, abrir: () => setOpen(true) }, inert || salvando);
 
@@ -1078,7 +1498,15 @@ function TreeFolder({
   const salvando = useIdsNaoConfirmados().has(folder.id);
   const mover = useMenuDeMover("folder", folder.id, inert || salvando ? undefined : openMover);
   const ordem = useMenuDeOrdem("folder", folder.id, { type: folder.parentType, id: folder.parentId }, inert || salvando);
-  const menu = useMenuDaLinha(enderecos.pasta(folder), mover, ordem, inert || salvando);
+  const menu = useMenuDaLinha({
+    tipo: "folder",
+    id: folder.id,
+    href: enderecos.pasta(folder),
+    lifecycle: folder.lifecycle,
+    acoes: mover,
+    ordem,
+    inert: inert || salvando,
+  });
   // A3.4 — a Subfolder never expands into another Subfolder.
   const subfolders = folder.parentType === "space" ? foldersUnder(folder.id) : [];
   const childLists = listsUnder(folder.id);
@@ -1171,7 +1599,7 @@ function TreeList({
   const href = enderecos.lista(list);
   const mover = useMenuDeMover("list", list.id, inert || salvando ? undefined : openMover);
   const ordem = useMenuDeOrdem("list", list.id, { type: list.parentType, id: list.parentId }, inert || salvando);
-  const menu = useMenuDaLinha(href, mover, ordem, inert || salvando);
+  const menu = useMenuDaLinha({ tipo: "list", id: list.id, href, lifecycle: list.lifecycle, acoes: mover, ordem, inert: inert || salvando });
   const arrastar = useArrastoDaLinha({ tipo: "list", id: list.id, paiTipo: list.parentType, paiId: list.parentId, aberto: true, temFilhosVisiveis: false }, inert || salvando);
   const novo = enderecos.novoNaLista ?? {
     // Dentro de uma Lista o que se cria é Tarefa, e o campo dela já vive na
@@ -1303,6 +1731,8 @@ function ChatTree({
                 icon={<Icone de={FolderIcon} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
                 open={aberta(folder.id)}
                 onToggle={() => toggle(folder.id)}
+                // U-243: a pasta do Chat é um rótulo, não o ancestral inerte da Estrutura (a dica era "só navegação").
+                nomeSemLink="rotulo"
                 hasChildren
                 menu={[
                   { label: "Renomear", onSelect: () => openRename(folder) },

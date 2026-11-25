@@ -59,7 +59,7 @@ import { gravarChamadas, syncIdSequence, type ChamadaDeOperacao } from "@n1/domi
 import { OPERACOES } from "@n1/dominio/operations/registro";
 import { aplicarDiferenca, type Ordens } from "@n1/dominio";
 import type { Id } from "@n1/dominio/types";
-import type { PedidoDeGravacao, RespostaDeGravacao, Transporte } from "./transporte";
+import type { LeituraDaRevisao, PedidoDeGravacao, RespostaDeGravacao, Transporte } from "./transporte";
 import { esperaOServidor } from "./operacoes-que-esperam";
 import { instalarGuardaDeNavegacao } from "./guarda-de-navegacao";
 import { AcompanhanteDoTempoReal } from "./tempo-real";
@@ -109,7 +109,13 @@ interface Pendente {
  */
 type ItemDaFila =
   | { readonly tipo: "gravar"; readonly pendente: Pendente }
-  | { readonly tipo: "rehidratar"; readonly concluir: () => void; readonly falhar: (erro: unknown) => void };
+  | {
+      readonly tipo: "rehidratar";
+      readonly concluir: () => void;
+      readonly falhar: (erro: unknown) => void;
+      /** Segunda passada (U-005): a falha não vai a `lastResult` (o "Tentar de novo" da faixa de sincronia, que já a diz). */
+      readonly silencioso?: boolean;
+    };
 
 /**
  * D-13: a cópia aceita vira `data` na hora quando registrou ao menos uma chamada
@@ -197,6 +203,35 @@ interface StoreShape {
    * revisão nova. `true` quando re-hidratou.
    */
   verificarRevisao: () => Promise<boolean>;
+  /**
+   * Segunda passada (U-005) — quantas leituras de fundo SEGUIDAS falharam (a
+   * pergunta da revisão do Espaço e a re-hidratação por `GET /estado`). A
+   * primeira que dá certo zera. Antes, a falha da revisão valia "sem mudança" e
+   * a tela seguia mostrando o estado velho sem aviso nenhum.
+   */
+  falhasDeLeitura: number;
+  /**
+   * U-005 — o instante (ms) da última leitura de fundo que deu certo (ou o da
+   * carga da tela). Vale para quem o mostra, que só o mostra com falhas: com
+   * `falhasDeLeitura` em zero ele não é regravado a cada pergunta (seria um
+   * aviso aos assinantes a cada 5 s).
+   */
+  ultimaLeituraBoaEm: number;
+  /**
+   * Revisão do U-005 — a última leitura de fundo achou a sessão acabada: sem
+   * token (ela venceu, ou a pessoa saiu da conta noutra aba) ou com 401 do
+   * servidor. Não conta em `falhasDeLeitura` (o servidor pode estar de pé); a
+   * primeira leitura que dá certo, ou que falha COM sessão, desliga.
+   */
+  sessaoExpirada: boolean;
+  /**
+   * U-005 — o "Tentar de novo" da faixa de sincronia: re-hidrata por
+   * `GET /estado`, na MESMA fila de `rehidratar()`, sem pôr a falha em
+   * `lastResult` (quem a diz é a faixa; uma tela que espera a resposta de uma
+   * gravação não pode tomá-la pela recusa do gesto dela). `true` quando o
+   * servidor respondeu.
+   */
+  tentarSincronizar: () => Promise<boolean>;
 }
 
 export interface SessaoInicial {
@@ -315,13 +350,48 @@ export function criarStore(opcoes: {
       }));
     }
 
-    /** Busca `GET /estado` e põe em `confirmado`. A revisão só cresce: uma resposta mais velha não sobrescreve a mais nova. */
-    async function hidratarAgora(): Promise<void> {
-      const r = await transporte.hidratar();
-      if ("tipo" in r) {
-        set({ lastResult: { ok: false, error: r.erro, at: Date.now() } });
+    /**
+     * U-005 — a saúde das leituras de fundo. A última leitura boa mora aqui e só
+     * vai ao estado quando há falha a contar (ou quando a falha acaba): com tudo
+     * em dia, a pergunta de 5 s não avisa assinante nenhum.
+     */
+    let ultimaLeituraBoa = Date.now();
+    /**
+     * Revisão do U-005: a leitura sem sessão (`semSessao`) não conta como falha do servidor: liga
+     * `sessaoExpirada` e deixa a contagem como estava. A boa desliga as duas coisas; a que falha COM sessão
+     * (houve token) conta e também desliga `sessaoExpirada` (a pessoa entrou de novo, noutra aba).
+     */
+    function anotarLeitura(leitura: "boa" | "falha" | "semSessao"): void {
+      if (leitura === "semSessao") {
+        if (!get().sessaoExpirada) set({ sessaoExpirada: true });
         return;
       }
+      if (leitura === "boa") {
+        ultimaLeituraBoa = Date.now();
+        if (get().falhasDeLeitura > 0 || get().sessaoExpirada) set({ falhasDeLeitura: 0, sessaoExpirada: false, ultimaLeituraBoaEm: ultimaLeituraBoa });
+        return;
+      }
+      set((estado) => ({ falhasDeLeitura: estado.falhasDeLeitura + 1, sessaoExpirada: false, ultimaLeituraBoaEm: ultimaLeituraBoa }));
+    }
+
+    /**
+     * Busca `GET /estado` e põe em `confirmado`. A revisão só cresce: uma resposta mais velha não sobrescreve a mais nova.
+     * `silencioso` (U-005): a falha é só contada, não vai a `lastResult`.
+     */
+    async function hidratarAgora(silencioso = false): Promise<void> {
+      let r: Awaited<ReturnType<Transporte["hidratar"]>>;
+      try {
+        r = await transporte.hidratar();
+      } catch (erro) {
+        anotarLeitura("falha");
+        throw erro;
+      }
+      if ("tipo" in r) {
+        anotarLeitura(r.sessaoExpirada === true ? "semSessao" : "falha");
+        if (!silencioso) set({ lastResult: { ok: false, error: r.erro, at: Date.now() } });
+        return;
+      }
+      anotarLeitura("boa");
       // Revisão de código: uma re-hidratação que saiu antes e chegou depois traz um estado mais
       // velho — a revisão só cresce, então a menor não sobrescreve a maior.
       if (r.revisao < get().revisaoDoServidor) return;
@@ -533,7 +603,7 @@ export function criarStore(opcoes: {
             continue;
           }
           try {
-            await hidratarAgora();
+            await hidratarAgora(item.silencioso === true);
             sairDaFila(item);
             refazerPendentes(false);
             item.concluir();
@@ -623,6 +693,9 @@ export function criarStore(opcoes: {
       pendentes: 0,
       session: sessao.userId === undefined ? { memberId: sessao.memberId } : { memberId: sessao.memberId, userId: sessao.userId },
       lastResult: null,
+      falhasDeLeitura: 0,
+      ultimaLeituraBoaEm: ultimaLeituraBoa,
+      sessaoExpirada: false,
 
       setSession: (memberId, userId) =>
         set({ session: userId === undefined ? { memberId } : { memberId, userId }, revision: get().revision + 1 }),
@@ -637,14 +710,34 @@ export function criarStore(opcoes: {
       },
 
       verificarRevisao: async () => {
-        if (!transporte.revisaoAtual || get().pendentes > 0) return false;
+        // Revisão do U-005: `lerRevisao` diz por que não soube (a sessão que acabou não é queda do servidor);
+        // sem ela, a pergunta de sempre, com `undefined` contando como leitura que falhou.
+        const { lerRevisao, revisaoAtual } = transporte;
+        const perguntar: (() => Promise<LeituraDaRevisao>) | undefined = lerRevisao
+          ? () => lerRevisao.call(transporte)
+          : revisaoAtual
+            ? async () => {
+                const revisao = await revisaoAtual.call(transporte);
+                return revisao === undefined ? { tipo: "falha" } : { tipo: "revisao", revisao };
+              }
+            : undefined;
+        if (!perguntar || get().pendentes > 0) return false;
         if (verificando) {
           repetirVerificacao = true;
           return false;
         }
         verificando = true;
         try {
-          const noServidor = await transporte.revisaoAtual();
+          let leitura: LeituraDaRevisao;
+          try {
+            leitura = await perguntar();
+          } catch (erro) {
+            anotarLeitura("falha");
+            throw erro;
+          }
+          // U-005: "não deu para saber" (rede, 5xx) é uma leitura que falhou, não "sem mudança"; sem sessão, não é queda.
+          anotarLeitura(leitura.tipo === "revisao" ? "boa" : leitura.tipo);
+          const noServidor = leitura.tipo === "revisao" ? leitura.revisao : undefined;
           // Uma gravação pode ter saído enquanto a pergunta ia e voltava: o diff dela decide.
           if (noServidor === undefined || noServidor <= get().revisaoDoServidor || get().pendentes > 0) return false;
           await get().rehidratar();
@@ -663,6 +756,18 @@ export function criarStore(opcoes: {
       rehidratar: () =>
         new Promise<void>((resolve, reject) => {
           fila.push({ tipo: "rehidratar", concluir: resolve, falhar: reject });
+          void processarFila();
+        }),
+
+      // U-005: a mesma re-hidratação da fila, sem a falha em `lastResult`; nunca rejeita. Sem sessão, não deu certo.
+      tentarSincronizar: () =>
+        new Promise<boolean>((resolve) => {
+          fila.push({
+            tipo: "rehidratar",
+            silencioso: true,
+            concluir: () => resolve(get().falhasDeLeitura === 0 && !get().sessaoExpirada),
+            falhar: () => resolve(false),
+          });
           void processarFila();
         }),
     };
@@ -716,17 +821,41 @@ export function deveAvisarAoSair(pendentes: number): boolean {
 /** Checklist E2 — de quanto em quanto tempo a tela pergunta a revisão do Espaço. */
 export const INTERVALO_DA_REVISAO_MS = 5_000;
 
+/** U-005 — com tantas leituras de fundo seguidas falhando, a casca diz que perdeu o servidor (a faixa de sincronia). */
+export const LIMIAR_SEM_SINCRONIA = 3;
+/** U-005 — o teto da espera entre as perguntas enquanto o servidor não responde. */
+export const ESPERA_MAXIMA_DA_REVISAO_MS = 60_000;
+
+/**
+ * U-005 — a espera até a próxima pergunta da revisão: a de sempre até o limiar;
+ * dali em diante dobra (10 s, 20 s, 40 s) até `ESPERA_MAXIMA_DA_REVISAO_MS`. Um
+ * servidor fora do ar não recebe uma pergunta a cada 5 s de cada aba aberta.
+ */
+export function intervaloDaRevisao(falhas: number): number {
+  if (falhas < LIMIAR_SEM_SINCRONIA) return INTERVALO_DA_REVISAO_MS;
+  return Math.min(INTERVALO_DA_REVISAO_MS * 2 ** (falhas - LIMIAR_SEM_SINCRONIA + 1), ESPERA_MAXIMA_DA_REVISAO_MS);
+}
+
 /**
  * Checklist E2 — com a aba visível, pergunta a revisão a cada
  * `INTERVALO_DA_REVISAO_MS` e ao voltar à aba; o que a ponte grava aparece
- * sem recarregar a página. Aba escondida não pergunta nada.
+ * sem recarregar a página. Aba escondida não pergunta nada. Desde a segunda
+ * passada (U-005), as perguntas se espaçam enquanto falham (`intervaloDaRevisao`).
  */
 function AcompanhanteDaRevisao({ store }: { readonly store: StoreApi<StoreShape> }): null {
   useEffect(() => {
     const verificar = () => {
       if (document.visibilityState === "visible") void store.getState().verificarRevisao();
     };
-    const intervalo = window.setInterval(verificar, INTERVALO_DA_REVISAO_MS);
+    // Um relógio por vez, reagendado a cada volta com a espera do número de falhas de agora.
+    let intervalo = 0;
+    const agendar = () => {
+      intervalo = window.setTimeout(() => {
+        verificar();
+        agendar();
+      }, intervaloDaRevisao(store.getState().falhasDeLeitura));
+    };
+    agendar();
     document.addEventListener("visibilitychange", verificar);
     window.addEventListener("focus", verificar);
     /*
@@ -754,7 +883,7 @@ function AcompanhanteDaRevisao({ store }: { readonly store: StoreApi<StoreShape>
       document,
     );
     return () => {
-      window.clearInterval(intervalo);
+      window.clearTimeout(intervalo);
       document.removeEventListener("visibilitychange", verificar);
       window.removeEventListener("focus", verificar);
       window.removeEventListener("beforeunload", aoSair);
@@ -830,6 +959,26 @@ export function usePendentes(): number {
  */
 export function useRehidratar() {
   return useStore((state) => state.rehidratar);
+}
+
+/**
+ * Segunda passada (U-005) — a sincronia com o servidor, para a faixa da casca:
+ * `semConexao` depois de `LIMIAR_SEM_SINCRONIA` leituras de fundo seguidas que
+ * falharam (some na primeira que dá certo), a hora da última boa e o "Tentar de
+ * novo" (`tentarSincronizar`). Só assina o que a faixa mostra.
+ */
+export function useSincronia(): {
+  readonly semConexao: boolean;
+  readonly ultimaLeituraBoaEm: number;
+  readonly tentarDeNovo: () => Promise<boolean>;
+  /** Revisão do U-005: a leitura de fundo achou a sessão acabada (sem token, ou 401); a faixa pede para entrar de novo. */
+  readonly sessaoExpirada: boolean;
+} {
+  const semConexao = useStore((state) => state.falhasDeLeitura >= LIMIAR_SEM_SINCRONIA);
+  const ultimaLeituraBoaEm = useStore((state) => state.ultimaLeituraBoaEm);
+  const tentarDeNovo = useStore((state) => state.tentarSincronizar);
+  const sessaoExpirada = useStore((state) => state.sessaoExpirada);
+  return { semConexao, ultimaLeituraBoaEm, tentarDeNovo, sessaoExpirada };
 }
 
 export { operations };

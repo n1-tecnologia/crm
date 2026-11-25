@@ -33,6 +33,7 @@ import {
   RecordPanel,
   RecordRow,
   StateSeal,
+  TextoTruncado,
 } from "@/features/shell/ui";
 
 const AVAILABILITY_ORIGIN_LABEL: Record<string, string> = {
@@ -160,7 +161,7 @@ export default function MinhaContaPage() {
                     {teams.map((team) => (
                       <li key={team.id}>
                         <Link href="/configuracoes/equipes" className="item-solto">
-                          <span className="app-base min-w-0 flex-1 truncate text-[var(--texto)]">{team.name}</span>
+                          <TextoTruncado className="app-base min-w-0 flex-1 text-[var(--texto)]">{team.name}</TextoTruncado>
                           <span className="app-sm app-numero shrink-0 text-[var(--texto-3)]">{plural(team.memberIds.length, "Membro", "Membros")}</span>
                         </Link>
                       </li>
@@ -184,7 +185,7 @@ export default function MinhaContaPage() {
                     {queues.map((queue) => (
                       <li key={queue.id}>
                         <Link href={`/crm/caixa-de-entrada/configuracoes/filas/${queue.id}`} className="item-solto">
-                          <span className="app-base min-w-0 flex-1 truncate text-[var(--texto)]">{queue.name}</span>
+                          <TextoTruncado className="app-base min-w-0 flex-1 text-[var(--texto)]">{queue.name}</TextoTruncado>
                         </Link>
                       </li>
                     ))}

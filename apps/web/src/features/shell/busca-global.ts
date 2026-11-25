@@ -107,6 +107,32 @@ export function resumoDaBusca(total: number, familias: readonly string[]): strin
   return `${resultados} em ${new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(familias)}`;
 }
 
+/* ── Segunda passada · G4: o código da Tarefa (U-050) ──────────────────────── */
+
+/**
+ * O código de Tarefa sem o que muda de quem digita: minúsculas, sem espaço,
+ * hífen, travessão, sublinhado nem ponto. "N1-6578", "n1 6578" e "N16578" dão
+ * todos "n16578": a busca casa o código que a pessoa digitou do jeito dela.
+ */
+export function normalizarCodigo(texto: string): string {
+  return texto.toLowerCase().replace(/[\s\-\u2010-\u2015_.]+/g, "");
+}
+
+/**
+ * O termo é um código de Tarefa do Espaço de Trabalho: o prefixo dele
+ * (`workspace.taskReadableId.prefix`: "OPS", "N1"), um separador opcional e o
+ * número ("OPS-6578", "ops 6578", "N16578"). Devolve o código normalizado, ou
+ * `null`. Revisão do U-050: antes, qualquer palavra curta seguida de número
+ * ("Sprint 3", "nota 2024", "q4") passava por código, e o vazio da busca dava a
+ * dica do formato do código a quem procurava uma sprint.
+ */
+export function codigoDoTermo(termo: string, prefixo: string | null | undefined): string | null {
+  const base = normalizarCodigo(prefixo ?? "");
+  if (base === "") return null;
+  const limpo = normalizarCodigo(termo.trim());
+  return limpo.startsWith(base) && /^\d+$/.test(limpo.slice(base.length)) ? limpo : null;
+}
+
 /** O termo como expressão regular literal (os caracteres especiais escapados). */
 function literal(termo: string): string {
   return termo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

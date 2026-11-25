@@ -309,7 +309,8 @@ export function CreateContainerDialog({
       // §20 — depois de criar, o usuário vai para o que criou. Quem fecha o
       // diálogo é a navegação: chamar `onClose` aqui desfaria o `push`. O
       // formulário só volta ao início quando o diálogo fecha (acima).
-      onDone(`${label} criada: ${created.name}.`, href);
+      // Segunda passada (U-041): o particípio concorda com o tipo ("Espaço criado", "Pasta criada").
+      onDone(`${label} ${kind === "espaco" ? "criado" : "criada"}: ${created.name}.`, href);
     });
   };
 

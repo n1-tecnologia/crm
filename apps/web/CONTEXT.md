@@ -1483,3 +1483,163 @@ Registro de ciclo de vida ou de prioridade, o resto como foi escrito), números 
 do cabeçalho que escolhe o Recurso pelo nome de agora dos que os Registros citam (U-198). Desde a fusão, a ação e o detalhe
 do Registro saem sem o código de regra que o domínio grava neles ("… não muda (RN-GRP-04).", "(B87)"), pelo mesmo
 `semCodigoDeRegra` das fichas da IA: o mesmo Registro aparecia limpo na ficha e com o código aqui.
+
+<!-- Segunda passada · G4 (casca, Início, busca, notificações, sincronia e Configurações dos contêineres): acrescentado no fim; nada acima mudou. -->
+
+## Segunda passada · G4: casca, Início, busca, notificações, sincronia e Configurações dos contêineres
+
+**O Tab começa pelo conteúdo (U-004).** O primeiro focável da casca é "Pular para o conteúdo" (`.pular-para-o-conteudo`,
+recolhido até receber o foco, sem transform): leva o foco ao `h1` do `<main id="conteudo">` (`ID_DO_CONTEUDO`) sem pôr
+`#conteudo` no endereço; sem título, ao próprio `<main>`, que só fica focável até perder o foco (um `<main>` focável tomaria o
+foco de todo clique no vazio). A cada troca de CAMINHO (a busca do endereço é a mesma tela: aba, recorte, popup por URL),
+`useFocoNaTelaNova` leva o foco ao `h1` da tela nova (`tabindex="-1"`, sem rolar), mas só com o foco livre
+(`focoLivreParaATela`: no `<body>`, num nó que saiu, ou fora do `<main>`, no trilho, no painel, na barra ou no robô) e sem
+diálogo modal aberto: o campo que a tela focou ao chegar (`autoFocus`, `/buscar`) e o item da lista da Caixa que continua
+montado ficam com o foco. O título que chega depois (esqueleto, leitura da api) é esperado por `--dur-navegacao-max`
+(MutationObserver no `<main>`). Na mesma janela, o `<main>` segue observado DEPOIS do primeiro foco: as fichas do CRM
+abertas sem cache desenham um esqueleto com o próprio `h1` ("Contato") e, com a resposta da api, outra árvore; se o título
+focado sai e o foco cai (`focoCaiu`: no `<body>`, num nó que saiu ou num inerte, sem diálogo modal), ele vai ao `h1` novo. A
+pessoa que move o foco (`focusin` em outro nó) ou clica (`pointerdown`) encerra a observação. A primeira carga não move nada.
+**A árvore da Estrutura tem um ponto de Tab só**
+(`useFocoUnicoNaArvore`, `distribuirOFocoDaArvore` e `teclarNaArvore` em `linha-da-arvore.tsx`): só a linha da vez (a que
+recebeu o foco; sem ela, a da página aberta, a acesa ou a primeira; o endereço que muda a devolve à da página) fica no Tab,
+com o «+» e o «⋯» dela, que aparecem com o foco no nome; as setas andam entre as linhas à vista (Home e End nas pontas), a
+direita abre a linha recolhida (aberta, desce ao primeiro filho) e a esquerda recolhe (recolhida, sobe ao pai); na linha com
+nome com link, a seta de recolher sai do Tab (o clique continua). Na linha SEM link (o Espaço e a Pasta do Convidado, inertes),
+a seta é o alvo da linha (`alvoDaLinha`): entra no rodízio, anda pelas setas como o nome andaria e alterna no Enter e no
+Espaço, pelo clique do próprio botão; sem isso, o Convidado não recolhia nem abria nada pelo teclado (WCAG 2.1.1). A `<ul>` de
+fora leva `data-arvore-com-foco-unico`, onde `chaveDaVizinha` e `focarLinhaPelaChave` procuram as linhas pela chave. Sem papel
+`tree`: no modo de navegação do leitor de tela os nomes seguem links. O
+`tabindex` é redistribuído no layout effect de cada desenho e por um MutationObserver (abrir e recolher moram no estado de
+cada linha), pelos filhos diretos da linha, sem seletor `:scope` (caro no jsdom). A árvore do Chat não mudou.
+
+**A faixa de sincronia (U-005).** `dados/store.ts` (aditivo): `falhasDeLeitura` conta as leituras de fundo que falham em
+seguida (a pergunta da revisão, cujo `undefined` deixou de valer "sem mudança", e a re-hidratação por `GET /estado`) e a
+primeira boa zera; `ultimaLeituraBoaEm` é a hora da última boa (ou da carga), regravada só quando há falha a contar ou
+quando ela acaba (a pergunta de 5 s com tudo em dia não avisa assinante nenhum); `tentarSincronizar()` re-hidrata pela MESMA
+fila de `rehidratar()` sem pôr a falha em `lastResult` (uma tela que espera a resposta de um gesto não a toma pela recusa
+dele) e devolve `true` quando o servidor respondeu; `useSincronia()` dá `semConexao` (a partir de `LIMIAR_SEM_SINCRONIA`,
+3), a hora e o "Tentar de novo". A pergunta da revisão se espaça enquanto falha (`intervaloDaRevisao`: 5 s até o limiar,
+depois 10, 20, 40 e no máximo `ESPERA_MAXIMA_DA_REVISAO_MS`, 60 s; um `setTimeout` reagendado no lugar do `setInterval`;
+voltar à aba e o foco da janela seguem perguntando na hora). `FaixaDeSincronia` (casca, entre a barra global e o
+`<main>`) diz "Sem conexão com o servidor, tentando de novo · atualizado às HH:MM" (no fuso do Espaço, `relogio`) com
+"Tentar de novo" ("Tentando…"; a tentativa manual que também falha diz a hora dela, e sai com a faixa: a queda seguinte nasce
+sem ela) e some quando o servidor volta. A região viva existe sempre, recolhida e só com `aria-live` (sem o papel de `status`:
+não é um aviso, e os testes que procuram os avisos pelo papel não a acham); com a frase, ganha o papel. **A sessão que acabou
+não é queda do servidor**: `Transporte.lerRevisao` (opcional; o `transporteHttp` a tem, e `revisaoAtual` segue devolvendo
+`undefined` em toda leitura sem revisão, a sessão inclusive) diz `semSessao` sem token (a sessão venceu, ou a pessoa saiu da
+conta noutra aba) ou com 401, e `hidratar` marca `sessaoExpirada` nos mesmos dois casos. O store liga `sessaoExpirada` sem
+contar falha; a leitura boa, ou a que falha COM sessão, desliga; `tentarSincronizar` dá `false` sem sessão; `useSincronia()`
+a devolve. A faixa diz, na hora e sem o limiar, "Sua sessão expirou. Entre de novo." com o link "Entrar" para
+`/entrar?para=<a tela, com a busca>` (um `<a>` comum: uma carga inteira, e o store e os caches SWR da sessão de antes não
+atravessam o login), sem "Tentar de novo", que nunca a resolveria. `dados/tempo-real.ts` não mudou.
+
+**O Início não escreve zero sem leitura (U-016, U-077).** `resumo-do-inicio.tsx` lê cada número da api em três estados
+(`Leitura`: "ok", "carregando", "falhou"; `leituraDe` para o SWR, os Leads pelo `erro`/`carregando` do gancho). Só "ok"
+escreve número ou vazio ("Nenhuma Mensagem nova.", "Nenhum Lead esperando por você."). Carregando, o atalho diz
+"Carregando…" no lugar do número e o bloco, "Carregando as Mensagens…"; sem leitura, o atalho deixa de ser link e diz "Não
+consegui ler agora" com "Tentar de novo" (`data-falhou`), e o bloco, "Não consegui ler as Mensagens agora." com o mesmo botão
+(`FalhaDaLeitura`). O "Tentar de novo" relê no cache DA TELA (`useSWRConfig().mutate` com o prefixo, ou o `mutate` da
+lista): `invalidarCrm` usa o cache global e não alcança um `SWRConfig` com `provider`. Nas estatísticas, as três métricas do
+CRM sem leitura não mostram número nem variação e a frase "Não consegui ler as estatísticas do CRM agora…" tem "Tentar de
+novo" (era "aparecem zeradas", com os zeros). O gráfico sem nada no período diz isso em palavras (`fraseDoGraficoVazio`:
+"Nenhuma Tarefa concluída nos últimos 7 dias."; `.inicio-grafico-vazio`, na altura das colunas): sete trilhos iguais
+pareciam sete barras cheias. O "Para hoje" e a aba "Hoje" já contavam pela mesma `vencemHoje` (U-018, conferido); o recorte
+no domínio continua pendente.
+
+**O robô (U-046, U-047, U-057).** O balão do lado direito começa abaixo da linha do "Seu resumo" (`--balao-topo` =
+`max(--balao-y, --e-10 + --controle-h-sm + --e-2)`; o bico sobe junto, sem passar do alto, e a altura máxima desconta o que
+ele desceu): em 1366 e 1536 o canto passava sob o botão. A resposta vem em PARTES (`responderComLigacoes`: o texto corrido
+é a soma delas; `responderEmTexto` segue devolvendo só o texto, o que a voz diz): as Tarefas citadas abrem no popup da Lista
+delas (`?tarefa=`) quando o Membro alcança a Lista, e na página da Tarefa quando ele a vê sem alcançá-la (um Campo que o nomeia,
+um compartilhamento da Tarefa: a Lista diria "não encontrada"; `destinoDaTarefaCitada`); "Minhas Tarefas" leva às vencidas (ou
+às abertas, sem vencida), e Notificações, Negócios, Contatos e Caixa de Entrada são links; com mais vencidas que as citadas, "86
+vencidas, entre elas: …". A resposta com os links é o MESMO nó durante e depois da fala: enquanto as letras saem num `span`
+`aria-hidden`, ela fica `sr-only`, com os links fora do Tab; dita, aparece. O `log` a anuncia uma vez, quando a troca entra
+(trocar de árvore no começo e no fim da fala a punha de novo na região viva, lida duas ou três vezes). A ajuda, a saudação e o que ele não
+reconhece sugerem perguntas (`PERGUNTAS_SUGERIDAS`), em botões depois da lista do balão (fora do `log`), só da última
+resposta já dita; tocar pergunta e devolve o foco ao campo. A resposta guardada na aba ganhou `partes` e `sugestoes`
+opcionais (`respostasValidas` descarta a forma estranha e o link que não é um caminho do app). Sem travessão nas frases do
+robô e do microfone. Enviar pelo botão devolve o foco ao campo. O campo com o foco do teclado acende o anel do sistema na
+caixa (`.caixa-do-assistente:has(.campo-sem-anel:focus-visible)`). Os dois microfones são o MESMO interruptor
+(`alternarMicrofone`): o da caixa passou a ter o nome do grande ("Falar com o robô", "Parar de falar com o robô") e a dica
+diz que é o mesmo; "Ditar a pergunta" prometeria o que o robô não faz (ele não transcreve fala).
+
+**Buscar (U-050, U-072).** O código casa do jeito que se digita (`codigoDoTermo(termo, prefixo)`, `normalizarCodigo` em
+`busca-global.ts`: "N1 6578", "n16578" e "N1-6578" dão "n16578"), e só o prefixo do Espaço (`taskReadableId.prefix`) com um
+número faz um código: "Sprint 3", "nota 2024" e "q4" não são, e o vazio deles não fala do formato do código. Com um só
+resultado de código exato, Enter no campo abre a Tarefa (o destino do
+cartão, por `useNavegar`) e o campo descreve isso ("Enter no campo abre N1-6578, …"). O nome do cartão separa o título do resto
+(uma vírgula `sr-only`). O vazio diz o termo entre aspas curvas numa região viva que existe sempre (com "Buscando…" e, com
+resultados, "Busca pronta: 34 resultados em …", só para o leitor de tela), sem "Registros" nem "acima" ("Confira a grafia, ou
+marque Incluir arquivados e itens da lixeira."); o termo que é um código lembra o formato ("Códigos têm o formato OPS-1234",
+o prefixo do Espaço); e o vazio tem o próprio "Limpar a busca", fora da região viva. Dois botões "Limpar a busca" convivem no
+vazio (o X do campo e o do vazio), com o mesmo gesto.
+
+**Notificações (U-052).** Duas abas com a contagem: "Novidades" (Aprovações, menções, comentários, Conversas, bloqueadas e
+Execuções; o número é o total menos as vencidas) e "Vencidas" (o resumo, "Você tem 86 Tarefas vencidas. Aqui estão as 10 mais
+atrasadas.", as 10 e "Ver as 86 em Minhas Tarefas"). A aba vai ao endereço (`?aba=vencidas`; Novidades é o padrão, sem
+parâmetro) e troca na hora (o ajuste é no render). Novidades vazia diz isso e tem "Ver as vencidas", que sai com o painel no
+mesmo gesto e leva o foco à aba Vencidas (antes, ao `<body>`). O número do sino não mudou (T51). Marcar como lida e dispensar
+pedem uma entidade de Notificação (backend).
+
+**O ⋯ da árvore (U-043).** Espaço, Pasta e Lista: "Configurações", "Acessos" (o `AcessosDoConteinerDialog` das páginas),
+"Copiar link" (o endereço inteiro, com aviso), "Mover para…" (Pasta e Lista), "Arquivar" (ou "Desarquivar" na linha arquivada),
+a ordem e, no fim, depois de um separador e em vermelho, "Enviar à lixeira"; todo item com ícone. O ciclo de vida é o MESMO
+gancho do cabeçalho e das Configurações (`useCicloDeVidaDoConteiner`), num `CicloNaArvore` montado por pedido (a `key` é a vez do
+pedido; o gesto é pedido uma vez, ao montar); os diálogos moram na `Navegacao`, fora do painel que rola (Lei 2), pelo
+`GestosDaArvoreContext`. Os motivos de desligado do ciclo de vida são lidos só com o menu aberto (getters), pela `Navegacao`:
+a linha não paga leituras de permissão nem assinaturas do store a cada revisão. Arquivar e Enviar à lixeira tiram a linha da
+árvore com o foco no ⋯ dela (os arquivados ficam escondidos sem "Mostrar arquivados"): o pedido guarda, antes do gesto, a
+vizinha à vista (`chaveDaVizinha`: a seguinte fora da linha que sai, cujos filhos saem junto; sem ela, a de cima) e o sucesso
+leva o foco ao alvo dela (`focarLinhaPelaChave`), num efeito que roda depois de o diálogo devolver o foco ao ⋯ que já saiu. A
+linha que fica à vista (a arquivada com "Mostrar arquivados", a desarquivada) guarda o foco no ⋯, onde o menu o devolveu.
+
+**Configurações dos contêineres (U-048, U-265, U-267, U-070).** A linha do topo é a mesma em toda aba, no mesmo selo
+(`CabecalhoDoAspecto`): o que substitui diz "Definido nesta Pasta" (Status), "Definidas nesta Pasta" (Visualizações), "Herdado
+de Espaço X" ou "Padrão da plataforma"; as Funcionalidades contam chave a chave (`origemDasFuncionalidades`: "1 de 12 definida
+nesta Pasta", com "as outras, herdadas de Espaço X e do padrão da plataforma" ao lado; todas, "Definidas nesta Pasta";
+nenhuma, "Herdadas de …"); o que acumula conta só o que existe ("21 definidos nesta Pasta · 3 herdados", "1 herdado"). As
+linhas das Funcionalidades não repetem "herdada" (só a definida aqui leva a marca). "Voltar a herdar" sempre confirma: nas
+Funcionalidades, dizendo como a chave fica (a conta é feita numa cópia, com a mesma operação), e o foco volta à chave da linha;
+nas Visualizações, avisando que a inicial sai, e o foco vai à tabela. "Registro de Tempo" virou "Rastrear tempo" (o nome da
+Tarefa), e desligá-lo com tempo lançado confirma antes, dizendo quantas Tarefas o perdem de vista
+(`tarefasComTempoQueSomem`: as das Listas abaixo que herdam a chave daqui) e que os lançamentos ficam guardados. Os editores em
+linha de Status, Campo e Tipo abrem com o foco e a seleção no Nome e, fechados, devolvem o foco ao ⋯ do item
+(`useFocoDoEditorEmLinha`, `data-editor-do-item` e `data-menu-do-item`); os três têm Cancelar e depois Salvar, e o Nome do Status
+e o do Tipo ganharam rótulo (o "Renomear" do Status tinha os mesmos defeitos do Tipo e entrou junto). O rádio "Inicial" mora numa célula que é o rótulo dele (`.celula-de-escolha`, na altura de um controle pequeno,
+com o foco do teclado na célula). `nesteNivel` e `CHAVES_DAS_FUNCIONALIDADES` saem de `configuration-editors.tsx`.
+
+**Formulários, sprints e criar (U-251, U-274, U-252, U-041).** O "Mostrar" de uma pergunta sem pergunta anterior que decida (de
+escolha única ou sim/não) só teria "Sempre": some (a condição já escolhida fica à vista). "Desatualizado: o link recusa
+envios." sem travessão. Na Pasta com sprints, a sprint fechada diz "fechada" na régua (o selo dizia "arquivado"), e a confirmação
+de fechar fala em sprint fechada; a Lista sem período sai da sequência para uma régua própria, "Listas sem período", depois das
+sprints (ela nunca é a sprint SEGUINTE, `proximaSprint`), com a mesma peça da régua das Sprints (`linhaDaLista`) e o ⋯
+"Fechar sprint…" na ativa: o domínio a fecha como as outras (`closeSprint`), e as abertas dela vão à primeira sprint datada,
+como a confirmação diz e a frase da régua lembra. O aviso de criar concorda com o tipo ("Espaço criado: X.", "Pasta criada",
+"Lista criada").
+
+**Varreduras.** Sem travessão nas células vazias de Minhas Tarefas (a prioridade e o Status vazios não se escrevem; o vencimento
+vazio diz "sem vencimento") e da Visão geral (a descrição vazia), na dica da Descrição do Campo, nas frases do robô e do
+microfone e no "Desatualizado" do Formulário. A pasta do Chat é um rótulo (`TreeRow.nomeSemLink="rotulo"`): levava o `title`
+"Nome exibido apenas para navegação." e o `aria-disabled` do ancestral inerte da Estrutura (U-243). O "Tarefa(s)" do Remover do
+Tipo já tinha o plural certo na tela; o das recusas que vêm prontas do domínio continua lá (backend). O Canal desconectado das
+Listas conversacionais diz "Desconectado: reconecte nas configurações da Caixa de Entrada." (`canais-de-atendimento.tsx`; a mesma
+frase com travessão segue em `features/crm/adicionar-canal-dialog.tsx`, de outro grupo). Desligado com motivo: no editor de
+Formulário, Subir e Descer das pontas são `BotaoDeIcone` com "Já é a primeira pergunta." e "Já é a última pergunta." (eram
+`disabled` mudos; o Remover é o `perigo` do sistema) e a "Obrigatória" da pergunta do título diz "O título da Tarefa é sempre
+obrigatório."; nos Campos herdados, o "usar aqui" desligado diz por quê (a recusa de quem não configura a origem era muda), na dica e
+na descrição. Texto cortado com o inteiro na dica (`TextoTruncado`, que só põe o `title` quando corta): as linhas de Tarefas, Leads e
+Mensagens do Início, as Equipes e Filas de Minha conta, os nomes de Status, Campo e Tipo nas Configurações, o nome e o endereço do
+Formulário, o nome do Espaço de Trabalho no alto do painel e os selos de origem e de bloqueio do `CabecalhoDoAspecto`.
+
+**Fica para depois, registrado:** o recorte "vencem hoje" no domínio (U-018); o nome "Workflows", com o dono (U-211, o "Resumo"
+já entrou); renomear e apagar Sessão do Chat (U-243, o domínio só move); marcar como lida e dispensar Notificação (U-052); levar
+o "N envios" às Tarefas do Formulário (U-274, filtro por origem); o roving das abas de Canal e o atalho do compositor da
+Conversa e a ordem das ações nas fichas do CRM (U-004, de outros grupos); os travessões de `adicionar-canal-dialog.tsx` e da Fila
+("Ser elegível concede ver as Conversas que passam por esta Fila — e nada além disso.", `crm/caixa-de-entrada/configuracoes/filas/[fila]`),
+que são arquivos do CRM. O 403 da revisão (o Membro suspenso ou removido) continua contando como leitura que falhou: só o 401 e
+a falta de token são a sessão. Nada disto foi aberto num navegador: o pular, o foco na tela nova (e o que volta ao título
+quando a ficha troca o esqueleto), o foco único da árvore (e a seta do Convidado), o foco na vizinha depois de arquivar pelo ⋯,
+a faixa (e a da sessão, com o `/entrar` de verdade), o balão abaixo do "Seu resumo", a resposta do robô anunciada uma vez por
+um leitor de tela real e a célula do rádio só foram provados no jsdom e no CSS.

@@ -20,8 +20,11 @@ import { effectiveListConfig } from "@n1/dominio/derive";
 import { listaConversacional } from "@n1/dominio/derive-conversacional";
 import { FIELD_TYPE_LABEL } from "@/features/shell/format";
 import { linkVisivel, SEM_LINK_PARA_QUEM_NAO_ADMINISTRA } from "./link-publico";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, BotaoDeIcone, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import type { Form, FormQuestion } from "@n1/dominio/types";
+
+/** Por que a chave "Obrigatória" da pergunta que preenche o título não se desliga. */
+const TITULO_SEMPRE_OBRIGATORIO = "O título da Tarefa é sempre obrigatório.";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 type Rascunho = {
@@ -227,19 +230,39 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                       )}
                     </Field>
                     <span className="app-sm flex items-center gap-2 pb-2" style={{ color: "var(--texto)" }}>
-                      <Toggle checked={q.required} onChange={(required) => mudar(i, { required })} labelledBy={`pergunta-obrig-${i}`} disabled={q.target === "title"} />
+                      {/* Segunda passada (varredura do G4): o desligado diz por quê, na dica e ao leitor de tela. */}
+                      <span title={q.target === "title" ? TITULO_SEMPRE_OBRIGATORIO : undefined} className="inline-flex">
+                        <Toggle
+                          checked={q.required}
+                          onChange={(required) => mudar(i, { required })}
+                          labelledBy={`pergunta-obrig-${i}`}
+                          {...(q.target === "title" ? { describedBy: `pergunta-obrig-motivo-${i}` } : {})}
+                          disabled={q.target === "title"}
+                        />
+                      </span>
                       <span id={`pergunta-obrig-${i}`}>Obrigatória</span>
+                      {q.target === "title" ? (
+                        <span id={`pergunta-obrig-motivo-${i}`} hidden>
+                          {TITULO_SEMPRE_OBRIGATORIO}
+                        </span>
+                      ) : null}
                     </span>
+                    {/* Segunda passada (varredura do G4): Subir e Descer desligados nas pontas dizem por quê (eram `disabled`
+                        mudos), e o Remover é o vermelho do sistema (`perigo`). */}
                     <span className="flex items-center gap-1 pb-1">
-                      <button type="button" onClick={() => mover(i, -1)} disabled={i === 0} aria-label={`Subir pergunta ${i + 1}`} className="btn-icone btn-icone-nu">
-                        <Icone de={ArrowUp} tamanho="sm" />
-                      </button>
-                      <button type="button" onClick={() => mover(i, 1)} disabled={i === perguntas.length - 1} aria-label={`Descer pergunta ${i + 1}`} className="btn-icone btn-icone-nu">
-                        <Icone de={ArrowDown} tamanho="sm" />
-                      </button>
-                      <button type="button" onClick={() => remover(i)} aria-label={`Remover pergunta ${i + 1}`} className="btn-icone btn-icone-nu" style={{ color: "var(--erro)" }}>
-                        <Icone de={Trash2} tamanho="sm" />
-                      </button>
+                      <BotaoDeIcone
+                        icone={ArrowUp}
+                        rotulo={`Subir pergunta ${i + 1}`}
+                        onClick={() => mover(i, -1)}
+                        {...(i === 0 ? { desligadoPor: "Já é a primeira pergunta." } : {})}
+                      />
+                      <BotaoDeIcone
+                        icone={ArrowDown}
+                        rotulo={`Descer pergunta ${i + 1}`}
+                        onClick={() => mover(i, 1)}
+                        {...(i === perguntas.length - 1 ? { desligadoPor: "Já é a última pergunta." } : {})}
+                      />
+                      <BotaoDeIcone icone={Trash2} rotulo={`Remover pergunta ${i + 1}`} onClick={() => remover(i)} perigo />
                     </span>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -250,7 +273,9 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                       {(id) => <TextInput id={id} value={q.help} onChange={(help) => mudar(i, { help })} />}
                     </Field>
                   </div>
-                  {q.target === "title" ? null : (
+                  {/* Segunda passada (U-251): sem pergunta anterior que decida (de escolha única ou sim/não), o "Mostrar"
+                      só teria "Sempre": some, e a pergunta aparece sempre. Uma condição já escolhida continua à vista. */}
+                  {q.target === "title" || (gatilhos.length === 0 && q.gatilho === SEMPRE) ? null : (
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Field label="Mostrar">
                         {(id) => (
@@ -327,7 +352,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
             // Peça de bloco: nome e contadores, o aviso de desatualizado e o link empilhados. Não clica por inteiro.
             <li key={form.id} className="item-solto app-base grid gap-1" data-bloco="true" data-estatico="true">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>{form.name}</span>
+                <TextoTruncado className="app-md min-w-0 flex-1" style={{ color: "var(--texto)" }}>{form.name}</TextoTruncado>
                 <span className="app-meta app-numero">
                   {form.questions.length === 1 ? "1 pergunta" : `${form.questions.length} perguntas`} · {form.submissions === 1 ? "1 envio" : `${form.submissions} envios`}
                 </span>
@@ -357,13 +382,15 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               </div>
               {formOutdatedReason(state, form) ? (
                 <p role="alert" className="app-sm rounded-[var(--r-controle)] px-2 py-1" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-                  Desatualizado — o link recusa envios: {formOutdatedReason(state, form)} {conversacional ? "Arquive o Formulário." : "Edite o Formulário e acrescente a pergunta."}
+                  {/* U-274: sem o travessão. */}
+                  Desatualizado: o link recusa envios. {formOutdatedReason(state, form)} {conversacional ? "Arquive o Formulário." : "Edite o Formulário e acrescente a pergunta."}
                 </p>
               ) : null}
               {linkVisivel(form.secret) ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <a href={`/f/${form.secret}`} target="_blank" rel="noreferrer" className="identificador min-w-0 truncate underline" style={{ color: "var(--acento)" }}>
-                    {linkDe(form)}
+                  <a href={`/f/${form.secret}`} target="_blank" rel="noreferrer" className="identificador min-w-0 underline" style={{ color: "var(--acento)" }}>
+                    {/* Segunda passada (varredura do G4): o endereço cortado tem o inteiro na dica. */}
+                    <TextoTruncado>{linkDe(form)}</TextoTruncado>
                   </a>
                   <Button onClick={() => copiar(form)}>{copiado === form.id ? "Copiado" : "Copiar link"}</Button>
                 </div>
@@ -387,9 +414,9 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
           <ul className="pilha-solta mt-2">
             {arquivados.map((form) => (
               <li key={form.id} className="item-solto app-base" data-estatico="true" data-atenuado="true">
-                <span className="min-w-0 flex-1 truncate" style={{ color: "var(--texto-3)" }}>
+                <TextoTruncado className="min-w-0 flex-1" style={{ color: "var(--texto-3)" }}>
                   {form.name}
-                </span>
+                </TextoTruncado>
                 <span className="app-meta app-numero">{form.submissions === 1 ? "1 envio" : `${form.submissions} envios`}</span>
                 <Button
                   size="sm"

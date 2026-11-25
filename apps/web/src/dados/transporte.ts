@@ -58,6 +58,19 @@ export interface PedidoDeGravacao {
   readonly resultado: OperationResult<unknown>;
 }
 
+/**
+ * Segunda passada (revisão do U-005) — a pergunta da revisão dizendo POR QUE não
+ * deu para saber: `semSessao` quando não há token (a sessão venceu, ou a pessoa
+ * saiu da conta, noutra aba inclusive) ou o servidor respondeu 401; `falha` na
+ * rede caída, no prazo, em outro erro HTTP e no corpo estranho. A sessão que
+ * acabou não é queda do servidor: "Tentar de novo" não a resolve, entrar de novo
+ * resolve.
+ */
+export type LeituraDaRevisao =
+  | { readonly tipo: "revisao"; readonly revisao: number }
+  | { readonly tipo: "semSessao" }
+  | { readonly tipo: "falha" };
+
 export interface Transporte {
   /**
    * D-11: as duas implementações reais (`transporteHttp`, `transporteEmMemoria`)
@@ -67,7 +80,8 @@ export interface Transporte {
    * Open Question 2 da Fase 12); `store.ts` normaliza com `Array.isArray`.
    */
   gravar(pedido: PedidoDeGravacao): Promise<RespostaDeGravacao | readonly RespostaDeGravacao[]>;
-  hidratar(): Promise<EstadoDoServidor | { readonly tipo: "falha"; readonly erro: string }>;
+  /** `sessaoExpirada` (revisão do U-005): a falha é a sessão (sem token, ou 401), não o servidor. */
+  hidratar(): Promise<EstadoDoServidor | { readonly tipo: "falha"; readonly erro: string; readonly sessaoExpirada?: boolean }>;
   /**
    * Checklist E2 — só a revisão do Espaço no servidor (`GET /estado/revisao`),
    * para a tela saber se alguém (a ponte, o `automation/`, outra pessoa)
@@ -75,6 +89,12 @@ export interface Transporte {
    * públicas não têm servidor.
    */
   revisaoAtual?(): Promise<number | undefined>;
+  /**
+   * Revisão do U-005 — a mesma pergunta de `revisaoAtual`, dizendo por que não
+   * deu para saber (`LeituraDaRevisao`). Opcional: sem ela, o store pergunta por
+   * `revisaoAtual` e conta o `undefined` como leitura que falhou.
+   */
+  lerRevisao?(): Promise<LeituraDaRevisao>;
 }
 
 interface CorpoDeOperacao {
@@ -198,6 +218,23 @@ async function gravarUma(
 export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obterToken: () => Promise<string | undefined> }): Transporte {
   const { apiUrl, obterToken } = opcoes;
 
+  /** `GET /estado/revisao`, com o porquê de não saber (revisão do U-005). Nunca lança. */
+  async function lerRevisao(): Promise<LeituraDaRevisao> {
+    const token = await tokenComPrazo(obterToken);
+    // O token que não chega a tempo não diz nada da sessão: é uma leitura que falhou.
+    if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha" };
+    if (!token) return { tipo: "semSessao" };
+    try {
+      const resposta = await fetch(`${apiUrl}/estado/revisao`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
+      if (resposta.status === 401) return { tipo: "semSessao" };
+      if (!resposta.ok) return { tipo: "falha" };
+      const { revisao } = (await resposta.json()) as { revisao?: unknown };
+      return typeof revisao === "number" && Number.isFinite(revisao) ? { tipo: "revisao", revisao } : { tipo: "falha" };
+    } catch {
+      return { tipo: "falha" };
+    }
+  }
+
   return {
     async gravar(pedido) {
       if (pedido.chamadas.length === 0) {
@@ -228,13 +265,16 @@ export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obter
     async hidratar() {
       const token = await tokenComPrazo(obterToken);
       if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
-      if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
+      if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true };
 
       let resposta: Response;
       try {
         resposta = await fetch(`${apiUrl}/estado`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
       } catch (erro) {
         return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
+      }
+      if (resposta.status === 401) {
+        return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true };
       }
       if (!resposta.ok) {
         return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
@@ -256,18 +296,13 @@ export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obter
       };
     },
 
+    // Sem saber por quê: `undefined` em toda leitura que não trouxe a revisão (a sessão inclusive), como sempre foi.
     async revisaoAtual() {
-      const token = await tokenComPrazo(obterToken);
-      if (!token || token === SEM_TOKEN_A_TEMPO) return undefined;
-      try {
-        const resposta = await fetch(`${apiUrl}/estado/revisao`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
-        if (!resposta.ok) return undefined;
-        const { revisao } = (await resposta.json()) as { revisao?: unknown };
-        return typeof revisao === "number" && Number.isFinite(revisao) ? revisao : undefined;
-      } catch {
-        return undefined;
-      }
+      const leitura = await lerRevisao();
+      return leitura.tipo === "revisao" ? leitura.revisao : undefined;
     },
+
+    lerRevisao,
   };
 }
 

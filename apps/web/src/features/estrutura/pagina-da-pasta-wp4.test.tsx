@@ -14,7 +14,7 @@ import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
-import { archiveContainer, createFolder, createList, createNextSprint, enableSprints, trashContainer } from "@n1/dominio/operations";
+import { archiveContainer, createFolder, createList, createNextSprint, createTask, enableSprints, trashContainer } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
@@ -230,5 +230,57 @@ describe("Pasta — o caminho de volta e a Lixeira (WP4, PADRÕES §1)", () => {
     expect(link.getAttribute("href")).toBe(`/configuracoes/lixeira?origem=${id}`);
     // Um link com cara de link: o sublinhado à vista (BotaoLink variant="link").
     expect(link.className).toContain("btn-link");
+  });
+});
+
+describe("Pasta — a sprint fechada e a Lista sem período (segunda passada, U-252)", () => {
+  it("a sprint fechada diz «fechada» na régua (o selo dizia «arquivado»)", async () => {
+    const id = pastaComSprints();
+    await montar(id);
+    fireEvent.click(screen.getByRole("button", { name: "Ações da sprint Sprint 1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fechar sprint…" }));
+    const dialogo = screen.getByRole("alertdialog", { name: "Fechar a sprint “Sprint 1”?" });
+    expect(dialogo.textContent).toContain("A sprint fica fechada, só para consulta.");
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Fechar sprint" }));
+    });
+    const linha = screen.getByRole("link", { name: "Sprint 1" }).closest("li") as HTMLElement;
+    expect(within(linha).getByText("fechada")).toBeTruthy();
+    expect(within(linha).queryByText("arquivado")).toBeNull();
+  });
+
+  it("a Lista que já existia, sem período, fica fora da sequência: numa régua própria, depois das sprints, e ainda fecha pelo ⋯", async () => {
+    const pasta = createFolder(state, dono, { name: "Ciclos", parentType: "space", parentId: "spc_com" });
+    if (!pasta.ok) throw new Error(pasta.error);
+    const antiga = createList(state, dono, { name: "Backlog antigo", parentType: "folder", parentId: pasta.value.id });
+    if (!antiga.ok) throw new Error(antiga.error);
+    expect(createTask(state, dono, { listId: antiga.value.id, title: "Pendência antiga" }).ok).toBe(true);
+    expect(enableSprints(state, dono, pasta.value.id, 14).ok).toBe(true);
+    expect(createNextSprint(state, dono, pasta.value.id).ok).toBe(true);
+    await montar(pasta.value.id);
+
+    const regua = screen.getByText("Listas sem período");
+    const secao = regua.closest("section") as HTMLElement;
+    expect(within(secao).getByRole("link", { name: /Backlog antigo/ })).toBeTruthy();
+    // Na régua das Sprints só a sprint datada.
+    const sprints = screen.getAllByText("Sprints")[0]?.closest("section") as HTMLElement;
+    expect(within(sprints).queryByText("Backlog antigo")).toBeNull();
+    expect(within(sprints).getByRole("link", { name: "Sprint 1" })).toBeTruthy();
+
+    // Revisão: a régua própria guarda o ⋯ "Fechar sprint…" (o domínio fecha a Lista sem período), e a confirmação diz
+    // para onde vão as abertas: a primeira sprint datada.
+    fireEvent.click(within(secao).getByRole("button", { name: "Ações da sprint Backlog antigo" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fechar sprint…" }));
+    const dialogo = screen.getByRole("alertdialog", { name: "Fechar a sprint “Backlog antigo”?" });
+    expect(dialogo.textContent).toContain("1 Tarefa aberta vai para “Sprint 1”");
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Fechar sprint" }));
+    });
+    const linha = within(secao).getByRole("link", { name: "Backlog antigo" }).closest("li") as HTMLElement;
+    expect(within(linha).getByText("fechada")).toBeTruthy();
+    expect(within(linha).queryByRole("button", { name: "Ações da sprint Backlog antigo" })).toBeNull();
+    // A Tarefa foi para a Sprint 1, e o foco voltou ao nome da Lista fechada (o ⋯ saiu com ela).
+    expect(within(sprints).getByRole("link", { name: "Sprint 1" }).closest("li")?.textContent).toContain("1 aberta");
+    expect(document.activeElement).toBe(within(secao).getByRole("link", { name: "Backlog antigo" }));
   });
 });
