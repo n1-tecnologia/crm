@@ -13,7 +13,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { criarColecao, recusaDeConvidado } from "@n1/dominio/operations";
 import { CaixaDeConfiguracoes } from "@/features/ferramentas/caixa-de-configuracoes";
 import { ConfirmDialog, Field, TextArea, TextInput } from "@/features/shell/ui";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function NovaColecaoDialog({
   open,

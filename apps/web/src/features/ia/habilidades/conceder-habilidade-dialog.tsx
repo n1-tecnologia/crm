@@ -22,7 +22,7 @@ import type { Id } from "@n1/dominio/types";
 import { AUTONOMY_LABEL, LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Pilula, Select } from "@/features/shell/ui";
 import { EFEITO_LABEL, EFEITO_TOM } from "../rotulos";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const SEM_AGENTE_AO_ALCANCE = "Você não governa nenhum Agente que possa receber Concessões.";
 

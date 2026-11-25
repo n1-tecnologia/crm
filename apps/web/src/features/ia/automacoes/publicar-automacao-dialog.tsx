@@ -18,7 +18,7 @@ import type { Automation, AutomationVersion } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { ConfirmDialog } from "@/features/shell/ui";
 import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "../lista-de-problemas";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { resumoDoGatilho } from "./automacao-spec";
 
 const contagem = (n: number, singular: string, plural: string): string => `${n} ${n === 1 ? singular : plural}`;

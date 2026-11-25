@@ -243,7 +243,8 @@ async function entrar() {
   await Promise.all([pagina.waitForNavigation({ timeout: 60_000 }).catch(() => {}), pagina.press('input[name="senha"]', "Enter")]);
 }
 
-const painel = () => pagina.getByRole("dialog", { name: "Conta" });
+// O popup da conta se chama pela conta ("Aluguel, vence 05/12/2026"), não mais "Conta": é o diálogo com o resumo dela.
+const painel = () => pagina.getByRole("dialog").filter({ has: pagina.getByRole("region", { name: "Resumo da conta" }) });
 // Só o RÓTULO da linha (o <span class="app-meta …">): o texto de um valor escolhido
 // (ex.: "CNPJ" no Campo Fornecedor) não pode ser confundido com o Campo "CNPJ".
 const linhaDoCampo = (nome) =>

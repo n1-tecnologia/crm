@@ -57,7 +57,7 @@ import {
   SINCRONIZACAO_TOM,
   ocupacaoTexto,
 } from "./rotulos";
-import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function ComunidadePopup({ comunidadeId, onClose }: { readonly comunidadeId: string | null; readonly onClose: () => void }) {
   if (comunidadeId === null) return null;

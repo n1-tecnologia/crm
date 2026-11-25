@@ -7,11 +7,12 @@
  * `?flow=`; "Novo Flow" cria e leva ao construtor.
  */
 
+import type { ReactNode } from "react";
 import { useData } from "@/dados/store";
 import { metricasDoFlow, versaoCorrente, versaoPublicada } from "@n1/dominio/derive-ferramentas";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { CriarFlowDialog } from "./criar-flow-dialog";
 import { FlowPopup, type FlowNaLixeira } from "./flow-popup";
@@ -23,11 +24,17 @@ export function AbaFlows({
   onAbrirConstrutor,
   aoEnviarALixeira,
   aoCriarDepoisDeFechar,
+  avisos,
 }: {
   readonly onAbrirConstrutor: (flowId: string) => void;
   readonly aoEnviarALixeira?: (flow: FlowNaLixeira) => void;
   /** O Flow que o servidor criou depois que a pessoa fechou o Novo Flow (cancelou durante o "Criando…"). */
   readonly aoCriarDepoisDeFechar?: (flowId: string, nome: string) => void;
+  /**
+   * Os avisos da tela (`TelaDeFerramentas`, com o "foi para a lixeira" e o Desfazer): flutuam no pé do corpo
+   * (`AvisosFlutuantes`). No fluxo, entre o cabeçalho e a barra, empurravam a barra e a lista pela altura do aviso.
+   */
+  readonly avisos?: ReactNode;
 }) {
   const state = useData((data) => data);
   const fmt = useFormat();
@@ -98,6 +105,8 @@ export function AbaFlows({
       </BarraDeFiltros>
 
       <CorpoDeTela semRespiro>
+        {/* A camada dos avisos é filha DIRETA do corpo (o bloco de contenção do sticky é o pai). */}
+        <AvisosFlutuantes>{avisos}</AvisosFlutuantes>
         <div className="@container">
           <RecordList
             items={itens}

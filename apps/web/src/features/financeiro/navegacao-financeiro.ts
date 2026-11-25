@@ -46,8 +46,14 @@ type Tela = {
  * sistema de antes, que é o que o Financeiro conhece (D4-13): renomear é
  * decisão do dono, junto com o título das duas telas.
  */
+/**
+ * A raiz do assunto. O mesmo nome no painel, na aba do navegador (`TELAS_DO_TITULO`, na casca) e no título da própria
+ * tela (`app/(shell)/financeiro/page.tsx`): antes o painel e a aba diziam "Resumo" e o título, "Financeiro".
+ */
+export const RESUMO_DO_FINANCEIRO: Tela = { href: "/financeiro", rotulo: "Resumo", icone: Gauge };
+
 export const TELAS_DO_FINANCEIRO: ReadonlyArray<Tela> = [
-  { href: "/financeiro", rotulo: "Resumo", icone: Gauge },
+  RESUMO_DO_FINANCEIRO,
   { href: "/financeiro/notas-fiscais", rotulo: "Notas fiscais", icone: Receipt, prefixo: true },
   { href: "/financeiro/produtos", rotulo: "Produtos", icone: Package, prefixo: true },
   { href: "/financeiro/plano-contas", rotulo: "Plano de contas", icone: ListTree, prefixo: true },

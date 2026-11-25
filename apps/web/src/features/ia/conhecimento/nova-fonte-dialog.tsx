@@ -12,7 +12,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { adicionarFonte, recusaNaColecao } from "@n1/dominio/operations";
 import { CONNECTION_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select, TextInput } from "@/features/shell/ui";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 type Tipo = "url" | "integracao";
 type Politica = "manual" | "periodica";

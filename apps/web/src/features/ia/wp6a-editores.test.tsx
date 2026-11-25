@@ -361,6 +361,29 @@ describe("Personalizar: um h1 só, e as seções como links (U-160)", () => {
     expect(screen.getByRole("menuitem", { name: /^Desconectar…/ }).getAttribute("aria-disabled")).toBe("true");
     semCodigoNaTela();
   });
+
+  it("Conectar pelo ⋯ de uma Integração pede a mesma confirmação de Configurações › Integrações (PADRÕES §12)", async () => {
+    await montar(
+      <PersonalizarShell secao="conectores">
+        <ConectoresCatalogo />
+      </PersonalizarShell>,
+    );
+    await abrirMenu("Ações de Agenda (Google)");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Conectar" }));
+    });
+    const dialogo = screen.getByRole("alertdialog", { name: "Conectar “Agenda (Google)”?" });
+    expect(within(dialogo).getByText(/A conta e a credencial do outro sistema não mudam por aqui/)).toBeTruthy();
+    expect(within(dialogo).getByText(/^1 Ferramenta volta a operar;/)).toBeTruthy();
+    // Antes de confirmar, nada foi gravado.
+    expect(chamadas()).not.toContain("conectarIntegracao");
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Conectar" }));
+    });
+    expect(chamadas()).toContain("conectarIntegracao");
+    // O aviso repete a frase do diálogo: uma frase só para o que volta a valer.
+    expect(screen.getByText(/^Integração “Agenda \(Google\)” conectada: 1 Ferramenta volta a operar;/)).toBeTruthy();
+  });
 });
 
 // ── Chat ────────────────────────────────────────────────────────────────────────────────────────

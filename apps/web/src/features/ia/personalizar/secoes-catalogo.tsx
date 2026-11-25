@@ -50,7 +50,7 @@ import {
   versaoVigenteDaAutomacao,
 } from "@n1/dominio/derive-ia";
 import type { Id } from "@n1/dominio/types";
-import { EFFECT_CLASS_LABEL, LIFECYCLE_LABEL, RESOURCE_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
+import { EFFECT_CLASS_LABEL, LIFECYCLE_LABEL, O_QUE_A_FERRAMENTA_FAZ, RESOURCE_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { useAvisosSemCodigo } from "../avisos";
 import { inoperanteComFunis, useFunisDoEscopo } from "../automacoes/funis-do-escopo";
 import { useNavegar } from "@/features/shell/navegacao";
@@ -66,7 +66,7 @@ import { CopiarDaPlataformaDialog } from "@/features/ia/habilidades/copiar-da-pl
 import { NovaHabilidadeDialog } from "@/features/ia/habilidades/nova-habilidade-dialog";
 import { useIntegracoesMenu } from "@/features/ia/integracoes/integracao-menu";
 import { EFEITO_LABEL, EFEITO_TOM } from "@/features/ia/rotulos";
-import { motivoSemCodigo, semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useParametros } from "@/features/ferramentas/url";
 import { CatalogGrid, type CatalogCondition, type CatalogFact, type CatalogMenuItem } from "./catalog-grid";
 
@@ -707,19 +707,17 @@ export function ConectoresCatalogo() {
 
 // ── Plugins (o Catálogo de Ferramentas, D3) ────────────────────────────────
 
-/** WP6a (U-147): o que a Ferramenta faz, quando a descrição do Catálogo só repete o nome. */
-const O_QUE_FAZ: Record<string, string> = {
-  leitura: "Só lê",
-  escritaReversivel: "Altera, e dá para desfazer",
-  escritaIrreversivel: "Altera, sem volta",
-  externa: "Age fora da plataforma",
-};
-
+/**
+ * WP6a (U-147): o que a Ferramenta faz, quando a descrição do Catálogo só repete o nome. As palavras são as de
+ * `O_QUE_A_FERRAMENTA_FAZ` (`features/shell/format.ts`), as mesmas dos cartões de Configurações › Integrações; aqui
+ * elas abrem a frase, com maiúscula ("Só lê: Tarefa.").
+ */
 function descricaoDaFerramenta(tool: { readonly name: string; readonly description: string; readonly effectClass: string; readonly targetResourceType: string }): string {
   const propria = tool.description.trim();
   if (propria && propria.toLocaleLowerCase("pt-BR") !== tool.name.trim().toLocaleLowerCase("pt-BR")) return propria;
   const alvo = RESOURCE_TYPE_LABEL[tool.targetResourceType] ?? tool.targetResourceType;
-  return `${O_QUE_FAZ[tool.effectClass] ?? EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass}: ${alvo}.`;
+  const efeito = O_QUE_A_FERRAMENTA_FAZ[tool.effectClass] ?? EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass;
+  return `${efeito.charAt(0).toLocaleUpperCase("pt-BR")}${efeito.slice(1)}: ${alvo}.`;
 }
 
 /**

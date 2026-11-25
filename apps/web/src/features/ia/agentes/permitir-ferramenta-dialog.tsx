@@ -18,7 +18,7 @@ import { permitirFerramenta, recusaDeGovernarAgente } from "@n1/dominio/operatio
 import { agentesGovernaveisPor, versaoCorrenteDoAgente } from "@n1/dominio/derive-ia";
 import { EFFECT_CLASS_LABEL, LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function PermitirFerramentaDialog({
   agentId: agenteFixo,

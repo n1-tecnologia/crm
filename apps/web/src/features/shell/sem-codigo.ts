@@ -7,6 +7,10 @@
  * recusas da Estrutura já saíram de lá, `recusas-sem-codigo.test.ts`); até as
  * da IA saírem também, a tela tira o código na hora de mostrar.
  *
+ * Mora na casca (e sai pelo barril, `features/shell/ui`) desde a fusão do WP6a
+ * com o WP6b: o mesmo Registro de Atividade aparecia limpo na ficha da IA e com
+ * "(RN-GRP-04)" na Auditoria das Configurações, que agora também passa por aqui.
+ *
  * Só o parêntese cujo conteúdo é INTEIRO código sai: "(v2)", "(3 itens)" e
  * "(a publicada)" ficam. A seção tem um ou dois dígitos depois de cada ponto
  * ("(7.5)", "(12.1)"): o número com o ponto do milhar ("(1.024)") fica.

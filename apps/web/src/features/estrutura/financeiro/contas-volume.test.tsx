@@ -28,7 +28,7 @@ import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
-import { PAGINA_DE_CONTAS } from "./lens";
+import { MOTIVO_DA_CONTA_ARQUIVADA, PAGINA_DE_CONTAS } from "./lens";
 
 const navegacao = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
@@ -138,6 +138,11 @@ const linhasDe = (prefixo: string) => within(tabela()).queryAllByRole("button", 
 const grupoDe = (rotulo: string) => within(tabela()).getByRole("button", { name: rotulo }).closest("tbody") as HTMLElement;
 /** A data de um vencimento como a tela a escreve (dd/mm/aaaa), para os nomes das ações. */
 const DATA = "\\d{2}/\\d{2}/\\d{4}";
+/**
+ * O popup da conta pelo nome: o topo diz "Conta", e o leitor de tela ouve QUAL, com o vencimento, o mesmo nome das ações
+ * da linha (os títulos se repetem todo mês, U-185), como o popup da Tarefa se chama pelo título dela.
+ */
+const popupDaConta = (titulo: string) => screen.getByRole("dialog", { name: new RegExp(`^${titulo}, vence ${DATA}$`) });
 
 /** Um registro de "pago" na Atividade, no instante dado. */
 function pagaEm(id: string, instante: number): void {
@@ -253,6 +258,50 @@ describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
     expect(screen.getByRole("menuitem", { name: "Abrir em página cheia" })).toBeTruthy();
   });
 
+  it("o ⋯ muda o Status como a tabela das Listas: a seção «Mudar Status», só com o nome, e a pergunta diz de onde e para onde", async () => {
+    await montar();
+    const linha = within(tabela()).getByRole("button", { name: "Conta a pagar 1" }).closest("tr") as HTMLElement;
+    fireEvent.click(within(linha).getByRole("button", { name: /^Mais opções de Conta a pagar 1/ }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Mudar Status")).toBeTruthy();
+    const nomeDoItem = (item: HTMLElement) => item.querySelector("span.block")?.textContent ?? "";
+    // Nenhum item de Status repete o verbo "Mover para": mover é mudar de LUGAR (a regra do WP4 na tabela das Listas).
+    expect(within(menu).getAllByRole("menuitem").map(nomeDoItem).filter((n) => n.startsWith("Mover para “"))).toHaveLength(0);
+    const nomes = new Set(effectiveListConfig(state, CP.listId)!.statusSet.definitions.map((d) => d.name));
+    const doStatus = within(menu).getAllByRole("menuitem").filter((item) => nomes.has(nomeDoItem(item)));
+    expect(doStatus.length).toBeGreaterThan(0);
+    // O motivo de um Status recusado vai na dica e na descrição, não em bloco embaixo do rótulo.
+    for (const item of doStatus) expect(item.querySelector(".app-meta")).toBeNull();
+
+    const livre = doStatus.find((item) => item.getAttribute("aria-disabled") !== "true");
+    expect(livre).toBeDefined();
+    const destino = nomeDoItem(livre!);
+    fireEvent.click(livre!);
+    const pergunta = screen.getByRole("alertdialog");
+    expect(within(pergunta).getByRole("heading", { name: `Mudar o Status de “Conta a pagar 1” para “${destino}”?` })).toBeTruthy();
+    expect(within(pergunta).getByRole("button", { name: `Mudar para “${destino}”` })).toBeTruthy();
+  });
+
+  it("numa conta arquivada, o ⋯ não repete o motivo embaixo de cada Status: ele vai na dica (U-177)", async () => {
+    await montar();
+    fireEvent.click(within(tabela()).getByRole("button", { name: "Arquivadas" }));
+    const linha = within(tabela()).getByRole("button", { name: "Conta arquivada do volume" }).closest("tr") as HTMLElement;
+    fireEvent.click(within(linha).getByRole("button", { name: /^Mais opções de Conta arquivada do volume/ }));
+    const menu = screen.getByRole("menu");
+    const nomes = new Set(effectiveListConfig(state, CP.listId)!.statusSet.definitions.map((d) => d.name));
+    const doStatus = within(menu)
+      .getAllByRole("menuitem")
+      .filter((item) => nomes.has(item.querySelector("span.block")?.textContent ?? ""));
+    expect(doStatus.length).toBeGreaterThan(0);
+    for (const item of doStatus) {
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(item.getAttribute("title")).toBe(MOTIVO_DA_CONTA_ARQUIVADA);
+    }
+    // À vista, a frase do arquivamento aparece só nas duas ações rápidas do topo do menu, não uma vez por Status.
+    const blocos = Array.from(menu.querySelectorAll(".app-meta")).filter((no) => no.textContent === MOTIVO_DA_CONTA_ARQUIVADA);
+    expect(blocos.length).toBeLessThanOrEqual(2);
+  });
+
   it("os cartões do topo seguem o filtro de Empresa da barra (U-174)", async () => {
     await montar();
     const cartaoAPagar = () => screen.getByRole("button", { name: /^A pagar: [\d.]+ contas?/ });
@@ -273,7 +322,8 @@ describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
   it("ao fechar o popup, o foco volta à conta que estava aberta (U-206)", async () => {
     navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_ap_1" });
     const { rerender } = await montar();
-    expect(screen.getByRole("dialog", { name: "Conta" })).toBeTruthy();
+    // O diálogo se chama pela conta, e o topo à vista continua "Conta".
+    expect(within(popupDaConta("Conta a pagar 1")).getByRole("heading", { level: 2, name: "Conta" })).toBeTruthy();
     navegacao.params = new URLSearchParams();
     await act(async () => {
       rerender(pagina());
@@ -354,7 +404,7 @@ describe("o popup da conta (U-167, U-168, U-177)", FOLGA, () => {
     };
     navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_ap_2" });
     await montar();
-    const resumo = within(screen.getByRole("dialog", { name: "Conta" })).getByRole("region", { name: "Resumo da conta" });
+    const resumo = within(popupDaConta("Conta a pagar 2")).getByRole("region", { name: "Resumo da conta" });
     expect(within(resumo).getByText("Valor")).toBeTruthy();
     // "Quem recebe", não "Fornecedor": o Campo "Fornecedor" da ficha guarda o tipo do documento.
     expect(within(resumo).getByText("Quem recebe")).toBeTruthy();
@@ -376,7 +426,7 @@ describe("o popup da conta (U-167, U-168, U-177)", FOLGA, () => {
     };
     navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_ap_3" });
     await montar();
-    const resumo = within(screen.getByRole("dialog", { name: "Conta" })).getByRole("region", { name: "Resumo da conta" });
+    const resumo = within(popupDaConta("Conta a pagar 3")).getByRole("region", { name: "Resumo da conta" });
     const valor = within(resumo).getByText("Valor").parentElement as HTMLElement;
     expect(within(valor).getByText("não informado")).toBeTruthy();
     expect(within(valor).queryByText(/R\$/)).toBeNull();
@@ -386,7 +436,7 @@ describe("o popup da conta (U-167, U-168, U-177)", FOLGA, () => {
   it("numa conta arquivada, a ação do rodapé fica desligada dizendo que está arquivada (U-177)", async () => {
     navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_arq" });
     await montar();
-    const popup = screen.getByRole("dialog", { name: "Conta" });
+    const popup = popupDaConta("Conta arquivada do volume");
     const acao = within(popup).getByRole("button", { name: "Marcar como paga" });
     expect(acao.getAttribute("aria-disabled")).toBe("true");
     const motivo = (acao.getAttribute("aria-describedby") ?? "")

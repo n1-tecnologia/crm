@@ -41,7 +41,7 @@ import { CampoDeImagem, PreviaDoGrupo, type PapelNaPrevia } from "./aparencia-do
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
 import { montarCrmDasFerramentas, recusaSePronta, useCanaisDasFerramentas, useSeletorDeContatos } from "./crm-das-ferramentas";
 import { CONFIGURACAO_DO_GRUPO_LABEL, estadoDoCanal } from "./rotulos";
-import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function CriarGrupoDialog({ open, onClose, onCreated }: { readonly open: boolean; readonly onClose: () => void; readonly onCreated: (grupoId: string) => void }) {
   if (!open) return null;

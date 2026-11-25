@@ -21,7 +21,7 @@ import { Button, Field, Icone, MultiSelect, Select, TextArea, TextInput, Toggle 
 import { SPEC_POR_TIPO, type PropSpec } from "./flow-spec";
 import { TIPO_DE_ACAO_LABEL } from "./rotulos";
 import { ListaDeProblemas } from "@/features/ia/lista-de-problemas";
-import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const OPERADORES: ReadonlyArray<{ readonly value: OperadorDeCondicao; readonly label: string }> = [
   { value: "igual", label: "igual a" },

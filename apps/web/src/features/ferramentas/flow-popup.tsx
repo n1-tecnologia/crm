@@ -24,7 +24,7 @@ import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyS
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM, VERSAO_LABEL, VERSAO_TOM, estadoDoCanal } from "./rotulos";
-import { atividadesSemCodigo, semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { atividadesSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { Leitura } from "@/features/ia/leitura";
 
 /**

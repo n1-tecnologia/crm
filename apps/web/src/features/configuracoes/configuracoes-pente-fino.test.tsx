@@ -36,6 +36,7 @@ vi.mock("@/dados/crm/funis", () => ({ useFunis: () => ({ data: undefined }) }));
 vi.mock("@/dados/crm/contatos", () => ({ useContatos: () => ({ data: undefined }) }));
 
 import { SECOES_DAS_CONFIGURACOES } from "./secoes-das-configuracoes";
+import { EFFECT_CLASS_LABEL, O_QUE_A_FERRAMENTA_FAZ } from "@/features/shell/format";
 import { TextoRecolhivel } from "./texto-recolhivel";
 import { fraseDaConcessao } from "@/features/membros/concessao";
 import ConfiguracoesPage from "@/app/(shell)/configuracoes/page";
@@ -267,6 +268,16 @@ describe("Integrações (U-181, U-185, PADRÕES §12)", () => {
     fireEvent.click(screen.getByRole("button", { name: `Conectar ${fora.name}` }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
     expect(screen.getByRole("button", { name: `Conectar ${fora.name}` })).toBeTruthy();
+  });
+
+  it("cada Ferramenta diz o que faz nas palavras do dicionário único (o mesmo da descrição dos Plugins da IA)", () => {
+    expect(Object.keys(O_QUE_A_FERRAMENTA_FAZ).sort()).toEqual(Object.keys(EFFECT_CLASS_LABEL).sort());
+    comLoja(<IntegracoesPage />);
+    for (const id of ["erp_consultar_fatura", "agenda_criar_evento"]) {
+      const ferramenta = state.tools.find((t) => t.id === id)!;
+      const linha = screen.getByText(ferramenta.name, { exact: false }).closest("li") as HTMLElement;
+      expect(linha.textContent).toContain(`· ${O_QUE_A_FERRAMENTA_FAZ[ferramenta.effectClass]}`);
+    }
   });
 
   it("a faixa do topo diz a frase inteira, sem mandar usar Conectar", () => {

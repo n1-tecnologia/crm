@@ -22,7 +22,7 @@ import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import { useCanais } from "@/dados/crm/canais";
 import { useContatos } from "@/dados/crm/contatos";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
-import { motivoSemCodigo } from "@/features/ia/sem-codigo";
+import { motivoSemCodigo } from "@/features/shell/sem-codigo";
 
 const PAGINA_MAXIMA = LIMITES_CRM.paginaMaxima;
 const SEM_CANAIS: readonly Canal[] = [];

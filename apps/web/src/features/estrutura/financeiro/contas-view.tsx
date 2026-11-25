@@ -616,6 +616,8 @@ export function FinanceTable({
     taskId: string;
     statusId: string;
     label: string;
+    /** Um Status da seção "Mudar Status" do ⋯: a pergunta diz de qual conta e para qual Status, como na tabela das Listas. */
+    status?: string;
   } | null>(null);
   /** O botão do título de cada conta desenhada: o foco volta para ele quando o popup dela fecha. */
   const titulos = useRef(new Map<string, HTMLButtonElement>());
@@ -740,7 +742,11 @@ export function FinanceTable({
     <>
       <ConfirmDialog
         open={confirmando !== null}
-        title={`${confirmando?.label ?? ""}: “${aConfirmar?.title ?? ""}”?`}
+        title={
+          confirmando?.status !== undefined
+            ? `Mudar o Status de “${aConfirmar?.title ?? ""}” para “${confirmando.status}”?`
+            : `${confirmando?.label ?? ""}: “${aConfirmar?.title ?? ""}”?`
+        }
         description={`${fmt.money({ amount: aConfirmar ? valorDe(aConfirmar) : 0, currency: "BRL" })} · vence ${aConfirmar?.dueDate ? fmt.taskDate(aConfirmar.dueDate) : "—"}. A mudança de Status passa pelas regras da Lista e fica na Atividade.`}
         confirmLabel={confirmando?.label ?? "Confirmar"}
         onConfirm={() => {
@@ -1188,6 +1194,10 @@ export function FinanceTable({
                                   ? { disabledReason: podePagar }
                                   : {}),
                               },
+                              // Os outros Status numa seção "Mudar Status", só com o nome, e o motivo do desligado na
+                              // dica (o molde da tabela das Listas, `tabela-de-tarefas.tsx`): numa conta arquivada, ou
+                              // para quem não escreve, o bloco embaixo de cada um repetia a mesma frase. "Mover para"
+                              // é mudar de LUGAR, não de Status.
                               ...definitions
                                 .filter(
                                   (d) =>
@@ -1195,7 +1205,7 @@ export function FinanceTable({
                                     d.id !== acao1.statusId &&
                                     d.id !== acao2.statusId,
                                 )
-                                .map((d) => {
+                                .map((d, i) => {
                                   const motivo = !ativa
                                     ? MOTIVO_DA_CONTA_ARQUIVADA
                                     : escreve
@@ -1207,13 +1217,17 @@ export function FinanceTable({
                                         )
                                       : "Você não altera esta conta.";
                                   return {
-                                    label: `Mover para “${d.name}”`,
+                                    label: d.name,
+                                    chave: `status-${d.id}`,
                                     onSelect: () =>
                                       setConfirmando({
                                         taskId: task.id,
                                         statusId: d.id,
-                                        label: `Mover para “${d.name}”`,
+                                        label: `Mudar para “${d.name}”`,
+                                        status: d.name,
                                       }),
+                                    motivoNaDica: true,
+                                    ...(i === 0 ? { secao: "Mudar Status" } : {}),
                                     ...(motivo
                                       ? { disabledReason: motivo }
                                       : {}),

@@ -20,7 +20,7 @@ import { ActionMenu, ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Mult
 import { nomeDe as nomeNoLote, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas, useSeletorDeContatos, montarCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CAUSA_DA_SAIDA_LABEL, ORIGEM_DA_PARTICIPACAO_LABEL, PAPEL_NA_PARTICIPACAO_LABEL } from "./rotulos";
-import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);

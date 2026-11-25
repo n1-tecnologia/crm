@@ -30,7 +30,7 @@ import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilu
 import { crmParaSimular, useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { CRITERIO_LABEL } from "./rotulos";
 import { useParametros } from "./url";
-import { motivoSemCodigo, semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) {
   const state = useData((data) => data);

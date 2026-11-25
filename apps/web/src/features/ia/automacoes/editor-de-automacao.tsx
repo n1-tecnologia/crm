@@ -84,7 +84,7 @@ import {
 } from "@/features/shell/ui";
 import { CampoQueGrava } from "../campos";
 import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "../lista-de-problemas";
-import { motivoSemCodigo, semCodigoDeRegra } from "../sem-codigo";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useParametros } from "@/features/ferramentas/url";
 import { inoperanteComFunis, useFunisDoEscopo } from "./funis-do-escopo";
 import { CLASSE_DE_EFEITO_TOM, EXECUTA_LABEL, LEGADO_LABEL, NAO_EXECUTA_LABEL, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";

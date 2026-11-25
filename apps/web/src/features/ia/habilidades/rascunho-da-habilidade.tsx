@@ -23,7 +23,7 @@ import type { Report } from "@/features/shell/ficha";
 import { EFFECT_CLASS_LABEL } from "@/features/shell/format";
 import { Button, CabecalhoDePainel, Field, MultiSelect, Painel, Pilula, TextArea, Toggle } from "@/features/shell/ui";
 import { EFEITO_LABEL, EFEITO_TOM } from "../rotulos";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { ContratoEditor } from "./contrato-editor";
 
 type Ferramenta = SkillVersion["toolRequirements"][number];

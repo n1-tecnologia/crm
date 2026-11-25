@@ -99,6 +99,9 @@ export { cn } from "@/design/cn";
 // Os avisos que flutuam no pé do corpo (WP5, na casca desde a fusão): o invólucro dos `Toast` de toda tela,
 // filho DIRETO do `CorpoDeTela`.
 export { AvisosFlutuantes } from "./avisos-flutuantes";
+// A frase do domínio sem o código de regra ("(RN-GRP-04)", "(B87)"), na hora de mostrar (WP6a, na casca desde a fusão
+// com o WP6b: a Auditoria mostra os mesmos Registros das fichas da IA).
+export { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "./sem-codigo";
 
 /**
  * O CABEÇALHO DE TELA das 50 telas que o usam.

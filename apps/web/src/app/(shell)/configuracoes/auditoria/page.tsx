@@ -34,6 +34,7 @@ import {
   PageHeader,
   Pilula,
   Select,
+  semCodigoDeRegra,
   TextInput,
   Toast,
   type TomPilula,
@@ -392,8 +393,11 @@ export default function AuditoriaPage() {
                       ) : null}
                     </td>
                     <td style={{ color: "var(--texto)" }}>
-                      {record.action}
-                      {record.detail ? <span className="app-meta block">{record.detail}</span> : null}
+                      {/* O domínio grava o código da regra no Registro ("… não muda (RN-GRP-04).", "(B87)"): a ficha da IA
+                          o tira na hora de mostrar (`atividadesSemCodigo`), e a Auditoria tira igual, para o mesmo
+                          Registro não aparecer com o código só aqui. */}
+                      {semCodigoDeRegra(record.action)}
+                      {record.detail ? <span className="app-meta block">{semCodigoDeRegra(record.detail)}</span> : null}
                     </td>
                     <td style={{ color: "var(--texto)" }}>
                       {record.objectName}

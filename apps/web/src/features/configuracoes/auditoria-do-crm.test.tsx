@@ -199,4 +199,17 @@ describe("Auditoria — as palavras do glossário (pente fino, U-197)", () => {
     expect(screen.getByRole("option", { name: /Contas 2026/ })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /Contas antigas/ })).toBeNull();
   });
+
+  it("a ação e o detalhe saem sem o código da regra que o domínio grava no Registro, como nas fichas da IA (fusão do WP6)", () => {
+    definirEstado([
+      atividade("act_grupo", "2026-11-04T10:00:00.000Z", { action: "Grupo editado", objectType: "grupo", detail: "O grupo no provedor não muda (RN-GRP-04)." }),
+      atividade("act_agente", "2026-11-03T10:00:00.000Z", { action: "Agente liberado (RN-AGE-20)", objectType: "agent", detail: "Sucessor escolhido (B87)." }),
+    ]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    expect(screen.getByText("O grupo no provedor não muda.")).toBeTruthy();
+    expect(screen.getByText("Sucessor escolhido.")).toBeTruthy();
+    expect(acoes()).toEqual(["Grupo editadoO grupo no provedor não muda.", "Agente liberadoSucessor escolhido."]);
+    expect(document.body.textContent ?? "").not.toMatch(/\((?:RN-[A-Z]+-\d+|B\d{1,3})\)/);
+  });
 });

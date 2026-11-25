@@ -17,7 +17,7 @@ import { OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { EXECUTA_LABEL, NAO_EXECUTA_LABEL } from "../rotulos";
 import { useFunisDoEscopo, type FunisParaOEscopo } from "./funis-do-escopo";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ESCOPOS: readonly AutomationScopeType[] = ["workspace", "space", "folder", "list", "funnel", "inbox", "queue", "grupo", "comunidade", "flow"];
 

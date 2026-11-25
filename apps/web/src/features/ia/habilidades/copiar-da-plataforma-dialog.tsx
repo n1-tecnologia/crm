@@ -14,7 +14,7 @@ import { copiarHabilidadeDaPlataforma, recusaDeConvidado } from "@n1/dominio/ope
 import { efeitoDeclarado, versaoCorrenteDaHabilidade } from "@n1/dominio/derive-ia";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
 import { EFEITO_LABEL } from "../rotulos";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function CopiarDaPlataformaDialog({
   skillId: habilidadeInicial,

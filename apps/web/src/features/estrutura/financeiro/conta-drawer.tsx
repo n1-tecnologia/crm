@@ -38,6 +38,7 @@ import {
   vencimentoDivergente,
   type FinanceProfile,
 } from "./lens";
+import { nomeDaContaNaLinha } from "./contas-view";
 import { useNomesDosClientes } from "./use-nomes-dos-clientes";
 
 type Report = (
@@ -211,6 +212,10 @@ export function ContaDrawer({
   return (
     <SidePanel
       title="Conta"
+      // O topo diz "Conta"; o leitor de tela ouve QUAL, com o vencimento (os títulos se repetem todo mês, U-185), o
+      // mesmo nome das ações da linha. O popup da Tarefa faz igual (`SidePanel.nomeAcessivel`, WP4). A conta que
+      // quem olha não vê fica só "Conta", com o "não encontrada" (acima).
+      nomeAcessivel={nomeDaContaNaLinha(task, task.dueDate ? fmt.taskDate(task.dueDate) : undefined)}
       open
       onClose={onClose}
       semRespiro

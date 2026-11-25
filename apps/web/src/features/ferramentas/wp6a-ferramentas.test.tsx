@@ -307,6 +307,10 @@ describe("A tela de Flows: o aviso com Desfazer (U-262)", () => {
 
     expect(screen.queryByRole("dialog", { name: "Flow" })).toBeNull();
     expect(screen.getByText(`“${NOME_DO_FLOW}” foi para a lixeira.`)).toBeTruthy();
+    // O aviso flutua no pé do corpo (a camada é filha direta do `CorpoDeTela`): no fluxo, empurrava a barra e a lista.
+    const camada = screen.getByText(`“${NOME_DO_FLOW}” foi para a lixeira.`).closest(".avisos-flutuantes");
+    expect(camada).not.toBeNull();
+    expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Novo Flow" }));
 
     await act(async () => {

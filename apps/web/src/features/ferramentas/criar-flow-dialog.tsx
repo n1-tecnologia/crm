@@ -19,7 +19,7 @@ import type { CategoriaDeFlow } from "@n1/dominio/types";
 import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CATEGORIA_DE_FLOW_LABEL, estadoDoCanal } from "./rotulos";
-import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 type AoCriarDepoisDeFechar = (flowId: string, nome: string) => void;
 

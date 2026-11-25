@@ -15,7 +15,7 @@ import type { Attachment } from "@n1/dominio/types";
 import { Abas, ConfirmDialog, Field, TextArea } from "@/features/shell/ui";
 import { CampoDeArquivo } from "../campos";
 import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, tamanhoDoArquivo } from "./rotulos";
-import { motivoSemCodigo, semCodigoDeRegra } from "../sem-codigo";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 type Entrada = "texto" | "arquivo";
 

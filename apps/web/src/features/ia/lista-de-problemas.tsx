@@ -11,7 +11,7 @@
 
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { Button, Icone } from "@/features/shell/ui";
-import { semCodigoDeRegra } from "./sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export interface ItemDaValidacao {
   readonly mensagem: string;

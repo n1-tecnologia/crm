@@ -15,7 +15,7 @@ import { useData, useRunConfirmado } from "@/dados/store";
 import { ativarAgente, createAgent, publishAgentVersion } from "@n1/dominio/operations";
 import { registrarGuardaDeSaida } from "@/features/shell/navegacao";
 import { Button, ConfirmDialog } from "@/features/shell/ui";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { AgentConfigPanel } from "./agent-config-panel";
 import { AgentPreview, SegmentedControl, type PreviewMessage, type PreviewTab } from "./agent-preview";
 import { acknowledgement, applyAnswer, isSkip, nextStep, questionFor } from "./build-assistant";

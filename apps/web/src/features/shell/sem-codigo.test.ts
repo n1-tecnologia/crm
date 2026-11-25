@@ -9,6 +9,10 @@
  *    recusas da IA e das Ferramentas ainda o carregam) na hora de mostrar;
  *  - a varredura dos `.ts`/`.tsx` destas áreas, sem os comentários (que podem
  *    citar a regra que o código cumpre), para o texto escrito pela tela.
+ *
+ * Desde a fusão do WP6a com o WP6b, o módulo e este teste moram na casca, e a
+ * varredura passa também pelas rotas das Configurações (a Auditoria mostra os
+ * Registros de Atividade da IA, das Ferramentas e de Membros).
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -66,6 +70,8 @@ const PASTAS = [
   "../../app/(shell)/ia/",
   "../../app/(shell)/ferramentas/",
   "../../app/(shell)/paineis/",
+  // Desde a fusão do WP6a com o WP6b: a Auditoria mostra os mesmos Registros de Atividade das fichas da IA.
+  "../../app/(shell)/configuracoes/",
 ].map((pasta) => fileURLToPath(new URL(pasta, import.meta.url)));
 const RAIZ_DA_WEB = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -145,7 +151,7 @@ describe("a varredura", () => {
   });
 });
 
-describe("IA, Ferramentas e Painéis sem código de regra no texto da tela", () => {
+describe("IA, Ferramentas, Painéis e Configurações sem código de regra no texto da tela", () => {
   it("lê as pastas e encontra arquivos", () => {
     for (const pasta of PASTAS) expect(arquivos(pasta).length).toBeGreaterThan(0);
   });

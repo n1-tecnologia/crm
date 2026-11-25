@@ -6,7 +6,8 @@
  * arquivo não repete:
  *  - Home e End ficam com o texto da busca, nunca andam na lista (o contrato do WP4);
  *  - o Esc e o ponteiro também devolvem o foco ao seletor, não ao <body>;
- *  - a lista sem opção nenhuma não finge uma busca vazia (“”);
+ *  - fechar pelo próprio gatilho (ou pela seta do MultiSelect) também esquece a busca (fusão do WP6);
+ *  - a lista sem opção nenhuma não finge uma busca vazia (“”), e o gatilho não aponta opção nenhuma;
  *  - a opção obrigatória de um MultiSelect não tem o × nem sai pela lista.
  *
  * O jsdom não tem `showPopover`: roda o caminho de reserva (o painel `absolute`
@@ -75,6 +76,20 @@ describe("Select com busca — o foco não se perde (U-131, U-143)", () => {
     expect(screen.getAllByRole("option")).toHaveLength(3);
   });
 
+  it("fechar pelo gatilho esquece a busca: reabrir mostra a lista inteira", () => {
+    render(<SeletorComBusca />);
+    const busca = abrir();
+    fireEvent.change(busca, { target: { value: "gam" } });
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("combobox", { name: "Coleção" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    // O foco que estava na busca volta ao gatilho, não ao <body>.
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Coleção" }));
+    const deNovo = abrir();
+    expect((deNovo as HTMLInputElement).value).toBe("");
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+  });
+
   it("escolher com o ponteiro também devolve o foco ao seletor", () => {
     render(<SeletorComBusca />);
     abrir();
@@ -105,6 +120,32 @@ describe("Select — lista vazia não é busca vazia (U-139)", () => {
     const busca = abrir();
     fireEvent.change(busca, { target: { value: "zeta" } });
     expect(screen.getByText("Nenhuma opção corresponde a “zeta”.")).toBeTruthy();
+  });
+
+  it("sem busca e sem opção, o gatilho aberto não aponta opção nenhuma (o foco fica nele)", () => {
+    render(
+      <>
+        <label htmlFor="qualificacao">Qualificação</label>
+        <Select id="qualificacao" value="" onChange={() => {}} options={[]} semOpcoes="O Catálogo ainda não tem Qualificação." />
+      </>,
+    );
+    const gatilho = screen.getByRole("combobox", { name: "Qualificação" });
+    fireEvent.click(gatilho);
+    expect(gatilho.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("O Catálogo ainda não tem Qualificação.")).toBeTruthy();
+    expect(gatilho.hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  it("sem busca e com opção, o gatilho aberto aponta a opção ativa, que existe", () => {
+    render(
+      <>
+        <label htmlFor="qualificacao">Qualificação</label>
+        <Select id="qualificacao" value="" onChange={() => {}} options={OPCOES} />
+      </>,
+    );
+    const gatilho = screen.getByRole("combobox", { name: "Qualificação" });
+    fireEvent.click(gatilho);
+    expect(document.getElementById(gatilho.getAttribute("aria-activedescendant") ?? "")?.textContent).toContain("Alfa");
   });
 });
 
@@ -185,9 +226,24 @@ describe("MultiSelect — a opção obrigatória fica, e o foco não se perde (U
     expect(document.activeElement).toBe(screen.getByRole("combobox"));
   });
 
-  it("sem opção nenhuma, diz o que quem chama sabe (`semOpcoes`)", () => {
+  it("sem opção nenhuma, diz o que quem chama sabe (`semOpcoes`), e a seta não aponta opção nenhuma", () => {
     render(<MultiSelect values={[]} onChange={() => {}} options={[]} semOpcoes="Nenhuma Ferramenta conectada." />);
     fireEvent.click(screen.getByRole("combobox"));
     expect(screen.getByText("Nenhuma Ferramenta conectada.")).toBeTruthy();
+    expect(screen.getByRole("combobox").hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  it("fechar pela seta esquece a busca: reabrir mostra a lista inteira", () => {
+    render(<AcoesDaConcessao />);
+    const seta = screen.getByRole("combobox");
+    fireEvent.click(seta);
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar opção" }), { target: { value: "edi" } });
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.click(seta);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(seta);
+    fireEvent.click(seta);
+    expect((screen.getByRole("textbox", { name: "Buscar opção" }) as HTMLInputElement).value).toBe("");
+    expect(screen.getAllByRole("option")).toHaveLength(3);
   });
 });

@@ -724,7 +724,8 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
 - **As Listas do Financeiro (a lente) ficam como eram**, porque são de outro pacote do pente fino: "Configurações" (com o
   texto) e "Acessos" à vista entre as secundárias, "De modelo" na barra da conta (`CampoDeCriacao.aoCriarDeModelo`, só a
   lente o passa) e o ⋯ com o link do formulário, o Guia, "Salvar como modelo" e "Mover para…". O popup da Conta
-  (`ContaDrawer`) não repete "Abrir em página cheia" no ⋯ da ficha: ele já tem o link no rodapé.
+  (`ContaDrawer`) não repete "Abrir em página cheia" no ⋯ da ficha: ele já tem o link no rodapé. O pacote do Financeiro
+  (WP6b) entrou sem mexer nesse cabeçalho, e ele continua assim por decisão (ver "A tabela", no bloco do WP6b).
 - **O "não encontrado" é um só** (`features/estrutura/nao-encontrado.tsx`): o título diz o que faltou ("Pasta não
   encontrada"), a frase é a mesma ("pode ter sido eliminada de vez, depois do prazo da lixeira, ou você não tem acesso", sem
   distinguir os dois, B38; o que está NA lixeira abre, com o selo e a faixa, e não chega aqui) e há "Visão geral" (ou
@@ -748,7 +749,8 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
   como no quadro de Negócios do WP5), e a barra de Visualizações espera a primeira Tarefa. Arrastar no Quadro, e
   no Quadro conversacional, avisa para onde a Tarefa foi, e soltar na própria coluna não grava. O ⋯ da linha da tabela tem
   "Mover para outra Lista…" (o `MoveTaskDialog` pela URL, o da ficha) e a seção "Mudar Status", um item por Status só com o
-  nome, o motivo do desligado na dica (`ItemDeMenu.motivoNaDica`); "Mover para" ficou só para mudar de lugar. O estado da
+  nome, o motivo do desligado na dica (`ItemDeMenu.motivoNaDica`); "Mover para" ficou só para mudar de lugar (desde a fusão
+  do WP6, também no ⋯ da tabela da lente financeira: ver "A tabela", no bloco do WP6b). O estado da
   Conversa (aberta, pendente, resolvida) mora sob o Status da linha, em toda largura; a célula do Canal ficou só com o Canal
   (o selo do provedor a partir de @6xl). O "Limpar" da barra de Visualizações devolve o foco ao "Filtros"; na lente
   financeira, ao da barra da lente (`ViewBar.aoFocarFiltros`). O lote só abre o painel "Resultado do lote" quando há o que
@@ -881,8 +883,15 @@ invólucro cola no pé com conteúdo curto ou comprido, role a tela ou não (med
 é um só: os Vínculos da Empresa (`recusar`, com o "Trocar admin"), as Etapas do Funil (`onRecusa`), os Negócios do registro
 (`avisar`, com o "Abrir Negócio") e os Consentimentos (`avisar`) entregam os deles à ficha. A Reunião também usa a camada,
 e, desde a fusão, a Estrutura: a página da Lista (o aviso de cada arraste no Quadro e a recusa do servidor), a Lixeira, a
-Pasta e o Espaço. Fora dela, com o `Toast` no fluxo, ficaram as Configurações dos contêineres (`container-settings.tsx`) e a
-ficha da Tarefa (`tarefa-completa.tsx`, também em popup): a troca delas não foi pedida na fusão.
+Pasta e o Espaço. Desde a fusão do WP6, as Ferramentas também: os avisos da `TelaDeFerramentas` (os do `report` e o "foi
+para a lixeira" do Flow, com Desfazer) vão à camada do corpo de cada aba (`AbaGrupos`, `AbaComunidades` e `AbaFlows`
+recebem `avisos`); entre o cabeçalho e a barra de filtros, cada aviso empurrava a barra e a lista. Fora dela, com o `Toast`
+no fluxo, ficaram as Configurações dos contêineres (`container-settings.tsx`) e a ficha da Tarefa (`tarefa-completa.tsx`,
+também em popup), e as telas do WP6a e do WP6b que ainda não usam a camada: o Chat (`ia/chat`), as Aprovações, as fichas e
+os editores da IA (Agente, Automação, Habilidade, Coleção, Documento) e as seções de Personalizar, as Configurações do
+Espaço (Membros e a ficha do Membro, Equipes, Papéis, Tags, Campos, Templates, Auditoria e Integrações, cujos avisos são os
+do menu da Integração) e as tabelas do Financeiro (Notas fiscais, Produtos, Plano de contas e Workflows). A troca delas
+não foi pedida nas fusões.
 
 **As linhas de ficha.** Identificador (Contato e Empresa) e vínculo de Contato da Empresa têm UM ⋯ cada; "Remover" e
 "Encerrar vínculo" são as destrutivas, no fim, com confirmação. A confirmação que grava guarda a recusa DENTRO dela
@@ -954,7 +963,8 @@ de `/ia/aprovacoes` a usa nas pendentes e nas decididas, e um teste compara o ca
 de uma conta que ele não vê fica fora; antes o trilho contava todas as do Espaço e mostrava um "6" que a tela
 não tinha. A Dica e o leitor de tela dizem o que ele conta ("6 aprovações pendentes"), e o painel da IA ganhou o item
 **Aprovações** com o mesmo número (`/ia/aprovacoes` deixou de acender "Personalizar"). **Configurações tem painel próprio**
-(`ASSUNTO_CONFIGURACOES` em `app-shell.tsx`, as seções da página `/configuracoes` menos a Caixa de Entrada, que é do CRM): em
+(`ASSUNTO_CONFIGURACOES` em `app-shell.tsx`, as seções da página `/configuracoes` menos a Caixa de Entrada, que é do CRM; desde a
+fusão do WP6, montadas da MESMA lista dos cartões da raiz, `SECOES_DAS_CONFIGURACOES`, ver o bloco do WP6b): em
 `/configuracoes/*` o painel lista as seções, a atual acende e o link do pé do trilho é a página atual (o trilho dizia "Trabalho").
 
 **O painel.** O rótulo de grupo ("Trabalho", "Espaços", "Sessões") é texto, sem caixa (parecia um campo). O painel rola com a
@@ -1092,8 +1102,10 @@ vencidas, bloqueadas e Execuções). O número do sino não mudou (T51: o mesmo 
 
 **Decisões do WP2 para o dono vetar:** o guia abrir sozinho só no Financeiro (o pedido de 2026-10-02 era "quando a Mari entrar
 na conta"); o robô sumir enquanto há um controle sob ele (o canto continua dele quando está livre); "Resumo" no lugar de
-"Dashboard"; "Workflows" e "Extratos do Marcos" com o nome do sistema de antes; as Notificações com as 10 vencidas mais
-atrasadas à vista.
+"Dashboard" (desde a fusão do WP6 também no título da própria tela, `RESUMO_DO_FINANCEIRO`, que antes dizia "Financeiro"; e
+"Resumo" já nomeia, no mesmo assunto, a "Conferência do Resumo" de pagamento do Agente e, desde o WP6b, a região "Resumo da
+conta" do popup da conta: a colisão vai ao dono junto com o nome); "Workflows" e "Extratos do Marcos" com o nome do sistema
+de antes; as Notificações com as 10 vencidas mais atrasadas à vista.
 
 <!-- ── WP3 · Caixa de Entrada (pente fino de UI) ─────────────────────────────────────────────────────────────── -->
 
@@ -1226,17 +1238,18 @@ daqui em diante (e o que mudou em 15-11, 15-20, 15-24 e 15-25):
 quem vier depois:
 
 - Código de regra fora da tela. As recusas da IA e das Ferramentas ainda chegam do domínio com "(RN-AGE-07)",
-  "(B94)", "(C40)", "(D-15-12)" ou "(24, 12.1)". `features/ia/sem-codigo.ts` (`semCodigoDeRegra`, `motivoSemCodigo`,
-  `atividadesSemCodigo` para o `detail` do Registro de Atividade) tira, na hora de mostrar, só o parêntese que é
-  inteiro código ("(v2)", "(3 itens)" e "(1.024)" ficam: a seção tem um ou dois dígitos depois do ponto). A limpeza é
-  NA ORIGEM do valor (a recusa que vira faixa, `title`, motivo de botão ou item do ⋯): `recusaSePronta` das
-  Ferramentas já devolve a frase limpa, e as fichas da IA limpam `recusaEditar`, `recusaAdministrar`, `motivoAtivar`,
+  "(B94)", "(C40)", "(D-15-12)" ou "(24, 12.1)". `features/shell/sem-codigo.ts` (`semCodigoDeRegra`, `motivoSemCodigo`,
+  `atividadesSemCodigo` para o `detail` do Registro de Atividade; nasceu em `features/ia/` e foi para a casca, e para o
+  barril, na fusão com o WP6b, porque a Auditoria das Configurações mostra os mesmos Registros) tira, na hora de mostrar,
+  só o parêntese que é inteiro código ("(v2)", "(3 itens)" e "(1.024)" ficam: a seção tem um ou dois dígitos depois do
+  ponto). A limpeza é NA ORIGEM do valor (a recusa que vira faixa, `title`, motivo de botão ou item do ⋯): `recusaSePronta`
+  das Ferramentas já devolve a frase limpa, e as fichas da IA limpam `recusaEditar`, `recusaAdministrar`, `motivoAtivar`,
   `motivoRestaurar`, a recusa da Integração e `fraseDaRecusa` do Construtor. `features/ia/avisos.ts`
-  (`useAvisosSemCodigo`) é o `useAvisos` da ficha com o mesmo filtro. `features/ia/sem-codigo.test.ts` varre os
-  `.ts`/`.tsx` de `features/ia`, `features/ferramentas`, `features/paineis` e das rotas `ia`, `ferramentas` e
-  `paineis`, sem os comentários, e falha com um código numa frase; os testes de tela (`wp6a-editores.test.tsx`,
-  `wp6a-ferramentas.test.tsx`) varrem o texto e os `title` das fichas montadas. Quando o domínio parar de mandar o
-  código, o filtro não tira nada e pode sair.
+  (`useAvisosSemCodigo`) é o `useAvisos` da ficha com o mesmo filtro. `features/shell/sem-codigo.test.ts` varre os
+  `.ts`/`.tsx` de `features/ia`, `features/ferramentas`, `features/paineis` e das rotas `ia`, `ferramentas`, `paineis` e
+  (desde a fusão) `configuracoes`, sem os comentários, e falha com um código numa frase; os testes de tela
+  (`wp6a-editores.test.tsx`, `wp6a-ferramentas.test.tsx`) varrem o texto e os `title` das fichas montadas. Quando o
+  domínio parar de mandar o código, o filtro não tira nada e pode sair.
 - Peças novas, fora do barril (são da IA e das Ferramentas): `ListaDeProblemas` (`features/ia/lista-de-problemas.tsx`:
   problema e aviso com ícone e "Corrigir" que leva ao lugar; `contarProblemas`), `Leitura` (`features/ia/leitura.tsx`:
   o valor de uma `LinhaDeProp` que não se edita vai no `controle` como texto, nunca como botão desligado; `numero`
@@ -1252,11 +1265,15 @@ quem vier depois:
   "Ensaiar", a da aba na Coleção), por `AcoesDoCabecalho`; o resto no ⋯, com as destrutivas no fim. Arquivar é
   destrutiva nas fichas e nos cartões de Personalizar, com confirmação destrutiva. A Validação lista os problemas e
   leva a cada um, sem botão de publicar ao lado. A mesma ação tem o mesmo rótulo nos dois ⋯ ("Descartar rascunho…").
-- O botão sólido desligado é neutro, e as abas que rolam têm o anel de foco por dentro (bloco WP6a de
-  `controles.css`), **só nas telas do pacote**: os layouts de `app/(shell)/ia`, `/ferramentas` e `/paineis` marcam a
-  área com `<div className="contents" data-area="…">` (sem caixa, sem transform, overflow nem container: a Lei 2), e
-  toda regra do bloco começa por `:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"])`
-  (`features/ia/wp6a-estilos.test.ts`). Levar o desenho às outras telas é decisão do integrador, com reauditoria.
+- O botão sólido desligado é neutro (bloco WP6a de `controles.css`) **só nas telas do pacote**: os layouts de
+  `app/(shell)/ia`, `/ferramentas` e `/paineis` marcam a área com `<div className="contents" data-area="…">` (sem caixa,
+  sem transform, overflow nem container: a Lei 2), e a regra do bloco, a única, começa por
+  `:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"])` (`features/ia/wp6a-estilos.test.ts`). Levar
+  esse desenho às outras telas é decisão do dono, com reauditoria. As abas da fileira que rola (`Abas`) com o anel de foco
+  por dentro e o sublinhado da ativa na borda de baixo da aba (U-144) corrigem um corte, não mudam o desenho, e desde a
+  fusão valem em TODA tela (no fim de `componentes.css`, fora de camada, como o `:focus-visible` global): a mesma peça está
+  no fio e na lista da Caixa, em Minhas Tarefas, na página da Lista, nas Configurações dos contêineres e nas listas do
+  CRM, onde o anel era cortado e a aba ativa não mostrava sublinhado. O "Mais" do transbordo sobe junto.
 - Construtor de Agentes: "Salvar rascunho" manda só o rascunho (`createAgent` com um argumento, como o schema da
   api); "Publicar e ativar" cria e, confirmada a criação, chama `ativarAgente` num segundo `runConfirmado`. Sair com
   alterações pede confirmação por três caminhos: o clique num `<a>` do app (interceptado na captura do `document`),
@@ -1273,17 +1290,28 @@ quem vier depois:
   opção com `disabledReason` fica travada nos dois sentidos (o chip vem sem o ×; quem chama não passa o motivo para a
   opção já escolhida que deve poder sair, como o Link de Captação faz). Na integração, o conflito de uma linha no
   detalhe da opção do `Select` ficou com a do WP6a (`DetalheDaOpcao`), e cada seletor fecha por um `fechar` só, como o
-  `Menu`: o escolher do `Select` (WP4), o Esc e o clique fora (WP6a) e o gatilho que sai da vista devolvem ao gatilho
-  (no `MultiSelect`, à seta do campo) o foco que estava no painel, sem rolar a tela, e esquecem a busca.
+  `Menu`: o escolher do `Select` (WP4), o Esc e o clique fora (WP6a), o gatilho que sai da vista e o clique no próprio
+  gatilho aberto (no `MultiSelect`, na seta do campo) devolvem ao gatilho (à seta) o foco que estava no painel, sem rolar
+  a tela, e esquecem a busca: reabrir mostra a lista inteira. Sem opção à vista (a lista vazia, a busca sem resultado),
+  nem o gatilho, nem a seta, nem a busca apontam opção ativa (`aria-activedescendant`, uma conta só, `ativaId`): o `<li>`
+  do vazio não tem id (a Qualificação da coluna do Contato, com o Catálogo vazio, apontava para o nada).
+- `RecordPanel` com `action` (design, em TODA tela, não só nas do pacote, U-130): a seta de abrir e fechar sai do botão
+  do título e vai para a ponta, depois da ação, num `span` que só o ponteiro usa; o teclado e o leitor de tela abrem e
+  fecham pelo título, que tem o `aria-expanded`. Fora da IA, a Reunião (`crm/reunioes/[reuniao]`: "Detalhes do cliente",
+  quando há Qualificação, e "Resumo do Negócio") passou a ter esse desenho na fusão; sem `action`, nada muda.
 - Personalizar: um h1 só ("Personalizar") e as seções como links na casca; o cartão tem um selo só, com o porquê no
   `title`, no máximo dois fatos, e fatos e ações descem juntos ao pé; os arquivados saem da grade e voltam por
   "Mostrar arquivados (N)", e o vazio e a busca dizem o que a chave tirou ("Tudo em X está arquivado.", "1 item
   arquivado tem esse termo"), com o botão que os traz; o cartão sem ficha (a Ferramenta em Plugins) não é link
-  (`CatalogItem.href` opcional); uma seção que não existe é um vazio com caminho.
+  (`CatalogItem.href` opcional); uma seção que não existe é um vazio com caminho. A descrição da Ferramenta que só
+  repetia o nome diz o que ela faz com `O_QUE_A_FERRAMENTA_FAZ` (`features/shell/format.ts`, desde a fusão o mesmo
+  dicionário de Configurações › Integrações). O "Conectar" do ⋯ de uma Integração pede a confirmação de
+  `useIntegracoesMenu`, a mesma de Configurações (ver o bloco do WP6b).
 - Chat: a faixa de prévia é o único aviso à vista; as regiões vivas (sem resposta, mensagem copiada) ficam montadas
   desde a chegada e fora da lista das Mensagens; "Copiar mensagem" responde no próprio botão (o visto por
   `--dur-realce`), sem um Toast que empurrava o fio. O compositor diz o Agente uma vez, na pílula da fileira.
-- Flows: o "foi para a lixeira" com Desfazer é da `TelaDeFerramentas` (o popup chama `aoEnviarALixeira` e fecha), o
+- Flows: o "foi para a lixeira" com Desfazer é da `TelaDeFerramentas` (o popup chama `aoEnviarALixeira` e fecha) e,
+  desde a fusão, flutua na camada do corpo da aba (`AvisosFlutuantes`, como os outros avisos da tela), o
   foco volta ao "Novo Flow", e a lista ganhou "Mostrar os da lixeira (N)" (`?lixeira=1`), porque a Lixeira do Espaço
   ainda não lista Flows. O Novo Flow espera o servidor (`runConfirmado`, "Criando…") antes de abrir o construtor; quem
   cancela no meio fica onde está, e a tela avisa que o Flow foi criado (`aoCriarDepoisDeFechar`). Nas fichas de
@@ -1358,7 +1386,14 @@ passada de conta não quitada fica vermelha, inclusive em cobrança (U-196); "Se
 ações rápidas são `BotaoDeIcone` com desenhos distintos (escudo para autorizar, cédula para pagar, U-190) e o nome diz de
 quem são, com o vencimento, porque títulos se repetem todo mês ("Marcar Aluguel, vence 05/12/2026, como paga",
 `rotuloDaAcaoNaLinha` e `nomeDaContaNaLinha`, U-185); o ⋯ é "Mais opções de {conta}, vence {data}", e o item que leva à
-página da conta se chama "Abrir em página cheia", como no popup e na Lista de Tarefas. A busca acha a conta também pelo
+página da conta se chama "Abrir em página cheia", como no popup e na Lista de Tarefas. Depois das duas ações rápidas (que
+ficam como eram), os outros Status vão na seção "Mudar Status" do ⋯, só com o nome e o motivo do desligado na dica
+(`motivoNaDica`), no molde da tabela das Listas (`tabela-de-tarefas.tsx`, WP4): numa conta arquivada, ou para quem não
+escreve, o bloco embaixo de cada "Mover para “X”" repetia a mesma frase, e "Mover para" é mudar de LUGAR. A confirmação
+diz "Mudar o Status de “conta” para “X”?", com "Mudar para “X”" no botão e no aviso (`contas-volume.test.tsx` trava os
+dois casos). O cabeçalho da Lista financeira, que o WP4 deixou "como era" para este pacote ("Configurações" com o texto,
+"Acessos" à vista, "De modelo" na barra da conta), continua assim por decisão: o vídeo do Financeiro acha "Configurações"
+e o ⋯ "Ações" pelos nomes, e o WP6b entrou sem mexer nele. A busca acha a conta também pelo
 CNPJ ou CPF que a linha mostra (só dígitos dos dois lados, quando a busca é só de números e pontuação). Fechar o popup
 devolve o foco ao título da conta que estava aberta (U-206), e cancelar o compositor de um grupo, ao "+" dele (U-191). O
 `ConfirmDialog` da tabela saiu de dentro do `@container` (Lei 2). Na barra: "Todas as Empresas" é opção de verdade
@@ -1372,7 +1407,11 @@ item se chama "Quem recebe": o Campo "Fornecedor" da ficha, logo abaixo, guarda 
 o nome dele para "Tipo de documento" é pendência do dado das Listas do Financeiro. Quando a conta importada traz um Campo
 de data "Data Vencimento" (ou "Data de Vencimento") com outro dia, ou numa conta sem vencimento (`vencimentoDivergente`
 devolve o dia e o nome do Campo), a faixa diz qual vale: o da Lista. O link do rodapé é o `BotaoLink` "Abrir em página
-cheia", com dica (U-217). As propriedades e os Campos da ficha são da `TarefaCompleta` (Estrutura) e não mudaram.
+cheia", com dica (U-217). As propriedades e os Campos da ficha são da `TarefaCompleta` (Estrutura) e não mudaram. Desde a
+fusão, o diálogo se chama pela conta e pelo vencimento, o mesmo nome das ações da linha (`SidePanel.nomeAcessivel` com
+`nomeDaContaNaLinha`: "Aluguel, vence 05/12/2026"), como o popup da Tarefa se chama pelo título dela; o topo à vista
+continua "Conta", e a conta que quem olha não vê fica só "Conta", com o "não encontrada". A jornada
+(`scripts/jornada-financeiro.mjs`) acha o popup pelo diálogo que contém a região "Resumo da conta".
 
 **As telas do Financeiro.** `MolduraDeLeitura` aceita `cabecalho`: na falha (e sem acesso) o título, os filtros e os
 links ficam e só o corpo vira o cartão (U-170; as sete telas passam o seu, o Plano de contas com os dois filtros por
@@ -1393,15 +1432,20 @@ extrato" sobe e o aviso de sucesso fica até a próxima escolha (U-172, U-210); 
 navegador aborte); a conexão que cai depois disso é resultado INCERTO, que pede para conferir na conciliação antes de
 reenviar (reenviar duplicaria a importação). A recusa diz a frase do servidor (`motivoDaRecusa`: a da api em 400 e 403,
 uma frase própria em 401, 413, 415, 502, 503 e no resto). Os rótulos do menu do Financeiro (`navegacao-financeiro.ts`)
-são do pacote da casca.
+são do pacote da casca. Desde a fusão, a raiz (`/financeiro`) tem no título, também no `cabecalho` da falha, o nome que o
+menu e a aba do navegador dão a ela, "Resumo" (`RESUMO_DO_FINANCEIRO`, o primeiro item de `TELAS_DO_FINANCEIRO`), como a
+raiz das Configurações; o nome em si segue pendente do dono, com a colisão (ver as decisões do WP2).
 
 **Configurações (U-183, U-185, U-201, U-202, U-218, U-222 e vizinhos).** Não há faixa de seções nem `layout.tsx` em
 `/configuracoes`: a navegação entre as seções é o painel do assunto Configurações, na casca (WP2), e uma faixa aqui daria
 dois menus das mesmas seções na mesma tela. A raiz se chama "Espaço de Trabalho", o nome que o painel e a aba do navegador
-dão a ela, com o nome do Espaço ao lado; os cartões leem `SECOES_DAS_CONFIGURACOES` (`secoes-das-configuracoes.tsx`). Na
-integração, o trilho já acende Configurações, não Trabalho (a casca, WP2), e o painel tem a lista dele
-(`ASSUNTO_CONFIGURACOES` em `app-shell.tsx`): os mesmos nomes na mesma ordem, sem a Caixa de Entrada, que mora no CRM; um
-nome que muda, muda nas duas. Membros: "Convidar Membro" é a primária e "Transferir propriedade…" mora no fim
+dão a ela, com o nome do Espaço ao lado. Na integração, o trilho já acende Configurações, não Trabalho (a casca, WP2), e os
+cartões da raiz e o painel do assunto (`ASSUNTO_CONFIGURACOES` em `app-shell.tsx`) leem a MESMA lista,
+`SECOES_DAS_CONFIGURACOES` (`secoes-das-configuracoes.tsx`, com o ícone de cada seção); o nome da raiz é uma constante só
+(`RAIZ_DAS_CONFIGURACOES`) no título, no primeiro item do painel e na aba, e o painel deixa de fora a seção que mora em
+outro assunto (`moraNasConfiguracoes`: a Caixa de Entrada, no CRM). Antes eram duas listas escritas à mão, e uma seção
+nova ou renomeada num lado só passava no portão; `casca-wp2.test.tsx` compara o painel com a lista, na ordem. Membros:
+"Convidar Membro" é a primária e "Transferir propriedade…" mora no fim
 do ⋯ (`AcoesDoCabecalho`); a ação da linha é o ícone "Encerrar a participação de {nome}"; a contagem diz "N Membros ·
 limite do plano: 25"; os vazios concordam ("Nenhum Membro pendente."). Ficha do Membro: as duas colunas não se invadem
 (`grid-cols-1` e `*:min-w-0`, U-176), uma frase só sobre o encerramento, e o "não passa propriedade a ninguém" só com o CRM
@@ -1419,12 +1463,23 @@ uma vez, os números saem formatados ("N Campos") e a Família filtra a tela (co
 Tarefa); a seção de CRM diz sempre, com Campos ou sem, que Campo de CRM ainda não se cria aqui. Tags: a nota do CRM uma
 vez, plural certo, e o nome que o domínio recusaria (`nomeDeTagEmUso`: sem caixa, fora da lixeira) desliga "Criar
 Tag"/"Gravar" com o motivo; o igual só sem acento é aviso. Templates: o texto longo recolhe em três linhas com as quebras
-respeitadas (`texto-recolhivel.tsx`, pela medida, como o `TextoTruncado`, com `aria-expanded`, `aria-controls` e o nome
-de qual texto é) e a tela diz de onde um Template nasce (só a Lista e a Tarefa têm "Salvar como modelo"; os de Espaço e de
-Pasta ainda não se criam pela tela). Integrações: "Conectar" à vista na fora do ar, com o nome da Integração no botão,
-pede confirmação (PADRÕES §12; o "Conectar" do ⋯ de IA › Personalizar segue direto, pendência do pacote da IA) e, conectada,
-leva o foco ao ⋯ do cartão; a faixa do topo não manda usar Conectar; identificadores em "Detalhes técnicos". Catálogos: o
-cabeçalho diz que os itens ainda não se criam aqui (criar é backend), e o vazio de cada seção não repete. Auditoria: tipos
-e valores em português ("Solicitação de Aprovação"; os códigos `naLixeira` e `semPrioridade` só no Registro de ciclo de
-vida ou de prioridade, o resto como foi escrito), números com milhar, e o ato de governança num botão do cabeçalho que
-escolhe o Recurso pelo nome de agora dos que os Registros citam (U-198).
+respeitadas (`texto-recolhivel.tsx`, pela medida, como o `TextoTruncado`; o "Ver tudo" é o `Button variant="link"` do
+sistema, que leva `aria-expanded` e `aria-controls` desde o WP5, com o nome de qual texto é em `sr-only`, como o "Mostrar
+mais 50 em Pagas") e a tela diz de onde um Template nasce (só a Lista e a Tarefa têm "Salvar como modelo"; os de Espaço e
+de Pasta ainda não se criam pela tela). Integrações: "Conectar" à vista na fora do ar, com o nome da Integração no botão,
+pede confirmação (PADRÕES §12) e, conectada, leva o foco ao ⋯ do cartão; a faixa do topo não manda usar Conectar;
+identificadores em "Detalhes técnicos". A confirmação é a do menu da Integração (`useIntegracoesMenu`,
+`features/ia/integracoes/integracao-menu.tsx`, que tem os dois diálogos, conectar e desconectar): desde a fusão, a mesma do
+"Conectar" do ⋯ de IA › Personalizar, que antes conectava direto. A tela não tem diálogo próprio: o botão chama o item do
+menu, e `aoConectar` leva o foco ao ⋯; o que volta a valer é uma frase só, no diálogo e no aviso
+(`fraseDoImpactoAoConectar`). O que cada Ferramenta do cartão faz sai em palavras, `O_QUE_A_FERRAMENTA_FAZ`
+(`features/shell/format.ts`), o mesmo dicionário da descrição dos Plugins de Personalizar; antes cada tela tinha o seu,
+com outras palavras. Fica de exceção, registrada, a pílula técnica `EFFECT_CLASS_LABEL` ("escrita irreversível",
+"externa") das fichas e dos editores da IA (Agente, Automação, Habilidade, Aprovações, Execução, o selo dos Plugins): ali a
+classe de efeito é o que se governa (a autonomia e a aprovação dependem dela), e trocá-la pede reauditoria das telas da
+IA. Catálogos: o cabeçalho diz que os itens ainda não se criam aqui (criar é backend), e o vazio de cada seção não repete.
+Auditoria: tipos e valores em português ("Solicitação de Aprovação"; os códigos `naLixeira` e `semPrioridade` só no
+Registro de ciclo de vida ou de prioridade, o resto como foi escrito), números com milhar, e o ato de governança num botão
+do cabeçalho que escolhe o Recurso pelo nome de agora dos que os Registros citam (U-198). Desde a fusão, a ação e o detalhe
+do Registro saem sem o código de regra que o domínio grava neles ("… não muda (RN-GRP-04).", "(B87)"), pelo mesmo
+`semCodigoDeRegra` das fichas da IA: o mesmo Registro aparecia limpo na ficha e com o código aqui.

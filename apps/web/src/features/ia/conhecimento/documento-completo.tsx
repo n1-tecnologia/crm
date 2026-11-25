@@ -51,7 +51,7 @@ import { NovaVersaoDialog } from "./nova-versao-dialog";
 import { CampoQueGrava } from "../campos";
 import { Leitura } from "../leitura";
 import { CONTENT_TYPE_LABEL, MEDIA_TYPE_LABEL, PROCESSING_TOM, VERSION_ORIGIN_LABEL, tamanhoDoArquivo } from "./rotulos";
-import { atividadesSemCodigo } from "../sem-codigo";
+import { atividadesSemCodigo } from "@/features/shell/sem-codigo";
 
 type Dialogo = "versao" | "mover" | "restaurar" | "lixeira" | null;
 

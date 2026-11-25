@@ -13,7 +13,7 @@ import { useData } from "@/dados/store";
 import { useContatos } from "@/dados/crm/contatos";
 import { useFunis } from "@/dados/crm/funis";
 import { useFormat } from "@/features/shell/use-format";
-import { SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
+import { RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
 import { CorpoDeTela, PageHeader, RecordPanel, RecordRow, Section, StateSeal } from "@/features/shell/ui";
 
 export default function ConfiguracoesPage() {
@@ -32,8 +32,9 @@ export default function ConfiguracoesPage() {
   return (
     <div className="flex h-full flex-col">
       {/* U-183: a raiz tem o nome que o painel de Configurações e a aba do navegador dão a ela (a casca, WP2),
-          "Espaço de Trabalho", e o nome do Espaço vem ao lado, como contexto. Antes, só o nome do Espaço. */}
-      <PageHeader title="Espaço de Trabalho" meta={workspace.name} seal={<StateSeal state={workspace.state} />} />
+          "Espaço de Trabalho" (`RAIZ_DAS_CONFIGURACOES`, a mesma constante do painel), e o nome do Espaço vem ao lado,
+          como contexto. Antes, só o nome do Espaço. */}
+      <PageHeader title={RAIZ_DAS_CONFIGURACOES.titulo} meta={workspace.name} seal={<StateSeal state={workspace.state} />} />
 
       {/* A faixa de aviso fica entre o cabeçalho e o corpo: o Espaço suspenso é
           somente leitura, e isso se lê antes de qualquer área. */}

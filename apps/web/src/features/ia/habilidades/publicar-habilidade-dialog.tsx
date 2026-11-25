@@ -17,7 +17,7 @@ import type { Skill, SkillVersion } from "@n1/dominio/types";
 import { ConfirmDialog, Pilula } from "@/features/shell/ui";
 import { ListaDeProblemas, contarProblemas } from "../lista-de-problemas";
 import { EFEITO_LABEL, EFEITO_TOM } from "../rotulos";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function PublicarHabilidadeDialog({
   skill,

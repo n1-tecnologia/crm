@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { moverDocumento, recusaNaColecao, recusaNoDocumento } from "@n1/dominio/operations";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function MoverDocumentoDialog({
   documentId,

@@ -18,7 +18,7 @@ import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Pilula, ReguaDeS
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { crmParaSimular, recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { ESTADO_DO_PEDIDO_LABEL, ESTADO_DO_PEDIDO_TOM, ORIGEM_DA_PARTICIPACAO_LABEL } from "./rotulos";
-import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);

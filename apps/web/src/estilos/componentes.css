@@ -2739,3 +2739,28 @@
     appearance: none;
   }
 }
+
+/* ── As abas da fileira que rola (`Abas`, `design/basicos.tsx`) ──────────────
+   Nasceu no bloco WP6a de `controles.css`, só na IA, nas Ferramentas e nos
+   Painéis. Corrige um corte, não muda o desenho, e a mesma fileira está no fio
+   e na lista da Caixa de Entrada, em Minhas Tarefas, na página da Lista, nas
+   Configurações dos contêineres e nas listas do CRM: desde a fusão dos pacotes,
+   vale em toda tela (o mesmo componente não desenha de um jeito ou de outro
+   conforme a rota). Fora de camada de propósito: o anel de foco global
+   (`:focus-visible`, em tokens.css) também é, e uma regra de dentro da camada
+   perderia para ele qualquer que fosse a especificidade.
+   A fileira tem `overflow-x: auto` e a altura da aba, então cortava o anel de
+   foco (2 px para fora) em cima, embaixo e na ponta, e sobrava um traço vertical
+   (U-144): o anel vai para DENTRO da aba. O sublinhado da ativa, a 1 px abaixo
+   da caixa (`.sublinhado::after`, na camada, acima), ficava inteiro fora da
+   fileira que rola, e a aba ativa não mostrava sublinhado: sobe para a borda de
+   baixo da própria aba. O "Mais" do transbordo (`data-abas-mais`) mora fora da
+   fileira e não era cortado, mas sobe junto, para os dois sublinhados ficarem na
+   mesma linha. */
+[role="tablist"].sem-barra [role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+[role="tablist"].sem-barra .sublinhado::after,
+[data-abas-mais] .sublinhado::after {
+  bottom: 0;
+}

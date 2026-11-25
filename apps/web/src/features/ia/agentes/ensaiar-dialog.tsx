@@ -26,7 +26,7 @@ import type { ChatAnchor } from "@n1/dominio/types";
 import { useNavegar } from "@/features/shell/navegacao";
 import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { nomesDaEscolha, useNomeDaEscolha, type EscolhaDeAncora } from "../ancora-do-chat";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ANCORA_LABEL: Record<string, string> = { task: "Tarefa", deal: "Negócio", contact: "Contato" };
 

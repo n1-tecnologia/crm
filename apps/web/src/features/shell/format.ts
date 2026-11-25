@@ -123,11 +123,29 @@ export const PRIORITY_LABEL: Record<string, string> = {
   semPrioridade: "Sem prioridade",
 };
 
+/**
+ * A classe de efeito pelo nome da ontologia: a pílula das fichas e dos editores da IA (Agente, Automação, Habilidade,
+ * Aprovações, Execução), onde a classe é o que se governa (a autonomia e a aprovação dependem dela).
+ */
 export const EFFECT_CLASS_LABEL: Record<string, string> = {
   leitura: "leitura",
   escritaReversivel: "escrita reversível",
   escritaIrreversivel: "escrita irreversível",
   externa: "externa",
+};
+
+/**
+ * O que a Ferramenta FAZ, em palavras de quem usa (U-147, U-181): "classe de efeito externa" é vocabulário interno.
+ * Um dicionário só para as duas telas que descrevem a Ferramenta (a descrição dos Plugins de IA › Personalizar e as
+ * Ferramentas de cada cartão de Configurações › Integrações): antes cada uma tinha o seu, com outras palavras, e a mesma
+ * Ferramenta saía com uma frase em cada lugar. Em minúscula, como os rótulos daqui; quem começa a frase com ele põe a
+ * maiúscula.
+ */
+export const O_QUE_A_FERRAMENTA_FAZ: Record<string, string> = {
+  leitura: "só lê",
+  escritaReversivel: "altera dados, dá para desfazer",
+  escritaIrreversivel: "altera dados, sem volta",
+  externa: "age fora do N1",
 };
 
 /**

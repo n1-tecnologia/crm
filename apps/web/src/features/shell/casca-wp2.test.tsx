@@ -28,6 +28,7 @@ import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import AprovacoesPage from "@/app/(shell)/ia/aprovacoes/page";
 import TarefasPage from "@/app/(shell)/estrutura/tarefas/page";
+import { RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
 import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { AppShell } from "@/features/shell/app-shell";
 import { aprovacoesPendentes } from "@/features/shell/assuntos-do-trilho";
@@ -148,6 +149,17 @@ describe("WP2 — Configurações tem painel próprio", () => {
   it("o título da aba diz a seção", async () => {
     await abrirCasca("/configuracoes/papeis");
     await waitFor(() => expect(document.title).toBe("Papéis · N1 Digital"));
+  });
+
+  it("o painel são os cartões da raiz: o mesmo destino, o mesmo nome e a mesma ordem, com a raiz na frente e sem a Caixa de Entrada", async () => {
+    await abrirCasca("/configuracoes/papeis");
+    const links = within(painel())
+      .getAllByRole("link")
+      .filter((link) => (link.getAttribute("href") ?? "").startsWith("/configuracoes"));
+    expect(links.map((link) => [link.getAttribute("href"), link.textContent?.trim()])).toEqual([
+      [RAIZ_DAS_CONFIGURACOES.href, RAIZ_DAS_CONFIGURACOES.titulo],
+      ...SECOES_DAS_CONFIGURACOES.filter((secao) => secao.href !== "/crm/caixa-de-entrada/configuracoes").map((secao) => [secao.href, secao.titulo]),
+    ]);
   });
 });
 

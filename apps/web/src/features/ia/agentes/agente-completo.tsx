@@ -70,7 +70,7 @@ import {
   type AcaoDoCabecalho,
   type ItemDeMenu,
 } from "@/features/shell/ui";
-import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "../sem-codigo";
+import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
 import { ConcederColecaoDialog } from "../conhecimento/conceder-colecao-dialog";
 import { GRANT_ACTION_LABEL } from "../conhecimento/rotulos";

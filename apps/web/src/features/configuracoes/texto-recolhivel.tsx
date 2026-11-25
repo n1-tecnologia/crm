@@ -9,16 +9,18 @@
  * (a altura que o texto pede contra a que as três linhas dão, no efeito de
  * layout, no ResizeObserver e quando as fontes chegam), nunca pela contagem de
  * caracteres, que numa coluna larga punha "Ver tudo" num texto inteiro à vista.
- * O botão diz o estado (`aria-expanded`), aponta o parágrafo (`aria-controls`)
- * e, com `contexto`, de qual texto é ("Ver tudo do conteúdo de Onboarding"):
- * um cartão de Template tem dois, e a tela tem vários cartões.
+ * O botão é o `Button variant="link"` do sistema: diz o estado
+ * (`aria-expanded`), aponta o parágrafo (`aria-controls`) e, com `contexto`,
+ * de qual texto é ("Ver tudo do conteúdo de Onboarding", o contexto só para o
+ * leitor de tela, como o "Mostrar mais 50 em Pagas" da tabela): um cartão de
+ * Template tem dois, e a tela tem vários cartões.
  *
  * O corte é do próprio texto (`line-clamp`), nunca de um invólucro com
  * `overflow` em volta de peça ou diálogo (Lei 2): só texto dentro.
  */
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { cn } from "@/features/shell/ui";
+import { Button, cn } from "@/features/shell/ui";
 
 export function TextoRecolhivel({
   texto,
@@ -55,24 +57,18 @@ export function TextoRecolhivel({
     };
   }, [texto, aberto]);
 
-  const nome = (acao: string) => (contexto ? `${acao} ${contexto}` : acao);
+  const acao = aberto ? "Ver menos" : "Ver tudo";
   return (
     <div className={className}>
       <p id={id} ref={paragrafo} className={cn("whitespace-pre-line", !aberto && "line-clamp-3")} style={{ color: "var(--texto-3)" }}>
         {texto}
       </p>
       {corta ? (
-        // Um `button` cru, com as classes do botão-link do sistema: o `Button` não leva `aria-expanded` nem `aria-controls`.
-        <button
-          type="button"
-          className="btn btn-link btn-sm"
-          aria-expanded={aberto}
-          aria-controls={id}
-          aria-label={nome(aberto ? "Ver menos" : "Ver tudo")}
-          onClick={() => setAberto((atual) => !atual)}
-        >
-          {aberto ? "Ver menos" : "Ver tudo"}
-        </button>
+        <Button variant="link" size="sm" aria-expanded={aberto} aria-controls={id} onClick={() => setAberto((atual) => !atual)}>
+          {/* O espaço fica no texto, fora do sr-only: o nome acessível é "Ver tudo do conteúdo de Onboarding". */}
+          {contexto ? `${acao} ` : acao}
+          {contexto ? <span className="sr-only">{contexto}</span> : null}
+        </Button>
       ) : null}
     </div>
   );

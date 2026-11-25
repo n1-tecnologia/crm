@@ -15,7 +15,7 @@ import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/sh
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
 import { useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CONFIGURACAO_DA_COMUNIDADE_LABEL, estadoDoCanal } from "./rotulos";
-import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function CriarComunidadeDialog({ open, onClose, onCreated }: { readonly open: boolean; readonly onClose: () => void; readonly onCreated: (comunidadeId: string) => void }) {
   if (!open) return null;

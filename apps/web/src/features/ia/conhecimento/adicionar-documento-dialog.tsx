@@ -14,7 +14,7 @@ import { adicionarDocumento, recusaNaColecao, type EntradaDeConteudo } from "@n1
 import type { Attachment } from "@n1/dominio/types";
 import { Abas, ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, tamanhoDoArquivo } from "./rotulos";
-import { semCodigoDeRegra } from "../sem-codigo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { CampoDeArquivo } from "../campos";
 
 const contarDocumentos = (n: number): string => `${n} ${n === 1 ? "Documento" : "Documentos"}`;

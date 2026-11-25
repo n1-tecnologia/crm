@@ -13,7 +13,7 @@ import { concederColecao, recusaNaColecao, type AcaoDaConcessao } from "@n1/domi
 import { LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, MultiSelect, Select } from "@/features/shell/ui";
 import { GRANT_ACTION_LABEL } from "./rotulos";
-import { motivoSemCodigo, semCodigoDeRegra } from "../sem-codigo";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ACOES: readonly AcaoDaConcessao[] = ["ver", "criar", "editar"];
 

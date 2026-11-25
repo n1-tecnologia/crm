@@ -534,10 +534,11 @@ export function Select({
   const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
   // Um fechar só, como o do `Menu`: o escolher (o Enter na busca, o clique numa opção; WP4), o Esc e
-  // o clique fora (WP6a) e o gatilho que sai da vista. Com o foco DENTRO do painel (a busca, uma
-  // opção), ele volta ao gatilho: o nó que o tinha desmonta e o foco cairia no <body> (num diálogo, o
-  // leitor perdia o lugar); com o foco já fora (o Tab), não há o que devolver. Nunca puxa a tela até o
-  // gatilho, e a busca é esquecida: reabrir mostra a lista inteira.
+  // o clique fora (WP6a), o gatilho que sai da vista e o clique no próprio gatilho, aberto. Com o foco
+  // DENTRO do painel (a busca, uma opção), ele volta ao gatilho: o nó que o tinha desmonta e o foco
+  // cairia no <body> (num diálogo, o leitor perdia o lugar); com o foco já fora (o Tab, o clique no
+  // gatilho, que fica com ele), não há o que devolver. Nunca puxa a tela até o gatilho, e a busca é
+  // esquecida: reabrir mostra a lista inteira.
   const fechar = () => {
     const dentro = painel.current?.contains(document.activeElement) ?? false;
     setOpen(false);
@@ -569,6 +570,9 @@ export function Select({
   const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, shown.length, choose, (index) =>
     garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
   );
+  // A opção ativa que o gatilho e a busca anunciam: sem opção à vista (a lista vazia, a busca sem
+  // resultado), nenhuma. O `<li>` do vazio não tem id, e apontar para ele era apontar para o nada.
+  const ativaId = open && shown.length > 0 ? `${listId}-${activeIndex}` : undefined;
   // A busca filtra: o destaque volta à primeira opção, senão ele apontaria para uma que não existe mais.
   const buscar = (q: string) => {
     setQuery(q);
@@ -589,9 +593,10 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
+        aria-activedescendant={ativaId}
         onKeyDown={onKeyDown}
-        onClick={() => setOpen((current) => !current)}
+        // Aberto, o clique no gatilho fecha pelo mesmo `fechar` do Esc e do clique fora: a busca é esquecida.
+        onClick={() => (open ? fechar() : setOpen(true))}
         className="campo alvo-toque flex items-center justify-between gap-2 text-left"
         style={size === "sm" ? { height: "var(--controle-h-sm)" } : undefined}
       >
@@ -615,16 +620,7 @@ export function Select({
           className={cn("flutuante surgir-rapido overflow-hidden", naCamadaDoTopo ? "flutuante-ancorado" : "absolute z-20 mt-1 w-full")}
           style={{ minWidth: larguraDaLista ? `max(12rem, ${larguraDaLista})` : "12rem" }}
         >
-          {searchable ? (
-            <BuscaDeOpcoes
-              query={query}
-              onChange={buscar}
-              campoRef={busca}
-              aoTeclar={onKeyDown}
-              listaId={listId}
-              {...(shown.length > 0 ? { ativaId: `${listId}-${activeIndex}` } : {})}
-            />
-          ) : null}
+          {searchable ? <BuscaDeOpcoes query={query} onChange={buscar} campoRef={busca} aoTeclar={onKeyDown} listaId={listId} ativaId={ativaId} /> : null}
           <ul ref={lista} id={listId} role="listbox" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">
@@ -703,7 +699,7 @@ export function MultiSelect({
   const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
   // O fechar do `Select`, com o foco que estava na lista (a busca) de volta ao campo: o Esc e o
-  // clique fora (WP6a) e o campo que sai da vista.
+  // clique fora (WP6a), o campo que sai da vista e o clique na seta, aberto.
   const fechar = () => {
     const dentro = painel.current?.contains(document.activeElement) ?? false;
     setOpen(false);
@@ -738,6 +734,8 @@ export function MultiSelect({
     // Só as setas rolam a lista (o ponteiro troca a ativa sem rolar).
     (index) => garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
   );
+  // A mesma regra do `Select`: sem opção à vista, a seta e a busca não apontam opção nenhuma.
+  const ativaId = open && shown.length > 0 ? `${listId}-${activeIndex}` : undefined;
   // A busca filtra: o destaque volta à primeira opção, senão ele apontaria para uma que não existe mais.
   const buscar = (q: string) => {
     setQuery(q);
@@ -787,12 +785,12 @@ export function MultiSelect({
           ref={chevron}
           id={id}
           type="button"
-          onClick={() => setOpen((current) => !current)}
+          onClick={() => (open ? fechar() : setOpen(true))}
           role="combobox"
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-controls={open ? listId : undefined}
-          aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
+          aria-activedescendant={ativaId}
           aria-required={required}
           onKeyDown={onKeyDown}
           aria-label="Abrir opções"
@@ -812,14 +810,7 @@ export function MultiSelect({
             naCamadaDoTopo ? "flutuante-ancorado" : cn("absolute z-20 w-full", abrirParaCima ? "bottom-full mb-1" : "mt-1"),
           )}
         >
-          <BuscaDeOpcoes
-            query={query}
-            onChange={buscar}
-            campoRef={busca}
-            aoTeclar={onKeyDown}
-            listaId={listId}
-            {...(shown.length > 0 ? { ativaId: `${listId}-${activeIndex}` } : {})}
-          />
+          <BuscaDeOpcoes query={query} onChange={buscar} campoRef={busca} aoTeclar={onKeyDown} listaId={listId} ativaId={ativaId} />
           <ul ref={lista} id={listId} role="listbox" aria-multiselectable="true" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">{textoDaListaVazia(semOpcoes, options.length, query)}</li>

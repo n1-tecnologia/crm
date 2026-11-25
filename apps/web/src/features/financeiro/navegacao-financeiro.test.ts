@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
 import { CP, CR } from "@n1/dominio/operations/financeiro";
-import { TELAS_DO_FINANCEIRO, vePastaFinanceiro } from "./navegacao-financeiro";
+import { RESUMO_DO_FINANCEIRO, TELAS_DO_FINANCEIRO, vePastaFinanceiro } from "./navegacao-financeiro";
 
 describe("navegacao-financeiro — o assunto e as oito telas", () => {
   it("as oito href estão presentes, nesta ordem exata, e o Resumo (a raiz) não tem prefixo", () => {
@@ -24,6 +24,8 @@ describe("navegacao-financeiro — o assunto e as oito telas", () => {
 
   it("WP2: a raiz se chama Resumo (nada de Dashboard em inglês) e cada tela tem um ícone só dela", () => {
     expect(TELAS_DO_FINANCEIRO[0]!.rotulo).toBe("Resumo");
+    // A mesma raiz que dá o título à própria tela (`app/(shell)/financeiro/page.tsx`): o menu, a aba e o h1 dizem o mesmo.
+    expect(TELAS_DO_FINANCEIRO[0]).toBe(RESUMO_DO_FINANCEIRO);
     expect(TELAS_DO_FINANCEIRO.map((t) => t.rotulo)).not.toContain("Dashboard");
     const icones = TELAS_DO_FINANCEIRO.map((t) => t.icone);
     expect(new Set(icones).size).toBe(icones.length);

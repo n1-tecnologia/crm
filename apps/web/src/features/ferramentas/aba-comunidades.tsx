@@ -7,11 +7,12 @@
  * Abre no popup por `?comunidade=`.
  */
 
+import type { ReactNode } from "react";
 import { useData } from "@/dados/store";
 import { grupoDeAvisos, gruposDaComunidade, marcadoresDaComunidade, membrosDaComunidade } from "@n1/dominio/derive-ferramentas";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { ComunidadePopup } from "./comunidade-popup";
 import { CriarComunidadeDialog } from "./criar-comunidade-dialog";
@@ -19,7 +20,12 @@ import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANA
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros } from "./url";
 
-export function AbaComunidades() {
+export function AbaComunidades({
+  avisos,
+}: {
+  /** Os avisos da tela (`TelaDeFerramentas`): flutuam no pé do corpo (`AvisosFlutuantes`), sem empurrar a barra e a lista. */
+  readonly avisos?: ReactNode;
+}) {
   const state = useData((data) => data);
   const fmt = useFormat();
   const { get, set, hrefCom } = useParametros();
@@ -52,6 +58,8 @@ export function AbaComunidades() {
       </BarraDeFiltros>
 
       <CorpoDeTela semRespiro>
+        {/* A camada dos avisos é filha DIRETA do corpo (o bloco de contenção do sticky é o pai). */}
+        <AvisosFlutuantes>{avisos}</AvisosFlutuantes>
         <div className="@container">
           <RecordList
             items={itens}

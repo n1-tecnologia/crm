@@ -8,7 +8,11 @@
  * (`?grupo=`, `?comunidade=`, `?flow=`, `?criar=`). O provedor é simulado.
  *
  * Uma só casca para as três rotas: o cabeçalho, as ações e os avisos mudam
- * com a tela; o corpo é a aba correspondente.
+ * com a tela; o corpo é a aba correspondente. Os avisos (os do `report` e o
+ * "foi para a lixeira" com Desfazer) são desta tela, mas a aba os desenha na
+ * camada que flutua no pé do corpo dela (`AvisosFlutuantes`, a regra de toda
+ * tela): no fluxo, entre o cabeçalho e a barra de filtros, cada aviso empurrava
+ * a barra e a lista para baixo e as devolvia ao sumir.
  */
 
 import { useRouter } from "next/navigation";
@@ -133,35 +137,40 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
       </Button>
     );
 
+  // Os avisos da tela, que a aba põe na camada flutuante do corpo dela.
+  const avisosDaTela = (
+    <>
+      {avisos}
+      {lixeira ? (
+        <Toast
+          key={lixeira.id}
+          tone="success"
+          onDismiss={() => setLixeira(null)}
+          acao={
+            <Button size="sm" variant="ghost" onClick={desfazerLixeira}>
+              Desfazer
+            </Button>
+          }
+        >
+          “{lixeira.nome}” foi para a lixeira.
+        </Toast>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="flex h-full flex-col">
       <PageHeader path="Ferramentas" icon={<Icone de={ICONE[aba]} tamanho="sm" />} title={TITULO[aba]} meta={contagem} actions={acoes} />
-      <div className="px-4 pt-2">
-        {avisos}
-        {lixeira ? (
-          <Toast
-            key={lixeira.id}
-            tone="success"
-            onDismiss={() => setLixeira(null)}
-            acao={
-              <Button size="sm" variant="ghost" onClick={desfazerLixeira}>
-                Desfazer
-              </Button>
-            }
-          >
-            “{lixeira.nome}” foi para a lixeira.
-          </Toast>
-        ) : null}
-      </div>
       {aba === "grupos" ? (
-        <AbaGrupos report={report} />
+        <AbaGrupos report={report} avisos={avisosDaTela} />
       ) : aba === "comunidades" ? (
-        <AbaComunidades />
+        <AbaComunidades avisos={avisosDaTela} />
       ) : (
         <AbaFlows
           onAbrirConstrutor={(id) => router.push(`/ferramentas/flows/${id}`)}
           aoEnviarALixeira={aoEnviarALixeira}
           aoCriarDepoisDeFechar={(_id, nome) => report({ ok: true }, `Flow “${nome}” criado. Ele está na lista; abra-o para montar as Telas.`)}
+          avisos={avisosDaTela}
         />
       )}
     </div>

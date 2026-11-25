@@ -9,13 +9,14 @@
  * Grupo abre no popup por `?grupo=`.
  */
 
+import type { ReactNode } from "react";
 import { useData } from "@/dados/store";
 import { cliquesContabilizados, marcadoresDoGrupo, ocupacao } from "@n1/dominio/derive-ferramentas";
 import type { Grupo } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { BarraDeFiltros, Button, ConditionMarker, CorpoDeTela, Pilula, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, Button, ConditionMarker, CorpoDeTela, Pilula, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { CriarGrupoDialog } from "./criar-grupo-dialog";
 import { GrupoPopup } from "./grupo-popup";
@@ -36,7 +37,14 @@ import {
 } from "./rotulos";
 import { useParametros } from "./url";
 
-export function AbaGrupos({ report }: { readonly report: Report }) {
+export function AbaGrupos({
+  report,
+  avisos,
+}: {
+  readonly report: Report;
+  /** Os avisos da tela (`TelaDeFerramentas`): flutuam no pé do corpo (`AvisosFlutuantes`), sem empurrar a barra e a lista. */
+  readonly avisos?: ReactNode;
+}) {
   const state = useData((data) => data);
   const fmt = useFormat();
   const { get, set, hrefCom } = useParametros();
@@ -130,6 +138,8 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
       )}
 
       <CorpoDeTela>
+        {/* A camada dos avisos é filha DIRETA do corpo (o bloco de contenção do sticky é o pai). */}
+        <AvisosFlutuantes>{avisos}</AvisosFlutuantes>
         {/* WP6a (U-158): os Grupos primeiro — um Link de Captação depende de um Grupo para onde mandar o clique. */}
         <div>
           <ReguaDeSecao rotulo="Grupos" contagem={itens.length} />

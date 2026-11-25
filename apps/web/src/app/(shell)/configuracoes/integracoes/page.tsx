@@ -24,30 +24,25 @@
  * O botão diz de qual Integração é (seis Integrações do Omie fora do ar eram
  * seis "Conectar" iguais para o leitor de tela, U-185). Conectar é ato externo
  * e pede confirmação (PADRÕES §12), dizendo o que muda de verdade: o estado no
- * N1, não a conta do outro sistema. Conectada, o botão some e o foco vai ao ⋯ do
- * cartão, que passa a ter "Desconectar…", nunca ao `<body>`.
+ * N1, não a conta do outro sistema. A confirmação é a do menu da Integração
+ * (`useIntegracoesMenu`), a mesma do ⋯ de IA › Personalizar: esta tela não tem
+ * diálogo próprio. Conectada, o botão some e o foco vai ao ⋯ do cartão, que
+ * passa a ter "Desconectar…", nunca ao `<body>`.
+ *
+ * O que cada Ferramenta faz sai em palavras (`O_QUE_A_FERRAMENTA_FAZ`, o mesmo
+ * dicionário da descrição dos Plugins de Personalizar, U-181): "classe de efeito
+ * externa" era vocabulário interno.
  */
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useData } from "@/dados/store";
-import { CP, impactoDaIntegracao } from "@n1/dominio/operations";
-import type { Integration } from "@n1/dominio/types";
-import { useIntegracoesMenu, type ItemDoMenuDaIntegracao } from "@/features/ia/integracoes/integracao-menu";
-import { EFFECT_CLASS_LABEL } from "@/features/shell/format";
+import { CP } from "@n1/dominio/operations";
+import { useIntegracoesMenu } from "@/features/ia/integracoes/integracao-menu";
+import { EFFECT_CLASS_LABEL, O_QUE_A_FERRAMENTA_FAZ } from "@/features/shell/format";
 import { useRecente } from "@/features/shell/recente";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, PageHeader, Pilula, Section } from "@/features/shell/ui";
-
-const contagem = (n: number, singular: string, plural: string): string => (n === 1 ? `1 ${singular}` : `${n} ${plural}`);
-
-/** O que a Ferramenta faz, em palavras (U-181): "classe de efeito externa" era vocabulário interno. */
-const EFEITO_DA_FERRAMENTA: Record<string, string> = {
-  leitura: "só lê",
-  escritaReversivel: "altera dados, com volta",
-  escritaIrreversivel: "altera dados, sem volta",
-  externa: "age fora do N1",
-};
+import { ActionMenu, Button, ConditionMarker, CorpoDeTela, EmptyState, PageHeader, Pilula, Section } from "@/features/shell/ui";
 
 const STATE_LABEL: Record<string, string> = {
   conectada: "conectada",
@@ -59,21 +54,22 @@ export default function IntegracoesPage() {
   const state = useData((data) => data);
   const fmt = useFormat();
   const recente = useRecente();
-  // O mesmo menu da seção Integrações de Personalizar: conectar e desconectar dizem o mesmo nos dois lugares.
-  const { itensDe, dialogo } = useIntegracoesMenu();
-  /** A Integração a conectar, à espera da confirmação, e o item do menu que conecta. */
-  const [conectando, setConectando] = useState<{ readonly integracao: Integration; readonly item: ItemDoMenuDaIntegracao } | null>(null);
   /** O cartão que acabou de conectar: o foco vai ao ⋯ dele, uma tentativa só, depois do render. */
   const focarAcoesDe = useRef<string | null>(null);
   const cartoes = useRef(new Map<string, HTMLLIElement>());
+  // O mesmo menu (e os mesmos diálogos) da seção Integrações de Personalizar: conectar e desconectar dizem o mesmo
+  // nos dois lugares. Confirmada a conexão, o foco vai ao ⋯ do cartão: o botão que abriu o diálogo some com ela.
+  const { itensDe, dialogo } = useIntegracoesMenu({
+    aoConectar: (id) => {
+      focarAcoesDe.current = id;
+    },
+  });
   useEffect(() => {
     const id = focarAcoesDe.current;
     if (id === null) return;
     focarAcoesDe.current = null;
-    // Sem o ⋯ (a conexão foi recusada e o botão ficou), o foco fica onde o diálogo o devolveu: no próprio botão.
     cartoes.current.get(id)?.querySelector<HTMLElement>('button[aria-haspopup="menu"]')?.focus();
   });
-  const impactoAoConectar = conectando ? impactoDaIntegracao(state, conectando.integracao, "conectada") : undefined;
   const integrations = state.integrations;
   const broken = integrations.filter((integration) => integration.state !== "conectada");
   // D5-03 — a grade itera também as opções do Campo `Empresa` que ainda não
@@ -168,7 +164,8 @@ export default function IntegracoesPage() {
                         {conectar ? (
                           <Button
                             size="sm"
-                            onClick={() => setConectando({ integracao: integration, item: conectar })}
+                            // O item do menu abre a confirmação dele (`useIntegracoesMenu`).
+                            onClick={conectar.onSelect}
                             disabled={conectar.disabledReason !== undefined}
                             disabledReason={conectar.disabledReason ?? ""}
                           >
@@ -222,7 +219,7 @@ export default function IntegracoesPage() {
                                 {tool ? (
                                   <span className="app-meta">
                                     {" "}
-                                    · {EFEITO_DA_FERRAMENTA[tool.effectClass] ?? EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass}
+                                    · {O_QUE_A_FERRAMENTA_FAZ[tool.effectClass] ?? EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass}
                                   </span>
                                 ) : null}
                               </li>
@@ -267,28 +264,8 @@ export default function IntegracoesPage() {
           </Section>
         )}
       </CorpoDeTela>
+      {/* Os diálogos de conectar e desconectar (e os avisos), fora da lista e do corpo que rola (Lei 2): fixed sem portal. */}
       {dialogo}
-      {/* Fora da lista e do corpo que rola (Lei 2): o diálogo é fixed sem portal. */}
-      <ConfirmDialog
-        open={conectando !== null}
-        title={conectando ? `${conectando.item.label} “${conectando.integracao.name}”?` : "Conectar a Integração?"}
-        description="A Integração passa a constar como conectada no N1, e você, como quem a configurou. A conta e a credencial do outro sistema não mudam por aqui."
-        confirmLabel={conectando?.item.label ?? "Conectar"}
-        onConfirm={() => {
-          if (conectando) {
-            focarAcoesDe.current = conectando.integracao.id;
-            conectando.item.onSelect();
-          }
-          setConectando(null);
-        }}
-        onCancel={() => setConectando(null)}
-      >
-        {impactoAoConectar ? (
-          <p className="app-base" style={{ color: "var(--texto)" }}>
-            {`${contagem(impactoAoConectar.ferramentas.length, "Ferramenta volta a operar", "Ferramentas voltam a operar")}; ${contagem(impactoAoConectar.habilidades, "Habilidade fica disponível de novo", "Habilidades ficam disponíveis de novo")}; ${contagem(impactoAoConectar.fontes.length, "Fonte de Conhecimento volta a valer", "Fontes de Conhecimento voltam a valer")}.`}
-          </p>
-        ) : null}
-      </ConfirmDialog>
     </div>
   );
 }

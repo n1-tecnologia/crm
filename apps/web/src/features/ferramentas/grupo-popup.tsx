@@ -58,7 +58,7 @@ import { FotoDoGrupo } from "./aparencia-do-grupo";
 import { AsideDeAtividade, EditorDeNumero, EditorDeTexto, useNomeDoAtor } from "@/features/shell/ficha";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { Leitura } from "@/features/ia/leitura";
-import { atividadesSemCodigo, motivoSemCodigo } from "@/features/ia/sem-codigo";
+import { atividadesSemCodigo, motivoSemCodigo } from "@/features/shell/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
 import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";

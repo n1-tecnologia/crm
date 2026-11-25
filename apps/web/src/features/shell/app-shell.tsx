@@ -43,26 +43,15 @@ import {
   Inbox as InboxIcon,
   LayoutDashboard,
   LayoutGrid,
-  LayoutTemplate,
   Layers,
-  Library,
   ListTodo,
   MessageSquare,
-  Plug,
   Plus,
-  ScrollText,
   Settings,
-  Settings2,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Split,
-  Tag,
-  TextCursorInput,
-  Trash2,
-  UserCog,
   Users,
-  UsersRound,
   Workflow,
   Wrench,
   type LucideIcon,
@@ -72,6 +61,7 @@ import { Icone } from "@/design/icone";
 import { CarregadorDeIcones } from "@/design/carregador";
 import { EsqueletoDeTela } from "@/design/esqueletos";
 import { ASSUNTO_FINANCEIRO, vePastaFinanceiro } from "@/features/financeiro/navegacao-financeiro";
+import { moraNasConfiguracoes, RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
 import { aprovacoesPendentes, ehConvidado, plural, veAssuntoIa } from "@/features/shell/assuntos-do-trilho";
 import { tituloDaRota, type TelaDoTitulo } from "./titulo-da-aba";
 import { BotaoDeIcone, Dica } from "./ui";
@@ -231,26 +221,24 @@ const ASSUNTOS: ReadonlyArray<Assunto> = [
  * WP2 — Configurações ganha o próprio painel. Antes, em `/configuracoes/*` o
  * painel continuava o do Trabalho (Início, Espaços…) e o trilho dizia
  * "Trabalho" como página atual; ir de Equipes a Papéis pedia voltar à raiz. As
- * seções são as da página `/configuracoes` (a mesma ordem), menos a Caixa de
- * Entrada, que mora no CRM. Não é um quadrado do trilho: é o link do pé dele.
+ * seções SÃO as da página `/configuracoes` (`SECOES_DAS_CONFIGURACOES`, a lista
+ * dos cartões: o mesmo nome, a mesma ordem), com a raiz na frente e menos a
+ * Caixa de Entrada, que mora no CRM. Não é um quadrado do trilho: é o link do
+ * pé dele.
  */
 const ASSUNTO_CONFIGURACOES: Assunto = {
   chave: "configuracoes",
   rotulo: "Configurações",
   icone: Settings,
-  raiz: "/configuracoes",
+  raiz: RAIZ_DAS_CONFIGURACOES.href,
   telas: [
-    { href: "/configuracoes", rotulo: "Espaço de Trabalho", icone: Settings2 },
-    { href: "/configuracoes/membros", rotulo: "Membros", icone: UserCog, prefixo: true },
-    { href: "/configuracoes/equipes", rotulo: "Equipes", icone: UsersRound, prefixo: true },
-    { href: "/configuracoes/papeis", rotulo: "Papéis", icone: ShieldCheck, prefixo: true },
-    { href: "/configuracoes/tags", rotulo: "Tags", icone: Tag, prefixo: true },
-    { href: "/configuracoes/campos", rotulo: "Campos", icone: TextCursorInput, prefixo: true },
-    { href: "/configuracoes/catalogos", rotulo: "Catálogos", icone: Library, prefixo: true },
-    { href: "/configuracoes/templates", rotulo: "Templates", icone: LayoutTemplate, prefixo: true },
-    { href: "/configuracoes/integracoes", rotulo: "Integrações", icone: Plug, prefixo: true },
-    { href: "/configuracoes/lixeira", rotulo: "Lixeira", icone: Trash2, prefixo: true },
-    { href: "/configuracoes/auditoria", rotulo: "Auditoria", icone: ScrollText, prefixo: true },
+    { href: RAIZ_DAS_CONFIGURACOES.href, rotulo: RAIZ_DAS_CONFIGURACOES.titulo, icone: RAIZ_DAS_CONFIGURACOES.icone },
+    ...SECOES_DAS_CONFIGURACOES.filter(moraNasConfiguracoes).map((secao) => ({
+      href: secao.href,
+      rotulo: secao.titulo,
+      icone: secao.icone,
+      prefixo: true,
+    })),
   ],
 };
 

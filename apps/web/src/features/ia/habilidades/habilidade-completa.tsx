@@ -62,7 +62,7 @@ import {
   type ItemDeMenu,
 } from "@/features/shell/ui";
 import { Leitura } from "../leitura";
-import { atividadesSemCodigo, motivoSemCodigo } from "../sem-codigo";
+import { atividadesSemCodigo, motivoSemCodigo } from "@/features/shell/sem-codigo";
 import { ListaDeProblemas, contarProblemas } from "../lista-de-problemas";
 import { useFormat } from "@/features/shell/use-format";
 import { DISPONIBILIDADE_TOM, EFEITO_LABEL, EFEITO_TOM, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
