@@ -17,6 +17,7 @@ import { Bell, ChevronRight, ListFilter, Search, X } from "lucide-react";
 import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
 import type { ActivityRecord, ActorRef } from "@n1/dominio/types";
 import { AlteracaoDeDescricao } from "@/features/tarefa/alteracao-de-descricao";
+import { PRIORITY_LABEL } from "@/features/shell/format";
 import { ActionMenu, Icone } from "@/features/shell/ui";
 
 export type FiltroDaAtividade = "tudo" | "comentarios" | "atividade";
@@ -168,13 +169,66 @@ export function valorDoRegistro(valor: string | undefined, timeZone: string): st
   return valor;
 }
 
-function textoDaLinha(record: ActivityRecord, nome: string, delegado: string | undefined, timeZone: string): string {
+/** A Prioridade como a ficha a mostra ("Alta", "Sem prioridade"), pelo que o Registro guarda ("alta", "sem prioridade"). */
+const PRIORIDADE_COMO_SE_LE: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PRIORITY_LABEL).flatMap(([chave, rotulo]) => [
+    [chave, rotulo],
+    [rotulo.toLocaleLowerCase("pt-BR"), rotulo],
+  ]),
+);
+
+/** O sistema de onde uma Tarefa foi importada, pelo prefixo da origem que o Registro guarda ("clickup:901107637383"). */
+const SISTEMA_DE_ORIGEM: Readonly<Record<string, string>> = { clickup: "ClickUp" };
+
+/** Uma linha do Registro de Atividade já em palavras de quem usa: a ação, o antes e depois, e o detalhe que ainda diz algo. */
+export interface FraseDoRegistro {
+  readonly acao: string;
+  /** " (antes → depois)" já formatado, ou vazio. */
+  readonly antesDepois: string;
+  readonly detalhe?: string;
+  /** "em nome de" vai à linha: não para o Ator sistema, cujo delegado é a conta técnica que rodou a importação. */
+  readonly mostraDelegado: boolean;
+}
+
+/**
+ * U-184 — o Registro escreve o que o sistema grava; a linha diz o que a pessoa entende:
+ *  - "Tarefa importada · clickup:901107637383" vira "Importada do ClickUp" (o número da Lista de origem não identifica
+ *    nada, era o mesmo em toda conta importada);
+ *  - o primeiro "Status alterado" (sem antes) é "Status definido como para pagar", numa frase só, e o detalhe que só
+ *    repetia o Status sai;
+ *  - a Prioridade sai como a ficha a mostra ("Alta", não "alta"); as datas, em dd/mm/aaaa (`valorDoRegistro`);
+ *  - o Ator sistema não leva o "em nome de" com o e-mail técnico de quem rodou a ferramenta.
+ * T-02-10 continua: do Ator de integração, só o rótulo da ação, nunca antes, depois nem detalhe. O alvo da
+ * Dependência ("Dependência adicionada" sem dizer a qual Tarefa) depende do domínio gravá-lo no Registro.
+ */
+export function fraseDoRegistro(record: ActivityRecord, timeZone: string): FraseDoRegistro {
+  const deIntegracao = record.actor.kind === "integration";
+  const mostraDelegado = record.actor.kind !== "system";
+  if (record.action === "Tarefa importada") {
+    const origem = record.detail ?? (record.actor.id.startsWith("importacao:") ? record.actor.id.slice("importacao:".length) : "");
+    const sistema = SISTEMA_DE_ORIGEM[(origem.split(":")[0] ?? "").toLocaleLowerCase("pt-BR")];
+    return { acao: sistema ? `Importada do ${sistema}` : "Importada", antesDepois: "", mostraDelegado };
+  }
+  const repeteOStatus = (texto: string | undefined) =>
+    texto !== undefined && record.after !== undefined && normalizarBusca(texto.trim()) === normalizarBusca(record.after.trim());
+  const detalhe = deIntegracao || (record.action === "Status alterado" && repeteOStatus(record.detail)) ? undefined : record.detail;
+  if (record.action === "Status alterado" && !record.before && record.after && !deIntegracao) {
+    return { acao: `Status definido como ${record.after}`, antesDepois: "", ...(detalhe ? { detalhe } : {}), mostraDelegado };
+  }
+  const comoSeLe = (valor: string | undefined) =>
+    record.action === "Prioridade alterada" && valor !== undefined && PRIORIDADE_COMO_SE_LE[valor] !== undefined
+      ? (PRIORIDADE_COMO_SE_LE[valor] as string)
+      : valorDoRegistro(valor, timeZone);
   // D-10: a descrição não derrama no meio da frase; "Ver alteração" a expande.
   const antesDepois =
-    !ehAlteracaoDeDescricao(record) && (record.before || record.after)
-      ? ` (${valorDoRegistro(record.before, timeZone)} → ${valorDoRegistro(record.after, timeZone)})`
-      : "";
-  return `${nome}${delegado ? ` em nome de ${delegado}` : ""} ${record.action}${antesDepois}`;
+    !deIntegracao && !ehAlteracaoDeDescricao(record) && (record.before || record.after) ? ` (${comoSeLe(record.before)} → ${comoSeLe(record.after)})` : "";
+  return { acao: record.action, antesDepois, ...(detalhe ? { detalhe } : {}), mostraDelegado };
+}
+
+/** "Thiago · Status alterado (a fazer → feito)": quem e o quê separados (U-069, era "Sistema Tarefa criada"). */
+function textoDaLinha(record: ActivityRecord, nome: string, delegado: string | undefined, timeZone: string): string {
+  const frase = fraseDoRegistro(record, timeZone);
+  return `${nome}${delegado && frase.mostraDelegado ? ` em nome de ${delegado}` : ""} · ${frase.acao}${frase.antesDepois}`;
 }
 
 /**

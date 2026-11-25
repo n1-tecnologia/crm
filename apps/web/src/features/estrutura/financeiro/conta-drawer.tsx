@@ -19,7 +19,7 @@
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
-import { memberSeesTask, taskWriteRefusal } from "@n1/dominio/derive";
+import { effectiveLifecycleOfTask, memberSeesTask, taskWriteRefusal } from "@n1/dominio/derive";
 import { CP } from "@n1/dominio/operations/financeiro";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
@@ -161,6 +161,76 @@ export function ResumoDaConta({
   );
 }
 
+/**
+ * A conta na lixeira não muda de Status, e o motivo diz a lixeira, não o arquivamento: a faixa da ficha logo acima diz
+ * "Esta Tarefa está na lixeira…", e as duas frases não podem se contradizer. Diferente da arquivada, há volta
+ * (Restaurar), e o motivo a aponta.
+ */
+export const MOTIVO_DA_CONTA_NA_LIXEIRA = "Esta conta está na lixeira e é somente leitura: restaure-a para mudar o Status.";
+
+/**
+ * A AÇÃO PRINCIPAL DA CONTA (U-205): a primeira ação rápida que se aplica a esta conta (Autorizar pagamento, Iniciar
+ * cobrança) ou, senão, a de fechamento (Marcar como paga, Marcar como recebida), com a confirmação. Mora no rodapé do
+ * popup e, na página cheia, na faixa da conta abaixo do cabeçalho: a página a entrega à `TarefaCompleta` por prop
+ * (`acaoDaConta`), porque este arquivo importa a ficha e a ficha não pode importá-lo de volta. Desligada, o motivo
+ * fica à vista ao lado do botão (e no `aria-describedby` dele, pelo `Button`); numa conta arquivada, o motivo é o
+ * arquivamento, não um Campo que falta (U-177), e na lixeira, a lixeira. O estado é o EFETIVO, o mesmo que o domínio
+ * confere ao mudar o Status: a conta de uma Lista arquivada também não muda, e o motivo vem antes do clique.
+ */
+export function AcaoPrincipalDaConta({ task, report }: { readonly task: Task; readonly report: Report }) {
+  const state = useData((data) => data);
+  const run = useRun();
+  const fmt = useFormat();
+  const { memberId } = useSession();
+  const [confirmando, setConfirmando] = useState<{ readonly statusId: string; readonly label: string } | null>(null);
+  const profile = financeProfileOf(task.listId) ?? PAGAR_PROFILE;
+  const escritaRecusada = taskWriteRefusal(state, memberId, task.id);
+  const [acao1, acao2] = profile.quickActions;
+  const escolhida = acao1.notApplicable(task) === undefined ? acao1 : acao2;
+  const estado = effectiveLifecycleOfTask(state, task.id);
+  const motivo =
+    estado === "naLixeira"
+      ? MOTIVO_DA_CONTA_NA_LIXEIRA
+      : estado === "arquivado"
+        ? MOTIVO_DA_CONTA_ARQUIVADA
+        : (escritaRecusada ?? escolhida.notApplicable(task) ?? statusOptionRefusal(state, memberId, task, escolhida.statusId));
+
+  return (
+    <>
+      {motivo ? (
+        // À vista para quem lê a tela; o leitor de tela já a ouve na descrição do botão (sem repetir).
+        <span aria-hidden="true" data-motivo-da-acao="" className="app-meta min-w-0 text-right [overflow-wrap:anywhere]">
+          {motivo}
+        </span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={() => setConfirmando({ statusId: escolhida.statusId, label: escolhida.label })}
+        disabled={motivo !== undefined}
+        disabledReason={motivo ?? ""}
+      >
+        {escolhida.label}
+      </Button>
+      <ConfirmDialog
+        open={confirmando !== null}
+        title={`${confirmando?.label ?? ""}: “${task.title}”?`}
+        description={`${fmt.money({ amount: valorDaConta(task), currency: "BRL" })} · ${task.dueDate ? `vence ${fmt.taskDate(task.dueDate)}` : "sem vencimento"}. Passa pelas regras da Lista e fica na Atividade.`}
+        confirmLabel={confirmando?.label ?? "Confirmar"}
+        onConfirm={() => {
+          if (confirmando)
+            report(
+              run((data, me) => changeTaskStatus(data, me, task.id, confirmando.statusId)),
+              `“${task.title}”: ${confirmando.label.toLocaleLowerCase("pt-BR")}.`,
+            );
+          setConfirmando(null);
+        }}
+        onCancel={() => setConfirmando(null)}
+      />
+    </>
+  );
+}
+
 export function ContaDrawer({
   taskId,
   onClose,
@@ -171,13 +241,8 @@ export function ContaDrawer({
   readonly report: Report;
 }) {
   const state = useData((data) => data);
-  const run = useRun();
   const fmt = useFormat();
   const { memberId } = useSession();
-  const [confirmando, setConfirmando] = useState<{
-    statusId: string;
-    label: string;
-  } | null>(null);
 
   const task = taskId
     ? state.tasks.find(
@@ -192,22 +257,6 @@ export function ContaDrawer({
     );
   }
   const profile = financeProfileOf(task.listId) ?? PAGAR_PROFILE;
-  const escritaRecusada = taskWriteRefusal(state, memberId, task.id);
-  // A ação principal do rodapé: a primeira ação rápida que se aplica a esta
-  // conta (Autorizar / Iniciar cobrança); senão, a de fechamento. Numa conta
-  // arquivada, o motivo é o arquivamento, não um Campo que falta (U-177).
-  const [acao1, acao2] = profile.quickActions;
-  const escolhida = acao1.notApplicable(task) === undefined ? acao1 : acao2;
-  const acaoPrincipal = {
-    label: escolhida.label,
-    statusId: escolhida.statusId,
-    motivo:
-      task.lifecycle !== "ativo"
-        ? MOTIVO_DA_CONTA_ARQUIVADA
-        : (escritaRecusada ??
-          escolhida.notApplicable(task) ??
-          statusOptionRefusal(state, memberId, task, escolhida.statusId)),
-  };
 
   return (
     <SidePanel
@@ -228,40 +277,11 @@ export function ContaDrawer({
               Abrir em página cheia
             </BotaoLink>
           </Dica>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() =>
-              setConfirmando({
-                statusId: acaoPrincipal.statusId,
-                label: acaoPrincipal.label,
-              })
-            }
-            disabled={acaoPrincipal.motivo !== undefined}
-            disabledReason={acaoPrincipal.motivo ?? ""}
-          >
-            {acaoPrincipal.label}
-          </Button>
+          {/* U-205 — a mesma peça da faixa da conta na página cheia. */}
+          <AcaoPrincipalDaConta task={task} report={report} />
         </span>
       }
     >
-      <ConfirmDialog
-        open={confirmando !== null}
-        title={`${confirmando?.label ?? ""}: “${task.title}”?`}
-        description={`${fmt.money({ amount: valorDaConta(task), currency: "BRL" })} · vence ${task.dueDate ? fmt.taskDate(task.dueDate) : "—"}. Passa pelas regras da Lista e fica na Atividade.`}
-        confirmLabel={confirmando?.label ?? "Confirmar"}
-        onConfirm={() => {
-          if (confirmando)
-            report(
-              run((data, me) =>
-                changeTaskStatus(data, me, task.id, confirmando.statusId),
-              ),
-              `“${task.title}”: ${confirmando.label.toLocaleLowerCase("pt-BR")}.`,
-            );
-          setConfirmando(null);
-        }}
-        onCancel={() => setConfirmando(null)}
-      />
       <ResumoDaConta state={state} profile={profile} task={task} />
       <TarefaCompleta taskId={task.id} modo="popup" />
     </SidePanel>

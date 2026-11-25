@@ -20,6 +20,22 @@ import { EFFECT_CLASS_LABEL, LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
+/**
+ * O lado que o diálogo recebe fixo, como texto: o rótulo, o nome e o detalhe (U-025). Uma lista de termos, não um
+ * campo: não se escolhe, então não tem borda, seta nem parada de Tab.
+ */
+function LadoFixo({ rotulo, valor, detalhe }: { readonly rotulo: string; readonly valor: string; readonly detalhe?: string }) {
+  return (
+    <dl data-lado-fixo="">
+      <dt className="rotulo">{rotulo}</dt>
+      <dd className="app-base" style={{ color: "var(--texto)" }}>
+        {valor}
+      </dd>
+      {detalhe ? <dd className="app-meta">{detalhe}</dd> : null}
+    </dl>
+  );
+}
+
 export function PermitirFerramentaDialog({
   agentId: agenteFixo,
   toolId: ferramentaFixa,
@@ -93,43 +109,57 @@ export function PermitirFerramentaDialog({
       }}
     >
       <div className="grid gap-5">
-        <Field label="Agente" required>
-          {(id) => (
-            <Select
-              id={id}
-              value={agentId}
-              onChange={setAgentId}
-              searchable
-              placeholder="Escolher o Agente"
-              disabled={agenteFixo !== undefined}
-              disabledReason="O Agente é o desta ficha."
-              options={agentes.map((a) => ({
-                value: a.id,
-                label: a.name,
-                detail: LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle,
-                ...(a.lifecycle === "arquivado" || a.lifecycle === "naLixeira" ? { disabledReason: "Restaure o Agente antes de editar." } : {}),
-              }))}
-            />
-          )}
-        </Field>
-        <Field label="Ferramenta" required hint="O que o Agente passa a poder tentar.">
-          {(id) => (
-            <Select
-              id={id}
-              value={toolId}
-              onChange={setToolId}
-              searchable
-              placeholder="Escolher a Ferramenta"
-              disabled={ferramentaFixa !== undefined}
-              disabledReason="A Ferramenta é a deste cartão."
-              options={state.tools.map((t) => ({
-                value: t.id,
-                label: t.name,
-                detail: `${EFFECT_CLASS_LABEL[t.effectClass] ?? t.effectClass} · ${t.origin === "integracao" ? "de Integração" : "da plataforma"}`,
-              }))}
-            />
-          )}
-        </Field>
+        {/*
+          U-025 — o lado que vem fixo (o Agente da ficha, a Ferramenta do cartão) é texto, não um seletor desligado igual
+          aos que se escolhem: ninguém tentava abrir, e o Tab nem passava por ele.
+        */}
+        {agenteFixo !== undefined ? (
+          <LadoFixo rotulo="Agente" valor={agente?.name ?? "Agente indisponível"} {...(agente ? { detalhe: LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle } : {})} />
+        ) : (
+          <Field label="Agente" required>
+            {(id) => (
+              <Select
+                id={id}
+                value={agentId}
+                onChange={setAgentId}
+                searchable
+                placeholder="Escolher o Agente"
+                options={agentes.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  detail: LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle,
+                  ...(a.lifecycle === "arquivado" || a.lifecycle === "naLixeira" ? { disabledReason: "Restaure o Agente antes de editar." } : {}),
+                }))}
+              />
+            )}
+          </Field>
+        )}
+        {ferramentaFixa !== undefined ? (
+          <LadoFixo
+            rotulo="Ferramenta"
+            valor={ferramenta?.name ?? "Ferramenta indisponível"}
+            {...(ferramenta
+              ? { detalhe: `${EFFECT_CLASS_LABEL[ferramenta.effectClass] ?? ferramenta.effectClass} · ${ferramenta.origin === "integracao" ? "de Integração" : "da plataforma"}` }
+              : {})}
+          />
+        ) : (
+          <Field label="Ferramenta" required hint="O que o Agente passa a poder tentar.">
+            {(id) => (
+              <Select
+                id={id}
+                value={toolId}
+                onChange={setToolId}
+                searchable
+                placeholder="Escolher a Ferramenta"
+                options={state.tools.map((t) => ({
+                  value: t.id,
+                  label: t.name,
+                  detail: `${EFFECT_CLASS_LABEL[t.effectClass] ?? t.effectClass} · ${t.origin === "integracao" ? "de Integração" : "da plataforma"}`,
+                }))}
+              />
+            )}
+          </Field>
+        )}
 
         {integracao && integracao.state !== "conectada" ? (
           <p className="app-sm rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>

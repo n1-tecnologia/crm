@@ -278,12 +278,14 @@ describe("Tarefa completa — a linha de propriedade (WP4, escritor-A-30, trabal
     expect(linha.textContent).not.toContain("—");
   });
 
-  it("o Progresso sem Checklist diz «sem Checklist», sem travessão", async () => {
+  it("o Progresso sem Checklist diz «sem Checklist», sem travessão, e é texto: não se edita ali (U-025)", async () => {
     tarefa.checklists = [];
     await montar();
-    const progresso = screen.getByRole("button", { name: /^Progresso / });
-    expect(progresso.textContent).toContain("sem Checklist");
+    const progresso = screen.getByText(/sem Checklist/);
     expect(progresso.textContent).not.toContain("—");
+    // Segunda passada: sem editor, o valor não é um botão desligado nem parada de Tab.
+    expect(progresso.closest("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Progresso / })).toBeNull();
   });
 });
 

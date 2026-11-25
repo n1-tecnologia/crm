@@ -83,8 +83,9 @@ const DE_PARA_REVISAR: DeParaDeLancamento = {
 };
 
 const PARAGRAFO_DO_FIO = 'Confira pelo botão ou responda "ok" no fio do Resumo; qualquer outra resposta no fio pede ajuste.';
+// Segunda passada: sem travessão no texto da tela.
 const SEM_CODIGO_NO_CARD =
-  'Peça ajuste com o código da Categoria — pelo botão ou respondendo no fio do Resumo com o código (ex.: "use 2.04.03").';
+  'Peça ajuste com o código da Categoria, pelo botão ou respondendo no fio do Resumo com o código (ex.: "use 2.04.03").';
 const SEM_CODIGO_NA_FILA = "Peça ajuste com o código da Categoria.";
 
 let state: DataState;

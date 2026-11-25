@@ -9,11 +9,31 @@ import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { instantiateTaskTemplate, saveListAsTemplate, saveTaskAsTemplate } from "@n1/dominio/operations";
 import { ConfirmDialog, Field, Select, TextInput, TextoTruncado } from "@/features/shell/ui";
+import { financeProfileOf } from "./financeiro/lens";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 
 /** Quantos caracteres da descrição o seletor de modelo mostra ao lado do nome. */
 const RESUMO_DO_MODELO = 40;
+
+/**
+ * U-268 — o que o diálogo "Salvar como modelo" diz, em palavras de quem usa (era "Instanciar cria uma Lista nova com
+ * essa estrutura e ids novos"): o que vai junto e o que não vai, que todo o Espaço de Trabalho vê o modelo (ele é do
+ * Espaço, não da Lista) e onde se escolhe depois. A Lista nasce de modelo no "Criar Lista" (o seletor "Template"); a
+ * Tarefa, no "Nova Tarefa de modelo" do ⋯ da Lista.
+ *
+ * A conta (uma Tarefa de Lista do Financeiro) tem a frase dela: o ⋯ dessas Listas não tem "Nova Tarefa de modelo", e a
+ * conta nasce de modelo pelo "De modelo" que aparece em "Nova conta". Ela também diz o que NÃO vai junto, porque é o
+ * que se esperaria de um modelo de conta: os Campos (o valor, a forma de pagamento) e o vencimento ficam de fora
+ * (`saveTaskAsTemplate` guarda só o título, a descrição, a prioridade, os Checklists e as Subtarefas, e essas Listas
+ * não usam os dois últimos).
+ */
+export const DESCRICAO_DO_MODELO_DE_LISTA =
+  "Guarda os Status, os Campos e os Tipos de Tarefa desta Lista, sem as Tarefas. Todo o Espaço de Trabalho vê o modelo: para usar, escolha-o em “Template” ao criar uma Lista.";
+export const DESCRICAO_DO_MODELO_DE_TAREFA =
+  "Guarda o título, a descrição, a prioridade, os Checklists com os itens por fazer e os títulos das Subtarefas. Todo o Espaço de Trabalho vê o modelo: para usar, escolha “Nova Tarefa de modelo” no ⋯ de uma Lista.";
+export const DESCRICAO_DO_MODELO_DE_CONTA =
+  "Guarda o título, a descrição e a prioridade da conta, sem os Campos (o valor, a forma de pagamento) e sem o vencimento. Todo o Espaço de Trabalho vê o modelo: para usar, em “Nova conta” de uma Lista do Financeiro, escolha “De modelo”.";
 
 /**
  * A descrição de um modelo como detalhe de opção: a primeira linha, curta (WP4, trabalho-42). Inteira,
@@ -39,6 +59,9 @@ export function SaveTemplateDialog({
   readonly report: Report;
 }) {
   const run = useRun();
+  // A Lista da Tarefa de origem diz onde o modelo se usa: numa conta (Lista do Financeiro), o "De modelo" de "Nova conta".
+  const listaDaOrigem = useData((data) => (kind === "tarefa" ? data.tasks.find((t) => t.id === sourceId)?.listId : undefined));
+  const deConta = listaDaOrigem !== undefined && financeProfileOf(listaDaOrigem) !== undefined;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -52,11 +75,8 @@ export function SaveTemplateDialog({
     <ConfirmDialog
       open={open}
       title={kind === "lista" ? "Salvar esta Lista como modelo" : "Salvar esta Tarefa como modelo"}
-      description={
-        kind === "lista"
-          ? "O modelo guarda o Conjunto de Status, os Campos e os Tipos que esta Lista enxerga. Instanciar cria uma Lista nova com essa estrutura e ids novos."
-          : "O modelo guarda título, descrição, prioridade, Checklists (por fazer) e os títulos das Subtarefas. Instanciar cria uma Tarefa nova."
-      }
+      // U-268 — em linguagem de uso: o que vai junto, o que não vai, quem vê o modelo e onde ele aparece depois.
+      description={kind === "lista" ? DESCRICAO_DO_MODELO_DE_LISTA : deConta ? DESCRICAO_DO_MODELO_DE_CONTA : DESCRICAO_DO_MODELO_DE_TAREFA}
       confirmLabel="Salvar modelo"
       {...(name.trim() === "" ? { confirmDisabledReason: "Dê um nome ao modelo." } : {})}
       onConfirm={() => {
@@ -75,7 +95,16 @@ export function SaveTemplateDialog({
     >
       <div className="grid gap-2">
         {erro ? <p role="alert" className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--erro-lavado)", color: "var(--erro)" }}>{erro}</p> : null}
-        <Field label="Nome do modelo">{(id) => <TextInput id={id} value={name} onChange={setName} placeholder="Ex.: Onboarding padrão" />}</Field>
+        <Field label="Nome do modelo">
+          {(id) => (
+            <TextInput
+              id={id}
+              value={name}
+              onChange={setName}
+              placeholder={kind === "lista" ? "Ex.: Onboarding de cliente" : deConta ? "Ex.: Aluguel do escritório" : "Ex.: Revisão mensal do contrato"}
+            />
+          )}
+        </Field>
         <Field label="Descrição">{(id) => <TextInput id={id} value={description} onChange={setDescription} placeholder="Opcional" />}</Field>
       </div>
     </ConfirmDialog>
@@ -150,7 +179,7 @@ export function NewTaskFromTemplateDialog({
             <TextoTruncado linhas={3}>{escolhido.body}</TextoTruncado>
           </p>
         ) : null}
-        <Field label="Título" hint={escolhido ? `Vazio usa “${escolhido.creates?.task?.title ?? escolhido.name}”.` : undefined}>
+        <Field label="Título" hint={escolhido ? `Se ficar vazio, usa “${escolhido.creates?.task?.title ?? escolhido.name}”.` : undefined}>
           {(id) => <TextInput id={id} value={title} onChange={setTitle} placeholder="Opcional" />}
         </Field>
       </div>

@@ -32,6 +32,7 @@ import {
   TaskWatchers,
 } from "@/features/estrutura/task-editors";
 import {
+  BotaoDoCronometro,
   TaskDependencies,
   TaskRecurrence,
   TaskTime,
@@ -44,7 +45,7 @@ import { PainelDeDecisaoDaTarefa, PilulaDaConferencia } from "@/features/tarefa/
 import { Timeline } from "@/features/tarefa/timeline";
 import { CabecalhoDaAtividade, FeedDeAtividade, type FiltroDaAtividade } from "@/features/tarefa/feed-de-atividade";
 import { PainelDeAnexos } from "@/features/tarefa/anexos";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   BadgeCheck,
@@ -85,14 +86,15 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
+import { ACOES_DO_ITEM, ITEM_COM_ACOES, LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
 import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { corDeTipo, iconeDeTipo } from "@/features/estrutura/icone-de-tipo";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { BotaoDeConversao, DialogoDeConversao } from "@/features/estrutura/conversao-de-item";
 import { DescricaoDaTarefa } from "@/features/estrutura/descricao-da-tarefa";
-import { valorDaLinhaDeTempo } from "@/features/estrutura/tempo";
+import { SEM_TEMPO_LANCADO, valorDaLinhaDeTempo } from "@/features/estrutura/tempo";
 import { financeProfileOf, valorDaConta } from "@/features/estrutura/financeiro/lens";
+import { LISTA_SOLICITACOES_DE_PAGAMENTO_ID } from "@n1/dominio/estruturas-fixas";
 import { CHANNEL_ICON, ConversationThread } from "@/features/crm/conversation-thread";
 import { SeletorDeModelo, useEscolhaDeModelo } from "@/features/crm/seletor-de-modelo";
 import { SeloDoProvedor } from "@/features/crm/selo-do-provedor";
@@ -109,7 +111,7 @@ import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useCanais } from "@/dados/crm/canais";
 import { useContato } from "@/dados/crm/contatos";
 import { useFunis } from "@/dados/crm/funis";
-import { useNegocios } from "@/dados/crm/negocios";
+import { useNegocios, valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { useData, useIdsNaoConfirmados, useRehidratar, useRun, useSession } from "@/dados/store";
@@ -182,16 +184,16 @@ import {
   Pilula,
   ReguaDeSecao,
   Select,
-  SidePanel,
   StateSeal,
   StatusPicker,
   TextArea,
   TextInput,
+  TextoTruncado,
   Toast,
   cn,
 } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
-import type { ActorRef, Id, Lifecycle, Task } from "@n1/dominio/types";
+import type { ActorRef, FieldDefinition, Id, Lifecycle, StatusDefinition, Task } from "@n1/dominio/types";
 import type { PathNode } from "@n1/dominio/derive";
 
 
@@ -214,10 +216,71 @@ const AVISO_EM_CAIXA = {
   color: "var(--aviso)",
 } as const;
 
+/** O que o Valor do Negócio recusa: a mesma regra do Novo Negócio (`valorDigitadoParaDecimal`), dita com o exemplo da ajuda. */
+const MENSAGEM_DO_VALOR_DO_NEGOCIO = "Informe um valor com até 2 casas decimais, como 1.234,50.";
+
+/**
+ * U-188 — as duas colunas de propriedades dividem as LINHAS da grade: cada linha da coluna da esquerda e a de mesmo
+ * número da direita ficam na mesma faixa, da altura da maior (uma data que quebra, os chips de Tags), e nunca
+ * desalinham. Abaixo de @3xl a grade tem uma coluna só e a ordem é a do documento (a esquerda, depois a direita).
+ * As classes são escritas por inteiro para o Tailwind as achar.
+ */
+const COLUNA_DA_GRADE = ["@3xl:col-start-1", "@3xl:col-start-2"] as const;
+const LINHA_DA_GRADE = [
+  "@3xl:row-start-1",
+  "@3xl:row-start-2",
+  "@3xl:row-start-3",
+  "@3xl:row-start-4",
+  "@3xl:row-start-5",
+  "@3xl:row-start-6",
+  "@3xl:row-start-7",
+  "@3xl:row-start-8",
+  "@3xl:row-start-9",
+  "@3xl:row-start-10",
+  "@3xl:row-start-11",
+  "@3xl:row-start-12",
+] as const;
+
+/** Uma linha da grade de propriedades: a chave estável (a linha guarda se está aberta) e o que desenhar. */
+type LinhaDaGrade = readonly [chave: string, no: ReactNode];
+
+function GradeDePropriedades({
+  esquerda,
+  direita,
+  className,
+}: {
+  readonly esquerda: ReadonlyArray<LinhaDaGrade | null | false>;
+  readonly direita: ReadonlyArray<LinhaDaGrade | null | false>;
+  readonly className?: string;
+}) {
+  const linhasDe = (lado: ReadonlyArray<LinhaDaGrade | null | false>) => lado.filter((linha): linha is LinhaDaGrade => Boolean(linha));
+  return (
+    <div className={cn("grid gap-x-8 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]", className)}>
+      {linhasDe(esquerda).map(([chave, no], indice) => (
+        <div key={`esquerda:${chave}`} className={cn("min-w-0", COLUNA_DA_GRADE[0], LINHA_DA_GRADE[indice])}>
+          {no}
+        </div>
+      ))}
+      {linhasDe(direita).map(([chave, no], indice) => (
+        <div key={`direita:${chave}`} className={cn("min-w-0", COLUNA_DA_GRADE[1], LINHA_DA_GRADE[indice])}>
+          {no}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** O contexto que a ficha entrega à ação da conta que a página desenha (U-205): a Tarefa e o aviso da própria ficha. */
+export interface ContextoDaAcaoDaConta {
+  readonly task: Task;
+  readonly report: (result: { ok: boolean; error?: string }, message: string) => void;
+}
+
 export function TarefaCompleta({
   taskId: tarefa,
   modo = "pagina",
   paginaCheiaNoMenu = false,
+  acaoDaConta,
 }: {
   readonly taskId: string;
   /** Na página, com a barra de 44px; no popup, o mesmo conteúdo sob o título do popup. */
@@ -227,6 +290,13 @@ export function TarefaCompleta({
    * da Conta do Financeiro tem esse link no rodapé dele, e a mesma ação não aparece duas vezes.
    */
   readonly paginaCheiaNoMenu?: boolean;
+  /**
+   * U-205 — a ação principal da conta (Autorizar pagamento, Marcar como paga…), que o popup da conta tem no
+   * rodapé e a página cheia não tinha. Quem a desenha é a página (`AcaoPrincipalDaConta`, de `conta-drawer.tsx`,
+   * que importa este arquivo: por prop, sem ciclo). A ficha a põe na faixa da conta, abaixo do cabeçalho, só na
+   * página e só numa Lista do Financeiro (`financeProfileOf`).
+   */
+  readonly acaoDaConta?: (contexto: ContextoDaAcaoDaConta) => ReactNode;
 }) {
   const state = useData((data) => data);
   const fmt = useFormat();
@@ -258,7 +328,27 @@ export function TarefaCompleta({
   // Numa conta do Financeiro, mudar o Status dispara Automações: pede confirmação
   // aqui como a linha da tabela e o rodapé do popup pedem.
   const [confirmandoStatus, setConfirmandoStatus] = useState<{ readonly id: string; readonly name: string } | null>(null);
+  /*
+    U-248 — o título e a descrição se editam NO LUGAR (o editor troca o título e a descrição, a Atividade fica à
+    vista), não num segundo painel "Editar Tarefa" do tamanho do popup. Fechar o editor (Salvar, Cancelar, Esc)
+    devolve o foco ao título, que o abriu; quem abriu pelo ⋯ também volta ao título, o lugar do que mudou.
+  */
   const [editing, setEditing] = useState(false);
+  const tituloRef = useRef<HTMLButtonElement>(null);
+  const focoNoTituloAoFechar = useRef(false);
+  const fecharEdicao = () => {
+    focoNoTituloAoFechar.current = true;
+    setEditing(false);
+  };
+  useEffect(() => {
+    if (editing || !focoNoTituloAoFechar.current) return;
+    focoNoTituloAoFechar.current = false;
+    tituloRef.current?.focus();
+  }, [editing]);
+  const idDaDicaDoTitulo = useId();
+  // U-204 — os Campos vazios que não se preenchem agora recolhem numa conta a pagar; a pessoa os abre aqui.
+  const [mostrarCamposVazios, setMostrarCamposVazios] = useState(false);
+  const idDosCamposVazios = useId();
   const [salvandoModelo, setSalvandoModelo] = useState(false);
   const [compartilhando, setCompartilhando] = useState(false);
   const [fluxoManualAberto, setFluxoManualAberto] = useState(false);
@@ -382,6 +472,14 @@ export function TarefaCompleta({
   // SOL-04 — a Timeline única só substitui a Atividade nesta Lista. O painel
   // de anexos com envio real é de toda Lista desde FUND-07.
   const ehSolicitacaoDePagamento = task.listId === CP.listId;
+  /*
+    U-169 — "Rastrear tempo" é da Tarefa de trabalho: numa conta (a lente financeira) e numa Solicitação de
+    pagamento ninguém conta horas, e a linha aparecia só porque a Lista herda o registro de tempo ligado.
+  */
+  const rastreiaTempo =
+    config.features.registroDeTempo && lenteFinanceira === undefined && task.listId !== LISTA_SOLICITACOES_DE_PAGAMENTO_ID;
+  const tempo = tempoRegistrado(state, task.id);
+  const valorDoTempo = valorDaLinhaDeTempo(tempo);
   const checklist = checklistProgress(task);
   const subtasks = subtaskProgress(state, task.id);
   const level = taskLevel(state, task);
@@ -413,6 +511,10 @@ export function TarefaCompleta({
   const conversaDoResumo = resumo?.conversa ?? undefined;
   const nomeDoAtribuidoDaConversa = conversaDoResumo?.atribuido ? nomeDoAtribuido(state, conversaDoResumo.atribuido) : undefined;
   const semFunil = funisDasTabelas.data !== undefined && funisDasTabelas.data.itens.length === 0;
+  // U-014 — o Valor do Negócio, digitado à brasileira, vai à api como texto decimal: vazio é `undefined` (o campo é
+  // opcional) e o que a regra do Novo Negócio recusa é `null` (o erro aparece no campo e o Criar desliga).
+  const valorDoNegocioDecimal: string | null | undefined =
+    valorDoNegocio.trim() === "" ? undefined : (valorDigitadoParaDecimal(valorDoNegocio) ?? null);
   const vinculosDoCrm = conversacional ? vinculosDoCrmDaTarefa(state, task) : undefined;
   const conversaId = vinculosDoCrm?.conversaId;
   /*
@@ -657,11 +759,13 @@ export function TarefaCompleta({
             ]
           : []),
         // escritor-A-32 — o fluxo manual é do pipeline financeiro: só aparece onde o Campo dele vale.
+        // U-169 — e diz, numa linha, o que muda (antes o item não explicava nada).
         ...(fluxoManualSeAplica(state, task)
           ? [
               {
                 label: "Usar fluxo manual",
                 icone: Hand,
+                detalhe: "Lança sem a automação: o Financeiro confere à mão.",
                 onSelect: () => setFluxoManualAberto(true),
                 ...(fluxoManualRecusado(state, memberId, task)
                   ? { disabledReason: fluxoManualRecusado(state, memberId, task) }
@@ -764,6 +868,22 @@ export function TarefaCompleta({
         </p>
       ) : null}
 
+      {modo === "pagina" && lenteFinanceira && acaoDaConta && effective !== "naLixeira" ? (
+        // U-205 — a página cheia da conta tem a ação principal do rodapé do popup (Autorizar pagamento, Marcar como
+        // paga…), com a confirmação e o motivo à vista quando desligada. Fora do cabeçalho (sticky com z-index): a
+        // confirmação que ela abre não pode morar lá (Lei 2). Na lixeira (a conta ou o que a contém) a faixa não
+        // aparece: a da lixeira, logo acima, já diz que é só leitura e tem a volta (Restaurar), e a ação desligada
+        // repetiria a mesma frase.
+        <div
+          role="group"
+          aria-label="Ação da conta"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 px-4 py-2"
+          style={{ borderBottom: "1px solid var(--linha)" }}
+        >
+          {acaoDaConta({ task, report })}
+        </div>
+      ) : null}
+
       {modo === "pagina" ? (
         <MoveTaskDialog
           taskId={movingTaskId}
@@ -774,24 +894,6 @@ export function TarefaCompleta({
           }}
         />
       ) : null}
-
-      <SidePanel
-        title="Editar Tarefa"
-        open={editing}
-        onClose={() => setEditing(false)}
-      >
-        <p className="app-meta mb-3">
-          Cada campo alterado vira um Registro de Atividade com o valor
-          anterior.
-        </p>
-        {editing ? (
-          <TaskTitleDescriptionEditor
-            task={task}
-            report={report}
-            onClose={() => setEditing(false)}
-          />
-        ) : null}
-      </SidePanel>
 
       <SaveTemplateDialog
         kind="tarefa"
@@ -826,7 +928,7 @@ export function TarefaCompleta({
         <ConfirmDialog
           open={confirmandoStatus !== null}
           title={`Mover para “${confirmandoStatus?.name ?? ""}”: “${task.title}”?`}
-          description={`${fmt.money({ amount: valorDaConta(task), currency: "BRL" })} · vence ${task.dueDate ? fmt.taskDate(task.dueDate) : "—"}. Passa pelas regras da Lista e fica na Atividade.`}
+          description={`${fmt.money({ amount: valorDaConta(task), currency: "BRL" })} · ${task.dueDate ? `vence ${fmt.taskDate(task.dueDate)}` : "sem vencimento"}. Passa pelas regras da Lista e fica na Atividade.`}
           confirmLabel="Mover"
           onConfirm={() => {
             if (confirmandoStatus) changeStatus(confirmandoStatus.id);
@@ -840,7 +942,8 @@ export function TarefaCompleta({
         <ConfirmDialog
           open={criandoNegocio}
           title="Criar Negócio a partir desta Tarefa"
-          description={`O Negócio nasce com ${contatoDoResumo.nome} na primeira Etapa do Funil escolhido e fica vinculado a esta Tarefa.`}
+          // U-014 — a regra do Funil é dita uma vez só, na ajuda do campo Funil (ou no aviso de quem não tem Funil).
+          description={`O Negócio nasce com ${contatoDoResumo.nome} como Contato e fica vinculado a esta Tarefa.`}
           confirmLabel="Criar Negócio"
           wide
           {...(criandoNegocioNaApi
@@ -849,15 +952,19 @@ export function TarefaCompleta({
               ? { confirmDisabledReason: "Crie um Funil primeiro." }
               : funilDoNegocio === ""
                 ? { confirmDisabledReason: "Escolha o Funil." }
-                : {})}
+                : valorDoNegocioDecimal === null
+                  ? { confirmDisabledReason: MENSAGEM_DO_VALOR_DO_NEGOCIO }
+                  : {})}
           confirmCarregando={criandoNegocioNaApi}
           onConfirm={() => {
+            if (valorDoNegocioDecimal === null) return;
             setErroDoNegocio(null);
             setCriandoNegocioNaApi(true);
             void criarNegocioDaTarefa(task.id, {
               funilId: funilDoNegocio,
               ...(tituloDoNegocio.trim() ? { titulo: tituloDoNegocio.trim() } : {}),
-              ...(valorDoNegocio.trim() ? { valor: valorDoNegocio.trim() } : {}),
+              // O texto decimal da api ("1500.50"), nunca o que a pessoa digitou ("1.500,50").
+              ...(valorDoNegocioDecimal !== undefined ? { valor: valorDoNegocioDecimal } : {}),
             })
               // A5: o `GET /estado` traz o Vínculo novo; se ele falhar o Negócio já existe e a revisão do Espaço alcança o store depois.
               .then(async ({ negocio }) => {
@@ -894,11 +1001,39 @@ export function TarefaCompleta({
               </Field>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Título" hint="Vazio, fica o título da Tarefa.">
+              <Field label="Título" hint="Se ficar vazio, usa o título da Tarefa.">
                 {(id) => <TextInput id={id} value={tituloDoNegocio} onChange={setTituloDoNegocio} placeholder={task.title} />}
               </Field>
-              <Field label="Valor em reais" hint="Opcional. Com ponto nos centavos, como 1234.50.">
-                {(id) => <TextInput id={id} value={valorDoNegocio} onChange={setValorDoNegocio} type="number" />}
+              {/*
+                U-014 — texto com teclado decimal, não `type=number`: o campo numérico do navegador lia "1.500" como 1,5
+                sem aviso. A regra é a do Novo Negócio (`valorDigitadoParaDecimal`): "1.500" é mil e quinhentos,
+                "1.234,50" e "1234.50" também valem; a prévia mostra o valor em reais e o que a regra recusa vira erro.
+              */}
+              <Field
+                label="Valor em reais"
+                hint="Opcional. Ex.: 1.234,50"
+                {...(valorDoNegocioDecimal === null ? { error: MENSAGEM_DO_VALOR_DO_NEGOCIO } : {})}
+              >
+                {(id) => (
+                  <>
+                    <input
+                      id={id}
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={valorDoNegocio}
+                      onChange={(evento) => setValorDoNegocio(evento.target.value)}
+                      aria-invalid={valorDoNegocioDecimal === null}
+                      {...(valorDoNegocioDecimal ? { "aria-describedby": `${id}-previa` } : {})}
+                      className="campo alvo-toque app-numero"
+                    />
+                    {valorDoNegocioDecimal ? (
+                      <p id={`${id}-previa`} data-previa-do-valor="" className="app-sm app-numero mt-1" style={{ color: "var(--texto-2)" }}>
+                        {fmt.money({ amount: Number(valorDoNegocioDecimal), currency: "BRL" })}
+                      </p>
+                    ) : null}
+                  </>
+                )}
               </Field>
             </div>
             {erroDoNegocio ? (
@@ -1153,17 +1288,44 @@ export function TarefaCompleta({
           </div>
 
           {/* ───────────────────────── o título e a descrição ─────────────── */}
-          {editavel ? (
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="mt-3 block w-full rounded-[var(--r-controle)] text-left transition-colors hover:bg-[var(--superficie-hover)]"
-              title="Editar título e descrição"
-            >
-              <h1 className="ed-display px-2 py-1">{task.title}</h1>
-            </button>
+          {editing && editavel ? (
+            // U-248 — no lugar: o editor ocupa o título e a descrição, e a Atividade continua à vista ao lado.
+            <div className="mt-3 rounded-[var(--r-controle)] px-2 py-2" style={{ background: "var(--superficie-2)" }}>
+              <TaskTitleDescriptionEditor task={task} report={report} onClose={fecharEdicao} noLugar />
+            </div>
           ) : (
-            <h1 className="ed-display mt-3 px-2 py-1">{task.title}</h1>
+          <>
+          {editavel ? (
+            /*
+              O título é o `<h1>` com o botão DENTRO (um heading não mora num botão). Sem fundo de campo no hover nem no
+              foco (U-188: com o ponteiro parado onde o popup abre, o título parecia um campo selecionado): o lápis
+              aparece no hover e no foco, e o botão diz o que faz pela descrição.
+            */
+            <>
+              <h1 className="ed-display mt-3 px-2 py-1">
+                <button
+                  ref={tituloRef}
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  aria-describedby={idDaDicaDoTitulo}
+                  className="group/titulo flex w-full items-start gap-2 rounded-[var(--r-controle)] text-left"
+                  style={{ cursor: "text" }}
+                >
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.title}</span>
+                  <Icone
+                    de={Pencil}
+                    tamanho="sm"
+                    className="mt-2 opacity-0 group-hover/titulo:opacity-100 group-focus-visible/titulo:opacity-100"
+                    style={{ color: "var(--texto-3)" }}
+                  />
+                </button>
+              </h1>
+              <span id={idDaDicaDoTitulo} hidden>
+                Editar título e descrição
+              </span>
+            </>
+          ) : (
+            <h1 className="ed-display mt-3 px-2 py-1 [overflow-wrap:anywhere]">{task.title}</h1>
           )}
           {task.description ? (
             editavel ? (
@@ -1172,7 +1334,7 @@ export function TarefaCompleta({
                 onClick={() => setEditing(true)}
                 className="app-base mt-1 block w-full whitespace-pre-wrap rounded-[var(--r-controle)] px-2 py-1 text-left transition-colors hover:bg-[var(--superficie-hover)]"
                 style={{ color: "var(--texto-1)" }}
-                title="Editar título e descrição"
+                aria-describedby={idDaDicaDoTitulo}
               >
                 <DescricaoDaTarefa task={task} />
               </button>
@@ -1191,6 +1353,8 @@ export function TarefaCompleta({
               Adicionar descrição…
             </button>
           ) : null}
+          </>
+          )}
           <p className="app-meta mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-2">
             <span>
               Criada por {authorLabel(state, task.createdBy)} {fmt.relative(task.createdAt)}
@@ -1199,463 +1363,556 @@ export function TarefaCompleta({
           </p>
 
           {/* ───────────────────────── as propriedades, em duas colunas ────── */}
-          <div className="mt-5 grid gap-x-8 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="grid min-w-0 content-start gap-0.5">
-              <LinhaDeProp
-                icone={CircleDot}
-                rotulo="Status"
-                cor={definition?.color}
-                controle={
-                  <span className="inline-flex flex-wrap items-center gap-2">
-                  <StatusPicker
-                    options={[...config.statusSet.definitions]
-                      .sort((a, b) => a.order - b.order)
-                      .map((option) => ({
-                        id: option.id,
-                        name: option.name,
-                        category: option.category,
-                        color: option.color,
-                      }))}
-                    value={task.statusId}
-                    onChange={(statusId) => {
-                      const alvo = config.statusSet.definitions.find((d) => d.id === statusId);
-                      if (lenteFinanceira && alvo) setConfirmandoStatus({ id: alvo.id, name: alvo.name });
-                      else changeStatus(statusId);
-                    }}
-                    {...(blockReason ? { terminalBlockReason: blockReason } : {})}
-                    optionBlockReason={(optionId) =>
-                      statusOptionRefusal(state, memberId, task, optionId)
-                    }
-                    readOnly={!editavel}
-                    readOnlyReason={
-                      effective !== "ativo"
-                        ? `Esta Tarefa está ${effective === "arquivado" ? "arquivada" : "na lixeira"} e é somente leitura.`
-                        : (escritaRecusada ?? "")
-                    }
-                  />
-                  {/* Fase 6 — o estado da Conferência do Resumo, lido do domínio (só em conta a pagar). */}
-                  <PilulaDaConferencia task={task} />
-                  </span>
-                }
-              />
-              <LinhaDeProp
-                icone={CalendarDays}
-                rotulo="Datas"
-                valor={
-                  task.startDate || task.dueDate ? (
-                    <span className="flex items-center gap-2">
-                      <span>{task.startDate ? fmt.taskDate(task.startDate) : "Início"}</span>
+          {/* U-188 — uma grade só, com as linhas divididas pelas duas colunas (`GradeDePropriedades`). */}
+          <GradeDePropriedades
+            className="mt-5"
+            esquerda={[
+              [
+                "status",
+                <LinhaDeProp
+                  key="status"
+                  icone={CircleDot}
+                  rotulo="Status"
+                  cor={definition?.color}
+                  controle={
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <StatusPicker
+                        options={[...config.statusSet.definitions]
+                          .sort((a, b) => a.order - b.order)
+                          .map((option) => ({
+                            id: option.id,
+                            name: option.name,
+                            category: option.category,
+                            color: option.color,
+                          }))}
+                        value={task.statusId}
+                        onChange={(statusId) => {
+                          const alvo = config.statusSet.definitions.find((d) => d.id === statusId);
+                          if (lenteFinanceira && alvo) setConfirmandoStatus({ id: alvo.id, name: alvo.name });
+                          else changeStatus(statusId);
+                        }}
+                        {...(blockReason ? { terminalBlockReason: blockReason } : {})}
+                        optionBlockReason={(optionId) => statusOptionRefusal(state, memberId, task, optionId)}
+                        readOnly={!editavel}
+                        readOnlyReason={
+                          effective !== "ativo"
+                            ? `Esta Tarefa está ${effective === "arquivado" ? "arquivada" : "na lixeira"} e é somente leitura.`
+                            : (escritaRecusada ?? "")
+                        }
+                      />
+                      {/* Fase 6 — o estado da Conferência do Resumo, lido do domínio (só em conta a pagar). */}
+                      <PilulaDaConferencia task={task} />
+                    </span>
+                  }
+                />,
+              ],
+              [
+                "datas",
+                <LinhaDeProp
+                  key="datas"
+                  icone={CalendarDays}
+                  rotulo="Datas"
+                  valor={
+                    task.startDate || task.dueDate ? (
+                      // U-169 — a ponta que falta diz o que falta ("sem início"), apagada como o vazio: "Início" em branco
+                      // parecia uma data. U-188 — as duas pontas quebram dentro da coluna, sem passar por cima da vizinha.
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                        <span className="min-w-0" style={task.startDate ? undefined : { color: "var(--texto-4)" }}>
+                          {task.startDate ? fmt.taskDate(task.startDate) : "sem início"}
+                        </span>
+                        <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
+                        <span
+                          className="min-w-0"
+                          style={{ color: task.dueDate ? (isOverdue(state, task, new Date()) ? "var(--erro)" : undefined) : "var(--texto-4)" }}
+                        >
+                          {task.dueDate ? fmt.taskDate(task.dueDate) : "sem vencimento"}
+                        </span>
+                      </span>
+                    ) : (
+                      "Vazio"
+                    )
+                  }
+                  vazio={!task.startDate && !task.dueDate}
+                  editavel={editavel}
+                  motivo={somenteLeitura}
+                  editor={
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="w-44 max-w-full">
+                        <TaskAttributeEditors task={task} report={report} features={config.features} apenas="inicio" rotulo="Data de início" />
+                      </span>
                       <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
-                      <span style={{ color: isOverdue(state, task, new Date()) ? "var(--erro)" : undefined }}>
-                        {task.dueDate ? fmt.taskDate(task.dueDate) : "Vencimento"}
+                      <span className="w-44 max-w-full">
+                        <TaskAttributeEditors task={task} report={report} features={config.features} apenas="vencimento" rotulo="Data de vencimento" />
                       </span>
                     </span>
-                  ) : (
-                    "Vazio"
-                  )
-                }
-                vazio={!task.startDate && !task.dueDate}
-                editavel={editavel}
-                motivo={somenteLeitura}
-                editor={
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="w-44">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="inicio" rotulo="Data de início" />
-                    </span>
-                    <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
-                    <span className="w-44">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="vencimento" rotulo="Data de vencimento" />
-                    </span>
-                  </span>
-                }
-              />
-              {config.features.estimativa ? (
-                <LinhaDeProp
-                  icone={Hourglass}
-                  rotulo="Estimativa de tempo"
-                  valor={task.estimate !== undefined ? `${task.estimate} min` : "Vazio"}
-                  vazio={task.estimate === undefined}
-                  editavel={editavel}
-                  motivo={somenteLeitura}
-                  editor={
-                    <span className="block w-40">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="estimativa" rotulo="Estimativa de tempo, em minutos" />
-                    </span>
                   }
-                />
-              ) : null}
-              <LinhaDeProp
-                icone={Tag}
-                rotulo="Etiquetas"
-                valor={
-                  task.tagIds.length === 0 ? (
-                    "Vazio"
-                  ) : (
-                    <span className="flex flex-wrap gap-1">
-                      {task.tagIds.map((id) => {
-                        const tag = state.tags.find((t) => t.id === id);
-                        return (
-                          <Pilula key={id} cor={tag?.color}>
-                            {tag?.name ?? id}
-                          </Pilula>
-                        );
-                      })}
-                    </span>
-                  )
-                }
-                vazio={task.tagIds.length === 0}
-                editavel={editavel}
-                motivo={somenteLeitura}
-                editor={<TaskTagsEditor task={task} report={report} id="tags-da-tarefa" />}
-              />
-            </div>
-
-            <div className="grid min-w-0 content-start gap-0.5">
-              <LinhaDeProp
-                icone={Users}
-                rotulo="Responsáveis"
-                valor={
-                  task.assignees.length === 0 ? (
-                    "Vazio"
-                  ) : (
-                    <span className="flex flex-wrap items-center gap-2">
-                      {task.assignees.map((assignee) => (
-                        <span key={assignee.id} className="flex items-center gap-1.5">
-                          <ActorAvatar kind={assignee.kind} name={authorLabel(state, assignee)} />
-                          {authorLabel(state, assignee)}
+                />,
+              ],
+              config.features.estimativa
+                ? [
+                    "estimativa",
+                    <LinhaDeProp
+                      key="estimativa"
+                      icone={Hourglass}
+                      rotulo="Estimativa de tempo"
+                      valor={task.estimate !== undefined ? `${task.estimate} min` : "Vazio"}
+                      vazio={task.estimate === undefined}
+                      editavel={editavel}
+                      motivo={somenteLeitura}
+                      editor={
+                        <span className="block w-40 max-w-full">
+                          <TaskAttributeEditors task={task} report={report} features={config.features} apenas="estimativa" rotulo="Estimativa de tempo, em minutos" />
                         </span>
-                      ))}
-                    </span>
-                  )
-                }
-                vazio={task.assignees.length === 0}
-                editavel={editavel}
-                motivo={somenteLeitura}
-                editor={
-                  <MultiSelect
-                    id="responsaveis-da-tarefa"
-                    values={task.assignees.map((assignee) => assignee.id)}
-                    onChange={assign}
-                    placeholder="sem Responsável"
-                    options={[
-                      ...state.members
-                        .filter((member) => member.state === "ativo")
-                        .map((member) => ({
-                          value: member.id,
-                          label: member.displayName,
-                          detail: "Membro",
-                        })),
-                      ...state.agents
-                        .filter((agent) => agent.lifecycle === "ativo")
-                        .map((agent) => ({
-                          value: agent.id,
-                          label: agent.name,
-                          detail: "Agente",
-                        })),
-                    ]}
-                  />
-                }
-              />
-              {config.features.prioridade ? (
+                      }
+                    />,
+                  ]
+                : null,
+              [
+                "tags",
+                // U-035 — um termo só: "Tags", como o Catálogo (Configurações › Tags) e o campo do editor.
                 <LinhaDeProp
-                  icone={Flag}
-                  rotulo="Prioridade"
-                  valor={PRIORITY_LABEL[task.priority]}
+                  key="tags"
+                  icone={Tag}
+                  rotulo="Tags"
+                  valor={
+                    task.tagIds.length === 0 ? (
+                      "Vazio"
+                    ) : (
+                      <span className="flex min-w-0 flex-wrap gap-1">
+                        {task.tagIds.map((id) => {
+                          const tag = state.tags.find((t) => t.id === id);
+                          return (
+                            <Pilula key={id} cor={tag?.color}>
+                              {tag?.name ?? id}
+                            </Pilula>
+                          );
+                        })}
+                      </span>
+                    )
+                  }
+                  vazio={task.tagIds.length === 0}
+                  editavel={editavel}
+                  motivo={somenteLeitura}
+                  editor={<TaskTagsEditor task={task} report={report} id="tags-da-tarefa" />}
+                />,
+              ],
+            ]}
+            direita={[
+              [
+                "responsaveis",
+                <LinhaDeProp
+                  key="responsaveis"
+                  icone={Users}
+                  rotulo="Responsáveis"
+                  valor={
+                    task.assignees.length === 0 ? (
+                      "Vazio"
+                    ) : (
+                      <span className="flex min-w-0 flex-wrap items-center gap-2">
+                        {task.assignees.map((assignee) => (
+                          <span key={assignee.id} className="flex min-w-0 items-center gap-1.5">
+                            <ActorAvatar kind={assignee.kind} name={authorLabel(state, assignee)} />
+                            <TextoTruncado className="min-w-0">{authorLabel(state, assignee)}</TextoTruncado>
+                          </span>
+                        ))}
+                      </span>
+                    )
+                  }
+                  vazio={task.assignees.length === 0}
                   editavel={editavel}
                   motivo={somenteLeitura}
                   editor={
-                    <span className="block w-44">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="prioridade" rotulo="Prioridade" />
+                    <MultiSelect
+                      id="responsaveis-da-tarefa"
+                      values={task.assignees.map((assignee) => assignee.id)}
+                      onChange={assign}
+                      placeholder="sem Responsável"
+                      options={[
+                        ...state.members
+                          .filter((member) => member.state === "ativo")
+                          .map((member) => ({
+                            value: member.id,
+                            label: member.displayName,
+                            detail: "Membro",
+                          })),
+                        ...state.agents
+                          .filter((agent) => agent.lifecycle === "ativo")
+                          .map((agent) => ({
+                            value: agent.id,
+                            label: agent.name,
+                            detail: "Agente",
+                          })),
+                      ]}
+                    />
+                  }
+                />,
+              ],
+              config.features.prioridade
+                ? [
+                    "prioridade",
+                    <LinhaDeProp
+                      key="prioridade"
+                      icone={Flag}
+                      rotulo="Prioridade"
+                      valor={PRIORITY_LABEL[task.priority] ?? task.priority}
+                      // "Sem prioridade" é a ausência dela: apagada, como os outros vazios.
+                      vazio={task.priority === "semPrioridade"}
+                      editavel={editavel}
+                      motivo={somenteLeitura}
+                      editor={
+                        <span className="block w-44 max-w-full">
+                          <TaskAttributeEditors task={task} report={report} features={config.features} apenas="prioridade" rotulo="Prioridade" />
+                        </span>
+                      }
+                    />,
+                  ]
+                : null,
+              [
+                "tipo",
+                <LinhaDeProp
+                  key="tipo"
+                  icone={iconeDeTipo(tipoDaTarefa?.icon)}
+                  rotulo="Tipo de Tarefa"
+                  valor={tipoDaTarefa?.name ?? "Tarefa"}
+                  editavel={editavel}
+                  motivo={somenteLeitura}
+                  editor={
+                    <span className="block w-52 max-w-full">
+                      <Select
+                        id="tipo-da-tarefa"
+                        value={task.taskTypeId}
+                        onChange={(taskTypeId) =>
+                          report(
+                            run((data, me) => updateTask(data, me, task.id, { taskTypeId })),
+                            "Tipo alterado.",
+                          )
+                        }
+                        options={config.taskTypeIds.map((id) => ({
+                          value: id,
+                          label: state.taskTypes.find((t) => t.id === id)?.name ?? id,
+                        }))}
+                      />
                     </span>
                   }
-                />
-              ) : null}
-              <LinhaDeProp
-                icone={iconeDeTipo(tipoDaTarefa?.icon)}
-                rotulo="Tipo de Tarefa"
-                valor={tipoDaTarefa?.name ?? "Tarefa"}
-                editavel={editavel}
-                motivo={somenteLeitura}
-                editor={
-                  <span className="block w-52">
-                    <Select
-                      id="tipo-da-tarefa"
-                      value={task.taskTypeId}
-                      onChange={(taskTypeId) =>
-                        report(
-                          run((data, me) =>
-                            updateTask(data, me, task.id, { taskTypeId }),
-                          ),
-                          "Tipo alterado.",
-                        )
-                      }
-                      options={config.taskTypeIds.map((id) => ({
-                        value: id,
-                        label:
-                          state.taskTypes.find((t) => t.id === id)?.name ?? id,
-                      }))}
-                    />
-                  </span>
-                }
-              />
-              {config.features.registroDeTempo ? (
-                <LinhaDeProp
-                  icone={Timer}
-                  rotulo="Rastrear tempo"
-                  valor={valorDaLinhaDeTempo(tempoRegistrado(state, task.id))}
-                  // Abre sempre: a lista de lançamentos mora aqui, e uma Tarefa
-                  // arquivada ainda tem o que mostrar (o TaskTime cuida do só-leitura).
-                  editavel
-                  editor={<TaskTime task={task} report={report} readOnly={!editavel} />}
-                />
-              ) : null}
-              {config.features.checklists || config.features.subtarefas ? (
-                <LinhaDeProp
-                  icone={ListChecks}
-                  rotulo="Progresso"
-                  // Sem travessão: o que não existe se diz com palavra ("sem Checklist"), como nas outras linhas.
-                  valor={[
-                    config.features.checklists ? (checklist ? `Checklists ${checklist.done} de ${checklist.total}` : "sem Checklist") : null,
-                    config.features.subtarefas ? (subtasks ? `Subtarefas ${subtasks.done} de ${subtasks.total}` : "sem Subtarefa") : null,
+                />,
+              ],
+              rastreiaTempo
+                ? [
+                    "tempo",
+                    /*
+                      U-177/U-035 — o valor diz o fato ("nenhum tempo lançado", apagado) e quem começa a contar é o play
+                      ao fim da linha, só onde se escreve. A linha abre para a lista dos lançamentos e o lançamento à mão;
+                      numa Tarefa que não se edita, só se houver lançamento para ler.
+                    */
+                    <LinhaDeProp
+                      key="tempo"
+                      icone={Timer}
+                      rotulo="Rastrear tempo"
+                      valor={valorDoTempo}
+                      vazio={valorDoTempo === SEM_TEMPO_LANCADO}
+                      editavel={editavel || tempo.lancamentos > 0}
+                      {...(editavel || tempo.lancamentos > 0 ? { editor: <TaskTime task={task} report={report} readOnly={!editavel} /> } : {})}
+                      {...(editavel ? { acao: <BotaoDoCronometro task={task} report={report} /> } : {})}
+                    />,
                   ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-              ) : null}
-            </div>
-          </div>
+                : null,
+              config.features.checklists || config.features.subtarefas
+                ? [
+                    "progresso",
+                    // U-025 — não se edita aqui: é texto, fora do Tab (antes, um botão desligado sem motivo).
+                    <LinhaDeProp
+                      key="progresso"
+                      icone={ListChecks}
+                      rotulo="Progresso"
+                      // Sem travessão: o que não existe se diz com palavra ("sem Checklist"), como nas outras linhas.
+                      valor={[
+                        config.features.checklists ? (checklist ? `Checklists ${checklist.done} de ${checklist.total}` : "sem Checklist") : null,
+                        config.features.subtarefas ? (subtasks ? `Subtarefas ${subtasks.done} de ${subtasks.total}` : "sem Subtarefa") : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      vazio={!checklist && !subtasks}
+                      linhas={2}
+                    />,
+                  ]
+                : null,
+            ]}
+          />
 
           {/* ───────────────────────── o CRM: com quem, por onde, sobre o quê ── */}
           {contatoDoResumo ? (
             <section className="mt-5">
               <ReguaDeSecao rotulo="CRM" />
-              <div className="grid gap-x-8 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                <div className="grid min-w-0 content-start gap-0.5">
-                  <LinhaDeProp
-                    icone={UserRound}
-                    rotulo="Contato"
-                    controle={(() => {
-                      const href = `/crm/contatos/${contatoDoResumo.id}`;
-                      return (
-                        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                          <Link
-                            href={href}
-                            onNavigate={() => marcarSeMuda(href)}
-                            className="app-base flex min-w-0 items-center gap-2 hover:underline"
-                            style={{ color: "var(--texto)" }}
-                          >
-                            <RostoDoContato nome={contatoDoResumo.nome} tamanho="normal" />
-                            <span className="truncate">{contatoDoResumo.nome}</span>
-                          </Link>
-                        </span>
-                      );
-                    })()}
-                  />
-                  {empresaDoResumo ? (
+              <GradeDePropriedades
+                esquerda={[
+                  [
+                    "contato",
                     <LinhaDeProp
-                      icone={Building2}
-                      rotulo="Empresa"
+                      key="contato"
+                      icone={UserRound}
+                      rotulo="Contato"
                       controle={(() => {
-                        const href = `/crm/empresas/${empresaDoResumo.id}`;
+                        const href = `/crm/contatos/${contatoDoResumo.id}`;
                         return (
-                          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                          <span className="flex min-w-0 flex-1 items-center gap-2">
+                            {/* U-069 — o nome corta na coluna, com o inteiro no title (encostava no "Negócio" vizinho). */}
                             <Link
                               href={href}
                               onNavigate={() => marcarSeMuda(href)}
-                              className="app-base min-w-0 truncate hover:underline"
+                              className="app-base flex min-w-0 max-w-full items-center gap-2 hover:underline"
                               style={{ color: "var(--texto)" }}
                             >
-                              {empresaDoResumo.nome}
+                              <RostoDoContato nome={contatoDoResumo.nome} tamanho="normal" />
+                              <TextoTruncado className="min-w-0">{contatoDoResumo.nome}</TextoTruncado>
                             </Link>
                           </span>
                         );
                       })()}
-                    />
-                  ) : null}
-                  {qualificacaoDoResumo ? <LinhaDeProp icone={BadgeCheck} rotulo="Qualificação" valor={qualificacaoDoResumo} /> : null}
-                  <LinhaDeProp
-                    icone={Radio}
-                    rotulo="Canal"
-                    valor={
-                      canalDoResumo
-                        ? (() => {
-                            const IconeDoCanal = CHANNEL_ICON[canalDoResumo.tipo];
+                    />,
+                  ],
+                  empresaDoResumo
+                    ? [
+                        "empresa",
+                        <LinhaDeProp
+                          key="empresa"
+                          icone={Building2}
+                          rotulo="Empresa"
+                          controle={(() => {
+                            const href = `/crm/empresas/${empresaDoResumo.id}`;
                             return (
-                              <span className="flex items-center gap-2">
-                                <Pilula tom="neutro" className="shrink-0 gap-1.5">
-                                  <IconeDoCanal className="size-[var(--icone-xs)] shrink-0" aria-hidden="true" />
-                                  {CHANNEL_TYPE_LABEL[canalDoResumo.tipo]}
-                                </Pilula>
-                                <span className="truncate">{canalDoResumo.nome}</span>
-                                <SeloDoProvedor canal={canalDoResumo} />
+                              <span className="flex min-w-0 flex-1 items-center gap-2">
+                                <Link
+                                  href={href}
+                                  onNavigate={() => marcarSeMuda(href)}
+                                  className="app-base flex min-w-0 max-w-full hover:underline"
+                                  style={{ color: "var(--texto)" }}
+                                >
+                                  <TextoTruncado className="min-w-0">{empresaDoResumo.nome}</TextoTruncado>
+                                </Link>
                               </span>
                             );
-                          })()
-                        : "Vazio"
-                    }
-                    editavel={editavel}
-                    motivo={somenteLeitura}
-                    editor={
-                      <span className="block w-64">
-                        <Select
-                          id="canal-da-tarefa"
-                          value={canalDoResumo?.id ?? ""}
-                          onChange={(canalId) => {
-                            // O seletor só escolhe: a troca confirma no diálogo, que pede a primeira Mensagem quando precisa (D-07).
-                            setErroDoCanal(null);
-                            setMensagemDoCanal(""); setGeracaoDoCanal((g) => g + 1);
-                            setCanalNovo(canalId);
-                          }}
-                          placeholder={canaisDasTabelas.data === undefined ? "Carregando os Canais…" : "Escolher o Canal"}
-                          options={(() => {
-                            // C36 — os canais de atendimento da Lista que alcançam o Contato; o atual, se a Lista
-                            // deixou de atender por ele, fica à vista mas não se escolhe.
-                            const todos = canaisDasTabelas.data?.itens ?? [];
-                            const lista = state.lists.find((l) => l.id === task.listId);
-                            const daLista = detalheDoContato.data
-                              ? canaisDaListaQueAlcancamNasTabelas(lista, todos, detalheDoContato.data.identificadores)
-                              : [];
-                            const atual = canalDoResumo ? todos.find((c) => c.id === canalDoResumo.id) : undefined;
-                            const atualFora = atual && !daLista.some((c) => c.id === atual.id) ? [atual] : [];
-                            return [...atualFora, ...daLista].map((c) => ({
-                              value: c.id,
-                              label: c.nome,
-                              detail: CHANNEL_TYPE_LABEL[c.tipo] ?? c.tipo,
-                              ...(atualFora.includes(c)
-                                ? { disabledReason: "Esta Lista não atende mais por este Canal." }
-                                : c.conexao === "desconectada"
-                                  ? { disabledReason: `O Canal ${c.nome} está desconectado: escolha outro Canal ou reconecte-o.` }
-                                  : {}),
-                            }));
                           })()}
-                        />
-                      </span>
-                    }
-                  />
-                  <LinhaDeProp
-                    icone={MessageSquare}
-                    rotulo="Conversa"
-                    {...(conversaId
-                      ? {
-                          controle: (() => {
-                            const href = `/crm/caixa-de-entrada/${conversaId}`;
-                            return (
-                              <Link
-                                href={href}
-                                onNavigate={() => marcarSeMuda(href)}
-                                className="app-sm shrink-0 underline"
-                                style={{ color: "var(--texto-1)" }}
-                              >
-                                Abrir na Caixa de Entrada
-                              </Link>
-                            );
-                          })(),
-                        }
-                      : { valor: "sem Conversa" })}
-                  />
-                  {conversaDoResumo ? (
-                    <>
-                      <LinhaDeProp icone={CircleDot} rotulo="Estado da Conversa" valor={ROTULO_DA_SITUACAO[conversaDoResumo.situacao]} />
-                      <LinhaDeProp
-                        icone={UserRound}
-                        rotulo="Atribuído"
-                        valor={conversaDoResumo.atribuido === null ? "Sem Atribuído" : (nomeDoAtribuidoDaConversa ?? "Atribuído indisponível")}
-                      />
-                    </>
-                  ) : null}
-                </div>
-
-                <div className="grid min-w-0 content-start gap-0.5">
-                  {(() => {
-                    // Os Negócios abertos do Contato, das tabelas — e o vinculado, mesmo já fechado, para a opção não sumir.
-                    const abertos = negociosDoContato.data?.itens ?? [];
-                    const opcoes = [
-                      { value: "", label: "Sem Negócio" },
-                      ...(negocioDoResumo && !abertos.some((n) => n.id === negocioDoResumo.id)
-                        ? [{ value: negocioDoResumo.id, label: negocioDoResumo.titulo }]
-                        : []),
-                      ...abertos.map((n) => ({ value: n.id, label: n.titulo })),
-                    ];
-                    const seletor = (
-                      <Select
-                        id="negocio-da-tarefa"
-                        value={negocioDoResumo?.id ?? ""}
-                        onChange={(negocioId) => {
-                          setEditandoNegocio(false);
-                          // A5: o `GET /estado` traz o Vínculo novo. A recusa da api (Negócio de outro Contato…) aparece no aviso da ficha.
-                          void vincularNegocioATarefa(task.id, negocioId || null)
-                            .then(async () => {
-                              await rehidratar().catch(() => undefined);
-                              report({ ok: true }, negocioId ? "Negócio vinculado." : "Negócio desvinculado.");
-                            })
-                            .catch((falha: unknown) => report({ ok: false, error: falha instanceof ErroDeApi ? falha.message : "Não foi possível alterar o Negócio. Tente de novo." }, ""));
-                        }}
-                        placeholder="Sem Negócio"
-                        options={opcoes}
-                      />
-                    );
-                    if (!negocioDoResumo) {
-                      return (
+                        />,
+                      ]
+                    : null,
+                  qualificacaoDoResumo
+                    ? ["qualificacao", <LinhaDeProp key="qualificacao" icone={BadgeCheck} rotulo="Qualificação" valor={qualificacaoDoResumo} />]
+                    : null,
+                  [
+                    "canal",
+                    <LinhaDeProp
+                      key="canal"
+                      icone={Radio}
+                      rotulo="Canal"
+                      valor={
+                        canalDoResumo
+                          ? (() => {
+                              const IconeDoCanal = CHANNEL_ICON[canalDoResumo.tipo];
+                              return (
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <Pilula tom="neutro" className="shrink-0 gap-1.5">
+                                    <IconeDoCanal className="size-[var(--icone-xs)] shrink-0" aria-hidden="true" />
+                                    {CHANNEL_TYPE_LABEL[canalDoResumo.tipo]}
+                                  </Pilula>
+                                  <TextoTruncado className="min-w-0">{canalDoResumo.nome}</TextoTruncado>
+                                  <SeloDoProvedor canal={canalDoResumo} />
+                                </span>
+                              );
+                            })()
+                          : "Vazio"
+                      }
+                      vazio={!canalDoResumo}
+                      editavel={editavel}
+                      motivo={somenteLeitura}
+                      editor={
+                        <span className="block w-64 max-w-full">
+                          <Select
+                            id="canal-da-tarefa"
+                            value={canalDoResumo?.id ?? ""}
+                            onChange={(canalId) => {
+                              // O seletor só escolhe: a troca confirma no diálogo, que pede a primeira Mensagem quando precisa (D-07).
+                              setErroDoCanal(null);
+                              setMensagemDoCanal("");
+                              setGeracaoDoCanal((g) => g + 1);
+                              setCanalNovo(canalId);
+                            }}
+                            placeholder={canaisDasTabelas.data === undefined ? "Carregando os Canais…" : "Escolher o Canal"}
+                            options={(() => {
+                              // C36 — os canais de atendimento da Lista que alcançam o Contato; o atual, se a Lista
+                              // deixou de atender por ele, fica à vista mas não se escolhe.
+                              const todos = canaisDasTabelas.data?.itens ?? [];
+                              const lista = state.lists.find((l) => l.id === task.listId);
+                              const daLista = detalheDoContato.data
+                                ? canaisDaListaQueAlcancamNasTabelas(lista, todos, detalheDoContato.data.identificadores)
+                                : [];
+                              const atual = canalDoResumo ? todos.find((c) => c.id === canalDoResumo.id) : undefined;
+                              const atualFora = atual && !daLista.some((c) => c.id === atual.id) ? [atual] : [];
+                              return [...atualFora, ...daLista].map((c) => ({
+                                value: c.id,
+                                label: c.nome,
+                                detail: CHANNEL_TYPE_LABEL[c.tipo] ?? c.tipo,
+                                ...(atualFora.includes(c)
+                                  ? { disabledReason: "Esta Lista não atende mais por este Canal." }
+                                  : c.conexao === "desconectada"
+                                    ? { disabledReason: `O Canal ${c.nome} está desconectado: escolha outro Canal ou reconecte-o.` }
+                                    : {}),
+                              }));
+                            })()}
+                          />
+                        </span>
+                      }
+                    />,
+                  ],
+                  [
+                    "conversa",
+                    <LinhaDeProp
+                      key="conversa"
+                      icone={MessageSquare}
+                      rotulo="Conversa"
+                      {...(conversaId
+                        ? {
+                            controle: (() => {
+                              const href = `/crm/caixa-de-entrada/${conversaId}`;
+                              return (
+                                <Link
+                                  href={href}
+                                  onNavigate={() => marcarSeMuda(href)}
+                                  className="app-sm shrink-0 underline"
+                                  style={{ color: "var(--texto-1)" }}
+                                >
+                                  Abrir na Caixa de Entrada
+                                </Link>
+                              );
+                            })(),
+                          }
+                        : { valor: "sem Conversa", vazio: true })}
+                    />,
+                  ],
+                  conversaDoResumo
+                    ? [
+                        "estado-da-conversa",
+                        // U-025 — o estado e o Atribuído da Conversa mudam na Caixa de Entrada: aqui são texto, fora do Tab.
+                        <LinhaDeProp key="estado-da-conversa" icone={CircleDot} rotulo="Estado da Conversa" valor={ROTULO_DA_SITUACAO[conversaDoResumo.situacao]} />,
+                      ]
+                    : null,
+                  conversaDoResumo
+                    ? [
+                        "atribuido",
                         <LinhaDeProp
-                          icone={Briefcase}
-                          rotulo="Negócio"
-                          valor="Vazio"
-                          editavel={editavel}
-                          motivo={somenteLeitura}
-                          editor={<span className="block w-72">{seletor}</span>}
+                          key="atribuido"
+                          icone={UserRound}
+                          rotulo="Atribuído"
+                          valor={conversaDoResumo.atribuido === null ? "Ninguém atribuído" : (nomeDoAtribuidoDaConversa ?? "Atribuído indisponível")}
+                          vazio={conversaDoResumo.atribuido === null}
+                        />,
+                      ]
+                    : null,
+                  conversaDoResumo
+                    ? [
+                        "nota-da-conversa",
+                        <p key="nota-da-conversa" className="app-meta px-2 pb-1">
+                          O estado e o Atribuído mudam na Caixa de Entrada, na Conversa.
+                        </p>,
+                      ]
+                    : null,
+                ]}
+                direita={[
+                  [
+                    "negocio",
+                    (() => {
+                      // Os Negócios abertos do Contato, das tabelas — e o vinculado, mesmo já fechado, para a opção não sumir.
+                      const abertos = negociosDoContato.data?.itens ?? [];
+                      const opcoes = [
+                        { value: "", label: "Sem Negócio" },
+                        ...(negocioDoResumo && !abertos.some((n) => n.id === negocioDoResumo.id)
+                          ? [{ value: negocioDoResumo.id, label: negocioDoResumo.titulo }]
+                          : []),
+                        ...abertos.map((n) => ({ value: n.id, label: n.titulo })),
+                      ];
+                      const seletor = (
+                        <Select
+                          id="negocio-da-tarefa"
+                          value={negocioDoResumo?.id ?? ""}
+                          onChange={(negocioId) => {
+                            setEditandoNegocio(false);
+                            // A5: o `GET /estado` traz o Vínculo novo. A recusa da api (Negócio de outro Contato…) aparece no aviso da ficha.
+                            void vincularNegocioATarefa(task.id, negocioId || null)
+                              .then(async () => {
+                                await rehidratar().catch(() => undefined);
+                                report({ ok: true }, negocioId ? "Negócio vinculado." : "Negócio desvinculado.");
+                              })
+                              .catch((falha: unknown) => report({ ok: false, error: falha instanceof ErroDeApi ? falha.message : "Não foi possível alterar o Negócio. Tente de novo." }, ""));
+                          }}
+                          placeholder="Sem Negócio"
+                          options={opcoes}
                         />
                       );
-                    }
-                    const href = `/crm/negocios/${negocioDoResumo.id}`;
-                    return (
-                      <LinhaDeProp
-                        icone={Briefcase}
-                        rotulo="Negócio"
-                        {...(somenteLeitura ? { motivo: somenteLeitura } : {})}
-                        controle={
-                          editandoNegocio ? (
-                            <>
-                              <span className="min-w-0 flex-1">{seletor}</span>
-                              <button
-                                type="button"
-                                onClick={() => setEditandoNegocio(false)}
-                                className="btn-icone btn-icone-nu shrink-0"
-                                aria-label="Pronto"
-                                title="Pronto"
-                              >
-                                <Icone de={Check} tamanho="xs" style={{ color: "var(--sucesso)" }} />
-                              </button>
-                            </>
-                          ) : (
-                            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                              <Link
-                                href={href}
-                                onNavigate={() => marcarSeMuda(href)}
-                                className="app-base min-w-0 truncate hover:underline"
-                                style={{ color: "var(--texto)" }}
-                              >
-                                {negocioDoResumo.titulo}
-                              </Link>
-                              {negocioDoResumo.etapa ? <span className="app-meta truncate">{negocioDoResumo.etapa}</span> : null}
-                              <span className="ml-auto shrink-0">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setEditandoNegocio(true)}
-                                  disabled={!editavel}
-                                  disabledReason={somenteLeitura ?? "Esta Tarefa não está ativa."}
+                      if (!negocioDoResumo) {
+                        return (
+                          <LinhaDeProp
+                            key="negocio"
+                            icone={Briefcase}
+                            rotulo="Negócio"
+                            valor="Vazio"
+                            vazio
+                            editavel={editavel}
+                            motivo={somenteLeitura}
+                            editor={<span className="block w-72 max-w-full">{seletor}</span>}
+                          />
+                        );
+                      }
+                      const href = `/crm/negocios/${negocioDoResumo.id}`;
+                      return (
+                        <LinhaDeProp
+                          key="negocio"
+                          icone={Briefcase}
+                          rotulo="Negócio"
+                          {...(somenteLeitura ? { motivo: somenteLeitura } : {})}
+                          controle={
+                            editandoNegocio ? (
+                              <>
+                                <span className="min-w-0 flex-1">{seletor}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditandoNegocio(false)}
+                                  className="btn-icone btn-icone-nu shrink-0"
+                                  aria-label="Pronto"
+                                  title="Pronto"
                                 >
-                                  Trocar
-                                </Button>
+                                  <Icone de={Check} tamanho="xs" style={{ color: "var(--sucesso)" }} />
+                                </button>
+                              </>
+                            ) : (
+                              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                                <Link
+                                  href={href}
+                                  onNavigate={() => marcarSeMuda(href)}
+                                  className="app-base flex min-w-0 max-w-full hover:underline"
+                                  style={{ color: "var(--texto)" }}
+                                >
+                                  <TextoTruncado className="min-w-0">{negocioDoResumo.titulo}</TextoTruncado>
+                                </Link>
+                                {negocioDoResumo.etapa ? <TextoTruncado className="app-meta min-w-0">{negocioDoResumo.etapa}</TextoTruncado> : null}
+                                <span className="ml-auto shrink-0">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setEditandoNegocio(true)}
+                                    disabled={!editavel}
+                                    disabledReason={somenteLeitura ?? "Esta Tarefa não está ativa."}
+                                  >
+                                    Trocar
+                                  </Button>
+                                </span>
                               </span>
-                            </span>
-                          )
-                        }
-                      />
-                    );
-                  })()}
-                </div>
-              </div>
+                            )
+                          }
+                        />
+                      );
+                    })(),
+                  ],
+                ]}
+              />
             </section>
           ) : null}
 
@@ -1760,61 +2017,89 @@ export function TarefaCompleta({
               </span>
               <span className="app-meta app-numero">{config.fieldDefinitionIds.length}</span>
             </summary>
-            <div className="mt-2 pl-6">
+            <div className="mt-2 min-w-0 pl-6">
               <p className="app-meta mb-1">
                 Campos de <span className="app-sm" style={{ color: "var(--texto-1)" }}>{tipoDaTarefa?.name ?? "Tarefa"}</span> e desta Lista
               </p>
               {config.fieldDefinitionIds.length === 0 ? (
                 <p className="app-meta px-2 py-1">Nenhum campo personalizado se aplica a esta Lista.</p>
               ) : (
-                // trabalho-51 — `grid-cols-1` (minmax(0, 1fr)): sem ele a coluna crescia até o texto inteiro de um
-                // Campo longo e o valor passava por baixo da Atividade, cortado seco.
-                <div className="grid min-w-0 grid-cols-1 gap-0.5">
-                  {config.fieldDefinitionIds.map((definitionId) => {
-                    const fieldDefinition = state.fieldDefinitions.find(
-                      (d) => d.id === definitionId,
-                    );
-                    const value = task.fieldValues.find(
-                      (v) => v.definitionId === definitionId,
-                    );
-                    if (!fieldDefinition) return null;
-                    const edita =
-                      fieldDefinition.lifecycle === "ativo" &&
-                      (editavel || (camposDeConvidado?.includes(definitionId) ?? false));
-                    const bruto = value && value.state === "ativo" ? value.value : undefined;
-                    return (
-                      <LinhaDeProp
-                        key={definitionId}
-                        icone={iconeDeCampo(fieldDefinition.type)}
-                        rotulo={fieldDefinition.name}
-                        obrigatorio={fieldDefinition.required === true}
-                        valor={valorDeCampo(state, fmt, fieldDefinition.type, bruto)}
-                        vazio={bruto === undefined || bruto === null || bruto === ""}
-                        linhas={fieldDefinition.type === "text" || fieldDefinition.type === "longText" ? 3 : 1}
-                        editavel={edita}
-                        motivo={edita ? undefined : (somenteLeitura ?? "Este Campo não é editável por você.")}
-                        editor={
-                          <span className="block max-w-sm">
-                            <TaskFieldValueEditor
-                              key={`${definitionId}-${String(bruto ?? "")}`}
-                              task={task}
-                              definition={fieldDefinition}
-                              report={report}
-                              soControle
+                (() => {
+                  const definicoes = config.fieldDefinitionIds.flatMap((definitionId) => {
+                    const fieldDefinition = state.fieldDefinitions.find((d) => d.id === definitionId);
+                    return fieldDefinition ? [fieldDefinition] : [];
+                  });
+                  // U-204 — numa conta a pagar, os Campos que se preenchem agora ficam à vista e os outros vazios recolhem.
+                  // O que quem olha preenche como Convidado (a Pessoa da conta: Anexo e Data de Emissão) nunca recolhe: é
+                  // o que a faixa da ficha diz que ele pode preencher, e a única ação dele na conta.
+                  const contaAPagar = lenteFinanceira?.kind === "pagar";
+                  const divisao = contaAPagar ? camposDaContaAPagar(config.statusSet.definitions, task, definicoes, camposDeConvidado) : undefined;
+                  const recolhidos = new Set((divisao?.vazios ?? []).map((d) => d.id));
+                  const omitidos = new Set((divisao?.naoSeAplicam ?? []).map((d) => d.id));
+                  const aMostrar = definicoes.filter((d) => !omitidos.has(d.id) && (mostrarCamposVazios || !recolhidos.has(d.id)));
+                  return (
+                    <>
+                      {/*
+                        trabalho-51 — `grid-cols-1` (minmax(0, 1fr)): sem ele a coluna crescia até o texto inteiro de um
+                        Campo longo e o valor passava por baixo da Atividade, cortado seco. U-188 — o botão de cada valor
+                        também se limita à coluna (`max-w-full` na `LinhaDeProp`).
+                      */}
+                      <div id={idDosCamposVazios} className="grid min-w-0 grid-cols-1 gap-0.5">
+                        {aMostrar.map((fieldDefinition) => {
+                          const definitionId = fieldDefinition.id;
+                          const value = task.fieldValues.find((v) => v.definitionId === definitionId);
+                          const edita = fieldDefinition.lifecycle === "ativo" && (editavel || (camposDeConvidado?.includes(definitionId) ?? false));
+                          const bruto = value && value.state === "ativo" ? value.value : undefined;
+                          return (
+                            <LinhaDeProp
+                              key={definitionId}
+                              icone={iconeDeCampo(fieldDefinition.type)}
+                              rotulo={fieldDefinition.name}
+                              obrigatorio={fieldDefinition.required === true}
+                              valor={valorDeCampo(state, fmt, fieldDefinition.type, bruto)}
+                              vazio={bruto === undefined || bruto === null || bruto === ""}
+                              linhas={fieldDefinition.type === "text" || fieldDefinition.type === "longText" ? 3 : 1}
+                              editavel={edita}
+                              motivo={edita ? undefined : (somenteLeitura ?? "Este Campo não é editável por você.")}
+                              editor={
+                                <span className="block min-w-0 max-w-sm">
+                                  <TaskFieldValueEditor
+                                    key={`${definitionId}-${String(bruto ?? "")}`}
+                                    task={task}
+                                    definition={fieldDefinition}
+                                    report={report}
+                                    soControle
+                                  />
+                                </span>
+                              }
                             />
-                          </span>
-                        }
-                      />
-                    );
-                  })}
-                </div>
+                          );
+                        })}
+                      </div>
+                      {recolhidos.size > 0 ? (
+                        <span className="mt-1 block px-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setMostrarCamposVazios((atual) => !atual)}
+                            aria-expanded={mostrarCamposVazios}
+                            aria-controls={idDosCamposVazios}
+                          >
+                            {mostrarCamposVazios
+                              ? "Esconder os campos vazios"
+                              : `Mostrar ${recolhidos.size === 1 ? "1 campo vazio" : `${recolhidos.size} campos vazios`}`}
+                          </Button>
+                        </span>
+                      ) : null}
+                    </>
+                  );
+                })()
               )}
               {camposArquivados.length > 0 ? (
                 <details className="painel mt-3 px-3 py-2">
+                  {/* Segunda passada — sem linguagem de especificação ("caminho", "Definição"): o que a pessoa vê. */}
                   <summary className="app-meta cursor-pointer">
-                    Campos não aplicáveis neste caminho (
-                    {camposArquivados.length}
-                    )
+                    {camposArquivados.length === 1 ? "1 Campo que não vale nesta Lista" : `${camposArquivados.length} Campos que não valem nesta Lista`}
                   </summary>
                   <dl className="mt-2">
                     {camposArquivados.map((value) => (
@@ -1827,14 +2112,13 @@ export function TarefaCompleta({
                         }
                       >
                         <span style={{ color: "var(--texto-3)" }}>
-                          {String(value.value ?? "Vazio")}
+                          {value.value === undefined || value.value === null || value.value === "" ? "Vazio" : Array.isArray(value.value) ? value.value.map(String).join(", ") : String(value.value)}
                         </span>
                       </Attribute>
                     ))}
                   </dl>
                   <p className="app-meta mt-2">
-                    Preservados e reativados se a Tarefa voltar a um caminho em
-                    que a Definição se aplica.
+                    Os valores ficam guardados e voltam se a Tarefa for para uma Lista em que esses Campos valem.
                   </p>
                 </details>
               ) : null}
@@ -1872,35 +2156,38 @@ export function TarefaCompleta({
                         const done = countable.filter((item) => item.done).length;
                         return (
                           <section key={group.id}>
-                            <ReguaDeSecao
-                              rotulo={group.name}
-                              acao={
-                                <span className="flex shrink-0 items-center gap-2">
-                                  <span className="app-meta app-numero">
-                                    {countable.length === 0
-                                      ? "sem item contável"
-                                      : `${done} de ${countable.length}`}
+                            {/* U-247 — o "Remover o Checklist" aparece no hover e no foco da régua (e sempre no toque), em vermelho. */}
+                            <div className={ITEM_COM_ACOES}>
+                              <ReguaDeSecao
+                                rotulo={group.name}
+                                acao={
+                                  <span className="flex shrink-0 items-center gap-2">
+                                    <span className="app-meta app-numero">
+                                      {countable.length === 0
+                                        ? "sem item contável"
+                                        : `${done} de ${countable.length}`}
+                                    </span>
+                                    {editavel ? (
+                                      <span className={ACOES_DO_ITEM}>
+                                        <BotaoDeIcone
+                                          rotulo={`Remover o Checklist ${group.name}`}
+                                          icone={Trash2}
+                                          tamanho="xs"
+                                          perigo
+                                          onClick={() => setRemovendo({ checklistId: group.id })}
+                                        />
+                                      </span>
+                                    ) : null}
                                   </span>
-                                  {editavel ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setRemovendo({ checklistId: group.id })}
-                                      aria-label={`Remover o Checklist ${group.name}`}
-                                      title="Remover Checklist"
-                                      className="btn-icone btn-icone-nu"
-                                    >
-                                      <Icone de={Trash2} tamanho="xs" />
-                                    </button>
-                                  ) : null}
-                                </span>
-                              }
-                            />
+                                }
+                              />
+                            </div>
                             <ul className="pilha-solta">
                               {group.items
                                 .map((item) => (
                                   <li
                                     key={item.id}
-                                    className="item-solto"
+                                    className={cn("item-solto", ITEM_COM_ACOES)}
                                     data-estatico="true"
                                     data-atenuado={
                                       item.done || item.converted ? "true" : undefined
@@ -1909,7 +2196,7 @@ export function TarefaCompleta({
                                     {item.converted ? (
                                       <>
                                         <span
-                                          className="app-base line-through"
+                                          className="app-base min-w-0 line-through [overflow-wrap:anywhere]"
                                           style={{ color: "var(--texto-3)" }}
                                         >
                                           {item.text}
@@ -1923,15 +2210,15 @@ export function TarefaCompleta({
                                           abrir Subtarefa
                                         </Link>
                                         {editavel ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
-                                            aria-label={`Remover o Item ${item.text}`}
-                                            title="Remover Item"
-                                            className="btn-icone btn-icone-nu ml-auto shrink-0"
-                                          >
-                                            <Icone de={Trash2} tamanho="xs" />
-                                          </button>
+                                          <span className={cn("ml-auto", ACOES_DO_ITEM)}>
+                                            <BotaoDeIcone
+                                              rotulo={`Remover o Item ${item.text}`}
+                                              icone={Trash2}
+                                              tamanho="xs"
+                                              perigo
+                                              onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
+                                            />
+                                          </span>
                                         ) : null}
                                       </>
                                     ) : (
@@ -1939,6 +2226,8 @@ export function TarefaCompleta({
                                         <input
                                           type="checkbox"
                                           disabled={!editavel}
+                                          // O desligado diz por quê, no hover (a faixa da ficha diz o mesmo à vista).
+                                          title={!editavel ? (somenteLeitura ?? "Esta Tarefa não está ativa.") : undefined}
                                           id={`item-${item.id}`}
                                           checked={item.done}
                                           onChange={(event) =>
@@ -1964,8 +2253,8 @@ export function TarefaCompleta({
                                           htmlFor={`item-${item.id}`}
                                           className={
                                             item.done
-                                              ? "app-base line-through"
-                                              : "app-base"
+                                              ? "app-base min-w-0 line-through [overflow-wrap:anywhere]"
+                                              : "app-base min-w-0 [overflow-wrap:anywhere]"
                                           }
                                           style={{
                                             color: item.done
@@ -1985,22 +2274,22 @@ export function TarefaCompleta({
                                             }
                                           </span>
                                         ) : null}
+                                        {/* U-247 — Converter e Remover no hover e no foco do Item (sempre no toque); Remover por último, em vermelho. */}
                                         {editavel ? (
-                                          <BotaoDeConversao
-                                            task={task}
-                                            onConverter={() => openConversion(group.id, item.id)}
-                                          />
-                                        ) : null}
-                                        {editavel ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
-                                            aria-label={`Remover o Item ${item.text}`}
-                                            title="Remover Item"
-                                            className="btn-icone btn-icone-nu shrink-0"
-                                          >
-                                            <Icone de={Trash2} tamanho="xs" />
-                                          </button>
+                                          <span className={cn("ml-auto", ACOES_DO_ITEM)}>
+                                            <BotaoDeConversao
+                                              task={task}
+                                              item={item.text}
+                                              onConverter={() => openConversion(group.id, item.id)}
+                                            />
+                                            <BotaoDeIcone
+                                              rotulo={`Remover o Item ${item.text}`}
+                                              icone={Trash2}
+                                              tamanho="xs"
+                                              perigo
+                                              onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
+                                            />
+                                          </span>
                                         ) : null}
                                       </>
                                     )}
@@ -2146,12 +2435,12 @@ export function TarefaCompleta({
                         const pendente = naoConfirmados.has(child.id);
                         const conteudo = (
                           <>
-                            <span
-                              className="app-base min-w-0 flex-1 truncate"
+                            <TextoTruncado
+                              className="app-base min-w-0 flex-1"
                               style={{ color: pendente ? "var(--texto-4)" : "var(--texto)" }}
                             >
                               {child.title}
-                            </span>
+                            </TextoTruncado>
                             {situacao ? (
                               <Pilula cor={situacao.color} className="shrink-0">
                                 {situacao.name}
@@ -2535,6 +2824,60 @@ export function TarefaCompleta({
       </div>
     </div>
   );
+}
+
+/**
+ * U-204 — os Campos da conta a pagar que ficam à vista mesmo vazios, fora de qualquer requisito: a Empresa (o resumo
+ * da conta a mostra) e a Integração manual, a chave que diz se o Agente lança a conta no ERP. Recolhida, ela sumia
+ * para o Financeiro, e a jornada do Financeiro (`scripts/jornada-financeiro.mjs`), que acha cada Campo pela linha,
+ * não a achava vazia (nem para marcar, nem depois de desmarcar).
+ */
+const A_VISTA_NA_CONTA_A_PAGAR: ReadonlySet<Id> = new Set([CP.fields.empresa, CP.fields.integracaoManual]);
+
+/**
+ * U-204 — a seção Campos de uma conta a pagar, dividida em três:
+ *  - à vista: o que está preenchido, o obrigatório, os de `A_VISTA_NA_CONTA_A_PAGAR` (a Empresa e a Integração
+ *    manual), os que quem olha preenche como Convidado (`doConvidado`: a Pessoa da conta, com Anexo e Data de Emissão)
+ *    e o que algum Status da Lista pede (os requisitos de saída e de entrada); um requisito com condição ("Chave pix
+ *    quando a Forma de pagamento é Chave Pix", "CNPJ quando o Fornecedor é CNPJ") só põe à vista o Campo da escolha
+ *    feita;
+ *  - `naoSeAplicam`: o vazio de OUTRA escolha (com a Forma de pagamento Chave Pix, o Código de barras, o Boleto, o Pix
+ *    copia e cola e o QR Code vazios): não aparece nem recolhido, porque não se preenche nesta conta;
+ *  - `vazios`: os demais vazios (BU, Pessoa, WhatsApp, os Campos que a importação trouxe), recolhidos em "Mostrar N
+ *    campos vazios".
+ * Os requisitos são os da própria Lista, a mesma condição de `unmetRequirements` do domínio: a tela só escolhe o que
+ * mostrar, a regra continua lá. A ordem dos Campos não muda.
+ */
+export function camposDaContaAPagar(
+  status: readonly StatusDefinition[],
+  task: Task,
+  definicoes: readonly FieldDefinition[],
+  /** Os Campos que quem olha preenche como Convidado (`guestFieldWriter`): nunca recolhem, nem vazios. */
+  doConvidado: readonly Id[] = [],
+): { readonly visiveis: readonly FieldDefinition[]; readonly vazios: readonly FieldDefinition[]; readonly naoSeAplicam: readonly FieldDefinition[] } {
+  const valorDe = (id: Id) => task.fieldValues.find((v) => v.definitionId === id && v.state === "ativo")?.value;
+  const preenchido = (valor: unknown) => !(valor === undefined || valor === null || valor === "" || (Array.isArray(valor) && valor.length === 0));
+  const requisitos = status.flatMap((s) => [...(s.exitRequirements ?? []), ...(s.entryRequirements ?? [])]);
+  const visiveis: FieldDefinition[] = [];
+  const vazios: FieldDefinition[] = [];
+  const naoSeAplicam: FieldDefinition[] = [];
+  for (const definicao of definicoes) {
+    if (
+      preenchido(valorDe(definicao.id)) ||
+      definicao.required === true ||
+      A_VISTA_NA_CONTA_A_PAGAR.has(definicao.id) ||
+      doConvidado.includes(definicao.id)
+    ) {
+      visiveis.push(definicao);
+      continue;
+    }
+    const doCampo = requisitos.filter((r) => r.definitionId === definicao.id);
+    const valeAgora = doCampo.some((r) => !r.whenDefinitionId || String(valorDe(r.whenDefinitionId) ?? "") === String(r.whenValue ?? ""));
+    if (valeAgora) visiveis.push(definicao);
+    else if (doCampo.length > 0 && doCampo.every((r) => r.whenDefinitionId !== undefined && preenchido(valorDe(r.whenDefinitionId)))) naoSeAplicam.push(definicao);
+    else vazios.push(definicao);
+  }
+  return { visiveis, vazios, naoSeAplicam };
 }
 
 /** O ícone de cada tipo de Campo, na lista compacta. */

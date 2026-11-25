@@ -21,10 +21,11 @@ import {
 } from "@n1/dominio/operations";
 import { effectiveLifecycleOfTask, effectiveListConfig, isTerminalCategory, listPath, memberSeesTask, statusCategory, tempoRegistrado } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
-import { Button, ConfirmDialog, EmptyState, Field, Icone, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, EmptyState, Field, Icone, Select, TextInput, TextoTruncado, Toggle, cn } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { DependencyKind, RecurrenceRule, Task } from "@n1/dominio/types";
 import Link from "next/link";
+import { ACOES_DO_ITEM, ITEM_COM_ACOES } from "./linha-de-propriedade";
 import { minutos, textoDoTempo } from "./tempo";
 
 type Report = (result: OperationResult<unknown>, message: string) => void;
@@ -112,23 +113,24 @@ export function TaskDependencies({
             const aberta = outraTarefa ? !isTerminalCategory(statusCategory(state, outraTarefa)) : false;
             return (
               // A peça não clica por inteiro (o link é o título); a Dependência já satisfeita recua.
-              <li key={dependency.id} className="item-solto app-base flex-wrap" data-estatico="true" data-atenuado={aberta ? undefined : "true"}>
+              // U-247 — o "Remover" aparece no hover e no foco do item (sempre no toque), em vermelho, com o nome da outra Tarefa.
+              <li key={dependency.id} className={cn("item-solto app-base flex-wrap", ITEM_COM_ACOES)} data-estatico="true" data-atenuado={aberta ? undefined : "true"}>
                 <span style={{ color: "var(--texto-3)" }}>{KIND_LABEL[dependency.kind]}</span>
-                <Link href={`/estrutura/tarefas/${dependency.taskId}`} className="min-w-0 flex-1 truncate hover:underline" style={{ color: "var(--texto)" }}>
-                  {outraTarefa?.title ?? dependency.taskId}
+                <Link href={`/estrutura/tarefas/${dependency.taskId}`} className="flex min-w-0 flex-1 hover:underline" style={{ color: "var(--texto)" }}>
+                  <TextoTruncado className="min-w-0">{outraTarefa?.title ?? dependency.taskId}</TextoTruncado>
                 </Link>
-                {outraTarefa && caminhoDe(outraTarefa.listId) ? <span className="app-meta truncate">{caminhoDe(outraTarefa.listId)}</span> : null}
+                {outraTarefa && caminhoDe(outraTarefa.listId) ? <TextoTruncado className="app-meta min-w-0">{caminhoDe(outraTarefa.listId) ?? ""}</TextoTruncado> : null}
                 <span className="app-meta">{aberta ? "aberta" : "concluída"}</span>
                 {readOnly ? null : (
-                  <button
-                    type="button"
-                    onClick={() => setRemovendo(dependency.id)}
-                    aria-label={`Remover Dependência com ${outraTarefa?.title ?? dependency.taskId}`}
-                    className="btn-icone btn-icone-nu"
-                    style={{ color: "var(--erro)" }}
-                  >
-                    <Icone de={Trash2} tamanho="xs" />
-                  </button>
+                  <span className={ACOES_DO_ITEM}>
+                    <BotaoDeIcone
+                      rotulo={`Remover a Dependência de ${outraTarefa?.title ?? "uma Tarefa que não existe mais"}`}
+                      icone={Trash2}
+                      tamanho="xs"
+                      perigo
+                      onClick={() => setRemovendo(dependency.id)}
+                    />
+                  </span>
                 )}
               </li>
             );
@@ -285,7 +287,9 @@ export function TaskTime({ task, report, readOnly }: { readonly task: Task; read
               // Lançamento de hora é leitura: peça estática.
               <li key={entry.id} className="item-solto app-base flex-wrap" data-estatico="true">
                 <span style={{ color: "var(--texto)" }}>{nomeDe(entry.memberId)}</span>
-                <span className="min-w-0 flex-1 truncate" style={{ color: "var(--texto-3)" }}>{entry.description ?? ""}</span>
+                <TextoTruncado className="min-w-0 flex-1" style={{ color: "var(--texto-3)" }}>
+                  {entry.description ?? ""}
+                </TextoTruncado>
                 <span className="app-meta app-numero">{fmt.instant(entry.start)}</span>
                 <span className="app-numero" style={{ color: "var(--texto)" }}>{entry.end ? minutos(entry.durationMinutes ?? 0) : "em andamento"}</span>
               </li>
@@ -293,6 +297,39 @@ export function TaskTime({ task, report, readOnly }: { readonly task: Task; read
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * O cronômetro da linha "Rastrear tempo" (U-035, U-177): o play começa a contar ("Começar a contar tempo"), e
+ * o quadrado para o que está aberto NESTA Tarefa. Com o cronômetro de quem olha aberto em outra Tarefa, o play
+ * fica desligado com o motivo (o domínio recusaria). A ficha só o desenha onde se escreve: numa Tarefa
+ * arquivada, na lixeira ou só de leitura, a linha não convida a iniciar. A lista dos lançamentos e o
+ * lançamento à mão continuam no editor da linha (`TaskTime`).
+ */
+export function BotaoDoCronometro({ task, report }: { readonly task: Task; readonly report: Report }) {
+  const run = useRun();
+  const { memberId } = useSession();
+  const state = useData((data) => data);
+  const meuAberto = runningTimer(state, memberId);
+  if (meuAberto?.task.id === task.id) {
+    return (
+      <BotaoDeIcone
+        rotulo="Parar o cronômetro"
+        icone={Square}
+        tamanho="xs"
+        onClick={() => report(run((data, me) => stopTimer(data, me, task.id)), "Cronômetro parado.")}
+      />
+    );
+  }
+  return (
+    <BotaoDeIcone
+      rotulo="Começar a contar tempo"
+      icone={Play}
+      tamanho="xs"
+      onClick={() => report(run((data, me) => startTimer(data, me, task.id)), "Cronômetro iniciado.")}
+      {...(meuAberto ? { desligadoPor: `Você já tem um cronômetro aberto em “${meuAberto.task.title}”.` } : {})}
+    />
   );
 }
 
@@ -430,7 +467,7 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
           </div>
           <Field
             label="Quando a próxima nasce"
-            hint={triggerMode === "porCalendario" ? "A próxima nasce no dia do vencimento desta, pela agenda da Lista — concluída ou não." : "A próxima ocorrência nasce quando esta é concluída."}
+            hint={triggerMode === "porCalendario" ? "A próxima nasce no dia do vencimento desta, pela agenda da Lista, concluída ou não." : "A próxima ocorrência nasce quando esta é concluída."}
           >
             {(id) => (
               <Select
@@ -460,7 +497,7 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
             </Field>
           ) : null}
           {triggerMode === "aoConcluir" && statusTerminais.length > 1 ? (
-            <Field label="Ao entrar em" hint="Qual conclusão dispara a próxima. Em Contas a pagar, “pago” — não “aprovado” nem “negado”.">
+            <Field label="Ao entrar em" hint="Qual conclusão dispara a próxima. Em Contas a pagar, “pago”, e não “aprovado” nem “negado”.">
               {(id) => (
                 <Select
                   id={id}

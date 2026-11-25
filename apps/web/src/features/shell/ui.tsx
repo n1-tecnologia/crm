@@ -234,3 +234,8 @@ export function SetaDeOrdem({ direcao, motivo, onClick }: { readonly direcao: "s
 // ficha (o "Salvo" da Etapa): `lerDuracao("--dur-aviso", { medidor: true })`,
 // o mesmo prazo de leitura do Toast, que o movimento reduzido não zera.
 export { lerDuracao } from "@/design/movimento";
+
+// ── Segunda passada · G1 (a ficha da Tarefa) ─────────────────────────────────
+// O editor no lugar da ficha (o título e a descrição da Tarefa) segura o Esc só quando mora no diálogo do topo, a
+// mesma conta da `LinhaDeProp`: com uma confirmação por cima, o Esc é dela.
+export { dentroDaModalDoTopo } from "@/design/components";

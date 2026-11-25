@@ -121,7 +121,9 @@ vi.mock("@/dados/crm/canais", () => ({
     },
   }),
 }));
-vi.mock("@/dados/crm/negocios", () => ({
+// U-014: o Valor do Negócio passa pela regra de verdade (`valorDigitadoParaDecimal`); só a leitura é falsa.
+vi.mock("@/dados/crm/negocios", async (original) => ({
+  ...(await original<typeof import("@/dados/crm/negocios")>()),
   useNegocios: () => ({
     data: {
       ok: true,

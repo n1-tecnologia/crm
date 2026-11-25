@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { TempoRegistrado } from "@n1/dominio/derive";
-import { minutos, textoDoTempo, valorDaLinhaDeTempo } from "./tempo";
+import { minutos, SEM_TEMPO_LANCADO, textoDoTempo, valorDaLinhaDeTempo } from "./tempo";
 
 const tempo = (parcial: Partial<TempoRegistrado>): TempoRegistrado => ({
   minutos: 0,
@@ -40,8 +40,10 @@ describe("textoDoTempo", () => {
 });
 
 describe("valorDaLinhaDeTempo", () => {
-  it("sem lançamentos e sem Subtarefas com tempo: Iniciar", () => {
-    expect(valorDaLinhaDeTempo(tempo({}))).toBe("Iniciar");
+  it("sem lançamentos e sem Subtarefas com tempo: diz o fato, não convida a iniciar (U-177)", () => {
+    expect(valorDaLinhaDeTempo(tempo({}))).toBe("nenhum tempo lançado");
+    expect(SEM_TEMPO_LANCADO).toBe("nenhum tempo lançado");
+    expect(valorDaLinhaDeTempo(tempo({}))).not.toMatch(/Iniciar/i);
   });
 
   it("só um cronômetro aberto", () => {
@@ -66,7 +68,7 @@ describe("valorDaLinhaDeTempo", () => {
     ];
     for (const t of casos) {
       const linha = valorDaLinhaDeTempo(t);
-      if (linha === "Iniciar") continue;
+      if (linha === SEM_TEMPO_LANCADO) continue;
       expect(linha.startsWith(textoDoTempo(t).total)).toBe(true);
     }
   });

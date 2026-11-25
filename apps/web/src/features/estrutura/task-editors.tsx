@@ -25,9 +25,27 @@ import {
   watchTask,
 } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
+import { valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { nomeDoAgente } from "@/features/estrutura/nome-do-ator";
 import { normalizar, useMencoes } from "./mencoes";
-import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Select, TextArea, TextInput, Toast } from "@/features/shell/ui";
+import { ACOES_DO_ITEM, ITEM_COM_ACOES } from "./linha-de-propriedade";
+import {
+  ActorAvatar,
+  BotaoDeIcone,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Icone,
+  MultiSelect,
+  Select,
+  TextArea,
+  TextInput,
+  TextoTruncado,
+  Toast,
+  cn,
+  dentroDaModalDoTopo,
+} from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { ActorRef, FieldDefinition, FieldValue, Task, TaskDate } from "@n1/dominio/types";
 
@@ -40,18 +58,61 @@ const ROTULO = "app-meta shrink-0";
 const civil = (date: TaskDate | undefined): string =>
   date ? (date.form === "civilDay" ? date.value : date.value.slice(0, 10)) : "";
 
-/** Título e descrição, editados no lugar. Salva ao confirmar, nunca a cada tecla. */
+/**
+ * O que se digitou num Campo de moeda → o número que se grava, ou `undefined` quando a regra recusa. A regra é a do
+ * Valor do Negócio (`valorDigitadoParaDecimal`: "1.500" é mil e quinhentos, "1.234,50" e "1234.50" também valem),
+ * mais o sinal: um Campo de moeda de qualquer Lista pode ser um Desconto, um Ajuste ou um Estorno, e o domínio grava
+ * o negativo ("-1.500,00", "R$ -150", "-R$ 150"). O zero com sinal é zero.
+ */
+function moedaDigitada(texto: string): number | undefined {
+  const semPrefixo = texto.trim().replace(/^R\$\s*/i, "");
+  const negativo = /^[-−]/.test(semPrefixo);
+  const decimal = valorDigitadoParaDecimal(negativo ? semPrefixo.slice(1) : semPrefixo);
+  if (decimal === undefined) return undefined;
+  const numero = Number(decimal);
+  return negativo && numero !== 0 ? -numero : numero;
+}
+
+/**
+ * Título e descrição, editados no lugar. Salva ao confirmar, nunca a cada tecla.
+ *
+ * `noLugar` (segunda passada, U-248): o editor mora na própria ficha, no lugar do título e da descrição, e não num
+ * painel por cima. Abre com o foco no título, e o Esc desiste (como "Cancelar") sem fechar o popup em volta: o Esc é
+ * capturado no documento, como o da `LinhaDeProp`, e só quando nenhuma lista de menções está aberta e o editor mora no
+ * diálogo do topo (com uma confirmação por cima, o Esc é dela).
+ */
 export function TaskTitleDescriptionEditor({
   task,
   report,
   onClose,
+  noLugar = false,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly onClose: () => void;
+  readonly noLugar?: boolean;
 }) {
   const run = useRun();
   const state = useData((data) => data);
+  const formulario = useRef<HTMLFormElement>(null);
+  // O `onClose` de quem chama muda a cada render: o ouvinte do Esc lê o mais recente, sem se recriar.
+  const desistir = useRef(onClose);
+  useEffect(() => {
+    desistir.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    if (!noLugar) return;
+    formulario.current?.querySelector<HTMLInputElement>("input")?.focus();
+    const aoTeclar = (evento: KeyboardEvent) => {
+      if (evento.key !== "Escape") return;
+      const el = formulario.current;
+      if (!el || el.querySelector("[role=listbox]") || !dentroDaModalDoTopo(el)) return;
+      evento.stopPropagation();
+      desistir.current();
+    };
+    document.addEventListener("keydown", aoTeclar, true);
+    return () => document.removeEventListener("keydown", aoTeclar, true);
+  }, [noLugar]);
   const [title, setTitle] = useState(task.title);
   // D-06: o editor abre com quem a Tarefa já menciona, então salvar só o título mantém a menção.
   const mencoes = useMencoes({
@@ -80,6 +141,7 @@ export function TaskTitleDescriptionEditor({
 
   return (
     <form
+      ref={formulario}
       className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -172,7 +234,7 @@ function ListaDeMencoes({
             className="item-menu w-full"
           >
             <ActorAvatar kind="member" name={membro.displayName} />
-            <span className="min-w-0 flex-1 truncate">{membro.displayName}</span>
+            <TextoTruncado className="min-w-0 flex-1">{membro.displayName}</TextoTruncado>
           </button>
         </li>
       ))}
@@ -283,7 +345,7 @@ export function TaskAttributeEditors({
               // Recusado: o campo volta ao que está gravado, não fica com o valor negado.
               if (!ok) setEstimativa(atual);
             }}
-            placeholder="—"
+            placeholder="Ex.: 30"
             className="campo app-numero"
           />
   );
@@ -355,22 +417,48 @@ export function TaskFieldValueEditor({
   const state = useData((data) => data);
   const id = useId();
   const atual = task.fieldValues.find((v) => v.definitionId === definition.id && v.state === "ativo")?.value;
-  const [texto, setTexto] = useState(atual === undefined || atual === null ? "" : Array.isArray(atual) ? "" : String(atual));
+  // A moeda aparece à brasileira no campo ("1.500,00"), o mesmo jeito em que se digita.
+  const textoGravado =
+    atual === undefined || atual === null || Array.isArray(atual)
+      ? ""
+      : definition.type === "currency" && typeof atual === "number"
+        ? atual.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : String(atual);
+  const [texto, setTexto] = useState(textoGravado);
 
   const gravar = (value: FieldValue["value"]): boolean => {
     const result = run((data, memberId) => setTaskFieldValue(data, memberId, task.id, definition.id, value));
-    report(result, `${definition.name} gravado.`);
+    // "Campo “Chave pix” gravado.": o nome do Campo é livre, e o particípio concorda com "Campo", não com ele.
+    report(result, `Campo “${definition.name}” gravado.`);
     return result.ok;
   };
   const gravarTextoSeMudou = () => {
-    const antes = atual === undefined || atual === null ? "" : String(atual);
-    if (texto === antes) return;
+    if (texto === textoGravado) return;
+    if (definition.type === "currency" && texto.trim() !== "") {
+      /*
+        Segunda passada (a regra do U-014 no Campo de moeda): "1.500" é mil e quinhentos, não 1,5. O campo é texto com
+        teclado decimal e a regra é a do Valor do Negócio (`valorDigitadoParaDecimal`), com o sinal (`moedaDigitada`):
+        o que ela recusa não grava, e o campo volta ao valor gravado com o motivo no aviso da ficha.
+      */
+      const numero = moedaDigitada(texto);
+      if (numero === undefined) {
+        report({ ok: false, error: `“${definition.name}”: informe um valor em reais com até 2 casas decimais, como 1.234,50.` }, "");
+        setTexto(textoGravado);
+        return;
+      }
+      if (typeof atual === "number" && numero === atual) {
+        setTexto(textoGravado);
+        return;
+      }
+      if (!gravar(numero)) setTexto(textoGravado);
+      return;
+    }
     const ok =
       definition.type === "number" || definition.type === "currency" || definition.type === "percent"
-        ? gravar(texto === "" ? null : Number(texto))
+        ? gravar(texto.trim() === "" ? null : Number(texto))
         : gravar(texto === "" ? null : texto);
     // Recusado: o campo volta ao valor gravado.
-    if (!ok) setTexto(antes);
+    if (!ok) setTexto(textoGravado);
   };
 
   const rotulo = (
@@ -388,7 +476,7 @@ export function TaskFieldValueEditor({
           id={id}
           value={typeof atual === "string" ? atual : ""}
           onChange={(value) => gravar(value || null)}
-          placeholder="—"
+          placeholder="Escolher"
           options={(definition.options ?? []).map((o) => ({ value: o, label: o }))}
         />
       );
@@ -399,7 +487,7 @@ export function TaskFieldValueEditor({
           id={id}
           values={Array.isArray(atual) ? atual.map(String) : []}
           onChange={(values) => gravar([...values])}
-          placeholder="—"
+          placeholder="Escolher"
           options={(definition.options ?? []).map((o) => ({ value: o, label: o }))}
         />
       );
@@ -422,7 +510,7 @@ export function TaskFieldValueEditor({
           value={typeof atual === "string" ? atual : ""}
           onChange={(value) => gravar(value || null)}
           searchable
-          placeholder="—"
+          placeholder="Escolher a pessoa"
           options={state.members.filter((m) => m.state === "ativo").map((m) => ({ value: m.id, label: m.displayName }))}
         />
       );
@@ -436,7 +524,7 @@ export function TaskFieldValueEditor({
           definition={definition}
           atual={atual}
           gravar={gravar}
-          aoEnviar={(nome) => report({ ok: true, value: nome }, `${definition.name}: ${nome} enviado.`)}
+          aoEnviar={(nome) => report({ ok: true, value: nome }, `Arquivo “${nome}” enviado em “${definition.name}”.`)}
         />
       );
       break;
@@ -483,7 +571,7 @@ export function TaskFieldValueEditor({
         <input
           id={id}
           type={
-            definition.type === "number" || definition.type === "currency" || definition.type === "percent"
+            definition.type === "number" || definition.type === "percent"
               ? "number"
               : definition.type === "email"
                 ? "email"
@@ -499,14 +587,25 @@ export function TaskFieldValueEditor({
           onKeyDown={(event) => {
             if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           }}
-          placeholder="—"
+          // A moeda é texto com teclado decimal (o "1.500" do número do navegador virava 1,5).
+          {...(definition.type === "currency" ? { inputMode: "decimal" as const, autoComplete: "off", placeholder: "Ex.: 1.234,50" } : {})}
           aria-required={definition.required}
-          className="campo"
+          className={definition.type === "currency" ? "campo app-numero" : "campo"}
         />
       );
   }
 
-  if (soControle) return <>{controle}</>;
+  // Na linha compacta da ficha o rótulo à vista é da `LinhaDeProp`: o controle ganha o nome do Campo só para o leitor
+  // de tela (antes o campo de texto, o seletor e a caixa abriam sem nome nenhum), como os editores de data e Prioridade.
+  if (soControle)
+    return (
+      <>
+        <label className="sr-only" htmlFor={id}>
+          {definition.name}
+        </label>
+        {controle}
+      </>
+    );
 
   return (
     <div className={LINHA}>
@@ -638,7 +737,11 @@ function CommentComposer({
           autoFocus={autoFocus}
           aria-autocomplete="list"
           aria-controls={mencoes.sugestoes.length > 0 ? `${id}-sugestoes` : undefined}
-          placeholder={parentCommentId ? "Responder…" : "Escreva um comentário. @ menciona alguém. Ctrl+Enter envia."}
+          // O atalho que o campo atende, para o leitor de tela: o placeholder não o diz mais.
+          aria-keyshortcuts="Control+Enter"
+          // U-069 — curto o bastante para caber inteiro nas duas linhas do campo; o Ctrl+Enter fica na dica do Enviar
+          // (também com o campo vazio) e no `aria-keyshortcuts` do campo.
+          placeholder={parentCommentId ? "Responder…" : "Escreva um comentário. @ menciona alguém."}
           // `block`: como inline, a textarea deixa um vão de linha embaixo e o
           // botão ancorado no pé do invólucro escorrega para fora dela.
           className="campo block"
@@ -648,7 +751,7 @@ function CommentComposer({
         <button
           type="submit"
           aria-label={parentCommentId ? "Responder" : "Enviar"}
-          title={texto.trim() === "" ? "Escreva o comentário antes de enviar." : `${parentCommentId ? "Responder" : "Enviar"} (Ctrl+Enter)`}
+          title={texto.trim() === "" ? "Escreva o comentário antes de enviar. Ctrl+Enter envia." : `${parentCommentId ? "Responder" : "Enviar"} (Ctrl+Enter)`}
           disabled={texto.trim() === ""}
           className="btn-icone btn-icone-enviar absolute"
           style={{ right: "var(--e-1)", bottom: "var(--e-1)" }}
@@ -791,7 +894,7 @@ export function TaskComments({
     const podeMexer = !readOnly && !comment.deletedAt && (meu || administra);
     const emEdicao = editando === comment.id;
     return (
-      <div id={`comentario-${comment.id}`} className={`group flex scroll-mt-4 ${meu ? "justify-end" : "justify-start"} ${resposta ? (meu ? "mr-5" : "ml-5") : ""}${comment.id === recente ? " surgir" : ""}`}>
+      <div id={`comentario-${comment.id}`} className={cn("flex scroll-mt-4", ITEM_COM_ACOES, meu ? "justify-end" : "justify-start", resposta && (meu ? "mr-5" : "ml-5"), comment.id === recente && "surgir")}>
         <div
           className={`min-w-0 max-w-[88%] rounded-[var(--r-painel)] px-3 py-2 ${meu ? "rounded-br-md" : "rounded-bl-md"}`}
           style={{
@@ -837,22 +940,25 @@ export function TaskComments({
               {comment.mentions.length > 0 && !comment.deletedAt ? ` · mencionou ${comment.mentions.map(nomeDaMencao).join(", ")}` : ""}
             </span>
             {podeMexer && !emEdicao ? (
-              <span className="ml-auto flex gap-0.5">
-                <button
-                  type="button"
+              // U-247 — Editar e Excluir no hover e no foco do balão (sempre no toque); Excluir por último, em vermelho,
+              // e os dois dizem de quem é o comentário.
+              <span className={cn("ml-auto", ACOES_DO_ITEM)}>
+                <BotaoDeIcone
+                  rotulo={meu ? "Editar o seu comentário" : `Editar o comentário de ${authorLabel(comment.author)}`}
+                  icone={Pencil}
+                  tamanho="xs"
                   onClick={() => {
                     setTextoEditado(comment.content);
                     setEditando(comment.id);
                   }}
-                  aria-label="Editar comentário"
-                  title="Editar"
-                  className="btn-icone btn-icone-nu"
-                >
-                  <Icone de={Pencil} tamanho="xs" />
-                </button>
-                <button type="button" onClick={() => setExcluindo(comment.id)} aria-label="Excluir comentário" title="Excluir" className="btn-icone btn-icone-nu">
-                  <Icone de={Trash2} tamanho="xs" />
-                </button>
+                />
+                <BotaoDeIcone
+                  rotulo={meu ? "Excluir o seu comentário" : `Excluir o comentário de ${authorLabel(comment.author)}`}
+                  icone={Trash2}
+                  tamanho="xs"
+                  perigo
+                  onClick={() => setExcluindo(comment.id)}
+                />
               </span>
             ) : null}
           </p>
@@ -891,7 +997,7 @@ export function TaskComments({
                     <details className="painel px-3 py-2">
                       <summary className="app-meta flex cursor-pointer flex-wrap items-center gap-2">
                         <Icone de={Check} tamanho="xs" style={{ color: "var(--sucesso)" }} />
-                        Fio resolvido por {members.find((m) => m.id === raiz.resolved?.by)?.displayName ?? (raiz.resolved ? nomeDoAgente(state, raiz.resolved.by) : "—")} · {raiz.content.slice(0, 48)}
+                        Fio resolvido por {members.find((m) => m.id === raiz.resolved?.by)?.displayName ?? (raiz.resolved ? nomeDoAgente(state, raiz.resolved.by) : "alguém")} · {raiz.content.slice(0, 48)}
                         {raiz.content.length > 48 ? "…" : ""}
                         {respostas.length > 0 ? ` · ${respostas.length === 1 ? "1 resposta" : `${respostas.length} respostas`}` : ""}
                       </summary>

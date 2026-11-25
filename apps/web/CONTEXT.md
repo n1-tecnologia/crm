@@ -1483,3 +1483,120 @@ Registro de ciclo de vida ou de prioridade, o resto como foi escrito), números 
 do cabeçalho que escolhe o Recurso pelo nome de agora dos que os Registros citam (U-198). Desde a fusão, a ação e o detalhe
 do Registro saem sem o código de regra que o domínio grava neles ("… não muda (RN-GRP-04).", "(B87)"), pelo mesmo
 `semCodigoDeRegra` das fichas da IA: o mesmo Registro aparecia limpo na ficha e com o código aqui.
+
+<!-- Segunda passada · G1 (Ficha da Tarefa, popup e página cheia, e os diálogos dela). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Segunda passada · G1: a ficha da Tarefa e os diálogos dela
+
+**A `LinhaDeProp` (`features/estrutura/linha-de-propriedade.tsx`), em toda ficha que a usa (Tarefa, conta, IA, Ferramentas).**
+Sem `editor`, o valor é TEXTO (nem botão `aria-disabled`, nem parada de Tab: o Progresso, o estado e o Atribuído da Conversa,
+a Qualificação, "sem Conversa"); o `motivo` dessa linha, como o da linha de `controle`, continua no `title` dela. Com `editor` e
+sem permissão, o botão fica `aria-disabled` dentro de uma `Dica` ("Somente leitura" e, embaixo, o motivo): a frase vai ao
+`aria-describedby` e aparece no foco e no hover (U-177, U-025); antes ia só ao `title` da linha, que o teclado não alcança. A
+descrição é "Somente leitura. <motivo>", e não o motivo sozinho, porque a faixa da ficha costuma dizer o mesmo motivo. O rótulo
+é `TextoTruncado` e continua filho DIRETO da linha (`scripts/jornada-financeiro.mjs` e os testes acham a linha subindo um nível
+a partir do `span.app-meta` do rótulo). O valor que não é texto (Datas, Tags, Responsáveis) quebra dentro da coluna, e o botão
+do valor não passa dela (`max-w-full`, U-188). Aberta, a linha alinha o ícone e o rótulo à primeira linha do editor (no topo,
+não no meio do bloco do Rastrear tempo, U-248). `acao` é um controle ao fim da linha fechada (o cronômetro). Todo editor da
+linha grava ao mudar (os campos de texto, ao sair do campo) e o "Pronto" só fecha (U-035). Exporta também `ITEM_COM_ACOES` e
+`ACOES_DO_ITEM`: as ações de um item de lista da ficha (o Item e o Checklist, a Dependência, o Anexo, o Comentário) aparecem no
+hover e no foco do item e sempre onde o ponteiro não paira, só por opacidade (continuam no Tab), com a destrutiva por último e
+em vermelho (`BotaoDeIcone perigo`) e o nome do item no rótulo ("Remover o Item …", "Remover a Dependência de …", "Remover o
+anexo …", "Excluir o seu comentário", "Converter em Subtarefa: …", U-247).
+
+**A ficha (`tarefa-completa.tsx`).**
+- Título e descrição se editam NO LUGAR (`TaskTitleDescriptionEditor noLugar`, U-248): o segundo painel "Editar Tarefa" saiu,
+  a Atividade fica à vista, o foco entra no Título, Salvar e Cancelar devolvem o foco ao título, e o Esc desiste sem fechar o
+  popup (capturado no documento, como o da linha, só sem lista de menções aberta e no diálogo do topo; por isso o barril
+  exporta `dentroDaModalDoTopo`). O título é o `<h1>` com o botão dentro, sem fundo de campo no hover nem no foco (o lápis
+  aparece), e "Editar título e descrição" é a descrição dele (U-188).
+- As propriedades e o bloco CRM são UMA grade de duas colunas (`GradeDePropriedades`): a linha N da esquerda e a da direita
+  dividem a mesma faixa (`@3xl:col-start-*`/`@3xl:row-start-*`, escritas por inteiro), e abaixo de @3xl a ordem é a do
+  documento (U-188). Datas: a ponta que falta diz "sem início" ou "sem vencimento", apagada (U-169). "Tags" é o termo da
+  linha, como o Catálogo e o editor (U-035). "Sem prioridade" vai apagado. Rastrear tempo: o valor diz "nenhum tempo
+  lançado" (`SEM_TEMPO_LANCADO`, em `tempo.ts`; era "Iniciar"), apagado; quem começa a contar é o play ao fim da linha
+  (`BotaoDoCronometro`, `collaboration-editors.tsx`: "Começar a contar tempo", e "Parar o cronômetro" com o desta Tarefa
+  aberto; desligado com o motivo quando o cronômetro de quem olha está em outra), só onde se escreve; fora do ativo a linha
+  não convida a iniciar e só abre se houver lançamento para ler (U-177, U-035). A linha não aparece numa conta (a lente
+  financeira) nem numa Solicitação de pagamento (`LISTA_SOLICITACOES_DE_PAGAMENTO_ID`, U-169).
+- Bloco CRM: o nome do Contato, da Empresa, do Canal e do Negócio corta com o texto inteiro no `title` (U-069); o estado e o
+  Atribuído da Conversa são texto, com "Ninguém atribuído" (era "Sem Atribuído") e a frase "O estado e o Atribuído mudam na
+  Caixa de Entrada, na Conversa." (o link "Abrir na Caixa de Entrada" já está na linha Conversa, U-025).
+- "Criar Negócio a partir desta Tarefa" (U-014): o Valor é texto com teclado decimal e a regra do Novo Negócio
+  (`valorDigitadoParaDecimal`, de `dados/crm/negocios.ts`): "1.500" é mil e quinhentos, "1.234,50" e "1234.50" também valem,
+  a prévia em reais aparece embaixo (ligada por `aria-describedby`), e o que a regra recusa é erro do campo e desliga o
+  Criar. A api recebe o texto decimal ("1500"), nunca o digitado. A regra do Funil é dita uma vez, na ajuda do Funil; a do
+  Título, "Se ficar vazio, usa o título da Tarefa.".
+- Campos de uma conta a pagar (U-204, `camposDaContaAPagar`): ficam à vista o preenchido, o obrigatório, a Empresa, a
+  Integração manual (`A_VISTA_NA_CONTA_A_PAGAR`), os Campos que quem olha preenche como Convidado e o que algum Status da
+  Lista pede (requisitos de saída e de entrada); um requisito com condição ("Chave pix quando a Forma de pagamento é Chave
+  Pix", "CNPJ quando o Fornecedor é CNPJ") só põe à vista o Campo da escolha feita, e o VAZIO de outra escolha nem aparece;
+  os outros vazios recolhem em "Mostrar N campos vazios" (`aria-expanded`). A condição é a mesma de `unmetRequirements` do
+  domínio, lida dos requisitos da própria Lista: a tela só escolhe o que mostrar. Não usa `pagamentoDaConta` (lens.ts): os
+  requisitos já dizem qual Campo é de qual forma, e o mesmo vale para o tipo de documento. Ficou só na conta a pagar: na
+  conta a receber os Campos que a jornada preenche (Tipo de recebimento, Conta de recebimento) não estão em requisito nenhum
+  e recolheriam. Pela mesma razão a Integração manual nunca recolhe: ela não é obrigatória nem está em requisito, e
+  `scripts/jornada-financeiro.mjs` a acha pela linha para marcar "Manual" e relê a linha depois de desmarcar (é também a
+  chave que diz se o Agente lança a conta no ERP). E a Pessoa da conta (o Convidado, `guestFieldWriter`, que a ficha
+  recebe em `camposDeConvidado` e passa como 4º argumento) vê à vista, mesmo vazios, o Anexo e a Data de Emissão que a
+  faixa da ficha diz que ela pode preencher (`guestEditableDefinitionIds` da Lista); para o Financeiro os dois vazios
+  continuam recolhidos. O Campo de moeda (de qualquer Lista, o Valor da conta inclusive) também é texto com a regra do
+  Valor do Negócio, mais o sinal (`moedaDigitada`, em `task-editors.tsx`: "-1.500,00", "R$ -150" e "-R$ 150" gravam o
+  negativo, que o domínio aceita, para um Desconto, um Ajuste ou um Estorno), mostrado à brasileira ("1.500,00",
+  "-1.500,00"); o que a regra recusa não grava e o motivo vai ao aviso da ficha. O controle de cada Campo ganhou o nome
+  dele só para o leitor de tela (abria sem nome), e o aviso de gravação concorda com "Campo" ("Campo “Chave pix”
+  gravado.").
+- "Usar fluxo manual" tem a linha "Lança sem a automação: o Financeiro confere à mão." (U-169, U-214).
+- U-205: a página cheia de uma conta tem a ação principal do popup, na faixa "Ação da conta" logo abaixo do cabeçalho (fora
+  dele: a confirmação não mora no sticky). A peça é `AcaoPrincipalDaConta` (`financeiro/conta-drawer.tsx`), a MESMA do rodapé
+  do popup: a primeira ação rápida que se aplica (Autorizar pagamento, Iniciar cobrança) ou a de fechamento, com a
+  confirmação e, desligada, o motivo à vista ao lado do botão (o leitor de tela o ouve na descrição do botão, sem repetir).
+  Chega à ficha por prop (`TarefaCompleta.acaoDaConta`, que a página de `estrutura/tarefas/[tarefa]` passa): `conta-drawer`
+  importa a ficha, e a ficha não pode importá-lo de volta. Só na página e só numa Lista do Financeiro (`financeProfileOf`).
+  O motivo segue o estado EFETIVO da conta (`effectiveLifecycleOfTask`, o mesmo que `changeTaskStatus` confere): arquivada,
+  `MOTIVO_DA_CONTA_ARQUIVADA`; na lixeira, `MOTIVO_DA_CONTA_NA_LIXEIRA` ("…restaure-a para mudar o Status.", exportado de
+  `conta-drawer.tsx`), e não mais o do arquivamento, que contradizia a faixa "Esta Tarefa está na lixeira…" da ficha. Na
+  página, a faixa "Ação da conta" não aparece na lixeira: a faixa da lixeira (ou a da causa, quando é a Lista que está lá)
+  já diz que é só leitura e tem a volta, e a ação desligada repetiria a frase. Arquivada, a faixa fica, porque nada mais na
+  página diz o arquivamento; no popup o rodapé fica sempre, com o motivo certo.
+
+**O Registro de Atividade (`features/tarefa/feed-de-atividade.tsx`, `fraseDoRegistro`, usado também pela `Timeline`).** A
+linha é "<quem> · <o quê>" (era "Sistema Tarefa criada", U-069); "Tarefa importada · clickup:<id>" vira "Importada do ClickUp";
+o primeiro "Status alterado" (sem antes) é "Status definido como …", sem repetir o Status no detalhe; a Prioridade sai como a
+ficha a mostra ("Sem prioridade → Alta"); as datas, em dd/mm/aaaa no fuso do Espaço, também na Timeline (que escrevia o ISO
+cru e um travessão no vazio); o Ator sistema não leva o "em nome de" com o e-mail técnico de quem rodou a importação (U-184).
+O Ator de integração continua só com o rótulo da ação (T-02-10). O placeholder do comentário ficou "Escreva um comentário. @
+menciona alguém." (cabe nas duas linhas). O Ctrl+Enter que saiu dele está no campo, `aria-keyshortcuts="Control+Enter"`, e na
+dica (`title`) do enviar também com o campo vazio ("Escreva o comentário antes de enviar. Ctrl+Enter envia."), nos dois
+compositores: o da ficha (`CommentComposer`, `task-editors.tsx`) e o da Timeline (`Compositor`, `timeline.tsx`).
+
+**Os diálogos.** "Salvar como modelo" (`template-dialogs.tsx`, `DESCRICAO_DO_MODELO_DE_LISTA`/`_DE_TAREFA`/`_DE_CONTA`) diz o
+que vai junto e o que não vai, que todo o Espaço de Trabalho vê o modelo e onde se escolhe depois ("Template" no Criar Lista,
+"Nova Tarefa de modelo" no ⋯ da Lista), com um exemplo de nome para cada um (U-268). A frase da Tarefa escolhe-se pela Lista
+da Tarefa de origem: numa conta (`financeProfileOf`), o ⋯ da Lista não tem "Nova Tarefa de modelo", e a frase manda ao "De
+modelo" de "Nova conta" e diz que os Campos (o valor, a forma de pagamento) e o vencimento não vão junto, porque
+`saveTaskAsTemplate` guarda só título, descrição, prioridade, Checklists e Subtarefas (e as Listas do Financeiro não usam os
+dois últimos); o exemplo de nome é "Aluguel do escritório". A Tarefa de uma Lista conversacional fica com a frase comum: o
+modelo dela se usa no ⋯ de uma Lista de trabalho, porque a conversacional não cria Tarefa de modelo. "Nova série de parcelas" (U-214) escolhe o cliente
+num campo só, o `SeletorDeRegistro` do CRM (busca na api), e a ficha do escolhido (`useContato`) dá o dono e o estado que a
+execução local precisa (o servidor relê os dois); os valores da entrada e da parcela seguem a regra do Valor do Negócio, com
+a prévia e o erro do campo (`valorEmReais`, `MENSAGEM_DO_VALOR_EM_REAIS`). O papel `alertdialog` dos dois fica: o fechamento
+é do U-124, e o roteiro do vídeo do Financeiro procura a série por ele. Nos diálogos da ficha do Agente (Permitir uma
+Ferramenta, Dar acesso a uma Coleção, Conceder uma Habilidade), o lado que vem fixo (o Agente da ficha, a Ferramenta do
+cartão, a Coleção ou a Habilidade da ficha delas) é texto (`dl[data-lado-fixo]`), não um seletor desligado igual aos que se
+escolhem, e o motivo do seletor desligado (sem Habilidade, a Versão; sem Agente ao alcance) é a ajuda à vista do campo
+(U-025). Sem travessão nem código de decisão: o diálogo do lançamento no Omie, as ajudas da Recorrência e os painéis de
+Aprovação e da Conferência do Resumo (o "—" que `resumoDaSolicitacao`/`resumoDaConta` devolvem continua, porque a fila de
+Aprovações o usa como marca, e a tela o diz "não informado").
+
+**Decisões para o dono vetar:** "Tags" como o termo da linha (o Catálogo e o editor já diziam Tag; a auditoria sugeria
+"Etiqueta"); o play do Rastrear tempo começa a contar num clique (parar é o mesmo botão); a Empresa e a Integração manual
+ficam sempre à vista nos Campos da conta a pagar, e o Anexo e a Data de Emissão só para a Pessoa da conta; o recolhimento
+dos Campos vazios só na conta a pagar; na página cheia de uma conta na lixeira, a faixa "Ação da conta" some (a da lixeira
+basta); o Campo de moeda aceita o valor negativo em qualquer Lista (o Valor da conta inclusive), como o domínio.
+
+**Fica para o backend ou para outro pacote:** as datas ISO cruas nas descrições e nos comentários importados e a conciliação do
+vencimento importado com o Campo "Data Vencimento" (U-169, importação); o alvo da Dependência no Registro ("Dependência
+adicionada" sem dizer a qual Tarefa, U-184, o domínio precisa gravá-lo); a contagem do cabeçalho com as arquivadas (U-174, G2);
+o papel `dialog` dos formulários (U-124); o foco inicial do popup (`useModal` com `"raiz"`, em `design/components.tsx`, fora do
+pacote: o título deixou de parecer um campo, mas o foco continua indo ao diálogo).

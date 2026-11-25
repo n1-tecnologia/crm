@@ -26,6 +26,22 @@ const DETALHE_DA_ACAO: Record<AcaoDaConcessao, string> = {
 /** WP6a (U-162): "ver" vem marcada e não sai — sem ela o Agente não consulta nada. */
 const VER_OBRIGATORIA = "Obrigatória: sem ela o Agente não consulta a Coleção.";
 
+/**
+ * O lado que o diálogo recebe fixo, como texto: o rótulo, o nome e o detalhe (U-025). Não se escolhe, então não tem
+ * borda, seta nem parada de Tab.
+ */
+function LadoFixo({ rotulo, valor, detalhe }: { readonly rotulo: string; readonly valor: string; readonly detalhe?: string }) {
+  return (
+    <dl data-lado-fixo="">
+      <dt className="rotulo">{rotulo}</dt>
+      <dd className="app-base" style={{ color: "var(--texto)" }}>
+        {valor}
+      </dd>
+      {detalhe ? <dd className="app-meta">{detalhe}</dd> : null}
+    </dl>
+  );
+}
+
 export function ConcederColecaoDialog({
   colecaoId: colecaoFixa,
   agentId: agenteFixo,
@@ -104,50 +120,62 @@ export function ConcederColecaoDialog({
       }}
     >
       <div className="grid gap-5">
-        <Field label="Coleção" required>
-          {(id) => (
-            <Select
-              id={id}
-              value={colecaoId}
-              onChange={setColecaoId}
-              searchable
-              placeholder="Escolher a Coleção"
-              disabled={colecaoFixa !== undefined}
-              disabledReason="A Coleção é a desta ficha."
-              options={colecoes.map((c) => {
-                const recusa = recusaDaColecao(c);
-                return {
-                  value: c.id,
-                  label: c.name,
-                  detail: c.isPrivate ? "privada" : (LIFECYCLE_LABEL[c.lifecycle] ?? c.lifecycle),
-                  ...(recusa ? { disabledReason: recusa } : {}),
-                };
-              })}
-            />
-          )}
-        </Field>
-        <Field label="Agente" required>
-          {(id) => (
-            <Select
-              id={id}
-              value={agentId}
-              onChange={setAgentId}
-              searchable
-              placeholder="Escolher o Agente"
-              disabled={agenteFixo !== undefined}
-              disabledReason="O Agente é o desta ficha."
-              options={agentes.map((a) => {
-                const jaConcedido = colecao !== undefined && state.collectionGrants.some((g) => g.collectionId === colecao.id && g.agentId === a.id);
-                return {
-                  value: a.id,
-                  label: a.name,
-                  detail: LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle,
-                  ...(jaConcedido ? { disabledReason: "Já tem acesso a esta Coleção." } : {}),
-                };
-              })}
-            />
-          )}
-        </Field>
+        {/*
+          U-025 — o lado que vem fixo (a Coleção da ficha dela, o Agente da ficha dele) é texto, não um seletor
+          desligado igual aos que se escolhem.
+        */}
+        {colecaoFixa !== undefined ? (
+          <LadoFixo
+            rotulo="Coleção"
+            valor={colecao?.name ?? "Coleção indisponível"}
+            {...(colecao ? { detalhe: colecao.isPrivate ? "privada" : (LIFECYCLE_LABEL[colecao.lifecycle] ?? colecao.lifecycle) } : {})}
+          />
+        ) : (
+          <Field label="Coleção" required>
+            {(id) => (
+              <Select
+                id={id}
+                value={colecaoId}
+                onChange={setColecaoId}
+                searchable
+                placeholder="Escolher a Coleção"
+                options={colecoes.map((c) => {
+                  const recusa = recusaDaColecao(c);
+                  return {
+                    value: c.id,
+                    label: c.name,
+                    detail: c.isPrivate ? "privada" : (LIFECYCLE_LABEL[c.lifecycle] ?? c.lifecycle),
+                    ...(recusa ? { disabledReason: recusa } : {}),
+                  };
+                })}
+              />
+            )}
+          </Field>
+        )}
+        {agenteFixo !== undefined ? (
+          <LadoFixo rotulo="Agente" valor={agente?.name ?? "Agente indisponível"} {...(agente ? { detalhe: LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle } : {})} />
+        ) : (
+          <Field label="Agente" required>
+            {(id) => (
+              <Select
+                id={id}
+                value={agentId}
+                onChange={setAgentId}
+                searchable
+                placeholder="Escolher o Agente"
+                options={agentes.map((a) => {
+                  const jaConcedido = colecao !== undefined && state.collectionGrants.some((g) => g.collectionId === colecao.id && g.agentId === a.id);
+                  return {
+                    value: a.id,
+                    label: a.name,
+                    detail: LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle,
+                    ...(jaConcedido ? { disabledReason: "Já tem acesso a esta Coleção." } : {}),
+                  };
+                })}
+              />
+            )}
+          </Field>
+        )}
         <Field label="Ações" required hint="Ver vem sempre. Criar e editar só valem por Ferramenta com permissão.">
           {(id) => (
             <MultiSelect

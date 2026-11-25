@@ -223,9 +223,9 @@ export function DialogoAprovar({
       onCancel={processando ? () => {} : onCancel}
     >
       <dl className="grid gap-1">
-        <RecordRow label="Fornecedor">{resumo.fornecedor}</RecordRow>
-        <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
-        <RecordRow label="Centro de Custo">{resumo.centroDeCusto}</RecordRow>
+        <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
+        <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
+        <RecordRow label="Centro de Custo">{ouNaoInformado(resumo.centroDeCusto)}</RecordRow>
         <RecordRow label="Anexos">{resumo.anexos}</RecordRow>
       </dl>
     </ConfirmDialog>
@@ -266,9 +266,9 @@ export function DialogoRejeitar({
       onCancel={processando ? () => {} : onCancel}
     >
       <dl className="grid gap-1 mb-3">
-        <RecordRow label="Fornecedor">{resumo.fornecedor}</RecordRow>
-        <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
-        <RecordRow label="Centro de Custo">{resumo.centroDeCusto}</RecordRow>
+        <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
+        <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
+        <RecordRow label="Centro de Custo">{ouNaoInformado(resumo.centroDeCusto)}</RecordRow>
       </dl>
       <Field label="Motivo da rejeição" required hint="O motivo ficará visível para o Financeiro na timeline.">
         {(id) => <TextArea id={id} value={motivo} onChange={onMotivoChange} rows={3} disabled={processando} />}
@@ -278,6 +278,14 @@ export function DialogoRejeitar({
 }
 
 /* ── O painel na página cheia da Tarefa ───────────────────────────────────── */
+
+/**
+ * O que `resumoDaSolicitacao` não tem chega como "—" (a fila de Aprovações usa essa marca): na tela, a ausência se
+ * diz em palavras (segunda passada, sem travessão em valor vazio).
+ */
+function ouNaoInformado(texto: string): string {
+  return texto === "—" ? "não informado" : texto;
+}
 
 function encontrarAprovacaoDeProcesso(state: DataState, taskId: Id): ApprovalRequest | undefined {
   return [...state.approvals]
@@ -331,7 +339,7 @@ export function PainelAprovacao({
   const fluxoManual = fluxoManualDe(state, task);
 
   if (approval.decision) {
-    const decisor = state.members.find((m) => m.id === approval.decidedByMemberId)?.displayName ?? "—";
+    const decisor = state.members.find((m) => m.id === approval.decidedByMemberId)?.displayName ?? "Membro removido";
     // D3-08 — só faz sentido oferecer a conversão quando a decisão foi
     // aprovar; `contaAPagarDeSolicitacao` é leitura derivada (não muta nada,
     // T-3-11 de 03-06): a barreira de dupla conversão real mora no domínio,
@@ -435,10 +443,10 @@ export function PainelAprovacao({
           </Pilula>
         </div>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
-          Aguardando decisão de {aprovador?.displayName ?? "—"}.
+          Aguardando decisão de {aprovador?.displayName ?? "o aprovador designado"}.
         </p>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
-          Centro de Custo: {resumo.centroDeCusto} · Valor: {resumo.valorTexto}
+          Centro de Custo: {ouNaoInformado(resumo.centroDeCusto)} · Valor: {ouNaoInformado(resumo.valorTexto)}
         </p>
         <a href={`#comentario-${origin.threadCommentId}`} className="app-sm underline" style={{ color: "var(--texto)" }}>
           Ver tópico de aprovação

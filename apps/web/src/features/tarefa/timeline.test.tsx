@@ -340,7 +340,7 @@ describe("Timeline — Ctrl+Enter envia, Enter sozinho não (g)", () => {
     const task = montarTarefa(state);
     renderizar(state, ordens, transporte, "mem_maryane", task);
 
-    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém. Ctrl+Enter envia.");
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.");
     fireEvent.change(campo, { target: { value: "Olá" } });
 
     fireEvent.keyDown(campo, { key: "Enter" });
@@ -349,6 +349,18 @@ describe("Timeline — Ctrl+Enter envia, Enter sozinho não (g)", () => {
 
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviando…" })).toBeTruthy());
+  });
+
+  it("o atalho, fora do placeholder, fica no campo (aria-keyshortcuts) e na dica do envio, também com o campo vazio", () => {
+    const task = montarTarefa(state);
+    renderizar(state, ordens, transporte, "mem_maryane", task);
+
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.");
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("Control+Enter");
+    const comentar = screen.getByRole("button", { name: "Comentar" });
+    expect(comentar.getAttribute("title")).toBe("Escreva o comentário antes de enviar. Ctrl+Enter envia.");
+    fireEvent.change(campo, { target: { value: "Olá" } });
+    expect(comentar.getAttribute("title")).toBe("Comentar (Ctrl+Enter)");
   });
 });
 
@@ -360,7 +372,7 @@ describe("Timeline — rascunho preservado durante o envio e no erro (h)", () =>
     );
     renderizar(state, ordens, transporte, "mem_maryane", task);
 
-    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém. Ctrl+Enter envia.") as HTMLTextAreaElement;
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.") as HTMLTextAreaElement;
     fireEvent.change(campo, { target: { value: "Rascunho importante" } });
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
 

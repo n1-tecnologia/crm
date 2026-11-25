@@ -6,16 +6,24 @@
  * pedido; as regras (RN-CR-01, RN-CR-07, alcance) vivem em
  * `createReceivableSeries`, e a recusa aparece dentro do diálogo.
  *
- * O cliente é um Contato do CRM novo (`useContatos`, com busca): a lista não vem do store.
- * O servidor confere o Contato na tabela ao gravar (`clientes` que o navegador manda só serve
- * à execução local), e o Contato escolhido fica guardado à parte para continuar na tela quando
- * a busca muda e ele sai da página de resultados.
+ * O cliente é um Contato do CRM novo, escolhido num campo só (U-214): o `SeletorDeRegistro`
+ * do CRM, que busca na api pelo que se digita (antes eram dois controles, "Buscar cliente" e
+ * um seletor com a página de resultados). O servidor confere o Contato na tabela ao gravar
+ * (`clientes` que o navegador manda só serve à execução local), e a ficha do escolhido
+ * (`useContato`) dá o dono e o estado que essa execução local precisa.
+ *
+ * Os valores são digitados à brasileira, como o Valor do Negócio (U-014): "1.500" é mil e
+ * quinhentos, não 1,5 (o campo numérico do navegador lia o ponto como decimal). A regra é a do
+ * Novo Negócio (`valorDigitadoParaDecimal`); embaixo de cada campo, a prévia em reais, e o que
+ * a regra recusa vira erro do campo.
  */
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { CP, CR, createReceivableSeries } from "@n1/dominio/operations";
-import { useContatos } from "@/dados/crm/contatos";
+import { useContato } from "@/dados/crm/contatos";
+import { valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { useData, useRun } from "@/dados/store";
+import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
 import { ConfirmDialog, Field, RecordRow, Select, TextInput } from "@/features/shell/ui";
 import type { Task } from "@n1/dominio/types";
 
@@ -56,7 +64,6 @@ function vencimentoDaParcelaLocal(primeiro: Date, mesesAFrente: number): Date {
 }
 
 const INICIAL = {
-  contactId: "",
   centroDeCusto: "",
   empresa: "",
   produto: "",
@@ -67,6 +74,55 @@ const INICIAL = {
   parcelas: "1",
   primeiroVencimento: "",
 };
+
+/** O que a regra do valor recusa (a mesma do Valor do Negócio), dito com o exemplo da ajuda. */
+export const MENSAGEM_DO_VALOR_EM_REAIS = "Informe um valor em reais com até 2 casas decimais, como 1.234,50.";
+
+/** "1.500" → 1500, "1.234,50" → 1234.5; vazio é `undefined`, e o que a regra recusa é `null`. */
+export function valorEmReais(texto: string): number | null | undefined {
+  if (texto.trim() === "") return undefined;
+  const decimal = valorDigitadoParaDecimal(texto);
+  return decimal === undefined ? null : Number(decimal);
+}
+
+/** Um campo de valor em reais: texto com teclado decimal, a prévia embaixo e o erro da regra no lugar da ajuda. */
+function CampoDeValor({
+  rotulo,
+  valor,
+  onChange,
+  ajuda,
+}: {
+  readonly rotulo: string;
+  readonly valor: string;
+  readonly onChange: (texto: string) => void;
+  readonly ajuda: string;
+}) {
+  const lido = valorEmReais(valor);
+  return (
+    <Field label={rotulo} hint={ajuda} {...(lido === null ? { error: MENSAGEM_DO_VALOR_EM_REAIS } : {})}>
+      {(id) => (
+        <>
+          <input
+            id={id}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={valor}
+            onChange={(evento) => onChange(evento.target.value)}
+            aria-invalid={lido === null}
+            {...(typeof lido === "number" ? { "aria-describedby": `${id}-previa` } : {})}
+            className="campo alvo-toque app-numero"
+          />
+          {typeof lido === "number" ? (
+            <p id={`${id}-previa`} data-previa-do-valor="" className="app-sm app-numero mt-1" style={{ color: "var(--texto-2)" }}>
+              {fmtMoeda.format(lido)}
+            </p>
+          ) : null}
+        </>
+      )}
+    </Field>
+  );
+}
 
 export function SerieDeParcelasDialog({
   open,
@@ -79,16 +135,10 @@ export function SerieDeParcelasDialog({
   readonly onCreated: (tasks: readonly Task[], clientName: string) => void;
 }) {
   const run = useRun();
-  // O cliente escolhido (id, nome e dono) fica à parte da lista: a busca muda a página de resultados.
-  const [cliente, setCliente] = useState<{ readonly id: string; readonly nome: string; readonly proprietarioId: string } | undefined>(undefined);
-  const [busca, setBusca] = useState("");
-  const lista = useContatos({ q: busca, limite: 30 }, { pausado: !open });
-  const contatosDaBusca = lista.data?.itens;
-  const contatos = useMemo(() => {
-    const itens = (contatosDaBusca ?? []).map((c) => ({ value: c.id, label: c.nomeDeExibicao }));
-    if (cliente && !itens.some((i) => i.value === cliente.id)) itens.unshift({ value: cliente.id, label: cliente.nome });
-    return itens;
-  }, [contatosDaBusca, cliente]);
+  // O cliente escolhido no seletor (id e nome), e a ficha dele: o dono e o estado que a execução local precisa.
+  const [cliente, setCliente] = useState<RegistroEscolhido | null>(null);
+  const ficha = useContato(open && cliente ? cliente.id : undefined);
+  const contatoDoCliente = cliente && ficha.data?.contato.id === cliente.id ? ficha.data.contato : undefined;
   const opcoes = useData((data) => ({
     centro: data.fieldDefinitions.find((d) => d.id === CP.fields.centroDeCusto)?.options ?? [],
     empresa: data.fieldDefinitions.find((d) => d.id === CP.fields.empresa)?.options ?? [],
@@ -103,20 +153,15 @@ export function SerieDeParcelasDialog({
   };
   const fechar = () => {
     setForm(INICIAL);
-    setCliente(undefined);
-    setBusca("");
+    setCliente(null);
     setErro(null);
     onClose();
   };
-  const escolherCliente = (contactId: string) => {
-    const achado = contatosDaBusca?.find((c) => c.id === contactId);
-    if (achado) setCliente({ id: achado.id, nome: achado.nomeDeExibicao, proprietarioId: achado.proprietarioId });
-    set({ contactId });
-  };
 
   const parcelas = Number(form.parcelas);
-  const valorParcela = Number(form.valorParcela.replace(",", "."));
-  const valorEntrada = form.valorEntrada.trim() === "" ? undefined : Number(form.valorEntrada.replace(",", "."));
+  const valorParcela = valorEmReais(form.valorParcela);
+  const valorEntrada = valorEmReais(form.valorEntrada);
+  const temEntrada = form.valorEntrada.trim() !== "";
   const hoje = (() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -125,39 +170,46 @@ export function SerieDeParcelasDialog({
   const primeiroVencimentoData = form.primeiroVencimento ? parseCivilLocal(form.primeiroVencimento) : undefined;
   const vencimentoEntradaData = form.vencimentoEntrada ? parseCivilLocal(form.vencimentoEntrada) : undefined;
   const primeiroVencimentoInvalido = !!form.primeiroVencimento && (!primeiroVencimentoData || primeiroVencimentoData < hoje);
-  const vencimentoEntradaInvalido = valorEntrada !== undefined && !!form.vencimentoEntrada && (!vencimentoEntradaData || vencimentoEntradaData < hoje);
+  const vencimentoEntradaInvalido = temEntrada && !!form.vencimentoEntrada && (!vencimentoEntradaData || vencimentoEntradaData < hoje);
   const vencimentoInvalido = primeiroVencimentoInvalido || vencimentoEntradaInvalido;
-  const faltando = !form.contactId
+  const faltando = !cliente
     ? "Escolha o cliente."
-    : !form.centroDeCusto
-      ? "Escolha o Centro de Custo."
-      : !(valorParcela > 0)
-        ? "Informe o valor da parcela."
-        : !(Number.isInteger(parcelas) && parcelas >= 1)
-          ? "Informe quantas parcelas."
-          : !form.primeiroVencimento
-            ? "Informe o vencimento da 1ª parcela."
-            : valorEntrada !== undefined && !(valorEntrada > 0)
-              ? "O valor da entrada precisa ser maior que zero, ou fique em branco."
-              : valorEntrada !== undefined && !form.vencimentoEntrada
-                ? "Informe o vencimento da entrada."
-                : vencimentoInvalido
-                  ? "Vencimento inválido: a 1ª parcela precisa vencer numa data real."
-                  : undefined;
-  const total = (valorEntrada ?? 0) + (valorParcela > 0 && parcelas > 0 ? valorParcela * parcelas : 0);
-  const podeMostrarPreview = valorParcela > 0 && Number.isInteger(parcelas) && parcelas >= 1 && !!primeiroVencimentoData;
+    : !contatoDoCliente
+      ? ficha.error
+        ? "Não foi possível conferir o cliente escolhido. Troque o cliente ou tente de novo."
+        : "Conferindo o cliente escolhido…"
+      : !form.centroDeCusto
+        ? "Escolha o Centro de Custo."
+        : valorParcela === null
+          ? `Valor de cada parcela: ${MENSAGEM_DO_VALOR_EM_REAIS}`
+          : !(valorParcela !== undefined && valorParcela > 0)
+            ? "Informe o valor da parcela."
+            : !(Number.isInteger(parcelas) && parcelas >= 1)
+              ? "Informe quantas parcelas."
+              : !form.primeiroVencimento
+                ? "Informe o vencimento da 1ª parcela."
+                : valorEntrada === null
+                  ? `Valor da entrada: ${MENSAGEM_DO_VALOR_EM_REAIS}`
+                  : valorEntrada !== undefined && !(valorEntrada > 0)
+                    ? "O valor da entrada precisa ser maior que zero, ou fique em branco."
+                    : valorEntrada !== undefined && !form.vencimentoEntrada
+                      ? "Informe o vencimento da entrada."
+                      : vencimentoInvalido
+                        ? "Vencimento inválido: a 1ª parcela precisa vencer numa data real."
+                        : undefined;
+  const parcela = typeof valorParcela === "number" && valorParcela > 0 ? valorParcela : undefined;
+  const entrada = typeof valorEntrada === "number" && valorEntrada > 0 ? valorEntrada : undefined;
+  const total = (entrada ?? 0) + (parcela !== undefined && parcelas > 0 ? parcela * parcelas : 0);
+  const podeMostrarPreview = parcela !== undefined && Number.isInteger(parcelas) && parcelas >= 1 && !!primeiroVencimentoData;
   const parcelasPreview =
-    podeMostrarPreview && primeiroVencimentoData
+    podeMostrarPreview && primeiroVencimentoData && parcela !== undefined
       ? Array.from({ length: parcelas }, (_, indice) => ({
           numero: indice + 1,
           data: vencimentoDaParcelaLocal(primeiroVencimentoData, indice),
-          valor: valorParcela,
+          valor: parcela,
         }))
       : [];
-  const entradaPreview =
-    podeMostrarPreview && valorEntrada !== undefined && valorEntrada > 0 && vencimentoEntradaData
-      ? { data: vencimentoEntradaData, valor: valorEntrada }
-      : undefined;
+  const entradaPreview = podeMostrarPreview && entrada !== undefined && vencimentoEntradaData ? { data: vencimentoEntradaData, valor: entrada } : undefined;
 
   return (
     <ConfirmDialog
@@ -167,32 +219,33 @@ export function SerieDeParcelasDialog({
       // U-214: o plural certo ("Criar 1 parcela", "Criar 3 parcelas").
       confirmLabel={
         Number.isInteger(parcelas) && parcelas >= 1
-          ? `Criar ${valorEntrada !== undefined ? "entrada + " : ""}${parcelas} ${parcelas === 1 ? "parcela" : "parcelas"}`
+          ? `Criar ${temEntrada ? "entrada + " : ""}${parcelas} ${parcelas === 1 ? "parcela" : "parcelas"}`
           : "Criar série"
       }
       {...(faltando ? { confirmDisabledReason: faltando } : {})}
       onConfirm={() => {
+        if (!cliente || !contatoDoCliente || parcela === undefined) return;
         const result = run((data, me) =>
           createReceivableSeries(
             data,
             me,
             {
-              contactId: form.contactId,
+              contactId: cliente.id,
               centroDeCusto: form.centroDeCusto,
               ...(form.empresa ? { empresa: form.empresa } : {}),
               ...(form.produto ? { produto: form.produto } : {}),
               ...(form.forma ? { forma: form.forma } : {}),
-              ...(valorEntrada !== undefined ? { valorEntrada, vencimentoEntrada: form.vencimentoEntrada } : {}),
-              valorParcela,
+              ...(entrada !== undefined ? { valorEntrada: entrada, vencimentoEntrada: form.vencimentoEntrada } : {}),
+              valorParcela: parcela,
               parcelas,
               primeiroVencimento: form.primeiroVencimento,
             },
             // Só para a execução local: o servidor descarta isto e confere o Contato em plataforma.contatos.
-            { contatos: cliente ? [{ id: cliente.id, nome: cliente.nome, estado: "ativo", proprietarioId: cliente.proprietarioId }] : [], empresas: [] },
+            { contatos: [{ id: cliente.id, nome: cliente.nome, estado: contatoDoCliente.estado, proprietarioId: contatoDoCliente.proprietarioId }], empresas: [] },
           ),
         );
         if (result.ok) {
-          onCreated(result.value, cliente?.nome ?? "o cliente");
+          onCreated(result.value, cliente.nome);
           fechar();
         } else {
           setErro(result.error);
@@ -211,11 +264,20 @@ export function SerieDeParcelasDialog({
             {erro}
           </p>
         ) : null}
-        <Field label="Buscar cliente">
-          {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Nome, e-mail ou telefone do Contato" />}
-        </Field>
-        <Field label="Cliente (Contato do CRM)">
-          {(id) => <Select id={id} value={form.contactId} onChange={escolherCliente} placeholder={lista.isLoading ? "Carregando Contatos…" : "Escolher cliente"} options={contatos} />}
+        {/* U-214 — um campo só para o cliente: digita-se o nome e escolhe-se na lista que a api devolve. */}
+        <Field label="Cliente" required hint="Um Contato do CRM: digite o nome para buscar.">
+          {(id) => (
+            <SeletorDeRegistro
+              id={id}
+              recurso="contatos"
+              rotulo="Cliente"
+              valor={cliente}
+              onChange={(escolhido) => {
+                setCliente(escolhido);
+                setErro(null);
+              }}
+            />
+          )}
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Centro de Custo">
@@ -232,15 +294,11 @@ export function SerieDeParcelasDialog({
           </Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Valor da entrada (R$)">
-            {(id) => <TextInput id={id} value={form.valorEntrada} onChange={(valorEntrada) => set({ valorEntrada })} placeholder="Em branco: sem entrada" type="number" />}
-          </Field>
+          <CampoDeValor rotulo="Valor da entrada (R$)" valor={form.valorEntrada} onChange={(valorEntrada) => set({ valorEntrada })} ajuda="Em branco: sem entrada. Ex.: 1.234,50" />
           <Field label="Vencimento da entrada">
             {(id) => <input id={id} type="date" value={form.vencimentoEntrada} onChange={(event) => set({ vencimentoEntrada: event.target.value })} className="campo" />}
           </Field>
-          <Field label="Valor de cada parcela (R$)">
-            {(id) => <TextInput id={id} value={form.valorParcela} onChange={(valorParcela) => set({ valorParcela })} placeholder="Ex.: 20000" type="number" />}
-          </Field>
+          <CampoDeValor rotulo="Valor de cada parcela (R$)" valor={form.valorParcela} onChange={(valorParcela) => set({ valorParcela })} ajuda="Ex.: 20.000,00" />
           <Field label="Número de parcelas">
             {(id) => <TextInput id={id} value={form.parcelas} onChange={(parcelas) => set({ parcelas })} type="number" />}
           </Field>
@@ -264,9 +322,9 @@ export function SerieDeParcelasDialog({
                   <span className="app-numero">{fmtMoeda.format(entradaPreview.valor)}</span>
                 </RecordRow>
               ) : null}
-              {parcelasPreview.map((parcela) => (
-                <RecordRow key={parcela.numero} label={`${parcela.numero}ª parcela · ${fmtDataCurta.format(parcela.data)}`}>
-                  <span className="app-numero">{fmtMoeda.format(parcela.valor)}</span>
+              {parcelasPreview.map((p) => (
+                <RecordRow key={p.numero} label={`${p.numero}ª parcela · ${fmtDataCurta.format(p.data)}`}>
+                  <span className="app-numero">{fmtMoeda.format(p.valor)}</span>
                 </RecordRow>
               ))}
             </dl>

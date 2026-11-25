@@ -169,6 +169,14 @@ export function PilulaDaConferencia({ task }: { readonly task: Task }) {
 
 /* ── Diálogos (card + fila) ─────────────────────────────────────────────── */
 
+/**
+ * O que `resumoDaConta` não tem chega como "—" (a fila de Aprovações usa essa marca para esconder o vencimento ausente):
+ * na tela, a ausência se diz em palavras (segunda passada, sem travessão em valor vazio).
+ */
+function ouNaoInformado(texto: string): string {
+  return texto === "—" ? "não informado" : texto;
+}
+
 function Tripla({ conferencia }: { readonly conferencia: ConferenciaDoResumo }) {
   const { conta, categoria, codigo } = conferencia.origin.lancamento;
   return <>{`${conta} · ${categoria} · ${codigo}`}</>;
@@ -204,9 +212,9 @@ export function DialogoConferir({
         <RecordRow label="Lançamento">
           <Tripla conferencia={conferencia} />
         </RecordRow>
-        <RecordRow label="Fornecedor">{resumo.fornecedor}</RecordRow>
-        <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
-        <RecordRow label="Vencimento">{resumo.vencimento}</RecordRow>
+        <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
+        <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
+        <RecordRow label="Vencimento">{ouNaoInformado(resumo.vencimento)}</RecordRow>
       </dl>
     </ConfirmDialog>
   );
@@ -250,7 +258,7 @@ export function DialogoPedirAjuste({
         <RecordRow label="Lançamento">
           <Tripla conferencia={conferencia} />
         </RecordRow>
-        <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
+        <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
       </dl>
       <Field label="O que ajustar" required hint="O Agente lê o seu pedido e republica o Resumo com ele.">
         {(id) => <TextArea id={id} value={motivo} onChange={onMotivoChange} rows={3} disabled={processando} />}
@@ -305,7 +313,7 @@ export function PainelConferenciaDoResumo({
   }
 
   const resumo = resumoDaConta(task, state, fmt);
-  const nomeDe = (id: Id | undefined) => state.members.find((m) => m.id === id)?.displayName ?? "—";
+  const nomeDe = (id: Id | undefined) => state.members.find((m) => m.id === id)?.displayName ?? "Membro removido";
   const aprovador = nomeDe(conferencia.approverMemberId);
   const autorizado = podeConferirOResumo(state, memberId, conferencia);
   const { veredito } = conferencia.origin.lancamento;
@@ -321,9 +329,9 @@ export function PainelConferenciaDoResumo({
           <RecordRow label="Lançamento">
             <Tripla conferencia={conferencia} />
           </RecordRow>
-          <RecordRow label="Fornecedor">{resumo.fornecedor}</RecordRow>
-          <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
-          <RecordRow label="Vencimento">{resumo.vencimento}</RecordRow>
+          <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
+          <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
+          <RecordRow label="Vencimento">{ouNaoInformado(resumo.vencimento)}</RecordRow>
         </dl>
         {veredito === "revisar" ? (
           <p className="app-base" style={{ color: "var(--aviso)" }}>
@@ -358,8 +366,8 @@ export function PainelConferenciaDoResumo({
           </p>
         ) : estado === "ajuste-pedido" ? (
           <p className="app-base" style={{ color: "var(--texto-2)" }}>
-            Ajuste pedido por {nomeDe(conferencia.decidedByMemberId)}: {conferencia.decisionReason ?? "—"} — o Agente vai
-            republicar o Resumo
+            Ajuste pedido por {nomeDe(conferencia.decidedByMemberId)}
+            {conferencia.decisionReason ? `: ${conferencia.decisionReason}` : ""}. O Agente vai republicar o Resumo.
           </p>
         ) : estado === "desatualizada" ? (
           <p className="app-base" style={{ color: "var(--texto-2)" }}>
@@ -369,7 +377,7 @@ export function PainelConferenciaDoResumo({
           // Sem código de Categoria não há o que conferir: só o pedido de ajuste (o domínio recusaria a aprovação).
           <div className="grid gap-2">
             <p className="app-base" style={{ color: "var(--texto-2)" }}>
-              {'Peça ajuste com o código da Categoria — pelo botão ou respondendo no fio do Resumo com o código (ex.: "use 2.04.03").'}
+              {'Peça ajuste com o código da Categoria, pelo botão ou respondendo no fio do Resumo com o código (ex.: "use 2.04.03").'}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button

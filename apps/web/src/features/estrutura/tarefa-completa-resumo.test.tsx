@@ -165,7 +165,7 @@ describe("a ficha mostra Empresa, qualificação, estado e Atribuído do resumo 
     expect(screen.queryByText("Sem Atribuído")).toBeNull();
   });
 
-  it("(h) Atribuído Agente pelo nome do Agente; sem Atribuído, \"Sem Atribuído\"", () => {
+  it("(h) Atribuído Agente pelo nome do Agente; sem Atribuído, \"Ninguém atribuído\" (U-025)", () => {
     state.agents.push({ id: "ag_resumo", name: "Agente do Resumo" } as unknown as DataState["agents"][number]);
     resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: { tipo: "agente", id: "ag_resumo" } } };
     montar();
@@ -174,7 +174,8 @@ describe("a ficha mostra Empresa, qualificação, estado e Atribuído do resumo 
 
     resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: null } };
     montar();
-    expect(screen.getByText("Sem Atribuído")).toBeTruthy();
+    expect(screen.getByText("Ninguém atribuído")).toBeTruthy();
+    expect(screen.queryByText("Sem Atribuído")).toBeNull();
   });
 
   it("(i) D-15-06: a temperatura do Contato não aparece na ficha", () => {

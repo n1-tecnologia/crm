@@ -226,8 +226,9 @@ describe("(c) os outros estados", () => {
     const c = publicarResumo();
     decidir(c.id, "rejeitada", "click", "é prestação comercial, não ADM");
     card(CP.financeiroId);
+    // Segunda passada: o motivo e o que vem depois em frases, sem travessão.
     expect(
-      screen.getByText("Ajuste pedido por Maryane Generozo: é prestação comercial, não ADM — o Agente vai republicar o Resumo"),
+      screen.getByText("Ajuste pedido por Maryane Generozo: é prestação comercial, não ADM. O Agente vai republicar o Resumo."),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Pedir ajuste" })).toBeNull();
   });
