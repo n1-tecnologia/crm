@@ -36,7 +36,10 @@
  *    (`data-reserva-do-robo`): o último controle da tela (o "Mostrar mais"
  *    de uma tabela) sobe acima dele. Acha-se o rolador pelo que está sob o
  *    centro do robô, subindo pelos ancestrais. O que não rola não ganha nada
- *    — senão uma tela de altura cheia passaria a rolar.
+ *    — senão uma tela de altura cheia passaria a rolar. O rolador com uma
+ *    reserva fixa LIGADA (`ReservaFixaDoRobo`, a tela que cabe e cujo último
+ *    texto encosta no canto) também não ganha: o canto já está guardado, e as
+ *    duas reservas se somavam (Fechamento · Frente C).
  *  - WP2 — um CONTROLE sob o robô (o "⋯" de uma linha no meio da lista, o
  *    "Mostrar mais" de uma tela que não rola, o "Responder por" da Conversa):
  *    o robô SAI DA FRENTE (`data-sai-da-frente`: esmaece e deixa de receber o
@@ -67,6 +70,7 @@ import { useEffect, useRef } from "react";
 import { useHidratado } from "./hidratado";
 import { marcarSeMuda } from "./navegacao";
 import { useRoboForaDoPalco, voltarAoPalco } from "./palco-do-inicio";
+import { MARCADOR_DA_RESERVA_FIXA, MARCADOR_DO_ROBO, temReservaFixaLigada } from "./reserva-fixa-do-robo";
 
 /** O rosto do robô, tirado da cena do Início. */
 const ROSTO_DO_ROBO = "/inicio/robo.webp";
@@ -76,7 +80,7 @@ const LADO = 56;
 const FOLGA = 12;
 const RECUO = "--robo-flutuante-recuo";
 const ELEVACAO = "--robo-flutuante-elevacao";
-const RESERVA = "data-reserva-do-robo";
+const RESERVA = MARCADOR_DO_ROBO;
 /** O robô fora da frente (um controle por baixo, ou um diálogo aberto): esmaece e não recebe clique. */
 export const SAI_DA_FRENTE = "data-sai-da-frente";
 /**
@@ -222,7 +226,11 @@ export function RoboFlutuante() {
       if (rolador) {
         if (rolador.firstElementChild) tamanhos.observe(rolador.firstElementChild);
         const reservaAtual = rolador.hasAttribute(RESERVA) ? parseFloat(getComputedStyle(rolador, "::after").height) || 0 : 0;
-        rolador.toggleAttribute(RESERVA, rolador.scrollHeight - reservaAtual > rolador.clientHeight + 1);
+        // Fechamento · Frente C: a tela que declara a reserva fixa LIGADA (`ReservaFixaDoRobo`) já guarda o canto no
+        // fim. Somar a do robô dobrava o espaço na faixa estreita: o conteúdo que cabe por menos de uma reserva passa a
+        // rolar com a fixa, e a conta abaixo via um rolador que "rola sem a reserva do robô".
+        const fixaLigada = temReservaFixaLigada(rolador);
+        rolador.toggleAttribute(RESERVA, !fixaLigada && rolador.scrollHeight - reservaAtual > rolador.clientHeight + 1);
       }
       // WP2 — um controle sob o círculo (onde ele vai ficar): o robô sai da frente.
       // Com o ponteiro ou o foco nele, fica: é ele que a pessoa quer.
@@ -234,8 +242,9 @@ export function RoboFlutuante() {
     }
 
     // A página inteira: o `<main>` muda com a tela, e o diálogo pode morar fora dele (o Guia, o Criar da barra lateral).
+    // Fechamento · Frente C: também a reserva fixa que liga ou desliga (o valor do marcador dela), que nada mais avisa.
     const mudancas = new MutationObserver(agendar);
-    mudancas.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal"] });
+    mudancas.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", MARCADOR_DA_RESERVA_FIXA] });
     tamanhos.observe(main);
     window.addEventListener("resize", agendar);
     document.addEventListener("scroll", agendar, { capture: true, passive: true });

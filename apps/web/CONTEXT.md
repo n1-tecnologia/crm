@@ -2523,3 +2523,140 @@ porque a rede caiu (o `getSession` do Supabase devolve sessão vazia) ainda diz 
 dispara ou não quando o aviso com o foco sai, e o leitor de tela real só foram provados no jsdom (a altura dos avisos foi medida no
 Chrome, mas numa página de prova com a marcação do componente e o CSS do app, fora da casca). O `navigator.onLine` só sabe da placa
 de rede: com Wi-Fi ligado e sem internet ele diz `true`, e o pedido segue o caminho da incerta.
+
+<!-- Fechamento · Frente C (sobras que cruzam grupos): acrescentado no fim; nada acima mudou. -->
+
+## Fechamento · Frente C: sobras que cruzam grupos
+
+**O resto do U-004.** A segunda passada já tinha feito o "Pular para o conteúdo", o foco no `h1` da tela nova e a árvore com
+um ponto de Tab (G4). Faltava o que era de outros grupos:
+
+- **As abas de Canal do fio** (`conversation-thread.tsx`) já eram `Abas` com o `tabIndex` móvel (só a ativa no Tab) desde o
+  WP3, mas as setas paravam na aba desligada (a de uma Conversa num Canal que o Contato não alcança mais). `Abas` ganhou
+  `setasPulamDesligadas` (opcional, `design/basicos.tsx`): as setas, Home e End pulam a desligada, em círculo, e sem a ativa
+  na fileira o Tab cai na primeira LIGADA; a ativa desligada continua com o Tab, porque é a aba da vez. O fio a usa. Sem a
+  prop nada muda: o contrato do WP1 (a desligada é navegável, `abas-novas.test.tsx`, AN1) continua para quem não a pede.
+  Testes em `design/abas-setas-pulam-desligadas.test.tsx` e no (F1) de `conversation-thread.test.tsx`.
+- **A tecla do compositor: Alt+Shift+C** (no Mac, Option+Shift+C; `TECLAS_DO_COMPOSITOR` para o `aria-keyshortcuts`,
+  `ATALHO_DO_COMPOSITOR` para a Dica e `ehATeclaDoCompositor`, exportados de `conversation-thread.tsx`). O fio a ouve no
+  documento e leva o foco ao campo de escrever (`campoDeEscrever`: a nota, no modo "Nota interna"; o texto, se ligado; o
+  seletor de modelo; o "Responder por"), com o modo que está. Com a Tarefa ou a Reunião por cima do fio, fecha o painel e
+  foca o campo no desenho seguinte (o mesmo caminho do `pedidoDeFoco`). Não age com Ctrl ou Cmd (o AltGr do ABNT2 é Ctrl+Alt),
+  com um diálogo por cima do fio (a confirmação do envio: `dentroDaModalDoTopo` da raiz do fio) nem num campo em que a
+  combinação ESCREVE uma letra (no Mac, "Ç": o `key` diz o que sairia); no Windows ela não escreve nada e vale também de
+  dentro de um campo (a busca da Caixa). Nenhum atalho do app usa a combinação ("/" é a busca, Enter envia, Ctrl+Enter envia o
+  comentário); é a do Teams para o mesmo gesto, e no Firefox Alt+Shift+letra é o `accesskey`, que o app não usa. Os dois
+  campos (`#compositor-ficha` e `#nota-da-conversa`) declaram `aria-keyshortcuts="Alt+Shift+C"` e moram numa `Dica` com o
+  nome deles e a tecla (`atalho`), que só abre no foco que vem do teclado (`soPeloTeclado`, abaixo). O campo da Mensagem
+  DESLIGADO (sem Canal, ou o Canal em que só o Contato começa: `campoLigado` falso) não declara a tecla e a Dica dele não abre:
+  a tecla pula o campo desligado (`#compositor-ficha:not([disabled])`), e o leitor de tela ouviria um atalho que não o alcança.
+  O seletor de modelo e o "Responder por" são o `Select` do sistema, que não aceita `aria-keyshortcuts`
+  (`design/components.tsx`, de outra frente): a tecla os foca quando o campo de texto não existe, mas eles não a anunciam.
+  Testes (F2) a (F7) de `conversation-thread.test.tsx`.
+- **A Dica de um campo de texto fecha quando a pessoa digita** (`design/dica.tsx`, `onInput` no invólucro): aberta pelo foco
+  do teclado (a própria tecla, o Tab), ela cobriria o que fica acima do campo durante toda a escrita. O foco que continua no
+  campo não a reabre; sair e voltar, sim. Um gatilho que não é campo nunca recebe `input`, então nada muda para os outros.
+  Teste em `design/dica-no-campo.test.tsx`.
+- **A Dica do campo de escrever só abre no foco que vem do teclado** (`Dica.soPeloTeclado`, prop nova e opcional; a revisão
+  achou o balão reabrindo sozinho): todo envio pede confirmação, e o `ConfirmDialog`, ao fechar, devolve o foco ao campo; a Dica
+  comum abria nesse foco, sobre o fim do fio (onde está a Mensagem que acabou de sair), e ficava até a pessoa digitar. O mesmo
+  no hover do campo e em todo foco posto por programa, inclusive no toque (depois de escolher o "Responder por", o celular
+  mostrava uma tecla de teclado físico). Com `soPeloTeclado`, a Dica abre só quando o foco chega pelo Tab (com ou sem Shift) ou
+  por uma tecla de atalho (com Alt, Ctrl ou Cmd: a do compositor): a Dica ouve o `keydown` na captura do documento e vale até a
+  tarefa seguinte (o Tab move o foco na ação padrão da tecla; a tecla do compositor, dentro do `keydown` ou no desenho seguinte,
+  que o React faz antes da próxima tarefa). Nunca abre no hover, no clique, no toque, no foco devolvido nem no Enter; sem camada
+  do topo, não põe o `title`. Sem a prop, nada muda: a regra de todo gatilho (o foco que não veio de clique abre) continua.
+  Usam a prop as Dicas dos dois campos do compositor. Testes em `design/dica-no-campo.test.tsx` (o Tab, a tecla, o gesto que
+  expira, o foco que a confirmação devolve e o mesmo caso sem a prop, que abre) e no (F6) do fio (enviar com Enter, confirmar e
+  conferir que o balão não aparece; o hover; o Tab, que abre).
+- **A tecla da Dica não quebra** (`.dica-tecla { flex-shrink: 0; white-space: nowrap; }`, no bloco "Fechamento · Frente C" no
+  fim de `estilos/componentes.css`, em `@layer components` como a regra de base de `controles.css`, que não declara nenhuma das
+  duas; o fim de `controles.css` é do WP6a e `wp6a-estilos.test.ts` exige que siga o último). Com um nome de Contato longo na
+  Dica do compositor ("Escrever para Maria Aparecida dos Santos Oliveira"), "Alt Shift C" encolhia com o texto dentro do teto
+  `--dica-max-w` e quebrava em duas linhas. Medido no Chrome sem janela com as regras da Dica: antes, 60x38 px (duas linhas)
+  com nomes de 47 a 56 caracteres; depois, 63x20 px (uma linha) em todos, e quem quebra é o texto. Teste (do CSS) no fim de
+  `design/dica-no-campo.test.tsx`.
+- **As fichas do CRM: Editar primeiro.** Desde o WP5 o raro e o destrutivo moram no ⋯ do cabeçalho, com Arquivar e, depois do
+  separador, Excluir no fim (conferido nas quatro). O que faltava: o "Editar" morava na régua "Dados", DEPOIS do ⋯ na ordem do
+  Tab. Agora é a primeira secundária do `AcoesDoCabecalho` (o mesmo nome "Editar", o mesmo formulário, o mesmo motivo quando
+  desligado, só no estado ativo), e a régua "Dados" ficou sem ação: Contato `[Editar] [⋯]`; Empresa `[Editar] [⋯]` e, no
+  popup, `[página cheia] [Editar] [⋯] [Fechar]`; Negócio `[Editar] [Marcar como perdido] [Marcar como ganho] [⋯]` (encerrado,
+  `[Editar] [Reabrir] [⋯]`). O Funil não tem "Editar" à parte (as Etapas e o painel se editam no lugar): conferido, sem
+  mudança, e o ⋯ dele é "Definir como padrão", "Migrar Negócios", "Arquivar" e "Excluir". Testes no fim de
+  `ficha-de-contato.test.tsx`, `ficha-de-negocio.test.tsx` e `ficha-de-funil.test.tsx`, e em `ficha-de-empresa-ordem.test.tsx`
+  (arquivo próprio: `ficha-de-empresa.test.tsx` é de outra frente nesta rodada).
+- **U-195 e U-071.** Na tabela das Listas (`tabela-de-tarefas.tsx`) o G2 já tinha feito os dois: a ação rápida de levar ao
+  Status terminal some na linha que já está nele, e "Abrir detalhes de X" tem o `PanelRightOpen` (conferido, sem mudança).
+  Na lente financeira (`contas-view.tsx`) o "Abrir detalhes" já era o `PanelRightOpen`, mas a ação rápida que leva a conta ao
+  Status em que ela JÁ está ("Marcar … como paga" na conta paga, "Já está paga."; "Iniciar a cobrança" na em cobrança;
+  "Marcar … como recebida" na recebida) continuava desligada na linha e no Tab. Agora some da linha e do ⋯ (`mostraAcao`: a
+  ação cujo Status de destino é o da conta). E, na conta em Status FINAL (categoria `concluido` ou `fechado`: paga, negada,
+  recebida, estornada, descartada; o `terminal` que a linha já calculava), também some a que NÃO SE APLICA a ela (o
+  `notApplicable` do perfil): "Autorizar pagamento" na paga ("Só uma conta em autorização bancária se autoriza.") e "Iniciar
+  cobrança" na recebida ("Só uma conta “para receber” entra em cobrança."), que ficavam desligadas para sempre, no Tab, em
+  cada linha do grupo das quitadas (a revisão achou o U-195 só pela metade). A paga e a recebida ficam com "Abrir detalhes" e
+  o ⋯, onde a seção "Mudar Status" continua sendo o caminho para outro Status (o Status de destino de uma ação rápida não
+  entra nela, como antes). Na conta ainda em aberto, a que não se aplica continua à vista, desligada e dizendo por quê
+  ("Autorizar" na conta por pagar), e a que fica de fora só pela permissão ou pelo arquivamento também. Testes em
+  `features/estrutura/financeiro/lente-filtros-e-acoes.test.tsx` (a paga e a recebida só com "Abrir detalhes" e o ⋯; a por
+  pagar com as duas e o motivo do "Autorizar" na descrição).
+
+**A reserva fixa do robô mora na casca** (U-161, U-118): `features/shell/reserva-fixa-do-robo.tsx`, exportada no fim do barril
+`features/shell/ui` (a ficha do Canal e o editor de Automação a importam de lá; o bloco do G3 acima ainda cita o caminho antigo,
+`features/crm/`). Na ficha do Canal ela entrou no bloco de import do barril que já existia; no editor de Automação, de
+propósito, segue numa linha própria (a do caminho antigo, só com o caminho trocado): o arquivo é da frente B nesta rodada, e
+mexer no bloco do barril dele seria tocar mais que o mínimo e arriscar conflito com ela. O marcador diz o estado
+(`data-reserva-fixa="ligada"` ou `"desligada"`), e a FAIXA ESTREITA do G3 acabou: o robô (`robo-flutuante.tsx`) não põe a
+reserva dele num rolador com uma reserva fixa LIGADA (`temReservaFixaLigada`), e mede de novo quando o valor do marcador muda
+(o observador de mutação dele acompanha o atributo, além do `aria-modal`). Com a fixa
+desligada (o conteúdo rola sozinho), a dele volta a valer, como antes. `MARCADOR_DO_ROBO` e `MARCADOR_DA_RESERVA_FIXA` moram no
+módulo da reserva. Testes em `features/shell/reserva-fixa-do-robo.test.tsx` (a faixa, a volta da reserva do robô e a saída
+dela sem rolagem, com um modelo de altura dublado).
+
+**IA › Personalizar › Integrações.** O ⋯ do cartão fica só com o que não está à vista, como o `noMenu` de Configurações ›
+Integrações: com o "Conectar <nome>" (ou "Reconectar <nome>") no botão, o cartão fora do ar não tem ⋯ (o único item era o mesmo
+gesto). A conectada segue com o "Desconectar…" no ⋯. `features/ia/wp6a-editores.test.tsx` passou a conectar pelo botão à vista
+e prova que o ⋯ não existe ali.
+
+**O «Filtros» da lente financeira** (`FinanceToolbar`, `contas-view.tsx`) é o da barra das Visualizações (`view-bar.tsx`, G2):
+aberto, diz "Ocultar filtros" e `aria-expanded="true"`, e aponta o painel (`aria-controls`, que já vinha da página). O Esc em
+camadas e o foco de volta ao botão são os da `view-bar` (o painel é dela); a página achava o botão pelo texto "Filtros" e
+perderia o "Ocultar filtros", então `focarFiltrosDaLente` aceita os dois nomes (uma linha em `estrutura/listas/[lista]/page.tsx`).
+Testes em `lente-filtros-e-acoes.test.tsx`: o nome e o estado, o Esc no botão, o Esc numa lista de seletor aberta no painel
+(fecha só ela) e o seguinte (fecha o painel e devolve o foco).
+
+**O `--texto-4` na base.** O valor do U-067 (#86868e: 5,0:1 sobre o cartão, 4,5:1 sobre o campo dentro dele, 5,3:1 sobre a
+página) foi para a declaração de base da rampa de texto em `estilos/tokens.css`, e a sobrescrita do bloco do G5 no fim saiu (a
+exceção ao só-acréscimo pedida para esta frente). `design/tokens.test.ts` continua lendo a última declaração e passa;
+desfazer a troca o derruba. **`docs/05-design-system/DIRECAO-VISUAL.md` ficou com o valor antigo** (`--texto-4 #7c7c84` e "o
+quarto passa 3:1"): `docs/` é só leitura para esta frente.
+
+**Miúdos.** O aviso de lint antigo saiu (`KnowledgeDocument` sem uso em `features/ia/conhecimento/rotulos.ts`). Em
+`features/shell/casca-wp2.test.tsx`, "a pílula tem nome e a tecla na Dica…" montava a casca duas vezes num caso só e passava dos
+5 s com a máquina carregada: virou dois casos, uma montagem cada, com um prazo próprio de 15 s só neles (explicado no
+arquivo); as asserções são as mesmas.
+
+**Tocados de outras frentes, no mínimo:** `app/(shell)/estrutura/listas/[lista]/page.tsx` (frente A: a linha do
+`focarFiltrosDaLente`), `features/crm/ficha-de-empresa.tsx` (frente B: o cabeçalho e a régua "Dados", não o formulário de
+Editar) e `features/ia/automacoes/editor-de-automacao.tsx` (frente B: só o import da reserva).
+
+**Decisões para o dono vetar:** (1) a tecla Alt+Shift+C, e ela valer de dentro de um campo quando não escreve nada (Windows) e
+não valer quando escreve (Mac); (2) a Dica dos campos de escrever abrir SÓ no foco que chega pelo teclado (o Tab ou a própria
+tecla), com o nome e a tecla, e fechar ao digitar; nunca no hover, no toque nem no foco devolvido (a confirmação do envio, o
+"Responder por"), então quem usa só o mouse não vê a tecla em lugar nenhum (o leitor de tela a ouve pelo `aria-keyshortcuts`).
+O fechar ao digitar é regra nova da `Dica` para todo campo de texto; o só-pelo-teclado é opcional (`soPeloTeclado`) e só o
+compositor o usa. A outra saída da revisão, a tecla fora do balão (no placeholder ou numa linha de ajuda), não foi feita: seria
+uma linha a mais no compositor, à vista também no celular; (3) as setas das abas de Canal pularem a desligada: quem usa só o
+teclado não chega à Dica dela (o leitor de tela ouve o motivo na descrição, no modo de leitura); (4) "Editar" no cabeçalho das
+fichas, e não mais na régua "Dados"; no Negócio, antes de "Marcar como perdido"; (5) na lente, a ação do Status em que a conta
+já está some também do ⋯; na conta em Status final, some também a que não se aplica a ela (a linha fica com "Abrir detalhes" e
+o ⋯); "Autorizar" segue desligada, dizendo por quê, nas contas em aberto fora da autorização. Vetar a segunda parte devolve o
+"Autorizar" desligado às contas pagas e o "Iniciar cobrança" desligado às recebidas, e aí o U-195 volta a "parcial"; (6) o
+cartão de Integração fora do ar sem ⋯; (7) "Ocultar filtros" no botão da lente aberto (sem o número de filtros, como na
+`view-bar`).
+
+**Sem prova no navegador:** a tecla (no Chrome do Windows, no Firefox e no Mac), a Dica do campo que fecha ao digitar e a que
+não reabre depois do envio, as setas das abas, a ordem dos cabeçalhos das fichas a 1366 px, a reserva do robô na faixa
+estreita, as ações rápidas da lente e o «Filtros» da lente só foram provados no jsdom (a altura do rolador, o `::after` e a
+camada do topo são dublês). A única medida em navegador desta frente é a da tecla da Dica numa página de réplica com as regras
+dela (Chrome sem janela), não no app.

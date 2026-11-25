@@ -251,3 +251,8 @@ export { ehCorDeDado } from "@/design/pilula";
 // U-124: o modo do `ConfirmDialog` ("confirmacao", o alerta de sempre; "formulario" e "informativo", o `dialog`).
 // U-272: o gênero do selo de estado (obrigatório no `StateSeal`) e a mesma palavra fora do selo (a linha da árvore).
 export { rotuloDoSelo, type GeneroDoSelo, type ModoDoDialogo } from "@/design/components";
+
+// ── Fechamento · Frente C ───────────────────────────────────────────────────
+// A reserva fixa do robô no fim de uma tela que não rola (U-118, U-161): nasceu em `features/crm/` e veio para a
+// casca, que é dona do robô. A ficha do Canal e o editor de Automação a importam daqui.
+export { ReservaFixaDoRobo } from "./reserva-fixa-do-robo";

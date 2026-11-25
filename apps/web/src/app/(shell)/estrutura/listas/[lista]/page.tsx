@@ -371,7 +371,8 @@ export default function ListaPage({
   const focarFiltrosDaLente = () => {
     const busca = document.getElementById("busca-contas");
     const barraDaLente = busca?.closest(".barra-de-filtros");
-    const filtros = barraDaLente ? [...barraDaLente.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^Filtros\b/.test(b.textContent?.trim() ?? "")) : undefined;
+    // Fechamento · Frente C: aberto, o «Filtros» da lente diz «Ocultar filtros» (como o da `view-bar`).
+    const filtros = barraDaLente ? [...barraDaLente.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^(?:Filtros|Ocultar filtros)\b/.test(b.textContent?.trim() ?? "")) : undefined;
     (filtros ?? busca)?.focus();
   };
   const idDaPagina = useId();

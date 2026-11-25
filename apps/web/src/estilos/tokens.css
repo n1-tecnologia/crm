@@ -85,7 +85,11 @@
   --texto-1: #e6e6e8;           /* corpo padrão                               */
   --texto-2: #c8c8cc;           /* rótulo de cartão, citação                  */
   --texto-3: #98989f;           /* parágrafo, nav, eyebrow                    */
-  --texto-4: #7c7c84;           /* meta, caption, placeholder                 */
+  /* meta, caption, placeholder. U-067 (segunda passada): era #7c7c84, 4,37:1
+     sobre o cartão dos diálogos; agora 5,0:1 sobre o cartão (#161617), 4,5:1
+     sobre o campo dentro dele e 5,3:1 sobre a página, um degrau abaixo do
+     --texto-3. O valor mora só aqui (Fechamento · Frente C). */
+  --texto-4: #86868e;
 
   /* ── Estados semânticos ──────────────────────────────────────────────────
      Os valores são os que o N1 já tinha auditados para o escuro.            */
@@ -1040,10 +1044,8 @@ svg {
    comentário dele até o fim do arquivo); e a tinta da pílula usa função de
    cor, que só mora neste arquivo (`scripts/verificar-tokens.mjs`). */
 :root {
-  /* U-067: o texto fraco (meta, ajuda, placeholder) estava em 4,37:1 sobre o
-     cartão dos diálogos. Agora: 5,0:1 sobre o cartão (#161617), 4,5:1 sobre o
-     campo dentro dele e 5,3:1 sobre a página. Continua abaixo do --texto-3. */
-  --texto-4: #86868e;
+  /* U-067: o --texto-4 clareado (#86868e) mora na declaração de base, na rampa
+     de texto do começo do arquivo (Fechamento · Frente C). */
   /* U-271: até esta largura o rótulo de um item de menu não quebra. */
   --item-de-menu-max-w: 16rem;
   /* U-215: a cor de dado da pílula, que a `Pilula` põe no próprio elemento. */

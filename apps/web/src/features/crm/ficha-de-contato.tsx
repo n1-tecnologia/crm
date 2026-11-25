@@ -884,8 +884,6 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
   // conhecem os três estados comuns do CRM.
   if (contato.estado === "mesclado") return null;
 
-  const desligado = motivoDeEscrita ? { disabled: true, disabledReason: motivoDeEscrita } : {};
-
   // Só se mescla Contato ativo ou arquivado (RN-CON-14): a frase é a da MESMA regra que a api aplica.
   const doEstado = validarMesclagem({ id: contatoId, estado: contato.estado }, { id: "outro", estado: "ativo" });
   const motivoDeMesclar = motivoDeEscrita ?? (doEstado.ok ? undefined : doEstado.error);
@@ -898,6 +896,9 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
         meta={`Proprietário: ${nomeDoMembro(contato.proprietarioId)}`}
         actions={
           <AcoesDoCabecalho
+            // Fechamento · Frente C (U-004): Editar é a primeira parada da ficha, antes do ⋯, que guarda o raro e o
+            // destrutivo (Mesclar, e no fim Arquivar e Excluir). Morava na régua "Dados", depois do ⋯ na ordem do Tab.
+            secundarias={ativo ? [{ rotulo: "Editar", onClick: () => setEditando(true), ...(motivoDeEscrita ? { desligadoPor: motivoDeEscrita } : {}) }] : []}
             {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
             menu={[{ label: "Mesclar com…", onSelect: () => setMesclando(true), ...(motivoDeMesclar ? { disabledReason: motivoDeMesclar } : {}) }, ...ciclo.menu]}
             destrutivas={ciclo.destrutivas}
@@ -924,16 +925,8 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
           <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
         </AvisosFlutuantes>
 
-        <Section
-          title="Dados"
-          action={
-            ativo ? (
-              <Button size="sm" onClick={() => setEditando(true)} {...desligado}>
-                Editar
-              </Button>
-            ) : undefined
-          }
-        >
+        {/* O "Editar" destes dados mora no cabeçalho, antes do ⋯ (Fechamento · Frente C). */}
+        <Section title="Dados">
           {/* O Proprietário fica no cabeçalho (PADRÕES §1), uma vez só (escritor-C-22). */}
           <Painel className="p-4">
             <dl>

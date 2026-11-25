@@ -2958,3 +2958,19 @@
 .celula-de-escolha input:focus-visible {
   outline: none;
 }
+
+/* ── Fechamento · Frente C ───────────────────────────────────────────────────
+   Acrescentado no fim, num bloco só da frente (os outros pacotes também
+   escrevem neste arquivo). Na mesma camada da regra de base da peça
+   (controles.css), sem repetir nenhuma propriedade dela. */
+@layer components {
+  /* A tecla da Dica (`.dica-tecla`, design/dica.tsx) não quebra nem encolhe:
+     ao lado de um texto longo (a Dica do compositor da Conversa é "Escrever
+     para <nome do Contato>"), ela encolhia com o texto dentro do teto
+     `--dica-max-w` e, com o `overflow-wrap: anywhere` herdado, "Alt Shift C"
+     caía em duas linhas. Quem quebra é o texto, ao lado dela. */
+  .dica-tecla {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

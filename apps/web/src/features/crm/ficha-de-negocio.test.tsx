@@ -593,3 +593,27 @@ describe("FichaDeNegocio — segunda passada (U-115)", () => {
     expect(within(secao).queryByText(/Não foi possível carregar/)).toBeNull();
   });
 });
+
+/* ── Fechamento · Frente C ───────────────────────────────────────────────────────────────────────────────── */
+
+describe("FichaDeNegocio, Fechamento · Frente C: Editar primeiro, o raro e o destrutivo no fim do ⋯ (U-004)", () => {
+  const nomesDoCabecalho = () =>
+    within(screen.getByRole("heading", { level: 1 }).closest(".cabecalho-de-tela") as HTMLElement)
+      .getAllByRole("button")
+      .map((botao) => botao.getAttribute("aria-label") ?? botao.textContent);
+
+  it("aberto: Editar, o encerramento e o ⋯, nessa ordem; Arquivar e Excluir no fim do ⋯; a régua Dados sem o Editar", async () => {
+    await abrirFicha();
+    expect(nomesDoCabecalho()).toEqual(["Editar", "Marcar como perdido", "Marcar como ganho", "Ações de Proposta Alfa"]);
+    const dados = screen.getByText("Dados").closest("section") as HTMLElement;
+    expect(within(dados).queryByRole("button", { name: "Editar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Proposta Alfa" }));
+    const itens = screen.getAllByRole("menuitem").map((item) => item.querySelector(".item-menu-rotulo")?.textContent);
+    expect(itens.slice(-2)).toEqual(["Arquivar", "Excluir"]);
+  });
+
+  it("encerrado (ganho): Editar e Reabrir antes do ⋯", async () => {
+    await abrirFicha(detalhado(GANHO));
+    expect(nomesDoCabecalho()).toEqual(["Editar", "Reabrir", "Ações de Proposta Alfa"]);
+  });
+});

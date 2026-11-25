@@ -19,7 +19,8 @@
  * que o Contato TEM Conversa, mais o da aba atual: as outras dez abas desligadas
  * ("Este Contato não tem WhatsApp") quebravam a fileira em quatro linhas e
  * empurravam o fio para baixo (crm-15). São `Abas` compactas, com o "Mais" para o
- * que não cabe e ativação manual (trocar de Canal é trocar de Conversa). Os
+ * que não cabe e ativação manual (trocar de Canal é trocar de Conversa); a fileira é
+ * um ponto de Tab só, e as setas pulam a aba desligada (Fechamento · Frente C). Os
  * outros Canais continuam no "Responder por", que escolhe por qual Canal
  * responder (D-15) e some quando não há o que escolher. O separador "via …"
  * marca a troca de Canal numa sequência de Mensagens (D-13). Toda a conta das
@@ -39,7 +40,9 @@
  * e as cópias do e-mail) mora FORA do componente (`rascunhos-do-fio.ts`): na Caixa
  * trocar de Canal ou de Conversa navega e remonta o fio, e o texto volta quando a
  * pessoa volta. O foco também atravessa a troca: a aba ativada pelo teclado, ou o
- * campo de escrever depois do "Responder por", o recebem no fio que monta.
+ * campo de escrever depois do "Responder por", o recebem no fio que monta. E
+ * Alt+Shift+C leva o foco ao campo de escrever de qualquer lugar da tela
+ * (`TECLAS_DO_COMPOSITOR`, Fechamento · Frente C).
  *
  * O modelo novo não tem Rascunho de IA (D-15-11, adiado para a Sessão 16). A
  * Mensagem de modelo (Sessão 7, 7.3) existe: no WhatsApp oficial, fora da janela
@@ -142,6 +145,7 @@ import {
   Segmentos,
   Select,
   cn,
+  dentroDaModalDoTopo,
   type Aba,
 } from "@/features/shell/ui";
 import type { Id, Task } from "@n1/dominio/types";
@@ -235,14 +239,46 @@ function ultimaRecebidaDoFio(mensagens: readonly { readonly direcao: string; rea
 /**
  * O campo de escrever do fio, para o foco pedido: o texto (se ligado), o seletor
  * de Mensagem de modelo (o WhatsApp oficial fora da janela) ou, sem nenhum dos
- * dois (o Canal em que só o Contato começa), o "Responder por".
+ * dois (o Canal em que só o Contato começa), o "Responder por". Fechamento ·
+ * Frente C: no modo "Nota interna", o campo da nota (os pedidos de antes voltam a
+ * "Mensagem" antes de focar, e nunca o encontram).
  */
-function focarCampoDeEscrever(raiz: HTMLElement | null): void {
-  const alvo =
+function campoDeEscrever(raiz: HTMLElement | null): HTMLElement | null {
+  return (
+    raiz?.querySelector<HTMLElement>("#nota-da-conversa") ??
     raiz?.querySelector<HTMLElement>("#compositor-ficha:not([disabled])") ??
     raiz?.querySelector<HTMLElement>('[data-seletor-de-modelo] [role="combobox"]') ??
-    raiz?.querySelector<HTMLElement>('[data-responder-por] [role="combobox"]');
-  alvo?.focus();
+    raiz?.querySelector<HTMLElement>('[data-responder-por] [role="combobox"]') ??
+    null
+  );
+}
+
+function focarCampoDeEscrever(raiz: HTMLElement | null): void {
+  campoDeEscrever(raiz)?.focus();
+}
+
+/**
+ * Fechamento · Frente C (U-004), a TECLA DO COMPOSITOR: de qualquer lugar da tela, leva o foco ao campo de escrever
+ * do fio (na Conversa da Caixa eram 98 Tabs até ele). Alt+Shift+C (no Mac, Option+Shift+C): nenhum atalho do app usa
+ * a combinação ("/" é a busca, Enter envia a Mensagem, Ctrl+Enter envia o comentário, as setas andam nas listas); é a
+ * mesma do "ir ao campo de escrever" do Teams, e os leitores de tela comuns (NVDA, JAWS, VoiceOver) não a tomam. No
+ * Firefox, Alt+Shift+letra é o `accesskey` das páginas, que o app não usa. Com Ctrl (o AltGr do teclado ABNT2) não vale.
+ * `TECLAS_DO_COMPOSITOR` é a sintaxe do `aria-keyshortcuts`, no próprio campo (quem a tecla foca é quem a anuncia);
+ * `ATALHO_DO_COMPOSITOR`, como a Dica do campo a mostra.
+ */
+export const TECLAS_DO_COMPOSITOR = "Alt+Shift+C";
+export const ATALHO_DO_COMPOSITOR = "Alt Shift C";
+
+/** É a tecla do compositor? Pela tecla física (`code`): no Mac, Option+Shift+C escreve "Ç", e o `key` diz "Ç". */
+export function ehATeclaDoCompositor(evento: Pick<KeyboardEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey" | "code">): boolean {
+  return evento.altKey && evento.shiftKey && !evento.ctrlKey && !evento.metaKey && evento.code === "KeyC";
+}
+
+/** Um campo em que a tecla escreve (a mesma conta do "/" da barra global). */
+function alvoEditavel(alvo: EventTarget | null): boolean {
+  if (!(alvo instanceof HTMLElement)) return false;
+  if (alvo.isContentEditable) return true;
+  return alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT";
 }
 
 export function ConversationThread({
@@ -654,6 +690,38 @@ export function ConversationThread({
   useEffect(() => {
     if (focarCompositor > 0) focarCampoDeEscrever(raiz.current);
   }, [focarCompositor]);
+
+  /*
+    Fechamento · Frente C (U-004): a tecla do compositor (`TECLAS_DO_COMPOSITOR`). Ouvida no documento: o foco pode
+    estar na lista da Caixa, nas abas, no cabeçalho. Não age com um diálogo por cima do fio (a confirmação do envio, um
+    formulário), nem num campo em que a combinação escreve uma letra (no Mac, "Ç"; no Windows ela não escreve nada e
+    vale também de dentro de um campo). Com a Tarefa ou a Reunião por cima do fio, fecha o painel e foca o campo no
+    desenho seguinte, como o pedido da tela. O modo do compositor (Mensagem ou Nota interna) fica como está.
+  */
+  const painelPorCima = useRef(false);
+  useEffect(() => {
+    painelPorCima.current = registro !== null;
+  });
+  useEffect(() => {
+    const aoTeclar = (evento: KeyboardEvent) => {
+      if (evento.defaultPrevented || !ehATeclaDoCompositor(evento)) return;
+      if (alvoEditavel(evento.target) && evento.key.toLowerCase() !== "c") return;
+      const fio = raiz.current;
+      if (!fio || !dentroDaModalDoTopo(fio)) return;
+      const campo = campoDeEscrever(fio);
+      if (campo) {
+        evento.preventDefault();
+        if (campo !== document.activeElement) campo.focus();
+        return;
+      }
+      if (!painelPorCima.current) return;
+      evento.preventDefault();
+      setRegistro(null);
+      setFocarCompositor((n) => n + 1);
+    };
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, []);
 
   /*
     3.4.2 — o aviso de consentimento de marketing é a regra do CRM novo: o
@@ -1218,6 +1286,13 @@ export function ConversationThread({
     !conversasDoContato.some((c) => c.canalId === opcao.id)
       ? FRASE_SO_RESPONDE
       : undefined;
+  // O nome do campo de escrever: o rótulo dele e o texto da Dica que mostra a tecla do compositor.
+  const rotuloDoCampo = conversa ? `Escrever para ${nomeDoContato}` : "Primeira Mensagem";
+  /*
+    Onde a empresa não pode começar a Conversa (sem Canal, ou só o Contato começa), o campo fica desligado, e a tecla do
+    compositor não o alcança (`campoDeEscrever` pula o desligado): ele não a anuncia nem a mostra (Fechamento · Frente C).
+  */
+  const campoLigado = Boolean(canal) && !semComoComecar;
 
   return (
     <div ref={raiz} className={cn("flex h-full min-h-0 flex-col", !flush && "painel")}>
@@ -1255,6 +1330,9 @@ export function ConversationThread({
         densidade="compacta"
         transbordo
         ativacao="manual"
+        // Fechamento · Frente C (U-004): um ponto de Tab, e as setas não param na aba desligada (o Canal que o Contato
+        // não alcança mais só informa; o motivo segue na Dica e na descrição dela).
+        setasPulamDesligadas
         acao={
           /*
             A Reunião e a Tarefa NÃO são Canais e nada sai da plataforma por elas:
@@ -2012,21 +2090,28 @@ export function ConversationThread({
                   <label className="sr-only" htmlFor="nota-da-conversa">
                     Nota interna
                   </label>
-                  <textarea
-                    id="nota-da-conversa"
-                    value={textoDaNota}
-                    onChange={(evento) => setTextoDaNota(evento.target.value)}
-                    onKeyDown={(evento) => {
-                      if (evento.key === "Enter" && !evento.shiftKey) {
-                        evento.preventDefault();
-                        void registrarNota();
-                      }
-                    }}
-                    rows={1}
-                    placeholder="O que ficou combinado, o que reparar na próxima conversa…"
-                    className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)]"
-                    style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
-                  />
+                  {/*
+                    Fechamento · Frente C: a tecla do compositor leva o foco aqui também, no modo da nota. A Dica só abre
+                    no foco que vem do teclado (`soPeloTeclado`), como a do campo da Mensagem.
+                  */}
+                  <Dica texto="Nota interna" textoEhONome soPeloTeclado atalho={ATALHO_DO_COMPOSITOR}>
+                    <textarea
+                      id="nota-da-conversa"
+                      value={textoDaNota}
+                      onChange={(evento) => setTextoDaNota(evento.target.value)}
+                      onKeyDown={(evento) => {
+                        if (evento.key === "Enter" && !evento.shiftKey) {
+                          evento.preventDefault();
+                          void registrarNota();
+                        }
+                      }}
+                      rows={1}
+                      aria-keyshortcuts={TECLAS_DO_COMPOSITOR}
+                      placeholder="O que ficou combinado, o que reparar na próxima conversa…"
+                      className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)]"
+                      style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
+                    />
+                  </Dica>
                   <Button
                     type="submit"
                     variant="primary"
@@ -2072,26 +2157,35 @@ export function ConversationThread({
                   ) : (
                     <>
                       <label className="sr-only" htmlFor="compositor-ficha">
-                        {conversa ? `Escrever para ${nomeDoContato}` : "Primeira Mensagem"}
+                        {rotuloDoCampo}
                       </label>
-                      <textarea
-                        id="compositor-ficha"
-                        value={draft}
-                        onChange={(event) => setDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && !event.shiftKey && bloqueio === undefined) {
-                            event.preventDefault();
-                            pedirEnvio();
-                          }
-                        }}
-                        rows={1}
-                        // Onde a empresa não pode começar a Conversa, o campo fica desligado, descrito pelo aviso logo acima.
-                        disabled={!canal || semComoComecar}
-                        aria-describedby={avisoDoCompositor ? idDoAvisoDoCompositor : undefined}
-                        placeholder={semComoComecar ? "Só o Contato pode começar esta Conversa" : conversa ? "Digite uma mensagem" : "Escreva a primeira Mensagem"}
-                        className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)] disabled:opacity-50"
-                        style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
-                      />
+                      {/*
+                        Fechamento · Frente C (U-004): a tecla do compositor foca este campo de qualquer lugar da tela. Ele a
+                        anuncia (`aria-keyshortcuts`) e a Dica dele a mostra; a Dica fecha quando a pessoa digita. Ela só
+                        abre no foco que vem do teclado (o Tab, a própria tecla): no foco que a confirmação do envio devolve,
+                        no hover e no toque, cobriria a Mensagem que acabou de sair. Desligado, o campo não a anuncia.
+                      */}
+                      <Dica texto={rotuloDoCampo} textoEhONome soPeloTeclado desligada={!campoLigado} atalho={ATALHO_DO_COMPOSITOR}>
+                        <textarea
+                          id="compositor-ficha"
+                          value={draft}
+                          onChange={(event) => setDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !event.shiftKey && bloqueio === undefined) {
+                              event.preventDefault();
+                              pedirEnvio();
+                            }
+                          }}
+                          rows={1}
+                          // Onde a empresa não pode começar a Conversa, o campo fica desligado, descrito pelo aviso logo acima.
+                          disabled={!campoLigado}
+                          aria-describedby={avisoDoCompositor ? idDoAvisoDoCompositor : undefined}
+                          aria-keyshortcuts={campoLigado ? TECLAS_DO_COMPOSITOR : undefined}
+                          placeholder={semComoComecar ? "Só o Contato pode começar esta Conversa" : conversa ? "Digite uma mensagem" : "Escreva a primeira Mensagem"}
+                          className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)] disabled:opacity-50"
+                          style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
+                        />
+                      </Dica>
                     </>
                   )}
 

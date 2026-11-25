@@ -15,7 +15,10 @@
  * Abre no hover (nunca no toque) e no foco que não veio de um clique, depois de
  * `--dur-dica`; com outra aberta há pouco, abre na hora (varrer um trilho de
  * ícones não espera a cada um). Fecha ao sair, no clique, no Esc e na rolagem
- * que move o gatilho. O Esc é dela primeiro só quando o foco está no gatilho;
+ * que move o gatilho; num campo de texto, também ao digitar (Fechamento ·
+ * Frente C). A de um campo de escrever (`soPeloTeclado`) só abre no foco que
+ * chega pelo teclado: o Tab ou uma tecla de atalho, nunca o hover nem o foco
+ * que um programa devolve. O Esc é dela primeiro só quando o foco está no gatilho;
  * aberta só pelo ponteiro, o Esc a fecha e segue para quem tem o foco. Sem
  * camada do topo, não desenha nem abre: põe o `title` nativo no gatilho, por
  * efeito (nunca no HTML do servidor).
@@ -74,6 +77,16 @@ export interface PropsDaDica {
    * outros controles; o comum (padrão falso) segura o ponteiro.
    */
   readonly atravessavel?: boolean;
+  /**
+   * Fechamento · Frente C: a Dica de um CAMPO de escrever (o compositor da
+   * Conversa, que mostra nela a tecla que leva o foco a ele). Abre só no foco
+   * que chega pelo teclado: o Tab (com ou sem Shift) ou uma tecla de atalho
+   * (com Alt, Ctrl ou Cmd). Nunca no hover, no clique, no toque nem no foco que
+   * um programa põe ou devolve (o diálogo de confirmação que fecha, a escolha no
+   * "Responder por"): o balão ficaria sobre o fim do fio enquanto a pessoa lê.
+   * Sem camada do topo, também não põe o `title` (seria a mesma dica no hover).
+   */
+  readonly soPeloTeclado?: boolean;
   /**
    * UM elemento que recebe foco e repassa aria-describedby ao DOM: <button>,
    * <a>, <Link>, o `Button` do sistema. Um componente que engole a prop cala a
@@ -135,6 +148,7 @@ export function Dica({
   textoEhONome = false,
   desligada = false,
   atravessavel = false,
+  soPeloTeclado = false,
   children,
 }: PropsDaDica): ReactNode {
   const [aberta, setAberta] = useState(false);
@@ -145,6 +159,8 @@ export function Dica({
   const porPonteiro = useRef(false);
   const porFoco = useRef(false);
   const suprimida = useRef(false);
+  /** `soPeloTeclado`: houve, nesta tarefa, um gesto de teclado que leva o foco (o Tab, uma tecla de atalho)? */
+  const peloTeclado = useRef(false);
   const desligadaRef = useRef(desligada);
   const tituloPosto = useRef<string | null>(null);
   const avisouSemDescricao = useRef(false);
@@ -189,7 +205,8 @@ export function Dica({
   // então só vai onde há hover.
   useLayoutEffect(() => {
     const ancora = ancoraRef.current;
-    if (!ancora || camada) return;
+    // A Dica de campo (`soPeloTeclado`) não abre no hover: o `title`, que só aparece no hover, também não vai.
+    if (!ancora || camada || soPeloTeclado) return;
     const atual = ancora.getAttribute("title");
     if (atual !== null && atual !== tituloPosto.current) return; // o gatilho tem o próprio title
     const desejado = detalhe ? `${texto}\n${detalhe}` : textoEhONome && !pairaOPonteiro() ? null : texto;
@@ -295,6 +312,31 @@ export function Dica({
 
   useEffect(() => cancelarEspera, [cancelarEspera]);
 
+  /*
+    Fechamento · Frente C (`soPeloTeclado`): o gesto de teclado que leva o foco. O Tab move o foco na ação padrão da
+    tecla, logo depois do `keydown`; a tecla de atalho, dentro dele (ou no desenho que o React faz em seguida, antes da
+    próxima tarefa). Ouvido na captura do documento, antes de quem trata o atalho, e esquecido na tarefa seguinte: o
+    foco que o diálogo devolve depois do Enter, ou que a escolha no "Responder por" põe no campo, não vem dele.
+  */
+  useEffect(() => {
+    if (!soPeloTeclado || !camada) return;
+    let esquecer: ReturnType<typeof setTimeout> | undefined;
+    const aoTeclar = (evento: KeyboardEvent): void => {
+      if (evento.key !== "Tab" && !evento.altKey && !evento.ctrlKey && !evento.metaKey) return;
+      peloTeclado.current = true;
+      clearTimeout(esquecer);
+      esquecer = setTimeout(() => {
+        peloTeclado.current = false;
+      }, 0);
+    };
+    document.addEventListener("keydown", aoTeclar, true);
+    return () => {
+      document.removeEventListener("keydown", aoTeclar, true);
+      clearTimeout(esquecer);
+      peloTeclado.current = false;
+    };
+  }, [soPeloTeclado, camada]);
+
   const segurar = (): void => {
     if (!porPonteiro.current && !porFoco.current) fechar();
   };
@@ -308,8 +350,8 @@ export function Dica({
       // de uma Dica: o balão abriria sozinho e o primeiro Esc seria dele, não do diálogo.
       data-dica=""
       onPointerEnter={(evento) => {
-        // O toque nunca abre: o nome e a descrição continuam no DOM.
-        if (evento.pointerType === "touch") return;
+        // O toque nunca abre: o nome e a descrição continuam no DOM. A Dica de campo (`soPeloTeclado`) não abre no hover.
+        if (evento.pointerType === "touch" || soPeloTeclado) return;
         porPonteiro.current = true;
         abrir();
       }}
@@ -327,6 +369,8 @@ export function Dica({
       }}
       onFocus={() => {
         if (suprimida.current) return;
+        // A Dica de campo só abre no foco que chegou pelo teclado (o Tab, a tecla de atalho), nunca no que um programa põe.
+        if (soPeloTeclado && !peloTeclado.current) return;
         porFoco.current = true;
         abrir();
       }}
@@ -334,6 +378,13 @@ export function Dica({
         porFoco.current = false;
         suprimida.current = false;
         segurar();
+      }}
+      onInput={() => {
+        // Fechamento · Frente C: a Dica de um CAMPO de texto (o compositor da Conversa, com a tecla que leva o foco a
+        // ele) fecha quando a pessoa digita, e o foco que continua ali não a reabre: o balão cobriria o que fica acima
+        // do campo durante toda a escrita. O gatilho que não é campo nunca recebe `input`: nada muda para ele.
+        suprimida.current = true;
+        fechar();
       }}
     >
       {cloneElement(children, { "aria-describedby": juntarIds(children.props["aria-describedby"], descricao ? idDaDescricao : undefined) })}

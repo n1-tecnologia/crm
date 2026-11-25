@@ -678,10 +678,12 @@ export function ConectoresCatalogo() {
     /*
       U-181 (segunda passada): fora do ar (desconectada ou com erro), o "Conectar" (ou "Reconectar") fica À VISTA no
       cartão, com o nome da Integração, e abre a MESMA confirmação de `useIntegracoesMenu` (a de Configurações ›
-      Integrações): o menu de um item só escondia justamente a ação do estado em que ela está. O item continua no ⋯
-      (o mesmo gesto pelos dois caminhos, como em Configurações).
+      Integrações): o menu de um item só escondia justamente a ação do estado em que ela está.
+      Fechamento · Frente C: o ⋯ fica só com o que NÃO está à vista (como o `noMenu` de Configurações › Integrações).
+      Com o "Conectar" no botão, ele repetia o mesmo gesto ao lado; sem mais nada, o cartão fora do ar não tem ⋯.
     */
     const conectar = integracao.state === "conectada" ? undefined : menu[0];
+    const noMenu = conectar ? menu.slice(1) : menu;
     return {
       id: integracao.id,
       title: integracao.name,
@@ -704,7 +706,7 @@ export function ConectoresCatalogo() {
             },
           }
         : {}),
-      menu,
+      ...(noMenu.length > 0 ? { menu: noMenu } : {}),
       recente: integracao.id === recente,
     };
   });

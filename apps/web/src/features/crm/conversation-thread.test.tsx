@@ -31,7 +31,7 @@ import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useConversas } from "@/dados/crm/conversas";
 import { StoreProvider } from "@/dados/store";
 import { transporteEmMemoria } from "@/dados/transporte";
-import { CHANNEL_ICON, ConversationThread } from "@/features/crm/conversation-thread";
+import { ATALHO_DO_COMPOSITOR, CHANNEL_ICON, ConversationThread, TECLAS_DO_COMPOSITOR } from "@/features/crm/conversation-thread";
 import { esquecerRascunhos } from "@/features/crm/rascunhos-do-fio";
 import { chaveDaConversa } from "@/dados/crm/conversas";
 import { FRASE_SO_RESPONDE } from "@n1/dominio/crm/mensagens";
@@ -2455,5 +2455,207 @@ describe("ConversationThread — a revisão do WP3", () => {
     expect(document.getElementById(botao.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Esta Conversa está na lixeira.");
     fireEvent.click(botao);
     expect(aoCriarTarefa).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Fechamento · Frente C ───────────────────────────────────────────────────────────────────────────────── */
+
+/** A tecla do compositor como o navegador a entrega: `key` é o que ela escreveria ("C" no Windows, "Ç" no Mac). */
+const teclaDoCompositor = (alvo: Element, key = "C") => fireEvent.keyDown(alvo, { key, code: "KeyC", altKey: true, shiftKey: true });
+
+/** A camada do topo (os dublês da `Dica`): sem ela, a Dica não se desenha no jsdom. Devolve quem os tira. */
+function ligarCamadaDoTopo(): () => void {
+  const quieto = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  };
+  Object.defineProperty(HTMLElement.prototype, "showPopover", { configurable: true, writable: true, value: vi.fn() });
+  Object.defineProperty(HTMLElement.prototype, "hidePopover", { configurable: true, writable: true, value: vi.fn() });
+  vi.stubGlobal("IntersectionObserver", quieto);
+  vi.stubGlobal("ResizeObserver", quieto);
+  return () => {
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+    delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover;
+  };
+}
+
+/**
+ * Passa da espera da Dica (`--dur-dica`, que no jsdom lê 0: um `setTimeout` zero) com folga, para afirmar que ela NÃO
+ * abriu. O temporizador da Dica, posto antes, vence sempre o desta espera.
+ */
+const passarDaEsperaDaDica = () =>
+  act(async () => {
+    await new Promise((resolver) => setTimeout(resolver, 100));
+  });
+
+describe("ConversationThread, Fechamento · Frente C: as abas de Canal e a tecla do compositor (U-004)", () => {
+  it("(F1) as setas andam pelas abas de Canal sem parar na desligada, e a fileira é um ponto de Tab só", async () => {
+    // O e-mail entra como a aba de uma Conversa que o Contato não alcança mais: desligada, depois do Suporte.
+    conversasDaApi = [...conversasDaApi, novaConversa("cnv_mail", "chn_mail", { ultimaRecebidaEm: "2026-10-01T10:00:00.000Z" })];
+    montar();
+    await fioPronto("cnv_suporte mensagem");
+    const suporte = abaDe("Suporte · WhatsApp não oficial");
+    const doEmail = abaDe("contato@institutoigoralves.com.br");
+    expect(doEmail.getAttribute("aria-disabled")).toBe("true");
+    expect(abas().filter((aba) => aba.tabIndex === 0)).toEqual([suporte]);
+
+    act(() => suporte.focus());
+    fireEvent.keyDown(suporte, { key: "ArrowRight" });
+    // A seguinte seria o e-mail (desligado): a seta o pula e volta ao começo da fileira.
+    expect(document.activeElement).toBe(abaDe("Comercial SP · WhatsApp oficial"));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" });
+    expect(document.activeElement).toBe(suporte);
+    fireEvent.keyDown(suporte, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(abaDe("Comercial · WhatsApp oficial"));
+    // A desligada continua dizendo o que falta (a Dica e a descrição), e as setas não trocam de Canal (ativação manual).
+    expect(document.getElementById(doEmail.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Este Contato não tem E-mail.");
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("(F2) Alt+Shift+C leva o foco ao campo de escrever de qualquer lugar; o campo anuncia a tecla; outras combinações, não", async () => {
+    montar({ conversaId: "cnv_suporte" }, <input aria-label="Outro campo da tela" />);
+    await fioPronto("cnv_suporte mensagem");
+    expect(compositor().getAttribute("aria-keyshortcuts")).toBe(TECLAS_DO_COMPOSITOR);
+    expect(TECLAS_DO_COMPOSITOR).toBe("Alt+Shift+C");
+
+    // De uma aba do fio (fora do campo).
+    const suporte = abaDe("Suporte · WhatsApp não oficial");
+    act(() => suporte.focus());
+    teclaDoCompositor(suporte);
+    expect(document.activeElement).toBe(compositor());
+
+    // Sem o Shift, com Ctrl ou com outra letra, nada.
+    act(() => suporte.focus());
+    fireEvent.keyDown(suporte, { key: "c", code: "KeyC", altKey: true });
+    fireEvent.keyDown(suporte, { key: "C", code: "KeyC", altKey: true, shiftKey: true, ctrlKey: true });
+    fireEvent.keyDown(suporte, { key: "D", code: "KeyD", altKey: true, shiftKey: true });
+    expect(document.activeElement).toBe(suporte);
+
+    // Num campo, no Mac, a combinação escreve "Ç": a tecla é do campo. No Windows ela não escreve nada e vale ali também.
+    const outro = screen.getByRole("textbox", { name: "Outro campo da tela" });
+    act(() => outro.focus());
+    teclaDoCompositor(outro, "Ç");
+    expect(document.activeElement).toBe(outro);
+    teclaDoCompositor(outro, "C");
+    expect(document.activeElement).toBe(compositor());
+  });
+
+  it("(F3) no modo Nota interna a tecla vai ao campo da nota, que também a anuncia", async () => {
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    const nota = screen.getByRole("textbox", { name: "Nota interna" });
+    expect(nota.getAttribute("aria-keyshortcuts")).toBe(TECLAS_DO_COMPOSITOR);
+    teclaDoCompositor(document.body);
+    expect(document.activeElement).toBe(nota);
+    // O modo fica: a tecla não troca a nota pela Mensagem.
+    expect(screen.getByRole("button", { name: "Nota interna" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("(F4) com a Reunião por cima do fio, a tecla fecha o painel e leva o foco ao campo; com um diálogo por cima, não faz nada", async () => {
+    // A call do seed (em andamento) ligada a um Negócio do Contato: a Reunião existe.
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) =>
+      new URL(url).pathname === "/negocios" ? resposta(200, { ok: true, itens: [{ id: "deal_sdr_1", titulo: "Full Face", valor: null, moeda: "BRL" }], total: 1 }) : padrao(url, init);
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.click(await screen.findByRole("button", { name: "Reunião" }));
+    expect(document.querySelector("[data-fio='mensagens']")).toBeNull();
+    teclaDoCompositor(document.body);
+    await waitFor(() => expect(document.activeElement).toBe(compositor()));
+    expect(document.querySelector("[data-fio='mensagens']")).not.toBeNull();
+
+    // A confirmação do envio (um diálogo por cima do fio): a tecla não tira o foco dela.
+    fireEvent.change(compositor(), { target: { value: "olá" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const enviar = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" });
+    await waitFor(() => expect(document.activeElement).toBe(enviar));
+    teclaDoCompositor(enviar);
+    expect(document.activeElement).toBe(enviar);
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("(F5) a Dica do campo mostra a tecla, e fecha quando a pessoa digita", async () => {
+    // A camada do topo (os dublês da `Dica`): sem ela, a Dica não se desenha no jsdom.
+    const quieto = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    };
+    Object.defineProperty(HTMLElement.prototype, "showPopover", { configurable: true, writable: true, value: vi.fn() });
+    Object.defineProperty(HTMLElement.prototype, "hidePopover", { configurable: true, writable: true, value: vi.fn() });
+    vi.stubGlobal("IntersectionObserver", quieto);
+    vi.stubGlobal("ResizeObserver", quieto);
+    try {
+      montar({ conversaId: "cnv_suporte" });
+      await fioPronto("cnv_suporte mensagem");
+      const balao = () => document.querySelector<HTMLElement>('[data-flutuante="dica"]');
+      // O foco que não veio de clique (a própria tecla) abre a Dica do campo, com o nome dele e a tecla.
+      teclaDoCompositor(document.body);
+      expect(document.activeElement).toBe(compositor());
+      // A espera da Dica é um `setTimeout`: com a máquina carregada (a suíte inteira), ele pode tardar.
+      await waitFor(() => expect(balao()?.querySelector("kbd")?.textContent).toBe(ATALHO_DO_COMPOSITOR), { timeout: 5000 });
+      expect(balao()?.textContent).toContain("Escrever para Ana Souza");
+      // Digitar fecha a Dica: o balão cobriria o que fica acima do campo durante toda a escrita.
+      fireEvent.input(compositor(), { target: { value: "o" } });
+      expect(balao()).toBeNull();
+    } finally {
+      delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+      delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover;
+    }
+  });
+
+  it("(F6) a Dica do campo não reabre no foco que a confirmação do envio devolve, nem no hover; o Tab que chega ao campo a abre", async () => {
+    const desligarCamada = ligarCamadaDoTopo();
+    try {
+      montar({ conversaId: "cnv_suporte" });
+      await fioPronto("cnv_suporte mensagem");
+      const balao = () => document.querySelector<HTMLElement>('[data-flutuante="dica"]');
+      // A pessoa clica no campo, escreve, envia com Enter e confirma (todo envio pede a confirmação).
+      fireEvent.pointerDown(compositor(), { pointerType: "mouse" });
+      act(() => compositor().focus());
+      fireEvent.input(compositor(), { target: { value: "olá, pelo Suporte" } });
+      fireEvent.keyDown(compositor(), { key: "Enter" });
+      const enviar = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" });
+      await waitFor(() => expect(document.activeElement).toBe(enviar));
+      fireEvent.click(enviar);
+      await waitFor(() => expect(gravacoes()).toHaveLength(1));
+      // O diálogo devolve o foco ao campo; a Dica (o nome e a tecla) não abre por cima da Mensagem que acabou de sair.
+      await waitFor(() => expect(document.activeElement).toBe(compositor()));
+      await passarDaEsperaDaDica();
+      expect(balao()).toBeNull();
+      // O ponteiro sobre o campo também não a abre.
+      fireEvent.pointerEnter(compositor(), { pointerType: "mouse" });
+      await passarDaEsperaDaDica();
+      expect(balao()).toBeNull();
+      fireEvent.pointerLeave(compositor(), { pointerType: "mouse" });
+
+      // O Tab que chega ao campo, sim (a própria tecla, no F5): o `keydown` e, na ação padrão dele, o foco no campo.
+      const suporte = abaDe("Suporte · WhatsApp não oficial");
+      act(() => suporte.focus());
+      fireEvent.keyDown(suporte, { key: "Tab" });
+      act(() => compositor().focus());
+      await waitFor(() => expect(balao()?.querySelector("kbd")?.textContent).toBe(ATALHO_DO_COMPOSITOR), { timeout: 5000 });
+    } finally {
+      desligarCamada();
+    }
+  });
+
+  it("(F7) o campo desligado (só o Contato começa a Conversa) não anuncia a tecla, que não o alcança", async () => {
+    instagramSemConversa();
+    montar({ canalSelecionado: "chn_ig" });
+    await waitFor(() => expect(screen.getByText(/^Nenhuma Conversa em Loja/)).toBeTruthy());
+    const campo = screen.getByRole("textbox", { name: "Primeira Mensagem" });
+    expect(campo.hasAttribute("disabled")).toBe(true);
+    expect(campo.hasAttribute("aria-keyshortcuts")).toBe(false);
+    teclaDoCompositor(document.body);
+    expect(document.activeElement).not.toBe(campo);
   });
 });

@@ -556,3 +556,17 @@ describe("página /crm/funis/[funil]", () => {
     expect(chamadas()[0]).toBe("GET /funis/f1");
   });
 });
+
+/* ── Fechamento · Frente C ───────────────────────────────────────────────────────────────────────────────── */
+
+describe("FichaDeFunil, Fechamento · Frente C: o raro e o destrutivo no fim do ⋯ (U-004, conferido)", () => {
+  it("o Funil não tem Editar à parte (Etapas e o painel se editam no lugar); no ⋯, Arquivar e Excluir fecham a lista", async () => {
+    rotear(funil());
+    const { container } = montar();
+    await vi.waitFor(() => expect(container.textContent).toContain("Proposta"));
+    expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Vendas" }));
+    const itens = screen.getAllByRole("menuitem").map((item) => item.querySelector(".item-menu-rotulo")?.textContent);
+    expect(itens).toEqual(["Definir como padrão", "Migrar Negócios", "Arquivar", "Excluir"]);
+  });
+});
