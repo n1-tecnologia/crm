@@ -15,15 +15,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { diaCivilNoFuso } from "@n1/dominio/recortes-de-tarefas";
-import { archiveContainer } from "@n1/dominio/operations";
+import { archiveContainer, CP, statusOptionRefusal } from "@n1/dominio/operations";
+import { effectiveListConfig } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
-import { StoreProvider } from "@/dados/store";
+import { StoreProvider, useData } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import TarefasPage from "@/app/(shell)/estrutura/tarefas/page";
 import EspacosPage from "@/app/(shell)/estrutura/page";
 import { CalendarioMensal } from "@/features/estrutura/calendario-mensal";
 import { LinhaDoTempo } from "@/features/estrutura/planning-views";
+import { TabelaPlana } from "@/features/estrutura/tabela-plana";
+import { PAGAR_PROFILE } from "@/features/estrutura/financeiro/lens";
 
 const navegacao = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -195,5 +198,269 @@ describe("Linha do tempo (WP4, trabalho-48, escritor-A-29)", () => {
     // A barra de 1 dia não escreve o nome dentro (virava "[."); o nome vai ao lado, fora dela.
     expect(barra.textContent).toBe("");
     expect(barra.getAttribute("aria-valuetext")).toMatch(/1 dia$/);
+  });
+});
+
+/* ── Segunda passada · G2 ────────────────────────────────────────────────── */
+
+/** N Tarefas novas na Lista de prospecção, a partir de uma do seed, com o vencimento (ou sem) que o teste der. */
+function tarefasDoTeste(n: number, extra: (i: number) => Partial<Task>): Task[] {
+  const molde = state.tasks.find((t) => t.parentTaskId === undefined && t.lifecycle === "ativo" && t.listId === "lst_prospeccao")!;
+  const novas = Array.from({ length: n }, (_, i) => ({ ...molde, id: `tsk_g2_${i}`, title: `Tarefa do volume ${String(i).padStart(2, "0")}`, startDate: undefined, ...extra(i) }) as Task);
+  state.tasks.push(...novas);
+  return novas;
+}
+
+const hojeDoTeste = () => diaCivilNoFuso(new Date(), state.workspace.locale.timezone);
+
+describe("Calendário mensal: o volume (segunda passada, U-166)", () => {
+  it("um dia mostra três Tarefas e um «+N» que abre a lista do dia inteiro", async () => {
+    const hoje = hojeDoTeste();
+    const tarefas = tarefasDoTeste(5, () => ({ dueDate: { form: "civilDay", value: hoje } }));
+    const abrir = vi.fn();
+    await montar(<CalendarioMensal state={state} tasks={tarefas} openTask={abrir} editavel report={() => {}} />);
+
+    const dia = screen.getByRole("group", { name: /: 5 Tarefas$/ });
+    expect(within(dia).getAllByRole("listitem")).toHaveLength(3);
+    // O nome começa pelo que está à vista (WCAG 2.5.3): quem usa comando de voz fala "+2".
+    const mais = within(dia).getByRole("button", { name: /^\+2: 5 Tarefas em / });
+    expect(mais.textContent).toBe("+2");
+    fireEvent.click(mais);
+    const itens = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(itens).toHaveLength(5);
+    fireEvent.click(itens[4]!);
+    expect(abrir).toHaveBeenCalledTimes(1);
+  });
+
+  it("a faixa «Sem vencimento» desenha uma página, e «Mostrar mais» traz o resto com o foco na primeira que chegou", async () => {
+    const tarefas = tarefasDoTeste(35, () => ({ dueDate: undefined }));
+    await montar(<CalendarioMensal state={state} tasks={tarefas} openTask={() => {}} editavel report={() => {}} />);
+    const faixa = screen.getByRole("region", { name: "Sem vencimento" });
+    expect(within(faixa).getAllByRole("listitem")).toHaveLength(30);
+    expect(within(faixa).getByText("Mostrando 30 de 35")).toBeTruthy();
+    fireEvent.click(within(faixa).getByRole("button", { name: /^Mostrar mais 5 sem vencimento$/ }));
+    expect(within(faixa).getAllByRole("listitem")).toHaveLength(35);
+    expect(document.activeElement?.textContent).toContain("Tarefa do volume 30");
+  });
+
+  it("numa Lista financeira, soltar a conta noutro dia pergunta antes de mudar o vencimento", async () => {
+    const hoje = hojeDoTeste();
+    const conta = state.tasks.find((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo")!;
+    conta.dueDate = { form: "civilDay", value: hoje };
+    const report = vi.fn();
+    await montar(<CalendarioMensal state={state} tasks={[conta]} openTask={() => {}} editavel report={report} financeiro={PAGAR_PROFILE} />);
+    const chip = screen.getAllByRole("button", { name: new RegExp(conta.title) })[0]!;
+    const outroDia = screen.getAllByRole("group", { name: /: nenhuma conta$/ })[0]!;
+    fireEvent.dragStart(chip);
+    fireEvent.dragOver(outroDia);
+    fireEvent.drop(outroDia);
+    const pergunta = screen.getByRole("alertdialog");
+    expect(within(pergunta).getByRole("heading", { name: new RegExp(`^Mudar o vencimento de “${conta.title}” para `) })).toBeTruthy();
+    expect(report).not.toHaveBeenCalled();
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Mudar o vencimento" }));
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), expect.stringContaining("agora vence em"));
+  });
+});
+
+describe("Linha do tempo: o período à vista (segunda passada, U-023 e U-166)", () => {
+  it("abre no mês de hoje, mostra só as Tarefas que cruzam o período e navega por mês e por semana", async () => {
+    const hoje = hojeDoTeste();
+    const [destaHoje, longe] = tarefasDoTeste(2, (i) => ({ dueDate: { form: "civilDay", value: i === 0 ? hoje : `${Number(hoje.slice(0, 4)) + 1}-${hoje.slice(5, 7)}-10` } }));
+    await montar(<LinhaDoTempo state={state} tasks={[destaHoje!, longe!]} openTask={() => {}} editavel report={() => {}} />);
+
+    expect(screen.getByRole("slider", { name: `Datas de ${destaHoje!.title}` })).toBeTruthy();
+    expect(screen.queryByRole("slider", { name: `Datas de ${longe!.title}` })).toBeNull();
+    expect(screen.getByText(/1 Tarefa com data fica fora deste período/)).toBeTruthy();
+    // "Hoje" já está no período: o botão diz isso.
+    expect(screen.getByRole("button", { name: "Hoje" }).getAttribute("aria-disabled")).toBe("true");
+
+    for (let i = 0; i < 12; i += 1) fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
+    expect(screen.getByRole("slider", { name: `Datas de ${longe!.title}` })).toBeTruthy();
+    expect(screen.queryByRole("slider", { name: `Datas de ${destaHoje!.title}` })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hoje" }));
+    expect(screen.getByRole("slider", { name: `Datas de ${destaHoje!.title}` })).toBeTruthy();
+
+    // A semana: o período troca de escala e continua mostrando hoje.
+    fireEvent.click(screen.getByRole("button", { name: "Semana" }));
+    expect(screen.getByRole("button", { name: "Semana" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Próxima semana" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: `Datas de ${destaHoje!.title}` })).toBeTruthy();
+  });
+
+  it("uma página de linhas por vez, com «Mostrar mais»", async () => {
+    const hoje = hojeDoTeste();
+    const tarefas = tarefasDoTeste(55, () => ({ dueDate: { form: "civilDay", value: hoje } }));
+    await montar(<LinhaDoTempo state={state} tasks={tarefas} openTask={() => {}} editavel report={() => {}} />);
+    expect(screen.getAllByRole("slider")).toHaveLength(50);
+    expect(screen.getByText("Mostrando 50 de 55 neste período")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Mostrar mais 5 neste período$/ }));
+    expect(screen.getAllByRole("slider")).toHaveLength(55);
+  });
+
+  it("numa Lista de contas, a Linha do tempo fala em conta (o cabeçalho, quem fica fora do período e a faixa sem data)", async () => {
+    const hoje = hojeDoTeste();
+    const contas = state.tasks.filter((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo").slice(0, 3);
+    contas[0]!.dueDate = { form: "civilDay", value: hoje };
+    contas[0]!.startDate = undefined;
+    contas[1]!.dueDate = { form: "civilDay", value: `${Number(hoje.slice(0, 4)) + 1}-${hoje.slice(5, 7)}-10` };
+    contas[1]!.startDate = undefined;
+    contas[2]!.dueDate = undefined;
+    contas[2]!.startDate = undefined;
+    await montar(<LinhaDoTempo state={state} tasks={contas} openTask={() => {}} editavel report={() => {}} substantivo={{ um: "conta", varios: "contas" }} />);
+    expect(screen.getByText("Conta", { selector: ".app-coluna" })).toBeTruthy();
+    expect(screen.queryByText("Tarefa", { selector: ".app-coluna" })).toBeNull();
+    expect(screen.getByText(/1 conta com data fica fora deste período\./)).toBeTruthy();
+    expect(screen.getByText(/Setas ligam a conta que bloqueia à bloqueada\./)).toBeTruthy();
+    expect(screen.getByText("Dê início ou vencimento na conta para ela entrar na linha.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\bTarefas?\b/);
+  });
+
+  it("mover a barra de uma conta pede confirmação, porque muda o vencimento", async () => {
+    const hoje = hojeDoTeste();
+    const conta = state.tasks.find((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo")!;
+    conta.dueDate = { form: "civilDay", value: hoje };
+    conta.startDate = undefined;
+    const report = vi.fn();
+    await montar(<LinhaDoTempo state={state} tasks={[conta]} openTask={() => {}} editavel report={report} />);
+    fireEvent.keyDown(screen.getByRole("slider", { name: `Datas de ${conta.title}` }), { key: "ArrowRight" });
+    const pergunta = screen.getByRole("alertdialog");
+    expect(within(pergunta).getByRole("heading", { name: new RegExp(`^Mudar o vencimento de “${conta.title}”`) })).toBeTruthy();
+    expect(report).not.toHaveBeenCalled();
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Mudar o vencimento" }));
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), `As datas de “${conta.title}” avançaram 1 dia.`);
+  });
+});
+
+describe("Tabela: texto que vira editor, cabeçalho que ordena e uma página por vez (segunda passada, U-022 e U-166)", () => {
+  const daProspeccao = () => state.tasks.filter((t) => t.listId === "lst_prospeccao" && t.parentTaskId === undefined && t.lifecycle === "ativo");
+
+  it("nenhum editor nasce aberto: a célula é um botão com o nome da Tarefa, o clique abre o editor e o Esc volta", async () => {
+    const tarefas = daProspeccao();
+    const alvo = tarefas[0]!;
+    await montar(<TabelaPlana state={state} tasks={tarefas} editavel report={() => {}} openTask={() => {}} />);
+    expect(document.querySelectorAll("table input[type=date], table [role=combobox]")).toHaveLength(0);
+    expect(document.querySelector("table")?.textContent).not.toContain("—");
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Vencimento de ${alvo.title}: `) }));
+    const campo = screen.getByLabelText(`Vencimento de ${alvo.title}`);
+    expect(document.activeElement).toBe(campo);
+    fireEvent.keyDown(campo, { key: "Escape" });
+    expect(screen.queryByLabelText(`Vencimento de ${alvo.title}`)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: new RegExp(`^Vencimento de ${alvo.title}: `) }));
+  });
+
+  it("escolher a Prioridade grava e devolve a célula ao texto, com o foco nela", async () => {
+    const alvo = daProspeccao()[0]!;
+    const report = vi.fn();
+    // A Tabela lê as Tarefas do store, como na página, e o servidor aceita: a gravação volta pela leitura.
+    function TabelaDoStore() {
+      const dados = useData((d) => d);
+      return <TabelaPlana state={dados} tasks={dados.tasks.filter((t) => t.listId === "lst_prospeccao" && t.parentTaskId === undefined && t.lifecycle === "ativo")} editavel report={report} openTask={() => {}} />;
+    }
+    const aceita: Transporte = {
+      gravar: async (pedido) => ({ tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } }),
+      hidratar: async () => ({ tipo: "falha", erro: "sem servidor neste teste." }),
+    };
+    await act(async () => {
+      render(
+        <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={aceita}>
+          <TabelaDoStore />
+        </StoreProvider>,
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Prioridade de ${alvo.title}: `) }));
+    const nova = alvo.priority === "urgente" ? "Baixa" : "Urgente";
+    await act(async () => {
+      fireEvent.click(screen.getByRole("option", { name: nova }));
+    });
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), "Prioridade alterada.");
+    const celula = screen.getByRole("button", { name: `Prioridade de ${alvo.title}: ${nova}` });
+    expect(document.activeElement).toBe(celula);
+  });
+
+  it("o cabeçalho ordena (com aria-sort) e a Tabela desenha uma página de 50, com «Mostrar mais»", async () => {
+    const tarefas = [...daProspeccao(), ...tarefasDoTeste(60, () => ({}))];
+    await montar(<TabelaPlana state={state} tasks={tarefas} editavel report={() => {}} openTask={() => {}} />);
+    const linhas = () => document.querySelectorAll("table tbody tr");
+    expect(linhas()).toHaveLength(50);
+    expect(screen.getByText(`Mostrando 50 de ${tarefas.length}`)).toBeTruthy();
+
+    const titulo = screen.getByRole("columnheader", { name: /Título/ });
+    fireEvent.click(within(titulo).getByRole("button"));
+    expect(titulo.getAttribute("aria-sort")).toBe("ascending");
+    const nomes = () => [...linhas()].map((l) => l.querySelector("td")?.textContent ?? "");
+    expect(nomes()).toEqual([...nomes()].sort((a, b) => a.localeCompare(b, "pt-BR")));
+    fireEvent.click(within(titulo).getByRole("button"));
+    expect(titulo.getAttribute("aria-sort")).toBe("descending");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Mostrar mais \d+ Tarefas$/ }));
+    expect(linhas().length).toBe(tarefas.length);
+  });
+
+  it("na lente financeira, o Status escolhido na célula pergunta antes de gravar, e o foco volta à célula", async () => {
+    const report = vi.fn();
+    const definicoes = effectiveListConfig(state, CP.listId)!.statusSet.definitions;
+    // Uma conta que aceita sair do Status dela (sem a Forma de pagamento, ela não sai de "para pagar"), com um título só dela.
+    const par = state.tasks
+      .filter((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo")
+      .map((conta) => ({ conta, destino: definicoes.find((d) => d.id !== conta.statusId && statusOptionRefusal(state, dono, conta, d.id) === undefined) }))
+      .find((candidato) => candidato.destino !== undefined)!;
+    const { conta } = par;
+    const destino = par.destino!;
+    conta.title = "Conta do teste do Status na Tabela";
+    function TabelaDoStore() {
+      const dados = useData((d) => d);
+      return (
+        <TabelaPlana
+          state={dados}
+          tasks={dados.tasks.filter((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo")}
+          editavel
+          report={report}
+          openTask={() => {}}
+          financeiro={PAGAR_PROFILE}
+          nomes={new Map()}
+        />
+      );
+    }
+    // O servidor aceita: a gravação volta pela leitura do store (com o de falha, o Status voltaria atrás).
+    const aceita: Transporte = {
+      gravar: async (pedido) => ({ tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } }),
+      hidratar: async () => ({ tipo: "falha", erro: "sem servidor neste teste." }),
+    };
+    await act(async () => {
+      render(
+        <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={aceita}>
+          <TabelaDoStore />
+        </StoreProvider>,
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Status de ${conta.title}: `) }));
+    const opcao = screen.getAllByRole("option").find((o) => o.textContent?.startsWith(destino.name))!;
+    fireEvent.click(opcao);
+    const pergunta = screen.getByRole("alertdialog", { name: `Mudar o Status de “${conta.title}” para “${destino.name}”?` });
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(within(pergunta).getByRole("button", { name: `Mudar para “${destino.name}”` }));
+    });
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), `“${conta.title}” foi para ${destino.name}.`);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: `Status de ${conta.title}: ${destino.name}` }));
+  });
+
+  it("na lente financeira: as colunas da conta, a ordem da lente e a conta encerrada sem editar data nem prioridade", async () => {
+    const contas = state.tasks.filter((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo");
+    const paga = contas.find((t) => t.statusId === CP.status.pago)!;
+    // Títulos se repetem todo mês (a paga e a aberta do mesmo aluguel): esta fica com um só dela.
+    paga.title = "Conta paga do teste da Tabela";
+    await montar(<TabelaPlana state={state} tasks={contas} editavel report={() => {}} openTask={() => {}} financeiro={PAGAR_PROFILE} nomes={new Map()} />);
+    const cabecalhos = screen.getAllByRole("columnheader").map((th) => th.textContent ?? "");
+    expect(cabecalhos).toEqual(expect.arrayContaining(["Conta", "Valor", "Fornecedor", "Empresa"]));
+    expect(cabecalhos).not.toContain("Categoria");
+    // A paga não tem a célula que edita; a conta aberta tem.
+    expect(screen.queryByRole("button", { name: new RegExp(`^Vencimento de ${paga.title}: `) })).toBeNull();
+    const aberta = contas.find((t) => t.statusId === CP.status.paraPagar)!;
+    expect(screen.getAllByRole("button", { name: new RegExp(`^Vencimento de ${aberta.title}: `) }).length).toBeGreaterThan(0);
+    // A primeira linha nunca é uma conta paga.
+    const primeira = document.querySelector("table tbody tr td")?.textContent ?? "";
+    expect(contas.find((t) => t.title === primeira)?.statusId).not.toBe(CP.status.pago);
   });
 });

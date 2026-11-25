@@ -10,6 +10,7 @@
  * a forma que tinha); mover um dia civil troca só o dia.
  */
 
+import { civilPlusDays, taskCivilDay, weekStartOf } from "@n1/dominio/derive";
 import { isoNoFuso } from "@n1/dominio/relogio";
 import type { Task, TaskDate } from "@n1/dominio/types";
 
@@ -93,4 +94,47 @@ export function dataNoDia(atual: TaskDate | undefined, novoDia: Dia, timezone: s
     return { form: "instant", value: instanteNoFuso(novoDia, hora, timezone) };
   }
   return { form: "civilDay", value: novoDia };
+}
+
+/* ── Segunda passada · G2: o PERÍODO da Linha do tempo (U-023) ───────────────
+ * A Linha do tempo mostra uma semana (de segunda a domingo) ou um mês por vez,
+ * com anterior e próximo, e só as Tarefas que cruzam o período. A conta é a do
+ * calendário: dias civis, sem fuso. */
+
+/** O período à vista na Linha do tempo. */
+export type EscalaDaLinha = "semana" | "mes";
+
+/** O primeiro dia do período que contém `dia`: a segunda-feira da semana, ou o dia 1 do mês. */
+export function inicioDoPeriodo(dia: Dia, escala: EscalaDaLinha): Dia {
+  return escala === "semana" ? weekStartOf(dia) : `${mesDe(dia)}-01`;
+}
+
+/** Os dias do período que começa em `inicio`: sete na semana, os do mês no mês. */
+export function diasDoPeriodo(inicio: Dia, escala: EscalaDaLinha): Dia[] {
+  const saida: Dia[] = [];
+  if (escala === "semana") {
+    for (let i = 0; i < 7; i += 1) saida.push(civilPlusDays(inicio, i));
+    return saida;
+  }
+  for (let d = inicio; mesDe(d) === mesDe(inicio); d = civilPlusDays(d, 1)) saida.push(d);
+  return saida;
+}
+
+/** O início do período vizinho (anterior ou próximo). */
+export function periodoVizinho(inicio: Dia, escala: EscalaDaLinha, delta: -1 | 1): Dia {
+  return escala === "semana" ? civilPlusDays(inicio, 7 * delta) : `${mesVizinho(mesDe(inicio), delta)}-01`;
+}
+
+/** O começo e o fim (dias civis) da barra de uma Tarefa; sem data nenhuma, `undefined`. */
+export function trechoDaTarefa(t: Pick<Task, "startDate" | "dueDate">): { readonly inicio: Dia; readonly fim: Dia } | undefined {
+  const s = taskCivilDay(t.startDate) ?? taskCivilDay(t.dueDate);
+  const e = taskCivilDay(t.dueDate) ?? taskCivilDay(t.startDate);
+  if (!s || !e) return undefined;
+  return s <= e ? { inicio: s, fim: e } : { inicio: e, fim: s };
+}
+
+/** A Tarefa cruza o período [inicio, fim]? */
+export function cruzaOPeriodo(t: Pick<Task, "startDate" | "dueDate">, inicio: Dia, fim: Dia): boolean {
+  const trecho = trechoDaTarefa(t);
+  return trecho !== undefined && trecho.inicio <= fim && trecho.fim >= inicio;
 }

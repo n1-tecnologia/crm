@@ -5,8 +5,8 @@
  * para fora de `page.tsx` sem mudar comportamento:
  *
  * - **comum:** seletor de Tipo, campo «Nova Tarefa», «Criar» e, no fim, o que a
- *   página puser em `fim` (o botão de seleção em lote). «De modelo» saiu da barra
- *   (WP4): é «Nova Tarefa de modelo», no ⋯ do cabeçalho;
+ *   página puser em `fim` (as Visualizações e o botão de seleção em lote). «De
+ *   modelo» saiu da barra (WP4): é «Nova Tarefa de modelo», no ⋯ do cabeçalho;
  * - **conversacional:** só «Nova Tarefa» (a Tarefa nasce do Contato, no diálogo)
  *   e o `fim`;
  * - **financeira:** a `FinanceToolbar` sempre visível, com o `fim` no fim dela, e
@@ -16,13 +16,20 @@
  *
  * A recusa de criar (`criacaoRecusada`, a do domínio) chega pronta da página e é
  * aplicada a todo botão de criação daqui; o domínio é a barreira de verdade.
+ *
+ * Segunda passada (G2, U-191): o campo recebe o foco quando ABRE (o «+ Nova
+ * conta» do cabeçalho deixava o foco no botão, e quem já digitava não escrevia
+ * nada), e, fechado pelo Esc ou pelo «Cancelar», o foco volta a quem o abriu (o
+ * «+ Nova conta», o «+» da árvore) em vez de cair no <body>. Na lente, o motivo
+ * do «Criar» desligado é o da conta, o mesmo do compositor de grupo.
  */
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { useData } from "@/dados/store";
 import { BarraDeFiltros, Button, Icone } from "@/features/shell/ui";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
+import { MOTIVO_SEM_TITULO } from "@/features/estrutura/novo-no-grupo";
 import {
   FinanceToolbar,
   type FinanceFilters,
@@ -30,6 +37,9 @@ import {
 import type { FinanceProfile } from "@/features/estrutura/financeiro/lens";
 
 export type LenteDaBarra = "comum" | "conversacional" | "financeira";
+
+/** O motivo do «Criar» desligado na lente financeira: o mesmo do compositor de cada grupo (U-191). */
+export const MOTIVO_SEM_NOME_DA_CONTA = "Escreva o nome da conta.";
 
 /** O campo de título («Nova Tarefa» / «Nome da nova conta») e o que ele dispara. */
 export interface CampoDeCriacao {
@@ -44,7 +54,6 @@ export interface CampoDeCriacao {
   readonly aoCriarDeModelo?: () => void;
   /** Esc e «Cancelar» (só na financeira). */
   readonly aoCancelar: () => void;
-  readonly autoFocar: boolean;
 }
 
 /** O que a `FinanceToolbar` precisa da página. */
@@ -54,6 +63,10 @@ export interface BarraFinanceira {
   readonly aoFiltrar: (next: FinanceFilters) => void;
   readonly aoAbrirFiltros: () => void;
   readonly filtrosAvancados: number;
+  /** O painel dos filtros está aberto (o «Filtros» da barra diz isso, U-193). */
+  readonly filtrosAbertos?: boolean;
+  /** O id do painel dos filtros, para o «Filtros» apontar para ele. */
+  readonly idDoPainelDeFiltros?: string;
 }
 
 export function BarraDeCriacao({
@@ -68,7 +81,7 @@ export function BarraDeCriacao({
   readonly lente: LenteDaBarra;
   readonly listId: string;
   readonly criacaoRecusada?: string;
-  /** O fim da barra: o botão de seleção em lote. */
+  /** O fim da barra: as Visualizações (U-246, uma barra só) e o botão de seleção em lote. */
   readonly fim?: ReactNode;
   readonly aoNovaConversacional: () => void;
   readonly campo: CampoDeCriacao;
@@ -77,6 +90,31 @@ export function BarraDeCriacao({
 }) {
   const state = useData((data) => data);
   const desligada = criacaoRecusada !== undefined;
+  const financeira = lente === "financeira";
+  const entrada = useRef<HTMLInputElement>(null);
+  /** Quem tinha o foco quando o campo abriu: ele o recebe de volta quando o campo fecha sem levá-lo a outro lugar. */
+  const origem = useRef<HTMLElement | null>(null);
+  // Começa fechado: o campo que já nasce aberto (o "+" da árvore, `?nova-tarefa=1`) também recebe o foco.
+  const abertoAntes = useRef(false);
+  const aberto = lente !== "conversacional" && campo.aberto;
+  useEffect(() => {
+    const antes = abertoAntes.current;
+    abertoAntes.current = aberto;
+    if (aberto && !antes) {
+      // O foco é posto aqui, não pelo `autoFocus`: o `autoFocus` o tirava do botão antes de a barra saber quem a abriu.
+      const ativo = document.activeElement;
+      origem.current = ativo instanceof HTMLElement && ativo !== document.body && ativo !== entrada.current ? ativo : null;
+      entrada.current?.focus();
+      return;
+    }
+    if (!aberto && antes) {
+      // Só na lente: lá o campo SOME ao fechar. O foco perdido (no <body>) volta ao botão que o abriu, se ele ainda está na tela.
+      const ativo = document.activeElement;
+      const perdido = ativo === null || ativo === document.body;
+      if (financeira && perdido && origem.current?.isConnected) origem.current.focus();
+      origem.current = null;
+    }
+  }, [aberto, financeira]);
 
   if (lente === "conversacional") {
     // C35 — sem campo de título: a Tarefa nasce do Contato, no diálogo.
@@ -98,7 +136,6 @@ export function BarraDeCriacao({
     );
   }
 
-  const financeira = lente === "financeira";
   return (
     <>
       {!financeira || campo.aberto ? (
@@ -108,6 +145,7 @@ export function BarraDeCriacao({
           </label>
           <SeletorDeTipoDeTarefa state={state} listId={listId} value={campo.tipo} onChange={campo.aoMudarTipo} />
           <input
+            ref={entrada}
             id="nova-tarefa"
             value={campo.titulo}
             onChange={(event) => campo.aoMudarTitulo(event.target.value)}
@@ -116,9 +154,8 @@ export function BarraDeCriacao({
               if (event.key === "Escape" && financeira) campo.aoCancelar();
             }}
             placeholder={financeiro ? financeiro.perfil.labels.novaPlaceholder : "Nova Tarefa"}
-            // O "+" da árvore chega aqui com `?nova-tarefa=1`: o campo já
-            // recebe o foco, senão o atalho para no meio do caminho.
-            autoFocus={campo.autoFocar}
+            // O "+" da árvore chega aqui com `?nova-tarefa=1` e o "+ Nova conta" abre o campo: nos dois o foco
+            // vem para cá (o efeito acima), senão o atalho para no meio do caminho.
             className="campo min-w-48 flex-1"
             style={{ height: "var(--controle-h-sm)", maxWidth: "28rem" }}
           />
@@ -127,7 +164,7 @@ export function BarraDeCriacao({
             variant="primary"
             onClick={campo.aoCriar}
             disabled={!campo.titulo.trim() || desligada}
-            disabledReason={criacaoRecusada ?? "Escreva o título da Tarefa."}
+            disabledReason={criacaoRecusada ?? (financeira ? MOTIVO_SEM_NOME_DA_CONTA : MOTIVO_SEM_TITULO)}
           >
             Criar
           </Button>
@@ -158,6 +195,8 @@ export function BarraDeCriacao({
             onOpenFilters={financeiro.aoAbrirFiltros}
             filtrosAvancados={financeiro.filtrosAvancados}
             fim={fim}
+            {...(financeiro.filtrosAbertos !== undefined ? { filtrosAbertos: financeiro.filtrosAbertos } : {})}
+            {...(financeiro.idDoPainelDeFiltros ? { idDoPainelDeFiltros: financeiro.idDoPainelDeFiltros } : {})}
           />
         </BarraDeFiltros>
       ) : null}

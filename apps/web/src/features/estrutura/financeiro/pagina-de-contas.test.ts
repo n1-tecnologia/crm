@@ -10,7 +10,8 @@ import { effectiveListConfig } from "@n1/dominio/derive";
 import { buildSeed } from "@n1/dominio/seed";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
-import { fatiaDaPagina, naOrdemDoEstado, ordenarContas, primeiraDaProxima } from "./pagina-de-contas";
+import { fatiaDaPagina, naOrdemDaLente, naOrdemDoEstado, ordenarContas, primeiraDaProxima } from "./pagina-de-contas";
+import { PAGAR_PROFILE } from "./lens";
 
 let state: DataState;
 beforeEach(() => {
@@ -80,5 +81,26 @@ describe("fatiaDaPagina", () => {
   it("a primeira da próxima página é a da posição do corte que ainda não estava à vista", () => {
     expect(primeiraDaProxima(doze(), 5, new Set(), 5)?.id).toBe("c_5");
     expect(primeiraDaProxima(doze(), 5, new Set(["c_5"]), 5)?.id).toBe("c_6");
+  });
+});
+
+describe("naOrdemDaLente (segunda passada, U-022: a Tabela da lente abre pelo que pede ação)", () => {
+  it("os grupos na ordem da lente (a pagar e vencidas antes das pagas), cada um na ordem dele", () => {
+    const passado = (dias: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - dias);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const futuro = (dias: number) => passado(-dias);
+    const itens = [
+      conta("paga_velha", "2025-01-22", { statusId: CP.status.pago }),
+      conta("a_pagar_depois", futuro(20)),
+      conta("vencida", passado(5)),
+      conta("a_pagar_antes", futuro(3)),
+      conta("negada", futuro(1), { statusId: CP.status.negado }),
+    ];
+    const ordem = ids(naOrdemDaLente(state, PAGAR_PROFILE, itens, new Date()));
+    // A pagar (por vencimento) antes das vencidas, as duas antes do histórico; nunca a paga de 2025 em primeiro.
+    expect(ordem).toEqual(["a_pagar_antes", "a_pagar_depois", "vencida", "paga_velha", "negada"]);
   });
 });

@@ -199,9 +199,9 @@ describe("a tabela e o cartão de Reunião leem o resumo", () => {
     expect(screen.getByText("Comercial")).toBeTruthy();
   });
 
-  it("(e) sem resumo, as células ficam no travessão", () => {
+  it("(e) sem resumo, as células ficam vazias para os olhos e dizem o que falta ao leitor de tela (sem travessão)", () => {
     definirEstado([task("t1")], []);
-    render(
+    const { container } = render(
       <table>
         <tbody>
           <tr>
@@ -211,7 +211,9 @@ describe("a tabela e o cartão de Reunião leem o resumo", () => {
         </tbody>
       </table>,
     );
-    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.getByText("Sem Contato").classList.contains("sr-only")).toBe(true);
+    expect(screen.getByText("Sem Canal").classList.contains("sr-only")).toBe(true);
+    expect(container.textContent).not.toContain("—");
   });
 
   it("(g) D-15-05: a linha da tabela mostra a Empresa e a qualificação junto do Contato, e o estado da Conversa junto do Status", () => {
@@ -245,5 +247,76 @@ describe("a tabela e o cartão de Reunião leem o resumo", () => {
     resumos.set("t1", RESUMO);
     render(<CartaoDeTarefa state={dados} task={t} {...acoes} />);
     expect(screen.getByText(/Reunião · Proposta anual/)).toBeTruthy();
+  });
+});
+
+describe("segunda passada · o cartão do Quadro (U-049, U-216)", () => {
+  /** O estado falso com as Tags que o cartão pinta. */
+  function comTags(tarefas: Task[]): DataState {
+    const dados = definirEstado(tarefas, []) as unknown as Record<string, unknown>;
+    dados.tags = [
+      { id: "tg1", name: "Cliente grande", color: "var(--info)" },
+      { id: "tg2", name: "Renovação", color: "var(--aviso)" },
+    ];
+    return dados as unknown as DataState;
+  }
+
+  it("o cartão se chama pelo título e pelo código, e o resto vai à descrição; o ⋯ fica fora do botão", () => {
+    const t = task("t1", { readableId: "N1-5104", title: "Fase 4 - OpEx", priority: "alta", tagIds: ["tg1"] });
+    const dados = comTags([t]);
+    render(<CartaoDeTarefa state={dados} task={t} {...acoes} menu={<button type="button">Mais opções de Fase 4 - OpEx, N1-5104</button>} />);
+    const cartao = screen.getByRole("button", { name: "Fase 4 - OpEx, N1-5104" });
+    const descricao = (cartao.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(descricao).toContain("Cliente grande");
+    expect(descricao).toContain("Prazo");
+    const mais = screen.getByRole("button", { name: "Mais opções de Fase 4 - OpEx, N1-5104" });
+    expect(cartao.contains(mais)).toBe(false);
+    // O progresso vazio diz o que falta, não um travessão.
+    expect(cartao.textContent).toContain("sem Checklist");
+    expect(cartao.textContent).not.toContain("—");
+  });
+
+  it("os selos ficam numa linha: os que não cabem vão para um «+N», com os nomes na dica e no leitor de tela", () => {
+    const t = task("t1", { priority: "alta", tagIds: ["tg1", "tg2"] });
+    const dados = comTags([t]);
+    const largura = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const caixa = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth");
+    // Cada selo mede 80 px e a fila tem 200 px: cabem o primeiro e o "+2".
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 80 });
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 200 });
+    try {
+      render(<CartaoDeTarefa state={dados} task={t} {...acoes} />);
+      const mais = screen.getByText("+2").closest("[data-selo-mais]") as HTMLElement;
+      expect(mais.getAttribute("title")).toBe("Cliente grande, Renovação");
+      expect(mais.style.visibility).toBe("");
+      const escondidos = [...document.querySelectorAll<HTMLElement>("[data-selo]")].filter((no) => no.hidden);
+      expect(escondidos).toHaveLength(2);
+    } finally {
+      if (largura) Object.defineProperty(HTMLElement.prototype, "offsetWidth", largura);
+      if (caixa) Object.defineProperty(Element.prototype, "clientWidth", caixa);
+    }
+  });
+
+  it("a altura é a mesma em todo cartão: o título reserva duas linhas e a fila dos selos existe mesmo vazia", () => {
+    const t = task("t1", { title: "Curto" });
+    const dados = comTags([t]);
+    const { container } = render(<CartaoDeTarefa state={dados} task={t} {...acoes} />);
+    const titulo = container.querySelector(".ed-subtitulo") as HTMLElement;
+    expect(titulo.style.minHeight).toBe("calc(2 * var(--ed-subtitulo-lh))");
+    const fila = container.querySelector("[id$='-selos']") as HTMLElement;
+    expect(fila).not.toBeNull();
+    expect(fila.children).toHaveLength(0);
+    expect(fila.style.minHeight).toBe("var(--pilula-h)");
+  });
+
+  it("o cartão conversacional se chama pelo Contato e pela Tarefa", () => {
+    const t = task("t1", { title: "Enviar cronograma" });
+    const dados = definirEstado([t], [vinculo("t1", "contact", "c9", PAPEL_DO_VINCULO.contato)]);
+    resumos.set("t1", RESUMO);
+    render(<CartaoConversacional data={dadosDoCartaoConversacional(dados, t)!} {...acoes} />);
+    expect(screen.getByRole("button", { name: "Marina Alves, Enviar cronograma" })).toBeTruthy();
   });
 });

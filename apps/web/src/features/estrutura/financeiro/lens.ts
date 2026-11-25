@@ -8,6 +8,8 @@
 
 import { CP, CR, clienteDe } from "@n1/dominio/operations/financeiro";
 import { effectiveListConfig, isOverdue } from "@n1/dominio/derive";
+import { LISTA_SOLICITACOES_DE_PAGAMENTO_ID } from "@n1/dominio/estruturas-fixas";
+import { CAMPOS_SOLICITACAO_DE_PAGAMENTO } from "@n1/dominio/solicitacao-de-pagamento";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
 
@@ -624,3 +626,78 @@ export function applyFinanceFilters(
     return true;
   });
 }
+
+/* ── Segunda passada · G2 (acréscimo: nada acima mudou) ─────────────────────
+ * As Solicitações de pagamento (U-175). A Lista NÃO é uma lente financeira: o
+ * popup continua o da Tarefa (o vídeo do Financeiro depende dele) e a tabela é a
+ * das Listas. Mas é uma lista de pedidos de PAGAMENTO, e sem o Valor nem quem
+ * recebe era preciso abrir uma por uma. Os Campos dela são os do catálogo da
+ * Solicitação (`fld_sp_*`), não os de Contas a pagar: os ids vêm do catálogo pelo
+ * rótulo, como `operations/automations.ts` faz, e um rótulo que sumir do
+ * catálogo para a carga do módulo em vez de mostrar coluna vazia. */
+
+/** O id do Campo do catálogo da Solicitação com este rótulo. */
+function campoDaSolicitacao(rotulo: string): Id {
+  const campo = CAMPOS_SOLICITACAO_DE_PAGAMENTO.find((c) => c.rotulo === rotulo);
+  if (!campo) throw new Error(`O catálogo da Solicitação de pagamento não tem o Campo "${rotulo}".`);
+  return campo.id;
+}
+
+const SOLICITACAO = {
+  valor: campoDaSolicitacao("Valor"),
+  pessoa: campoDaSolicitacao("Pessoa"),
+  fornecedor: campoDaSolicitacao("Fornecedor"),
+  cnpj: campoDaSolicitacao("CNPJ"),
+  cpf: campoDaSolicitacao("CPF"),
+  nomeFornecedor: campoDaSolicitacao("Nome do fornecedor"),
+} as const;
+
+/** A Lista é a das Solicitações de pagamento (a do Guia do Financeiro)? */
+export function ehListaDeSolicitacoes(listId: Id): boolean {
+  return listId === LISTA_SOLICITACOES_DE_PAGAMENTO_ID;
+}
+
+/** "1 solicitação", "19 solicitações": o número em pt-BR, com o plural certo. */
+export function solicitacoesPorExtenso(quantas: number): string {
+  return `${quantas.toLocaleString("pt-BR")} ${quantas === 1 ? "solicitação" : "solicitações"}`;
+}
+
+/**
+ * O Valor pedido, quando a Solicitação o tem; sem o Campo preenchido, `undefined`
+ * (a célula fica vazia), nunca um R$ 0,00 que se leria como pedido de valor zero.
+ */
+export function valorDaSolicitacao(task: Task): number | undefined {
+  const v = task.fieldValues.find((x) => x.definitionId === SOLICITACAO.valor && x.state === "ativo")?.value;
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return undefined;
+  const numero = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(numero) ? numero : undefined;
+}
+
+/**
+ * Quem recebe o pagamento pedido, com o documento à parte: a mesma regra de
+ * `fornecedorDaConta` (o Campo "Fornecedor" guarda o TIPO do documento, U-168),
+ * sobre os Campos da Solicitação.
+ */
+export function quemRecebeDaSolicitacao(state: DataState, task: Task): FornecedorDaConta {
+  const pessoa = textoDoCampo(task, SOLICITACAO.pessoa);
+  const nomeDaPessoa = pessoa ? (state.members.find((m) => m.id === pessoa)?.displayName ?? pessoa) : "";
+  const nome = nomeDaPessoa || textoDoCampo(task, SOLICITACAO.nomeFornecedor);
+  const cnpj = textoDoCampo(task, SOLICITACAO.cnpj);
+  const cpf = textoDoCampo(task, SOLICITACAO.cpf);
+  const pelaOrdem: ReadonlyArray<readonly ["CNPJ" | "CPF", string]> =
+    textoDoCampo(task, SOLICITACAO.fornecedor) === "CPF" ? [["CPF", cpf], ["CNPJ", cnpj]] : [["CNPJ", cnpj], ["CPF", cpf]];
+  const achado = pelaOrdem.find(([, numero]) => numero !== "");
+  return achado ? { nome, documento: achado[1], tipoDoDocumento: achado[0] } : { nome, documento: "" };
+}
+
+/**
+ * A conta já saiu do fluxo (paga, negada, recebida, descartada ou estornada)?
+ * Na Tabela, a Prioridade e o Vencimento dela não se editam mais (U-022): mudar
+ * a data de uma conta paga por engano reescreveria o histórico.
+ */
+export function contaEncerrada(profile: FinanceProfile, task: Task): boolean {
+  return statusDeHistorico(profile, task.statusId);
+}
+
+/** O motivo da Tabela para não editar o Vencimento e a Prioridade de uma conta encerrada. */
+export const MOTIVO_DA_CONTA_ENCERRADA = "Esta conta já saiu do fluxo: o vencimento e a prioridade ficam como estão.";

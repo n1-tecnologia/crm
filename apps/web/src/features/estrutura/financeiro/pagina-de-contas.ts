@@ -18,7 +18,7 @@
 
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
-import { pagoEm, quitacoesDaLista, vencimentoDe } from "./lens";
+import { GRUPOS_DE_HISTORICO, pagoEm, quitacoesDaLista, vencimentoDe, type FinanceGroup, type FinanceProfile } from "./lens";
 
 /**
  * As contas chegaram na ordem do estado? Sem `sortBy`, a Visualização
@@ -100,4 +100,28 @@ export function fatiaDaPagina(itens: readonly Task[], limite: number, aVista: Re
  */
 export function primeiraDaProxima(itens: readonly Task[], limite: number, aVista: ReadonlySet<Id>, passo: number): Task | undefined {
   return itens.slice(limite, limite + passo).find((t) => !aVista.has(t.id)) ?? itens[limite];
+}
+
+/**
+ * Segunda passada · G2 (U-022): a ordem em que a Tabela de uma Lista financeira
+ * abre quando nem a Visualização nem um cabeçalho ordenam. A dos grupos da lente
+ * (o que pede ação primeiro, o histórico por último) e, dentro de cada grupo, a
+ * de `ordenarContas`. A Tabela de Contas a pagar abria nas pagas de janeiro de
+ * 2025, na ordem do estado, e as 45 a pagar ficavam perdidas entre 3.034. O
+ * índice das quitações sai uma vez, só se houver histórico com mais de uma conta.
+ */
+export function naOrdemDaLente(state: DataState, profile: FinanceProfile, tasks: readonly Task[], now: Date): Task[] {
+  const porGrupo = new Map<FinanceGroup, Task[]>();
+  for (const t of tasks) {
+    const g = profile.groupOf(state, t, now);
+    const lista = porGrupo.get(g);
+    if (lista) lista.push(t);
+    else porGrupo.set(g, [t]);
+  }
+  const comHistorico = profile.groups.some((g) => GRUPOS_DE_HISTORICO.has(g) && (porGrupo.get(g)?.length ?? 0) > 1);
+  const quitacoes = comHistorico ? quitacoesDaLista(state, profile.listId) : undefined;
+  return profile.groups.flatMap((g) => {
+    const itens = porGrupo.get(g) ?? [];
+    return itens.length < 2 ? itens : ordenarContas(state, itens, GRUPOS_DE_HISTORICO.has(g), quitacoes);
+  });
 }

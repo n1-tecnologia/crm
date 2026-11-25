@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { saveView, setDefaultView } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
@@ -85,9 +85,9 @@ describe("ViewBar — as salvas de tipo indisponível somem e voltam (D-06)", ()
     expect(estado.views.filter((v) => v.listId === LISTA)).toHaveLength(3);
   });
 
-  it("«Salvar Visualização» continua à mostra, mesmo com salvas escondidas", () => {
+  it("«Salvar Visualização» continua à mostra com um filtro mudado, mesmo com salvas escondidas", () => {
     const { estado } = comTresSalvas();
-    render(barra(estado, ["lista"]).arvore(["lista"]));
+    render(barra(estado, ["lista"], { filters: { priority: "alta" } }).arvore(["lista"]));
 
     expect(screen.getByRole("button", { name: "Salvar Visualização" })).toBeTruthy();
     expect(chip("Meu quadro")).toBeNull();
@@ -132,6 +132,102 @@ describe("ViewBar — as salvas de tipo indisponível somem e voltam (D-06)", ()
 
     rerender(arvore(TODAS));
     expect(chip("Meu calendário")?.textContent).toContain("padrão");
+  });
+});
+
+describe("ViewBar — segunda passada (U-193, U-246, U-263)", () => {
+  it("o chip mostra só o nome (e «padrão»); o tipo e de quem ela é ficam na dica e no leitor de tela", () => {
+    const { estado, salvas } = comTresSalvas();
+    expect(setDefaultView(estado, estado.workspace.ownerMemberId, salvas.quadro.id, true).ok).toBe(true);
+    render(barra(estado, TODAS).arvore(TODAS));
+    const lista = chip("Minha lista")!;
+    expect(lista.querySelector(".app-meta")).toBeNull();
+    expect(lista.getAttribute("title")).toBe("Lista · da Lista");
+    expect(lista.textContent).toContain(", Lista, da Lista");
+    const quadro = chip("Meu quadro")!;
+    expect(quadro.querySelector(".app-meta")?.textContent).toBe("· padrão");
+  });
+
+  it("«Salvar Visualização» só aparece quando o filtro ou a ordem mudaram, e nunca fora do ativo", () => {
+    const { estado } = comTresSalvas();
+    const { rerender } = render(barra(estado, TODAS).arvore(TODAS));
+    expect(screen.queryByRole("button", { name: "Salvar Visualização" })).toBeNull();
+    rerender(barra(estado, TODAS, { sortBy: { by: "title", direction: "asc" } }).arvore(TODAS));
+    expect(screen.getByRole("button", { name: "Salvar Visualização" })).toBeTruthy();
+    rerender(barra(estado, TODAS, { sortBy: { by: "title", direction: "asc" }, podeSalvar: false }).arvore(TODAS));
+    expect(screen.queryByRole("button", { name: "Salvar Visualização" })).toBeNull();
+  });
+
+  it("com o painel da lente financeira, não há a segunda busca nem o «Só vencidas» (é o cartão), e o Esc pede para fechar", () => {
+    const { estado } = comTresSalvas();
+    const aoFecharPainel = vi.fn();
+    const aoFocarFiltros = vi.fn();
+    render(barra(estado, TODAS, { panelOpen: true, aoFecharPainel, aoFocarFiltros }).arvore(TODAS));
+    const painel = screen.getByRole("group", { name: "Filtros" });
+    expect(within(painel).queryByLabelText("Buscar")).toBeNull();
+    expect(within(painel).queryByText("Só vencidas")).toBeNull();
+    expect(within(painel).getByLabelText("Status")).toBeTruthy();
+    fireEvent.keyDown(within(painel).getByLabelText("Status"), { key: "Escape" });
+    expect(aoFecharPainel).toHaveBeenCalledTimes(1);
+    expect(aoFocarFiltros).toHaveBeenCalledTimes(1);
+  });
+
+  it("na lente, «Só vencidas» e «Buscar» voltam ao painel quando o filtro deles está ligado (uma Visualização salva antes), e desligá-los não os tira de baixo do foco", () => {
+    const { estado } = comTresSalvas();
+    const { props, arvore } = barra(estado, TODAS, { panelOpen: true, filters: { overdue: true, text: "aluguel" } });
+    const { rerender } = render(arvore(TODAS));
+    const painel = () => screen.getByRole("group", { name: "Filtros" });
+    const vencidas = within(painel()).getByRole("checkbox", { name: "Só vencidas" }) as HTMLInputElement;
+    expect(vencidas.checked).toBe(true);
+    expect((within(painel()).getByLabelText("Buscar") as HTMLInputElement).value).toBe("aluguel");
+    fireEvent.click(vencidas);
+    expect(props.onFilters).toHaveBeenCalledWith({ text: "aluguel", overdue: undefined });
+    // A tela desliga o filtro: o controle fica à vista até o painel fechar.
+    rerender(barra(estado, TODAS, { panelOpen: true, filters: { text: "aluguel" } }).arvore(TODAS));
+    expect((within(painel()).getByRole("checkbox", { name: "Só vencidas" }) as HTMLInputElement).checked).toBe(false);
+    // Fechado e reaberto sem os filtros, o painel da lente volta ao desenho dela (sem os dois).
+    rerender(barra(estado, TODAS, { panelOpen: false, filters: {} }).arvore(TODAS));
+    rerender(barra(estado, TODAS, { panelOpen: true, filters: {} }).arvore(TODAS));
+    expect(within(painel()).queryByRole("checkbox", { name: "Só vencidas" })).toBeNull();
+    expect(within(painel()).queryByLabelText("Buscar")).toBeNull();
+  });
+
+  it("o painel que flutua (a página da Lista) é sólido; o da barra em fluxo continua o painel comum", () => {
+    const { estado } = comTresSalvas();
+    const { rerender } = render(barra(estado, TODAS, { panelOpen: true, painelFlutuante: true }).arvore(TODAS));
+    expect(screen.getByRole("group", { name: "Filtros" }).querySelector(".painel-solido")).not.toBeNull();
+    rerender(barra(estado, TODAS, { panelOpen: true }).arvore(TODAS));
+    expect(screen.getByRole("group", { name: "Filtros" }).querySelector(".painel-solido")).toBeNull();
+    expect(screen.getByRole("group", { name: "Filtros" }).querySelector(".painel")).not.toBeNull();
+  });
+
+  it("o Esc com o foco no «Filtros» fecha o painel; com um diálogo aberto por cima, o Esc é do diálogo", () => {
+    const { estado } = comTresSalvas();
+    render(barra(estado, TODAS, { filters: { priority: "alta" } }).arvore(TODAS));
+    const filtros = screen.getByRole("button", { name: /^Filtros/ });
+    filtros.focus();
+    fireEvent.click(filtros);
+    // Um diálogo por cima (o de salvar): o Esc que o fecha não fecha o painel junto.
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Visualização" }));
+    fireEvent.keyDown(screen.getByLabelText("Nome"), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("group", { name: "Filtros" })).toBeTruthy();
+    // Com o foco de volta no "Filtros", o Esc fecha o painel e o foco fica nele.
+    screen.getByRole("button", { name: "Ocultar filtros" }).focus();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Ocultar filtros" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Filtros/ }));
+  });
+
+  it("o painel flutua sobre a tabela: um clique fora dele o fecha", () => {
+    const { estado } = comTresSalvas();
+    render(barra(estado, TODAS).arvore(TODAS));
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    expect(screen.getByRole("group", { name: "Filtros" })).toBeTruthy();
+    // O "Filtros" aponta para o painel e o alterna sozinho; um clique noutro lugar fecha.
+    expect(screen.getByRole("button", { name: "Ocultar filtros" }).getAttribute("aria-controls")).toBe(screen.getByRole("group", { name: "Filtros" }).id);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
   });
 });
 

@@ -11,7 +11,7 @@
  * o "+", e embaixo o subtítulo (a categoria, e o dinheiro quando há); vazia, um
  * tracejado que só diz que está vazia (`VazioDaColuna`). O "+" do cabeçalho é o
  * único gatilho de criação, nomeado pela coluna ("Novo Negócio em Fechamento",
- * "Nova em A fazer"): o tracejado clicável repetia o gesto e se chamava pelo
+ * "Nova Tarefa em “A fazer”"): o tracejado clicável repetia o gesto e se chamava pelo
  * texto do vazio ("Nenhum Negócio nesta Etapa.", WP5, crm-46). Vazia ou não, a
  * coluna é o alvo do arraste.
  *
@@ -26,11 +26,33 @@
  *
  * Só `span`: o cartão é um `<a>` ou um `<button>`, e um botão só aceita
  * conteúdo em linha.
+ *
+ * Segunda passada (G2, U-049 e U-216), tudo opcional (o cartão de Negócio do
+ * CRM segue como era):
+ * - `nome`: o nome CURTO do cartão (o título e o código). Sem ele, o nome era
+ *   o cartão inteiro ("Fase 4 - OpEx N1-5104 · Tarefa Normal Vencida Prazo…");
+ *   com ele, o resto (subtítulo, selos, destaque e rodapé) vai ao
+ *   `aria-describedby`.
+ * - `menu`: o ⋯ do cartão, IRMÃO do botão (um botão dentro de outro não é
+ *   HTML válido), no canto, com o título reservando a largura dele. É o
+ *   caminho do teclado para mudar o Status e mover de Lista (o arraste é só do
+ *   mouse).
+ * - `selos`: as pílulas numa linha só, as que não cabem num "+N" com os nomes
+ *   no `title` e no leitor de tela (a conta é a do "Mais" das Abas,
+ *   `abasQueCabem`); `pilulas` (o nó livre, que quebra linha) continua valendo.
+ * - `alinhado`: o título reserva as duas linhas, o subtítulo a dele e a fila
+ *   dos selos a altura de uma pílula, para os cartões de um quadro terem a
+ *   mesma altura (a anatomia e a largura do quadro padrão não mudam).
+ * - `idDoCartao`: o id do que o cartão mostra, no atributo `data-cartao` do
+ *   botão (ou do link). É por ele que o quadro devolve o foco ao cartão que o ⋯
+ *   levou para outra coluna: o cartão de origem desmonta, e o foco cairia no
+ *   `<body>`.
  */
 
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { abasQueCabem } from "@/design/transbordo-de-abas";
 import { Icone, Pilula, TextoTruncado } from "./ui";
 
 /* ─────────────────────────────── a coluna ─────────────────────────────── */
@@ -96,7 +118,12 @@ export function ColunaDeQuadro({
             </h2>
             {mais ? <span className="flex shrink-0 items-center">{mais}</span> : null}
           </div>
-          <span className="app-meta app-numero block truncate">{subtitulo}</span>
+          {/* O subtítulo em texto corta com o inteiro na dica (a categoria e o total de uma coluna estreita). */}
+          {typeof subtitulo === "string" ? (
+            <TextoTruncado className="app-meta app-numero">{subtitulo}</TextoTruncado>
+          ) : (
+            <span className="app-meta app-numero block truncate">{subtitulo}</span>
+          )}
         </div>
       </div>
       <div className="cascata pilha-solta">{children}</div>
@@ -148,6 +175,99 @@ export function RostoDeIcone({ icone, cor, lavado }: { readonly icone: LucideIco
   );
 }
 
+/** Um selo do cartão (`selos`): a pílula, o texto dela (o que o "+N" diz) e uma chave estável. */
+export type SeloDoCartao = {
+  readonly chave: string;
+  /** O texto da pílula, para o `title` e o leitor de tela do "+N" quando ela não cabe. */
+  readonly texto: string;
+  readonly no: ReactNode;
+};
+
+/** O corte da fila: quantos selos cabem, medido para UM conjunto de selos. */
+interface CorteDosSelos {
+  readonly assinatura: string;
+  readonly visiveis: number;
+}
+
+/**
+ * OS SELOS NUMA LINHA (U-216). Quebrados em duas linhas, os cartões da mesma
+ * altura do quadro ficavam desiguais. A fila não quebra: mede os selos com
+ * todos à vista (a passada de medida, no efeito de layout, nunca é pintada),
+ * corta pela conta das Abas (`abasQueCabem`, o primeiro selo sempre à vista e
+ * cortado com reticências se for largo demais) e junta o resto num "+N".
+ * Sem medida (o jsdom), tudo cabe.
+ */
+function SelosEmLinha({ selos, id, reservar }: { readonly selos: readonly SeloDoCartao[]; readonly id: string; readonly reservar: boolean }) {
+  const faixa = useRef<HTMLSpanElement>(null);
+  const larguras = useRef<{ readonly selos: readonly number[]; readonly mais: number }>({ selos: [], mais: 0 });
+  const assinatura = selos.map((s) => `${s.chave}\u0000${s.texto}`).join("\u0001");
+  const [corte, setCorte] = useState<CorteDosSelos | null>(null);
+  const medindo = corte?.assinatura !== assinatura;
+  const visiveis = medindo || !corte ? selos.length : corte.visiveis;
+  const escondidos = selos.slice(visiveis);
+
+  useLayoutEffect(() => {
+    const el = faixa.current;
+    if (!el) return;
+    const cortar = () => {
+      const estilo = typeof getComputedStyle === "function" ? getComputedStyle(el) : undefined;
+      const vao = Number.parseFloat(estilo?.columnGap ?? "") || 0;
+      const { selos: medidas, mais } = larguras.current;
+      // Cada selo leva o vão que o separa do seguinte; o "+N" também (o vão antes dele), e o último vão sobra.
+      const { visiveis: cabem } = abasQueCabem({
+        larguras: medidas.map((l) => l + vao),
+        larguraDoMais: mais + vao,
+        disponivel: el.clientWidth + vao,
+        indiceAtiva: medidas.length > 0 ? 0 : -1,
+      });
+      setCorte((atual) => (atual && atual.assinatura === assinatura && atual.visiveis === cabem.length ? atual : { assinatura, visiveis: cabem.length }));
+    };
+    if (medindo) {
+      const nos = [...el.children].filter((no): no is HTMLElement => no instanceof HTMLElement);
+      larguras.current = {
+        selos: nos.filter((no) => no.dataset.selo !== undefined).map((no) => no.offsetWidth),
+        mais: nos.find((no) => no.dataset.seloMais !== undefined)?.offsetWidth ?? 0,
+      };
+    }
+    cortar();
+    if (typeof ResizeObserver !== "function") return;
+    // A coluna mudou de largura: recorta com as larguras guardadas (um selo escondido mede 0).
+    const observador = new ResizeObserver(cortar);
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, [assinatura, medindo]);
+
+  if (selos.length === 0 && !reservar) return null;
+  return (
+    <span
+      ref={faixa}
+      id={id}
+      className="mt-3 flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden"
+      style={reservar ? { minHeight: "var(--pilula-h)" } : undefined}
+    >
+      {selos.map((selo, i) => (
+        <span key={selo.chave} data-selo="" className="flex min-w-0 shrink" hidden={i >= visiveis || undefined}>
+          {selo.no}
+        </span>
+      ))}
+      {/* Na medida, o "+N" ocupa o lugar sem aparecer: a conta reserva a largura dele. */}
+      {medindo || escondidos.length > 0 ? (
+        <span
+          data-selo-mais=""
+          className="flex shrink-0"
+          style={medindo ? { visibility: "hidden" } : undefined}
+          title={escondidos.map((s) => s.texto).join(", ") || undefined}
+        >
+          <Pilula tom="neutro" contorno>
+            {`+${escondidos.length || selos.length}`}
+            {escondidos.length > 0 ? <span className="sr-only">{`: ${escondidos.map((s) => s.texto).join(", ")}`}</span> : null}
+          </Pilula>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function CartaoDeQuadro({
   href,
   onOpen,
@@ -159,8 +279,13 @@ export function CartaoDeQuadro({
   subtitulo,
   selo,
   pilulas,
+  selos,
   destaque,
   rodape,
+  nome,
+  menu,
+  alinhado = false,
+  idDoCartao,
 }: {
   /** Com `href`, o cartão é um link (o meio-clique abre noutra aba); sem ele, um botão. */
   readonly href?: string;
@@ -176,11 +301,29 @@ export function CartaoDeQuadro({
   readonly subtitulo?: ReactNode;
   /** O selo do ciclo de vida (`StateSeal`), à direita do título. */
   readonly selo?: ReactNode;
-  /** As pílulas (o objeto, a temperatura, o Canal, as Tags, os alertas). */
+  /** As pílulas (o objeto, a temperatura, o Canal, as Tags, os alertas), livres: quebram linha. */
   readonly pilulas?: ReactNode;
+  /** As pílulas numa linha só, com "+N" para as que não cabem (U-216). Com `selos`, `pilulas` não se desenha. */
+  readonly selos?: readonly SeloDoCartao[];
   readonly destaque?: DestaqueDoCartao;
   readonly rodape?: readonly [CampoDoCartao, CampoDoCartao];
+  /** O nome curto do cartão (o título e o código): o resto vira a descrição (U-049). Sem ele, o nome é o cartão inteiro. */
+  readonly nome?: string;
+  /** O ⋯ do cartão (um `ActionMenu`), irmão do botão, no canto: o caminho do teclado para o que o arraste faz. */
+  readonly menu?: ReactNode;
+  /** A mesma altura para todo cartão do quadro: duas linhas de título, a do subtítulo e a dos selos reservadas. */
+  readonly alinhado?: boolean;
+  /** O id do que o cartão mostra (`data-cartao`): o quadro acha o cartão por ele para devolver o foco. */
+  readonly idDoCartao?: string;
 }) {
+  const ids = useId();
+  const idDo = (parte: string) => `${ids}-${parte}`;
+  // A descrição é o que o nome curto deixou de fora, na ordem da leitura.
+  const descricao = nome
+    ? [subtitulo ? idDo("subtitulo") : null, selo ? idDo("selo") : null, selos?.length || pilulas ? idDo("selos") : null, destaque ? idDo("destaque") : null, rodape ? idDo("rodape") : null]
+        .filter((id): id is string => id !== null)
+        .join(" ") || undefined
+    : undefined;
   const conteudo = (
     <>
       {/*
@@ -191,20 +334,36 @@ export function CartaoDeQuadro({
       <span className="flex items-start gap-2.5">
         {rosto}
         <span className="min-w-0 flex-1">
-          <span className="ed-subtitulo block truncate">{titulo}</span>
+          <span className="ed-subtitulo block truncate" style={alinhado ? { minHeight: "calc(2 * var(--ed-subtitulo-lh))" } : undefined}>
+            {titulo}
+          </span>
           {subtitulo ? (
-            <span className="app-base block truncate" style={{ color: "var(--texto-3)" }}>
+            <span id={idDo("subtitulo")} className="app-base block truncate" style={{ color: "var(--texto-3)" }}>
               {subtitulo}
             </span>
+          ) : alinhado ? (
+            <span aria-hidden="true" className="app-base block" style={{ minHeight: "var(--app-base-lh)" }} />
           ) : null}
         </span>
-        {selo}
+        {selo ? (
+          <span id={idDo("selo")} className="contents">
+            {selo}
+          </span>
+        ) : null}
+        {/* O canto do ⋯: o título corta antes dele. */}
+        {menu ? <span aria-hidden="true" className="block shrink-0" style={{ width: "var(--controle-h-sm)", height: "var(--controle-h-sm)" }} /> : null}
       </span>
 
-      {pilulas ? <span className="mt-3 flex flex-wrap items-center gap-2">{pilulas}</span> : null}
+      {selos ? (
+        <SelosEmLinha selos={selos} id={idDo("selos")} reservar={alinhado} />
+      ) : pilulas ? (
+        <span id={idDo("selos")} className="mt-3 flex flex-wrap items-center gap-2">
+          {pilulas}
+        </span>
+      ) : null}
 
       {destaque ? (
-        <span className="mt-3 flex items-center gap-2.5 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
+        <span id={idDo("destaque")} className="mt-3 flex items-center gap-2.5 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
           <span
             aria-hidden="true"
             className="grid shrink-0 place-items-center rounded-[var(--r-controle)]"
@@ -232,7 +391,7 @@ export function CartaoDeQuadro({
       ) : null}
 
       {rodape ? (
-        <span className="mt-3 grid grid-cols-2 gap-2 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
+        <span id={idDo("rodape")} className="mt-3 grid grid-cols-2 gap-2 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
           {rodape.map((campo, i) => (
             <span key={campo.rotulo} className={i === 0 ? "min-w-0" : "min-w-0 pl-2"} style={i === 0 ? undefined : { borderLeft: "1px solid var(--linha)" }}>
               <span className="app-meta flex items-center gap-1.5">
@@ -254,40 +413,51 @@ export function CartaoDeQuadro({
 
   // `card-negocio`, não `item-solto`: o arraste briga com o lift do hover.
   const classe = "card-negocio block w-full cursor-grab p-3 text-left active:cursor-grabbing";
-  if (href) {
-    return (
-      <Link
-        href={href}
-        draggable
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-        {...(onOpen
-          ? {
-              onClick: (event: React.MouseEvent) => {
-                if (event.metaKey || event.ctrlKey || event.button !== 0) return;
-                event.preventDefault();
-                onOpen();
-              },
-            }
-          : {})}
-        className={classe}
-        data-recente={recente ? "true" : undefined}
-      >
-        {conteudo}
-      </Link>
-    );
-  }
-  return (
+  const nomeado = {
+    ...(nome ? { "aria-label": nome, ...(descricao ? { "aria-describedby": descricao } : {}) } : {}),
+    ...(idDoCartao ? { "data-cartao": idDoCartao } : {}),
+  };
+  const cartao = href ? (
+    <Link
+      href={href}
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      {...(onOpen
+        ? {
+            onClick: (event: React.MouseEvent) => {
+              if (event.metaKey || event.ctrlKey || event.button !== 0) return;
+              event.preventDefault();
+              onOpen();
+            },
+          }
+        : {})}
+      {...nomeado}
+      className={classe}
+      data-recente={recente ? "true" : undefined}
+    >
+      {conteudo}
+    </Link>
+  ) : (
     <button
       type="button"
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onOpen}
+      {...nomeado}
       className={classe}
       data-recente={recente ? "true" : undefined}
     >
       {conteudo}
     </button>
+  );
+  if (!menu) return cartao;
+  // O ⋯ mora FORA do botão (um botão dentro de outro não é HTML válido), sobre o canto que o título reservou.
+  return (
+    <div className="relative">
+      {cartao}
+      <div className="absolute right-2 top-2 z-10">{menu}</div>
+    </div>
   );
 }

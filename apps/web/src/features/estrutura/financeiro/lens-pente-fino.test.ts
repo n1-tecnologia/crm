@@ -12,10 +12,17 @@ import { CP } from "@n1/dominio/operations";
 import { effectiveListConfig } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { FieldValue, Task } from "@n1/dominio/types";
+import { CAMPOS_SOLICITACAO_DE_PAGAMENTO } from "@n1/dominio/solicitacao-de-pagamento";
 import {
   applyFinanceFilters,
+  contaEncerrada,
   contasPorExtenso,
   ehDocumento,
+  ehListaDeSolicitacoes,
+  MOTIVO_DA_CONTA_ENCERRADA,
+  quemRecebeDaSolicitacao,
+  solicitacoesPorExtenso,
+  valorDaSolicitacao,
   FILTROS_INICIAIS,
   fornecedorDaConta,
   GROUP_LABEL,
@@ -261,5 +268,52 @@ describe("contasPorExtenso", () => {
     expect(contasPorExtenso(1)).toBe("1 conta");
     expect(contasPorExtenso(0)).toBe("0 contas");
     expect(contasPorExtenso(2902)).toBe("2.902 contas");
+  });
+});
+
+describe("segunda passada · as Solicitações de pagamento (U-175)", () => {
+  /** Os Campos da Solicitação são os do catálogo dela (`fld_sp_*`), não os de Contas a pagar. */
+  const sp = (rotulo: string) => CAMPOS_SOLICITACAO_DE_PAGAMENTO.find((c) => c.rotulo === rotulo)!.id;
+
+  it("reconhece a Lista pelo id e conta em solicitações", () => {
+    expect(ehListaDeSolicitacoes("lst_solicitacoes_de_pagamento")).toBe(true);
+    expect(ehListaDeSolicitacoes(CP.listId)).toBe(false);
+    expect(solicitacoesPorExtenso(1)).toBe("1 solicitação");
+    expect(solicitacoesPorExtenso(1234)).toBe("1.234 solicitações");
+  });
+
+  it("o Valor vem do Campo da Solicitação; sem ele, nada (nunca um R$ 0,00)", () => {
+    const base = contaDoSeed();
+    expect(valorDaSolicitacao(comCampos(base, [valor(sp("Valor"), 5890)]))).toBe(5890);
+    expect(valorDaSolicitacao(comCampos(base, [valor(sp("Valor"), "120.5")]))).toBe(120.5);
+    expect(valorDaSolicitacao(comCampos(base, []))).toBeUndefined();
+    // O Valor de Contas a pagar não é o da Solicitação.
+    expect(valorDaSolicitacao(comCampos(base, [valor(CP.fields.valor, 10)]))).toBeUndefined();
+  });
+
+  it("quem recebe: a Pessoa ou o Nome do fornecedor, com o documento do tipo marcado", () => {
+    const base = contaDoSeed();
+    const doc = quemRecebeDaSolicitacao(
+      state,
+      comCampos(base, [valor(sp("Nome do fornecedor"), "Loja Exemplo"), valor(sp("Fornecedor"), "CNPJ"), valor(sp("CNPJ"), "12.345.678/0001-95")]),
+    );
+    expect(doc).toEqual({ nome: "Loja Exemplo", documento: "12.345.678/0001-95", tipoDoDocumento: "CNPJ" });
+    const pessoa = state.members[0]!;
+    expect(quemRecebeDaSolicitacao(state, comCampos(base, [valor(sp("Pessoa"), pessoa.id), valor(sp("Fornecedor"), "CPF"), valor(sp("CPF"), "123.456.789-09")]))).toEqual({
+      nome: pessoa.displayName,
+      documento: "123.456.789-09",
+      tipoDoDocumento: "CPF",
+    });
+    expect(quemRecebeDaSolicitacao(state, comCampos(base, []))).toEqual({ nome: "", documento: "" });
+  });
+});
+
+describe("segunda passada · a conta encerrada na Tabela (U-022)", () => {
+  it("paga, negada, recebida, descartada e estornada são encerradas; a pagar e em cobrança, não", () => {
+    const base = contaDoSeed();
+    expect(contaEncerrada(PAGAR_PROFILE, { ...base, statusId: CP.status.pago })).toBe(true);
+    expect(contaEncerrada(PAGAR_PROFILE, { ...base, statusId: CP.status.negado })).toBe(true);
+    expect(contaEncerrada(PAGAR_PROFILE, base)).toBe(false);
+    expect(MOTIVO_DA_CONTA_ENCERRADA).not.toMatch(/—/);
   });
 });

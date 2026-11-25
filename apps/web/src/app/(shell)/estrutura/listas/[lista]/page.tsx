@@ -6,11 +6,27 @@
  * The Quadro columns ARE the definitions of the effective Status Set, in order,
  * coloured by category (RN-LIS-05, A4.3). Dragging changes the status through
  * the same operation the panel uses, so the List functionalities are enforced.
+ *
+ * Segunda passada (G2), o desenho da página:
+ * - parados no topo, só o cabeçalho, as abas e UMA barra (a de criação, com as
+ *   Visualizações no fim dela, U-246); na lente financeira, os cartões rolam com
+ *   a lista (U-194) e o cabeçalho da tabela gruda no topo do corpo;
+ * - o painel dos filtros flutua sobre o corpo (não empurra a tabela, U-193), e os
+ *   diálogos das Visualizações moram fora da barra (Lei 2);
+ * - a aba acende no clique e o corpo diz que está carregando enquanto a
+ *   Visualização nova se desenha (`useDeferredValue`, U-166), com a altura da
+ *   anterior reservada durante a troca (U-068);
+ * - os cartões somam o que a barra e o painel filtram, sem o filtro do próprio
+ *   cartão, e o cabeçalho conta as contas da lente sem as arquivadas e segue o
+ *   filtro ("23 de 3.034 contas", U-174);
+ * - a Lista arquivada ou na lixeira diz que é só leitura, com a volta, e o vazio
+ *   diz por quê (U-263); as Solicitações de pagamento contam "solicitações" e
+ *   mostram Valor e quem recebe (U-175).
  */
 
 import Link from "next/link";
-import { BookOpen, FileStack, FolderInput, KeyRound, LayoutTemplate, Link2, MessageSquare, Settings } from "lucide-react";
-import { use, useState } from "react";
+import { BookOpen, FileStack, FolderInput, KeyRound, LayoutTemplate, Link2, Loader2, MessageSquare, Settings } from "lucide-react";
+import { use, useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { useData, useIdsNaoConfirmados, useLastResult, usePendentes, useRunConfirmado, useSession } from "@/dados/store";
 import {
   containerAdminRefusal,
@@ -42,7 +58,7 @@ import {
   NewTaskFromTemplateDialog,
   SaveTemplateDialog,
 } from "@/features/estrutura/template-dialogs";
-import { FILTRO_VAZIO, ViewBar } from "@/features/estrutura/view-bar";
+import { FILTRO_VAZIO, useBarraDeVisualizacoes } from "@/features/estrutura/view-bar";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { QuadroDeTarefas } from "@/features/estrutura/quadro-de-tarefas";
 import { TabelaPlana } from "@/features/estrutura/tabela-plana";
@@ -70,6 +86,7 @@ import {
   FinanceTable,
   type FinanceFilters,
 } from "@/features/estrutura/financeiro/contas-view";
+import { contasPorExtenso, ehListaDeSolicitacoes, solicitacoesPorExtenso } from "@/features/estrutura/financeiro/lens";
 import { useNomesDosClientes } from "@/features/estrutura/financeiro/use-nomes-dos-clientes";
 import { QuadroConversacional } from "@/features/estrutura/quadro-conversacional";
 import { linkVisivel, SEM_LINK_PARA_QUEM_NAO_ADMINISTRA } from "@/features/estrutura/link-publico";
@@ -77,6 +94,8 @@ import {
   Abas,
   AcoesDoCabecalho,
   AvisosFlutuantes,
+  BarraDeFiltros,
+  Button,
   CorpoDeTela,
   Icone,
   EmptyState,
@@ -177,7 +196,13 @@ export default function ListaPage({
     setVisaoVista(visaoDaUrl);
     if (visaoPedida) setAbaEscolhida(visaoPedida);
   }
+  /** O corpo da Visualização à vista: a altura dele fica reservada durante a troca (U-068). */
+  const corpoDaVista = useRef<HTMLDivElement>(null);
+  const [alturaReservada, setAlturaReservada] = useState<number | null>(null);
   const setView = (proxima: ViewKind) => {
+    // U-068: a altura da Visualização que sai segura o corpo até a nova se desenhar (o corpo remonta pela `key`).
+    const altura = corpoDaVista.current?.offsetHeight ?? 0;
+    setAlturaReservada(altura > 0 ? altura : null);
     setAbaEscolhida(proxima);
     const next = new URLSearchParams(query.toString());
     next.set(PARAMETRO_DA_VISAO, proxima);
@@ -186,6 +211,23 @@ export default function ListaPage({
   // Se outro Membro tira o tipo da aba aberta, a Lista volta à inicial: a aba
   // mostrada nunca é uma que a configuração efetiva não oferece.
   const view: ViewKind = abas.includes(abaEscolhida) ? abaEscolhida : abaInicial;
+  /*
+   * U-166 — a aba acende NO CLIQUE: a Visualização nova se desenha como valor adiado (`useDeferredValue`),
+   * e enquanto isso a de antes fica à vista, com o "Carregando" ao lado das abas. Antes, o clique ficava 8 s
+   * sem resposta na Lista de 3.034 contas, porque a aba só mudava depois de a Visualização inteira montar.
+   */
+  const vistaMostrada = useDeferredValue(view);
+  const trocandoDeVista = vistaMostrada !== view;
+  // A Visualização nova já está no corpo: a reserva sai no quadro seguinte (o corpo já mediu a altura dela).
+  useEffect(() => {
+    if (alturaReservada === null || trocandoDeVista) return;
+    const quadro = typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => setAlturaReservada(null)) : undefined;
+    const reserva = quadro === undefined ? setTimeout(() => setAlturaReservada(null), 0) : undefined;
+    return () => {
+      if (quadro !== undefined) cancelAnimationFrame(quadro);
+      if (reserva !== undefined) clearTimeout(reserva);
+    };
+  }, [alturaReservada, trocandoDeVista, vistaMostrada]);
   const [newTitle, setNewTitle] = useState("");
   /* O Tipo da Tarefa que a BARRA DO TOPO vai criar. Nasce indefinido e o
      seletor o reconduz ao padrão da Lista — o mesmo que o domínio usaria se
@@ -281,6 +323,53 @@ export default function ListaPage({
   // O ciclo de vida da Lista (o mesmo gancho do Espaço e da Pasta): com o estado PRÓPRIO fora de "ativo",
   // a primária do cabeçalho é a volta (Desarquivar ou Restaurar, PADRÕES §1). Antes do retorno, como todo gancho.
   const ciclo = useCicloDeVidaDoConteiner({ kind: "list", container: list, report: reportar });
+  /*
+    trabalho-40 — nas Listas do Financeiro o "Filtros" mora na barra da lente (a `FinanceToolbar`), não na
+    ViewBar: o "Limpar" e o Esc do painel devolvem o foco a ele (ou, sem ele, à busca da mesma barra).
+  */
+  const focarFiltrosDaLente = () => {
+    const busca = document.getElementById("busca-contas");
+    const barraDaLente = busca?.closest(".barra-de-filtros");
+    const filtros = barraDaLente ? [...barraDaLente.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^Filtros\b/.test(b.textContent?.trim() ?? "")) : undefined;
+    (filtros ?? busca)?.focus();
+  };
+  const idDaPagina = useId();
+  const idDoPainelDeFiltros = `${idDaPagina}-filtros`;
+  const lenteDaPagina = list ? financeProfileOf(list.id) : undefined;
+  /*
+   * As Visualizações (filtros, ordem e as salvas) em peças (U-246, U-193): os controles vão para o fim da barra
+   * da criação (uma barra só), o painel flutua sobre o corpo e os diálogos moram fora da barra (Lei 2). Numa Lista
+   * fora do ativo não se salva Visualização nova (U-263). Antes do retorno, como todo gancho.
+   */
+  const barra = useBarraDeVisualizacoes({
+    listId: list?.id ?? lista,
+    filters,
+    sortBy,
+    kind: kindDaAba(view),
+    abas,
+    onFilters: (next) => {
+      setFilters(next);
+      setActiveViewId(null);
+    },
+    onSort: (next) => {
+      setSortBy(next);
+      setActiveViewId(null);
+    },
+    activeViewId,
+    onOpenView: (aberta) => {
+      setActiveViewId(aberta?.id ?? null);
+      setFilters(aberta?.filters ?? FILTRO_VAZIO);
+      setSortBy(aberta?.sortBy);
+      // RELO-05 — a Visualização lembra o tipo em que foi salva: abrir troca a aba.
+      if (aberta) setView(abaDaView(aberta.kind));
+    },
+    report: reportar,
+    podeSalvar: list ? effectiveLifecycleOfList(state, list.id) === "ativo" : false,
+    idDoPainel: idDoPainelDeFiltros,
+    // O painel flutua sobre a tabela e os cartões: fundo opaco, ou as linhas apareceriam através dos rótulos.
+    painelFlutuante: true,
+    ...(lenteDaPagina ? { panelOpen: filtrosAbertos, aoFocarFiltros: focarFiltrosDaLente, aoFecharPainel: () => setFiltrosAbertos(false) } : {}),
+  });
 
   if (!list || !config) return <NaoEncontrado oQue="Lista" />;
 
@@ -330,13 +419,41 @@ export default function ListaPage({
     filters,
     ...(sortBy ? { sortBy } : {}),
   });
-  const tasks = financeira
-    ? applyFinanceFilters(state, filtradas, financeFilters, new Date(), nomesDosClientes)
+  /*
+   * U-174 — os cartões somam as contas que a barra (busca, Empresa, período) e o painel deixam passar, SEM o
+   * filtro do próprio cartão: escolher "Vencidas" não zera "A pagar". A tabela recebe as mesmas, recortadas pelo
+   * grupo do cartão (uma passada só pelos filtros da barra; o grupo é o da lente, o mesmo de `applyFinanceFilters`).
+   */
+  const agoraDaPagina = new Date();
+  const paraOsCartoes = lente
+    ? applyFinanceFilters(state, filtradas, { ...financeFilters, grupo: "" }, agoraDaPagina, nomesDosClientes)
     : filtradas;
+  const tasks =
+    lente && financeFilters.grupo !== ""
+      ? paraOsCartoes.filter((t) => lente.groupOf(state, t, agoraDaPagina) === financeFilters.grupo)
+      : paraOsCartoes;
   const filtrando = tasks.length !== todas.length;
+  /*
+   * O cabeçalho da lente conta as contas da Lista SEM as arquivadas (U-177: elas moram no grupo "Arquivadas",
+   * fora do fluxo) e segue o filtro: "23 de 3.034 contas".
+   */
+  const contasNaLista = lente ? todas.filter((t) => t.lifecycle === "ativo").length : 0;
+  const contasNoFiltro = lente && filtrando ? tasks.filter((t) => t.lifecycle === "ativo").length : contasNaLista;
+  // U-175 — a Lista das Solicitações de pagamento (a do Guia do Financeiro): conta e nomeia solicitações.
+  const solicitacoes = ehListaDeSolicitacoes(list.id);
+  // A Prioridade e o Tipo saem da tabela das Solicitações quando são iguais em toda a Lista (não só no filtro: a coluna não pisca).
+  const primeiraDaLista = todas[0];
+  const ocultarNasSolicitacoes = solicitacoes && primeiraDaLista
+    ? {
+        prioridade: todas.every((t) => t.priority === primeiraDaLista.priority),
+        tipo: todas.every((t) => t.taskTypeId === primeiraDaLista.taskTypeId),
+      }
+    : undefined;
   // Quando a tabela é a primeira coisa do corpo, o cabeçalho fixo dela encosta
   // na barra de cima — sem respiro. O que aparecer antes dela traz o seu.
-  const tabelaColada = view === "tabela" || (financeira && view === "lista");
+  // Na lente, os cartões vêm antes da tabela no corpo (U-194): ela não é mais a primeira coisa dele. Fora dela,
+  // a barra de Visualizações saiu do corpo (U-246), e a tabela da Lista também encosta na barra.
+  const tabelaColada = !financeira && (vistaMostrada === "tabela" || vistaMostrada === "lista");
   const respiroAntes = tabelaColada ? "pt-3 " : "";
   // A seleção só vale para o que está na tela: mudar um filtro com linhas
   // marcadas não deixa ids invisíveis na barra em lote.
@@ -411,8 +528,9 @@ export default function ListaPage({
       mostrarErro(confirmado.error);
       return;
     }
+    // O Tipo pode ser masculino ("Bug", "Marco"): a frase não flexiona ("Bug criada" saía assim).
     setNotice({
-      text: `${nomeDoTipo(confirmado.value.taskTypeId)} criada: ${confirmado.value.title}.`,
+      text: `${nomeDoTipo(confirmado.value.taskTypeId)} “${confirmado.value.title}” entrou na Lista.`,
       taskId: confirmado.value.id,
     });
     if (financeira) openTask(confirmado.value.id);
@@ -553,18 +671,33 @@ export default function ListaPage({
     // D-10 — por último.
     { label: "Mover para…", icone: FolderInput, onSelect: () => openMover(list.id), ...(administra ? { disabledReason: administra } : {}) },
   ];
-  /*
-    trabalho-40 — nas Listas do Financeiro o "Filtros" mora na barra da lente (a `FinanceToolbar`), não na
-    ViewBar: o "Limpar" devolve o foco a ele (ou, sem ele, à busca da mesma barra), e não ao <body>.
-  */
-  const focarFiltrosDaLente = () => {
-    const busca = document.getElementById("busca-contas");
-    const barra = busca?.closest(".barra-de-filtros");
-    const filtros = barra ? [...barra.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^Filtros\b/.test(b.textContent?.trim() ?? "")) : undefined;
-    (filtros ?? busca)?.focus();
-  };
-  // A barra de Visualizações: escondida na lente sem filtro aberto, e numa Lista sem Tarefa nenhuma (escritor-A-39).
+  // As Visualizações na barra: escondidas na lente sem filtro aberto, e numa Lista sem Tarefa nenhuma (escritor-A-39).
   const barraEscondida = (financeira && !filtrosAbertos && filtrosAvancados === 0) || (todas.length === 0 && filtrosAvancados === 0 && !financeira);
+  const visualizacoesNaBarra = !barraEscondida && barra.temControles ? barra.controles : null;
+  /*
+   * U-263 — a Lista arquivada (ou na lixeira) pelo estado PRÓPRIO diz, numa faixa sob o cabeçalho, que é só leitura,
+   * com a volta ao lado (a mesma primária do cabeçalho, do gancho do ciclo de vida). O vazio diz por quê.
+   */
+  const voltaDaLista = ciclo.primaria && ciclo.primaria.onClick ? ciclo.primaria : undefined;
+  const somenteLeitura =
+    list.lifecycle === "arquivado"
+      ? "Lista arquivada: só leitura. Nada se cria nem muda aqui até ela ser desarquivada."
+      : list.lifecycle === "naLixeira"
+        ? "Lista na lixeira: só leitura. Nada se cria nem muda aqui até ela ser restaurada."
+        : undefined;
+  // O estado do Espaço ou da Pasta que restringe a Lista, concordando com ele: "o Espaço está arquivado", "a Pasta está
+  // arquivada" (saía "A Pasta “Projetos” está arquivado").
+  const estadoDoPai =
+    effective === "arquivado" ? (restrictedBy?.type === "space" ? "arquivado" : "arquivada") : "na lixeira";
+  const porQueVazia =
+    effective === "ativo"
+      ? undefined
+      : restrictedBy
+        ? `${restrictedBy.type === "space" ? "O Espaço" : "A Pasta"} “${restrictedBy.name}” está ${estadoDoPai}, e a Lista não recebe Tarefas até ${restrictedBy.type === "space" ? "ele voltar" : "ela voltar"}.`
+        : list.lifecycle === "arquivado"
+          ? "A Lista está arquivada: desarquive-a para voltar a criar Tarefas."
+          : "A Lista está na lixeira: restaure-a para voltar a criar Tarefas.";
+  const substantivoDaLista = lente ? { um: "conta", varios: "contas" } : solicitacoes ? { um: "solicitação", varios: "solicitações" } : undefined;
 
   return (
     // 14-15 (3.3.3): UMA chamada ao resumo da api por Lista; o cartão, a linha da tabela, o cartão de
@@ -607,14 +740,19 @@ export default function ListaPage({
         seal={<StateSeal state={effective} />}
         meta={
           lente
-            ? `${todas.length} ${todas.length === 1 ? "conta" : "contas"}`
-            : conversacional
-              ? (() => {
-                  // Quantas pessoas, não quantos Vínculos: duas Tarefas do mesmo Contato contam um. Pelos ids dos Vínculos, sem chamar a api.
-                  const contatos = new Set(todas.map((t) => vinculosDoCrmDaTarefa(state, t).contatoId).filter(Boolean)).size;
-                  return `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"} · ${contatos} ${contatos === 1 ? "Contato" : "Contatos"}`;
-                })()
-              : `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"}`
+            ? // U-174 — sem as arquivadas, e seguindo o filtro: "23 de 3.034 contas".
+              filtrando
+              ? `${contasNoFiltro.toLocaleString("pt-BR")} de ${contasPorExtenso(contasNaLista)}`
+              : contasPorExtenso(contasNaLista)
+            : solicitacoes
+              ? solicitacoesPorExtenso(todas.length)
+              : conversacional
+                ? (() => {
+                    // Quantas pessoas, não quantos Vínculos: duas Tarefas do mesmo Contato contam um. Pelos ids dos Vínculos, sem chamar a api.
+                    const contatos = new Set(todas.map((t) => vinculosDoCrmDaTarefa(state, t).contatoId).filter(Boolean)).size;
+                    return `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"} · ${contatos} ${contatos === 1 ? "Contato" : "Contatos"}`;
+                  })()
+                : `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"}`
         }
         {...(conversacional || list.plannedPeriod?.start
           ? {
@@ -631,6 +769,8 @@ export default function ListaPage({
       {/* 12.4.4 — quem tem acesso a este contêiner: conceder e revogar. Fora do cabeçalho (sticky com z-index). */}
       <AcessosDoConteinerDialog open={vendoAcessos} type="list" id={list.id} onClose={() => setVendoAcessos(false)} />
       {ciclo.dialogos}
+      {/* Salvar e excluir Visualização: fora da barra, que sobe com `transform` na chegada da tela (Lei 2). */}
+      {barra.dialogos}
       <SaveTemplateDialog
         kind="lista"
         sourceId={list.id}
@@ -656,29 +796,42 @@ export default function ListaPage({
           {effective === "arquivado" ? "Arquivada" : "Na lixeira"} porque{" "}
           {restrictedBy.type === "space" ? "o Espaço" : "a Pasta"}{" "}
           <em>{restrictedBy.name}</em> está{" "}
-          {effective === "arquivado" ? "arquivado" : "na lixeira"}.
+          {estadoDoPai}.
         </p>
       ) : null}
 
-      {lente ? (
-        <div className="shrink-0 px-4 pb-2 pt-3">
-          <FinanceIndicators
-            state={state}
-            profile={lente}
-            tasks={todas}
-            active={financeFilters.grupo}
-            onPick={(grupo) => setFinanceFilters({ ...financeFilters, grupo })}
-          />
+      {/* U-263 — a Lista arquivada (ou na lixeira) pelo estado próprio: só leitura, e a volta ao lado. */}
+      {somenteLeitura ? (
+        <div
+          role="status"
+          className="app-base flex shrink-0 flex-wrap items-center gap-3 px-4 py-2"
+          style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}
+        >
+          <span>{somenteLeitura}</span>
+          {voltaDaLista && voltaDaLista.onClick ? (
+            <Button size="sm" onClick={voltaDaLista.onClick} disabled={voltaDaLista.desligadoPor !== undefined} disabledReason={voltaDaLista.desligadoPor ?? ""}>
+              {voltaDaLista.rotulo}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
-      {/* Uma única aba não deixa nada a escolher: a barra não é desenhada (A18). */}
+      {/* Uma única aba não deixa nada a escolher: a barra não é desenhada (A18). A aba acende no clique e,
+          enquanto a Visualização nova se desenha, o lado da fileira diz que está carregando (U-166). */}
       {abas.length > 1 ? (
         <Abas
           rotulo="Visualizações"
           abas={abas.map((kind) => ({ chave: kind, rotulo: VIEW_LABEL[kind] }))}
           ativa={view}
           aoTrocar={(chave) => setView(chave as ViewKind)}
+          acao={
+            trocandoDeVista ? (
+              <span role="status" className="app-meta inline-flex items-center gap-1.5">
+                <Icone de={Loader2} tamanho="xs" className="girando" />
+                {`Carregando ${VIEW_LABEL[view]}…`}
+              </span>
+            ) : null
+          }
         />
       ) : null}
 
@@ -687,7 +840,13 @@ export default function ListaPage({
           lente={lenteDaBarra}
           listId={list.id}
           {...(criacaoRecusada ? { criacaoRecusada } : {})}
-          fim={botaoDeSelecao}
+          // U-246: as Visualizações moram no fim desta barra (uma barra só, uma altura), antes do "Selecionar várias".
+          fim={
+            <>
+              {visualizacoesNaBarra}
+              {botaoDeSelecao}
+            </>
+          }
           aoNovaConversacional={() => setNovaConversacional({})}
           campo={{
             aberto: criandoConta || pedidaPelaUrl,
@@ -698,8 +857,8 @@ export default function ListaPage({
             aoCriar: create,
             // Na lente financeira, "De modelo" continua na barra da conta (o desenho de antes).
             ...(financeira ? { aoCriarDeModelo: () => setCriandoDeModelo(true) } : {}),
+            // O foco vai ao campo quando ele abre (U-191), e volta a quem o abriu quando ele fecha sem levar o foco.
             aoCancelar: fecharCriacao,
-            autoFocar: pedidaPelaUrl || criandoConta,
           }}
           {...(lente
             ? {
@@ -709,10 +868,30 @@ export default function ListaPage({
                   aoFiltrar: setFinanceFilters,
                   aoAbrirFiltros: () => setFiltrosAbertos((v) => !v),
                   filtrosAvancados,
+                  filtrosAbertos,
+                  idDoPainelDeFiltros,
                 },
               }
             : {})}
         />
+      ) : visualizacoesNaBarra ? (
+        // Fora do ativo não se cria nada: a barra fica só com as Visualizações (sem "Salvar Visualização", U-263).
+        <BarraDeFiltros>
+          <span className="flex-1" />
+          {visualizacoesNaBarra}
+        </BarraDeFiltros>
+      ) : null}
+
+      {/* U-193 — o painel dos filtros flutua sobre o corpo, logo abaixo da barra: aberto, não empurra a tabela.
+          A âncora não tem altura; o painel fica acima do cabeçalho fixo da tabela. Ele é SÓLIDO (`painelFlutuante`,
+          o `--card`): o painel comum é quase transparente, e as linhas da tabela e os cartões da lente apareciam
+          através dos rótulos e dos seletores dele. A sombra segue o raio do painel. */}
+      {barra.painel ? (
+        <div className="relative h-0 shrink-0" style={{ zIndex: "var(--z-conteudo)" }}>
+          <div className="absolute inset-x-4 top-2" style={{ boxShadow: "var(--sombra-suspensa)", borderRadius: "var(--r-painel)" }}>
+            {barra.painel}
+          </div>
+        </div>
       ) : null}
 
       <SelecaoEmLote
@@ -726,6 +905,21 @@ export default function ListaPage({
       />
 
       <CorpoDeTela semRespiro={tabelaColada}>
+        {/* U-194 — os cartões rolam com a lista: parados ficam só a barra e o cabeçalho da tabela (os ~306 px do
+            topo fixo deixavam umas 10 contas à vista em 1366×768). Eles somam o que a barra e o painel filtram,
+            sem o filtro do próprio cartão (U-174). */}
+        {lente ? (
+          <div className="mb-3">
+            <FinanceIndicators
+              state={state}
+              profile={lente}
+              tasks={paraOsCartoes}
+              active={financeFilters.grupo}
+              onPick={(grupo) => setFinanceFilters({ ...financeFilters, grupo })}
+            />
+          </div>
+        ) : null}
+
         {relatorioDeLote ? (
           <div className={`${respiroAntes}mb-4`}>
             <RelatorioDeLotePainel
@@ -737,38 +931,12 @@ export default function ListaPage({
           </div>
         ) : null}
 
-        {/* escritor-A-39 — uma Lista sem Tarefa nenhuma não tem o que filtrar: a barra de Visualizações
-            espera a primeira (a não ser que um filtro aberto já esteja valendo). */}
-        <div className={barraEscondida ? "hidden" : `${respiroAntes}mb-4`}>
-          <ViewBar
-            listId={list.id}
-            filters={filters}
-            sortBy={sortBy}
-            onFilters={(next) => {
-              setFilters(next);
-              setActiveViewId(null);
-            }}
-            onSort={(next) => {
-              setSortBy(next);
-              setActiveViewId(null);
-            }}
-            activeViewId={activeViewId}
-            kind={kindDaAba(view)}
-            abas={abas}
-            onOpenView={(aberta) => {
-              setActiveViewId(aberta?.id ?? null);
-              setFilters(aberta?.filters ?? FILTRO_VAZIO);
-              setSortBy(aberta?.sortBy);
-              // RELO-05 — a Visualização lembra o tipo em que foi salva: abrir troca a aba.
-              if (aberta) setView(abaDaView(aberta.kind));
-            }}
-            report={reportar}
-            {...(financeira ? { panelOpen: filtrosAbertos, aoFocarFiltros: focarFiltrosDaLente } : {})}
-          />
-          {filtrando ? (
-            <ContagemFiltrada x={tasks.length} y={todas.length} financeira={financeira} />
-          ) : null}
-        </div>
+        {/* A contagem do filtro; na lente quem conta é o cabeçalho ("23 de 3.034 contas"). */}
+        {filtrando && !lente && !barraEscondida ? (
+          <div className={respiroAntes}>
+            <ContagemFiltrada x={tasks.length} y={todas.length} financeira={false} {...(substantivoDaLista ? { substantivo: substantivoDaLista } : {})} />
+          </div>
+        ) : null}
 
         {/* escritor-A-22 — os avisos são Toast: o de sucesso expira sozinho (não atravessa a troca de
             modo dizendo o que já passou), o de erro fica até a pessoa dispensar. A recusa do servidor
@@ -816,30 +984,45 @@ export default function ListaPage({
           ) : null}
         </AvisosFlutuantes>
 
-        <div key={view} className="aparecer">
+        {/* U-068 — o corpo remonta a cada troca (`key`): a altura da Visualização que saiu fica reservada até a nova
+            se desenhar, e o corpo diz que está ocupado enquanto a nova é desenhada (U-166). */}
+        <div
+          key={vistaMostrada}
+          ref={corpoDaVista}
+          className="aparecer"
+          aria-busy={trocandoDeVista || undefined}
+          style={alturaReservada !== null ? { minHeight: alturaReservada } : undefined}
+        >
         {/* escritor-A-39 — o Quadro vazio desenha as colunas (cada uma com o "+" do cabeçalho, que cria
             ali; o tracejado só diz que ela está vazia, como no quadro de Negócios): uma Lista nova não
             começa por uma frase solta, e a coluna vazia é o alvo do arraste. */}
-        {tasks.length === 0 && (!financeira || todas.length === 0) && !(view === "quadro" && !filtrando && !conversacional && !lente) ? (
+        {tasks.length === 0 && (!financeira || todas.length === 0) && !(vistaMostrada === "quadro" && !filtrando && !conversacional && !lente && effective === "ativo") ? (
           filtrando ? (
             <EmptyState
-              title="Nenhuma Tarefa passa por este filtro."
-              hint={`${todas.length === 1 ? "A única Tarefa desta Lista fica fora dele" : `As ${todas.length} Tarefas desta Lista ficam fora dele`}. Limpe o filtro para vê-las.`}
+              title={solicitacoes ? "Nenhuma solicitação passa por este filtro." : "Nenhuma Tarefa passa por este filtro."}
+              hint={
+                solicitacoes
+                  ? `${todas.length === 1 ? "A única solicitação desta Lista fica fora dele" : `As ${todas.length.toLocaleString("pt-BR")} solicitações desta Lista ficam fora dele`}. Limpe o filtro para vê-las.`
+                  : `${todas.length === 1 ? "A única Tarefa desta Lista fica fora dele" : `As ${todas.length.toLocaleString("pt-BR")} Tarefas desta Lista ficam fora dele`}. Limpe o filtro para vê-las.`
+              }
             />
           ) : lente ? (
             <EmptyState
               title={lente.labels.semContas}
-              hint={`Use “${lente.labels.nova}” para lançar a primeira.`}
+              hint={porQueVazia ?? `Use “${lente.labels.nova}” para lançar a primeira.`}
             />
           ) : (
+            // U-263 — fora do ativo, o vazio diz por quê (a Lista arquivada não recebe Tarefas novas).
             <EmptyState
-              title="Nenhuma Tarefa nesta Lista ainda."
-              {...(effective === "ativo" && criacaoRecusada === undefined
-                ? { hint: conversacional ? "Use “Nova Tarefa”, acima: cada Tarefa nasce de um Contato." : "Escreva o título no campo “Nova Tarefa”, acima, e aperte Enter." }
-                : {})}
+              title={solicitacoes ? "Nenhuma solicitação nesta Lista ainda." : "Nenhuma Tarefa nesta Lista ainda."}
+              {...(porQueVazia
+                ? { hint: porQueVazia }
+                : criacaoRecusada === undefined
+                  ? { hint: conversacional ? "Use “Nova Tarefa”, acima: cada Tarefa nasce de um Contato." : "Escreva o título no campo “Nova Tarefa”, acima, e aperte Enter." }
+                  : {})}
             />
           )
-        ) : view === "quadro" && conversacional ? (
+        ) : vistaMostrada === "quadro" && conversacional ? (
           // O quadro de cartões com rosto da Lista conversacional.
           <QuadroConversacional
             state={state}
@@ -851,7 +1034,7 @@ export default function ListaPage({
             {...(criacaoRecusada ? { criacaoRecusada } : {})}
             {...maisConversacional}
           />
-        ) : view === "quadro" ? (
+        ) : vistaMostrada === "quadro" ? (
           <QuadroDeTarefas
             state={state}
             tasks={tasks}
@@ -862,18 +1045,30 @@ export default function ListaPage({
             {...(lente ? { financeiro: lente } : {})}
             {...(criaNoGrupo ? { onCreateInGroup: criaNoGrupo, seletorDeTipo } : {})}
             {...(criacaoRecusada ? { criacaoRecusada } : {})}
+            // As Solicitações de pagamento: o "+" e o vazio falam em solicitação, como a tabela delas.
+            solicitacoes={solicitacoes}
           />
-        ) : view === "calendario" ? (
-          <CalendarioMensal state={state} tasks={tasks} openTask={openTask} editavel={effective === "ativo"} report={reportar} />
-        ) : view === "tabela" ? (
-          <TabelaPlana state={state} tasks={tasks} editavel={effective === "ativo"} report={reportar} openTask={openTask} />
-        ) : view === "linha" ? (
+        ) : vistaMostrada === "calendario" ? (
+          <CalendarioMensal state={state} tasks={tasks} openTask={openTask} editavel={effective === "ativo"} report={reportar} {...(lente ? { financeiro: lente } : {})} />
+        ) : vistaMostrada === "tabela" ? (
+          <TabelaPlana
+            state={state}
+            tasks={tasks}
+            editavel={effective === "ativo"}
+            report={reportar}
+            openTask={openTask}
+            ordenadaPelaVisualizacao={sortBy !== undefined}
+            {...(lente ? { financeiro: lente, nomes: nomesDosClientes } : {})}
+          />
+        ) : vistaMostrada === "linha" ? (
           <LinhaDoTempo
             state={state}
             tasks={tasks}
             openTask={openTask}
             editavel={effective === "ativo" && criacaoRecusada === undefined}
             report={reportar}
+            // Numa Lista de contas ou de solicitações, a Linha do tempo fala nelas, como o Calendário e a Tabela.
+            {...(substantivoDaLista ? { substantivo: substantivoDaLista } : {})}
           />
         ) : lente ? (
           <>
@@ -910,8 +1105,11 @@ export default function ListaPage({
             filters={filters}
             report={reportar}
             selecionando={selecionando}
-            rotulo="Tarefa"
+            rotulo={solicitacoes ? "Solicitação" : "Tarefa"}
             conversacional={conversacional}
+            // U-175 — as Solicitações de pagamento: Valor e quem recebe, e sem a Prioridade e o Tipo iguais em todas.
+            solicitacoes={solicitacoes}
+            {...(ocultarNasSolicitacoes ? { ocultar: ocultarNasSolicitacoes } : {})}
             {...maisConversacional}
             {...(criaNoGrupo ? { onCreateInGroup: criaNoGrupo, seletorDeTipo } : {})}
             {...(criacaoRecusada ? { criacaoRecusada } : {})}
@@ -937,7 +1135,7 @@ export default function ListaPage({
                   setFinanceFilters(FILTROS_INICIAIS);
                   setError(null);
                   setNotice({
-                    text: `${novas.length} conta(s) a receber criada(s) para ${cliente}, em “A receber”.`,
+                    text: `${novas.length === 1 ? "1 conta a receber criada" : `${novas.length.toLocaleString("pt-BR")} contas a receber criadas`} para ${cliente}, em “A receber”.`,
                     ...(novas[0] ? { taskId: novas[0].id } : {}),
                   });
                 },

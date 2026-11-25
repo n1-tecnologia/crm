@@ -16,6 +16,7 @@ import type { DataState } from "@n1/dominio/state";
 import { StoreProvider, useRun } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
+import { contasPorExtenso, textoDoCampo } from "./lens";
 
 const roteador = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -139,5 +140,56 @@ describe("a Conta nova na lente financeira — 'Abrir em página cheia' espera o
     // O seed repete títulos de Conta (um por mês): o primeiro menu achado pode ser o de outra, então vale o caminho da página.
     expect(roteador.push).toHaveBeenCalledTimes(1);
     expect(String(roteador.push.mock.calls[0]?.[0])).toMatch(/^\/estrutura\/tarefas\/tsk_/);
+  });
+});
+
+describe("segunda passada · o topo da lente (U-174, U-194) e a criação da conta (U-191)", () => {
+  const cabecalho = () => screen.getByRole("heading", { level: 1 }).closest(".cabecalho-de-tela") as HTMLElement;
+
+  it("o cabeçalho conta sem as arquivadas e segue o filtro; os cartões rolam com a lista e escolher um não zera os outros", async () => {
+    const contas = state.tasks.filter((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo");
+    const arquivada = contas[0]!;
+    arquivada.lifecycle = "arquivado";
+    const ativas = contas.filter((t) => t.lifecycle === "ativo");
+    const empresa = ativas.map((t) => textoDoCampo(t, CP.fields.empresa)).find((e) => e !== "")!;
+    const daEmpresa = ativas.filter((t) => textoDoCampo(t, CP.fields.empresa) === empresa).length;
+    await montar();
+
+    // U-177: a arquivada não conta no cabeçalho.
+    expect(cabecalho().textContent).toContain(contasPorExtenso(ativas.length));
+    fireEvent.click(screen.getByRole("combobox", { name: "Empresa" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("option", { name: empresa }));
+    });
+    expect(cabecalho().textContent).toContain(`${daEmpresa} de ${contasPorExtenso(ativas.length)}`);
+
+    // U-194: os cartões moram no corpo (rolam com a lista). U-174: escolher um cartão não zera os outros.
+    const cartaoAPagar = () => screen.getByRole("button", { name: /^A pagar: [\d.]+ contas?/ });
+    expect(cartaoAPagar().closest(".corpo-de-tela")).not.toBeNull();
+    const antes = cartaoAPagar().getAttribute("aria-label");
+    fireEvent.click(screen.getByRole("button", { name: /^Pagas: / }));
+    expect(screen.getByRole("button", { name: /^Pagas: / }).getAttribute("aria-pressed")).toBe("true");
+    expect(cartaoAPagar().getAttribute("aria-label")).toBe(antes);
+  });
+
+  it("«+ Nova conta» leva o foco ao campo e o Esc o devolve ao botão; o «Criar» vazio fala em conta, na barra e no grupo", async () => {
+    await montar();
+    const nova = screen.getByRole("button", { name: "+ Nova conta" });
+    nova.focus();
+    await act(async () => {
+      fireEvent.click(nova);
+    });
+    const campo = document.getElementById("nova-tarefa") as HTMLInputElement;
+    expect(document.activeElement).toBe(campo);
+    expect(within(campo.closest(".barra-de-filtros") as HTMLElement).getByRole("button", { name: "Criar" }).getAttribute("title")).toBe("Escreva o nome da conta.");
+    await act(async () => {
+      fireEvent.keyDown(campo, { key: "Escape" });
+    });
+    expect(document.getElementById("nova-tarefa")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Nova conta" }));
+
+    const grupo = within(document.querySelector("table") as HTMLElement).getByRole("button", { name: "A pagar" }).closest("tbody") as HTMLElement;
+    fireEvent.click(within(grupo).getByRole("button", { name: "Nova conta em “A pagar”" }));
+    expect(within(grupo).getByRole("button", { name: "Criar" }).getAttribute("title")).toBe("Escreva o nome da conta.");
   });
 });

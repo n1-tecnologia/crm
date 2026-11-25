@@ -179,7 +179,8 @@ describe("Página da Lista — uma só aba, sem a aba Lista e a aba que some (A1
     await montar();
 
     expect(screen.queryByRole("tablist", { name: "Visualizações" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Salvar Visualização" })).toBeTruthy();
+    // U-246: as Visualizações moram na barra da criação; "Salvar Visualização" só aparece com filtro ou ordem mudados.
+    expect(screen.getByRole("button", { name: /^Filtros/ })).toBeTruthy();
   });
 
   it("com todas as abas a barra de Abas existe", async () => {
@@ -230,7 +231,8 @@ describe("Página da Lista — os Canais da Lista conversacional vêm das tabela
     expect(screen.getAllByText(/ainda não tem canais de atendimento/).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Configurar os canais" })).toBeTruthy();
     expect(screen.queryByText("Atende por")).toBeNull();
-    expect(screen.getByRole("button", { name: /Nova Tarefa/ }).getAttribute("aria-disabled")).toBe("true");
+    // O botão da barra (os "+" dos grupos se chamam "Nova Tarefa em “X”", U-049).
+    expect(screen.getByRole("button", { name: "Nova Tarefa" }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("com um Canal ativo das tabelas entre os da Lista, nomeia o Canal e não mostra o aviso (o Canal antigo do estado não conta)", async () => {
@@ -245,7 +247,7 @@ describe("Página da Lista — os Canais da Lista conversacional vêm das tabela
     expect(screen.getByText("Atende por")).toBeTruthy();
     expect(screen.getByText("WhatsApp das tabelas")).toBeTruthy();
     expect(screen.queryByText(/ainda não tem canais de atendimento/)).toBeNull();
-    expect(screen.getByRole("button", { name: /Nova Tarefa/ }).getAttribute("aria-disabled")).toBe("false");
+    expect(screen.getByRole("button", { name: "Nova Tarefa" }).getAttribute("aria-disabled")).toBe("false");
   });
 });
 
