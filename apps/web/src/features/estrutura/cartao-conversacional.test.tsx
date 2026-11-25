@@ -10,7 +10,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { PAPEL_DO_VINCULO } from "@n1/dominio/derive-conversacional";
 import type { ResumoDaTarefaConversacional } from "@n1/dominio/crm/resumo-da-tarefa";
 import type { DataState } from "@n1/dominio/state";
@@ -32,7 +32,7 @@ vi.mock("@/dados/crm/tarefas-conversacionais", () => ({
 
 import { CartaoConversacional, dadosDoCartaoConversacional } from "./cartao-conversacional";
 import { CartaoDeTarefa } from "./cartao-de-tarefa";
-import { CelulaDoCanal, CelulaDoContato } from "./tabela-de-tarefas";
+import { CelulaDoCanal, CelulaDoContato, EstadoDaConversaNaLinha } from "./tabela-de-tarefas";
 
 const CONVERSA_PENDENTE = { situacao: "pendente", estado: "ativo", atribuido: null } as const;
 
@@ -214,7 +214,7 @@ describe("a tabela e o cartão de Reunião leem o resumo", () => {
     expect(screen.getAllByText("—")).toHaveLength(2);
   });
 
-  it("(g) D-15-05: a linha da tabela mostra a Empresa e a qualificação junto do Contato, e o estado da Conversa junto do Canal", () => {
+  it("(g) D-15-05: a linha da tabela mostra a Empresa e a qualificação junto do Contato, e o estado da Conversa junto do Status", () => {
     definirEstado([task("t1")], []);
     resumos.set("t1", { ...RESUMO, empresa: { id: "e1", nome: "Acme" }, qualificacaoId: "cat_qual_lead", conversa: CONVERSA_PENDENTE });
     render(
@@ -223,6 +223,9 @@ describe("a tabela e o cartão de Reunião leem o resumo", () => {
           <tr>
             <CelulaDoContato taskId="t1" />
             <CelulaDoCanal taskId="t1" />
+            <td>
+              <EstadoDaConversaNaLinha taskId="t1" />
+            </td>
           </tr>
         </tbody>
       </table>,
@@ -230,6 +233,10 @@ describe("a tabela e o cartão de Reunião leem o resumo", () => {
     expect(screen.getByText("Acme")).toBeTruthy();
     expect(screen.getByText("Lead quente")).toBeTruthy();
     expect(screen.getByText("Pendente")).toBeTruthy();
+    // WP4 (trabalho-49): o estado da Conversa saiu da célula do Canal (que some abaixo de @4xl e escondia
+    // o estado abaixo de @6xl) e mora sob o Status, que aparece em toda largura.
+    const celulaDoCanal = screen.getByText("Comercial").closest("td") as HTMLElement;
+    expect(within(celulaDoCanal).queryByText("Pendente")).toBeNull();
   });
 
   it("(f) o cartão de Tarefa de uma Reunião mostra o título do Negócio do resumo", () => {

@@ -26,6 +26,11 @@ type Report = (result: { ok: boolean; error?: string }, message: string) => void
 
 const DIAS_DA_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
+/** "novembro de 2026" → "Novembro de 2026": só a primeira letra do título do mês. */
+function maiusculaInicial(texto: string): string {
+  return texto.charAt(0).toLocaleUpperCase("pt-BR") + texto.slice(1);
+}
+
 export function CalendarioMensal({
   state,
   tasks,
@@ -80,14 +85,17 @@ export function CalendarioMensal({
   };
 
   const [ano, m] = mes.split("-").map(Number) as [number, number];
-  const tituloDoMes = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(ano, m - 1, 1)));
+  // trabalho-46 — só a primeira letra maiúscula ("Novembro de 2026"): o `capitalize` do CSS escrevia "Novembro De 2026".
+  const tituloDoMes = maiusculaInicial(new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(ano, m - 1, 1))));
   const noMes = [...porDia.entries()].filter(([dia]) => mesDe(dia) === mes).reduce((n, [, grupo]) => n + grupo.length, 0);
 
   const chip = (task: Task) => {
     const definition = statusDefinition(state, task.listId, task.statusId);
     const atrasada = isOverdue(state, task, new Date());
     return (
-      <li key={task.id}>
+      // trabalho-45 — `min-w-0` na linha e na coluna de uma faixa só: o título corta dentro do dia,
+      // com o nome inteiro no title, em vez de atravessar a célula e escrever por cima do dia vizinho.
+      <li key={task.id} className="min-w-0">
         <button
           type="button"
           draggable={editavel}
@@ -97,9 +105,9 @@ export function CalendarioMensal({
             setSobre(null);
           }}
           onClick={() => openTask(task.id)}
-          title={editavel ? `${task.title} — arraste para outro dia` : task.title}
+          title={editavel ? `${task.title}. Arraste para outro dia.` : task.title}
           data-recente={task.id === recente ? "true" : undefined}
-          className="flex w-full items-center gap-1.5 rounded-[var(--r-caixa)] px-1.5 py-1 text-left hover:bg-[var(--superficie-2)]"
+          className="flex w-full min-w-0 items-center gap-1.5 rounded-[var(--r-caixa)] px-1.5 py-1 text-left hover:bg-[var(--superficie-2)]"
           style={{ cursor: editavel ? "grab" : "pointer", opacity: arrastando === task.id ? 0.5 : 1 }}
         >
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: definition?.color ?? "var(--texto-4)" }} />
@@ -118,7 +126,7 @@ export function CalendarioMensal({
         <button type="button" onClick={() => setMes(mesVizinho(mes, -1))} aria-label="Mês anterior" title="Mês anterior" className="btn-icone btn-icone-nu">
           <Icone de={ChevronLeft} tamanho="xs" />
         </button>
-        <span className="app-md min-w-40 text-center capitalize" style={{ color: "var(--texto)" }}>
+        <span className="app-md min-w-40 text-center" style={{ color: "var(--texto)" }}>
           {tituloDoMes}
         </span>
         <button type="button" onClick={() => setMes(mesVizinho(mes, 1))} aria-label="Mês seguinte" title="Mês seguinte" className="btn-icone btn-icone-nu">
@@ -132,9 +140,9 @@ export function CalendarioMensal({
         </span>
       </div>
 
-      <div role="grid" aria-label={`Calendário de ${tituloDoMes}`} className="grid grid-cols-7 overflow-hidden rounded-[var(--r-controle)]" style={{ border: "1px solid var(--linha)" }}>
+      <div role="group" aria-label={`Calendário de ${tituloDoMes}`} className="grid grid-cols-7 overflow-hidden rounded-[var(--r-controle)]" style={{ border: "1px solid var(--linha)" }}>
         {DIAS_DA_SEMANA.map((nome) => (
-          <div key={nome} role="columnheader" className="app-coluna px-2 py-1.5 text-center" style={{ background: "var(--superficie-2)", borderBottom: "1px solid var(--linha)" }}>
+          <div key={nome} aria-hidden="true" className="app-coluna px-2 py-1.5 text-center" style={{ background: "var(--superficie-2)", borderBottom: "1px solid var(--linha)" }}>
             {nome}
           </div>
         ))}
@@ -144,8 +152,8 @@ export function CalendarioMensal({
           return (
             <div
               key={celula.dia}
-              role="gridcell"
-              aria-label={`${celula.dia}, ${grupo.length} Tarefa(s)`}
+              role="group"
+              aria-label={`${fmt.civilDate(celula.dia)}: ${grupo.length === 0 ? "nenhuma Tarefa" : grupo.length === 1 ? "1 Tarefa" : `${grupo.length} Tarefas`}`}
               onDragOver={(event) => {
                 if (!editavel || !arrastando) return;
                 event.preventDefault();
@@ -158,7 +166,7 @@ export function CalendarioMensal({
                 event.preventDefault();
                 soltar(celula.dia);
               }}
-              className="flex min-h-24 flex-col gap-1 p-1.5"
+              className="flex min-h-24 min-w-0 flex-col gap-1 p-1.5"
               style={{
                 borderTop: "1px solid var(--linha)",
                 borderLeft: i % 7 === 0 ? undefined : "1px solid var(--linha)",
@@ -173,7 +181,7 @@ export function CalendarioMensal({
               >
                 {Number(celula.dia.slice(8, 10))}
               </span>
-              {grupo.length > 0 ? <ul className="grid gap-0.5">{grupo.map(chip)}</ul> : null}
+              {grupo.length > 0 ? <ul className="grid min-w-0 grid-cols-1 gap-0.5">{grupo.map(chip)}</ul> : null}
             </div>
           );
         })}
@@ -198,12 +206,12 @@ export function CalendarioMensal({
       >
         <p className="app-sm mb-1" style={{ color: "var(--texto-3)" }}>
           Sem vencimento · {semData.length}
-          {editavel ? " — arraste para um dia para dar a data, ou solte aqui para tirar." : ""}
+          {editavel ? ": arraste para um dia para dar a data, ou solte aqui para tirar." : ""}
         </p>
         {semData.length === 0 ? (
           <EmptyState compact title="Toda Tarefa desta Lista tem vencimento." />
         ) : (
-          <ul className="grid gap-0.5 sm:grid-cols-2 lg:grid-cols-3">{semData.map(chip)}</ul>
+          <ul className="grid grid-cols-1 gap-0.5 sm:grid-cols-2 lg:grid-cols-3">{semData.map(chip)}</ul>
         )}
       </section>
       {!editavel ? <p className="app-meta">Esta Lista não está ativa: o Calendário é só leitura.</p> : null}

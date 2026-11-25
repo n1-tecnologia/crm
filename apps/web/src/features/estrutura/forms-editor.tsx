@@ -13,7 +13,7 @@
  */
 
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { FORMULARIO_EM_LISTA_CONVERSACIONAL, archiveForm, createForm, formOutdatedReason, rotateFormSecret, unarchiveForm, updateForm } from "@n1/dominio/operations";
 import { effectiveListConfig } from "@n1/dominio/derive";
@@ -55,6 +55,18 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
   const [nome, setNome] = useState("");
   const [descricao, setDescricao] = useState("");
   const [perguntas, setPerguntas] = useState<Rascunho[]>([]);
+  /*
+   * WP4 (escritor-B-06) — a pergunta que o "+ Pergunta" acabou de criar: ela nascia abaixo da área
+   * visível do diálogo com o foco parado no botão, e parecia que nada tinha acontecido. O efeito a rola
+   * à vista e põe o foco no rótulo dela.
+   */
+  const [perguntaNova, setPerguntaNova] = useState<string | null>(null);
+  useEffect(() => {
+    if (!perguntaNova) return;
+    const campo = document.querySelector<HTMLElement>(`[data-pergunta-nova="true"] input`);
+    if (typeof campo?.scrollIntoView === "function") campo.scrollIntoView({ block: "nearest" });
+    campo?.focus();
+  }, [perguntaNova]);
   const [renovando, setRenovando] = useState<string | null>(null);
   const [arquivando, setArquivando] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
@@ -195,7 +207,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               return (
                 <div key={q.id} className="painel grid gap-2 p-3">
                   <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
-                    <Field label={`Pergunta ${i + 1}`}>{(id) => <TextInput id={id} value={q.label} onChange={(label) => mudar(i, { label })} />}</Field>
+                    <Field label={`Pergunta ${i + 1}`}>
+                      {(id) => (
+                        // A pergunta recém-acrescentada ganha a marca: o efeito a rola à vista e foca o rótulo dela.
+                        <span data-pergunta-nova={q.id === perguntaNova ? "true" : undefined} className="contents">
+                          <TextInput id={id} value={q.label} onChange={(label) => mudar(i, { label })} />
+                        </span>
+                      )}
+                    </Field>
                     <Field label="Preenche">
                       {(id) => (
                         <Select
@@ -261,7 +280,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               );
             })}
             <span>
-              <Button onClick={() => setPerguntas([...perguntas, vazia({ target: campos[0] ? `field:${campos[0].id}` : "description" })])} icon={<Icone de={Plus} tamanho="sm" />}>
+              <Button
+                onClick={() => {
+                  const nova = vazia({ target: campos[0] ? `field:${campos[0].id}` : "description" });
+                  setPerguntas([...perguntas, nova]);
+                  setPerguntaNova(nova.id);
+                }}
+                icon={<Icone de={Plus} tamanho="sm" />}
+              >
                 Pergunta
               </Button>
             </span>
@@ -303,7 +329,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               <div className="flex flex-wrap items-center gap-2">
                 <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>{form.name}</span>
                 <span className="app-meta app-numero">
-                  {form.questions.length} pergunta(s) · {form.submissions} envio(s) · {form.enabled ? "ativo" : "pausado"}
+                  {form.questions.length === 1 ? "1 pergunta" : `${form.questions.length} perguntas`} · {form.submissions === 1 ? "1 envio" : `${form.submissions} envios`}
                 </span>
                 <span title={bloqueioDeEdicao ?? (form.enabled ? "Pausar" : "Ativar")} className="inline-flex items-center gap-1">
                   {bloqueioDeEdicao ? (
@@ -364,7 +390,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                 <span className="min-w-0 flex-1 truncate" style={{ color: "var(--texto-3)" }}>
                   {form.name}
                 </span>
-                <span className="app-meta app-numero">{form.submissions} envio(s)</span>
+                <span className="app-meta app-numero">{form.submissions === 1 ? "1 envio" : `${form.submissions} envios`}</span>
                 <Button
                   size="sm"
                   onClick={() => report(run((data, me) => unarchiveForm(data, me, form.id)), "Formulário desarquivado: volta pausado, com o mesmo link.")}

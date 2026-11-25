@@ -40,7 +40,6 @@ import {
   Button,
   CabecalhoDePainel,
   ConfirmDialog,
-  EmptyState,
   Esqueleto,
   Field,
   Painel,
@@ -319,17 +318,9 @@ export function PainelAprovacao({
   const role = state.roles.find((r) => r.id === member?.roleId);
   const adminLevel = role?.base === "administrador" || role?.base === "proprietario";
 
-  if (!approval) {
-    if (!adminLevel) return null;
-    return (
-      <Painel>
-        <CabecalhoDePainel titulo="Aprovação" />
-        <div className="p-3">
-          <EmptyState compact title="Esta Tarefa não possui uma aprovação de processo." />
-        </div>
-      </Painel>
-    );
-  }
+  // WP4 (escritor-A-32, trabalho-53) — sem aprovação de processo, nada: um cartão inteiro só para dizer
+  // "não possui" ocupava toda ficha de Tarefa comum, e não havia nada a fazer nele.
+  if (!approval) return null;
 
   if (approval.origin.kind !== "processTask") return null; // guarda de tipo; `encontrarAprovacaoDeProcesso` já filtra por kind.
   const origin = approval.origin;

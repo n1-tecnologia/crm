@@ -113,7 +113,7 @@ describe("SelecaoEmLote", () => {
     expect(screen.getByTestId("selecao-em-lote")).toBeTruthy();
     // Marcar todas as visíveis (as duas Tarefas da Lista).
     fireEvent.click(screen.getByRole("checkbox"));
-    expect(screen.getByText("2 selecionada(s)")).toBeTruthy();
+    expect(screen.getByText("2 selecionadas")).toBeTruthy();
     expect(screen.getByTestId("marcadas").textContent).toBe("2");
     expect(screen.getByRole("button", { name: "Aplicar" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Limpar seleção" })).toBeTruthy();

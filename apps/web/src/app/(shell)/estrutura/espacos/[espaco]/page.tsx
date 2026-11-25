@@ -10,11 +10,19 @@
  * Cada grupo vem de `irmaosOrdenados`, a mesma ordenação da árvore, para o
  * arrastar de lá aparecer aqui. Criar Lista e Pasta usa o MESMO diálogo da
  * árvore: ele vive na casca e abre por parâmetro de URL, então aqui basta pedir.
+ *
+ * O cabeçalho (WP4) é o `AcoesDoCabecalho`: a engrenagem das Configurações como
+ * atalho de ícone, o "Criar" sólido e o ⋯ com Acessos e o ciclo de vida
+ * (Arquivar e, no fim, em vermelho, Enviar à lixeira, com confirmação). Com o
+ * Espaço arquivado ou na lixeira, a primária é a volta (Desarquivar ou
+ * Restaurar, PADRÕES §1). O que está na lixeira não aparece entre as Listas e
+ * Pastas nem na contagem, como na árvore; um link no fim leva à Lixeira já
+ * recortada por este Espaço (`?origem=`).
  */
 
 import { use, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Folder, LayoutDashboard, List, Lock, Plus, Settings } from "lucide-react";
+import { ExternalLink, Folder, KeyRound, LayoutDashboard, List, Lock, Plus, Settings } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import {
   effectiveLifecycleOfList,
@@ -26,7 +34,9 @@ import {
 import type { Folder as Pasta, List as Lista } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
 import {
+  AcoesDoCabecalho,
   ActionMenu,
+  BotaoLink,
   Button,
   CorpoDeTela,
   EmptyState,
@@ -35,36 +45,56 @@ import {
   Pilula,
   ReguaDeSecao,
   StateSeal,
+  Toast,
 } from "@/features/shell/ui";
 import { shortcutHref } from "@/features/estrutura/shortcuts";
 import { useCreateContainerDialog } from "@/features/estrutura/create-container-dialog";
 import { AcessosDoConteinerDialog } from "@/features/estrutura/acessos-do-conteiner-dialog";
+import { itensNaLixeiraSob, useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 
 export default function EspacoPage({ params }: { params: Promise<{ espaco: string }> }) {
   const { espaco } = use(params);
   const state = useData((data) => data);
   const { memberId } = useSession();
-  const [vendoAcessos, setVendoAcessos] = useState(false);
-  const fmt = useFormat();
-  const { openCreate } = useCreateContainerDialog();
   const record = state.spaces.find((s) => s.id === espaco);
 
   // B38 — privado sem concessão: não existe para quem não alcança, nem o nome.
-  if (!record || !memberReachesContainer(state, memberId, "space", record.id)) {
-    return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
-        <CorpoDeTela>
-          <EmptyState title="Espaço não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
-        </CorpoDeTela>
-      </div>
-    );
-  }
+  if (!record || !memberReachesContainer(state, memberId, "space", record.id)) return <NaoEncontrado oQue="Espaço" />;
+  return <PaginaDoEspaco espacoId={record.id} />;
+}
+
+function PaginaDoEspaco({ espacoId }: { readonly espacoId: string }) {
+  const state = useData((data) => data);
+  const { memberId } = useSession();
+  const [vendoAcessos, setVendoAcessos] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const fmt = useFormat();
+  const { openCreate } = useCreateContainerDialog();
+  const record = state.spaces.find((s) => s.id === espacoId)!;
+  const report = (result: { ok: boolean; error?: string }, message: string) => {
+    if (result.ok) {
+      setErro(null);
+      setAviso(message);
+    } else {
+      setAviso(null);
+      setErro(result.error ?? "Não foi possível concluir a operação.");
+    }
+  };
+  const ciclo = useCicloDeVidaDoConteiner({ kind: "space", container: record, report });
 
   const ativo = record.lifecycle === "ativo";
   const pai = { type: "space", id: record.id } as const;
-  const listas = irmaosOrdenados(state, "list", pai).filter((l) => memberReachesContainer(state, memberId, "list", l.id)) as Lista[];
-  const pastas = irmaosOrdenados(state, "folder", pai).filter((f) => memberReachesContainer(state, memberId, "folder", f.id)) as Pasta[];
+  const alcancaveis = {
+    listas: irmaosOrdenados(state, "list", pai).filter((l) => memberReachesContainer(state, memberId, "list", l.id)) as Lista[],
+    pastas: irmaosOrdenados(state, "folder", pai).filter((f) => memberReachesContainer(state, memberId, "folder", f.id)) as Pasta[],
+  };
+  // trabalho-30 — o que foi para a lixeira some daqui e da contagem, como na árvore.
+  const listas = alcancaveis.listas.filter((l) => l.lifecycle !== "naLixeira");
+  const pastas = alcancaveis.pastas.filter((f) => f.lifecycle !== "naLixeira");
+  // O que a Lixeira mostra deste Espaço, em qualquer nível (a Lista na lixeira dentro de uma Pasta também).
+  const naLixeira = itensNaLixeiraSob(state, memberId, record.id);
   const atalhos = record.shortcuts ?? [];
   const paineis = state.panels.filter((p) => p.anchor?.id === record.id);
 
@@ -95,15 +125,11 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
         meta={contagem}
         actions={
           <>
-            <Link href={`/estrutura/espacos/${record.id}/configuracoes`} className="btn btn-fantasma btn-sm">
-              <Icone de={Settings} tamanho="xs" />
-              Configurações
-            </Link>
-            {/* 12.4.4 — quem tem acesso a este contêiner: conceder e revogar. */}
-            <button type="button" className="btn btn-fantasma btn-sm" onClick={() => setVendoAcessos(true)}>
-              Acessos
-            </button>
-            <AcessosDoConteinerDialog open={vendoAcessos} type="space" id={record.id} onClose={() => setVendoAcessos(false)} />
+            {/* Arquivado ou na lixeira, a primária é a volta (Desarquivar ou Restaurar), no lugar do "Criar". */}
+            <AcoesDoCabecalho
+              atalhos={[{ rotulo: "Configurações", icone: Settings, href: `/estrutura/espacos/${record.id}/configuracoes` }]}
+              {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
+            />
             {ativo ? (
               <ActionMenu
                 label="Criar neste Espaço"
@@ -119,11 +145,29 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                 ]}
               />
             ) : null}
+            {/* 12.4.4 — quem tem acesso a este contêiner: conceder e revogar, agora no ⋯. */}
+            <AcoesDoCabecalho
+              menu={[{ label: "Acessos", icone: KeyRound, onSelect: () => setVendoAcessos(true) }, ...ciclo.menu]}
+              destrutivas={ciclo.destrutivas}
+            />
           </>
         }
       />
+      {/* Os diálogos moram FORA do cabeçalho (sticky com z-index prenderia o fixed sob ele). */}
+      <AcessosDoConteinerDialog open={vendoAcessos} type="space" id={record.id} onClose={() => setVendoAcessos(false)} />
+      {ciclo.dialogos}
 
       <CorpoDeTela>
+        {aviso ? (
+          <Toast tone="success" onDismiss={() => setAviso(null)}>
+            {aviso}
+          </Toast>
+        ) : null}
+        {erro ? (
+          <Toast tone="error" onDismiss={() => setErro(null)}>
+            {erro}
+          </Toast>
+        ) : null}
         <div className="grid min-w-0 content-start gap-6">
           {/* ------------------------------------------------------ listas
               As Listas diretas e, depois delas, os atalhos: contam juntos. */}
@@ -132,12 +176,18 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
               compact
               icon={<Icone de={List} tamanho="lg" />}
               title="Este Espaço está vazio."
-              hint="Crie uma Lista ou uma Pasta pelo botão Criar."
+              hint="Crie uma Lista para começar, ou uma Pasta para agrupar Listas."
               action={
                 ativo ? (
-                  <Button size="sm" variant="primary" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => openCreate("lista", "space", record.id)}>
-                    Nova Lista
-                  </Button>
+                  // escritor-A-04 — um só sólido na tela (o "Criar" do cabeçalho): aqui, contorno.
+                  <span className="flex flex-wrap items-center justify-center gap-2">
+                    <Button size="sm" icon={<Icone de={List} tamanho="xs" />} onClick={() => openCreate("lista", "space", record.id)}>
+                      Nova Lista
+                    </Button>
+                    <Button size="sm" icon={<Icone de={Folder} tamanho="xs" />} onClick={() => openCreate("pasta", "space", record.id)}>
+                      Nova Pasta
+                    </Button>
+                  </span>
                 ) : undefined
               }
             />
@@ -198,7 +248,6 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                 )}
               </section>
 
-
               {/* ------------------------------------------------------ pastas */}
               <section>
                 <ReguaDeSecao rotulo="Pastas" contagem={pastas.length} />
@@ -207,7 +256,7 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                 ) : (
                   <ul className="pilha-solta">
                     {pastas.map((folder) => {
-                      const listasDela = state.lists.filter((l) => l.parentId === folder.id).length;
+                      const listasDela = state.lists.filter((l) => l.parentId === folder.id && l.lifecycle !== "naLixeira").length;
                       return (
                         <li key={folder.id}>
                           <Link
@@ -230,9 +279,17 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                   </ul>
                 )}
               </section>
-
             </>
           )}
+
+          {naLixeira > 0 ? (
+            <p className="px-1">
+              {/* A Lixeira abre recortada por este Espaço (`?origem=`): o link cumpre o "deste Espaço". */}
+              <BotaoLink href={`/configuracoes/lixeira?origem=${record.id}`} variant="link" size="sm">
+                {naLixeira === 1 ? "Ver 1 item deste Espaço na lixeira" : `Ver ${naLixeira} itens deste Espaço na lixeira`}
+              </BotaoLink>
+            </p>
+          ) : null}
 
           {/* ------------------------------------------------------ painéis
               Só existe quando há Painel ancorado aqui: sem Painel, nem a régua

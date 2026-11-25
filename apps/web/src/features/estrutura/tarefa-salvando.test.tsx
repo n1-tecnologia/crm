@@ -183,6 +183,9 @@ describe("a Subtarefa nova na Tarefa aberta — aparece sem link até confirmar 
     });
     segurar();
 
+    // WP4 — a seção vazia mostra só a régua e o "+": o compositor abre por ele.
+    const abrirSubtarefa = screen.queryByRole("button", { name: "Acrescentar Subtarefa" });
+    if (abrirSubtarefa) fireEvent.click(abrirSubtarefa);
     fireEvent.change(screen.getByPlaceholderText("Título da nova Subtarefa"), { target: { value: "Subtarefa recém-criada" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Nova Subtarefa" }));

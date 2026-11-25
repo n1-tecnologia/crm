@@ -139,6 +139,17 @@ function citaOId(pendente: Pendente, id: string): boolean {
   }
 }
 
+/**
+ * De onde veio uma recusa em `lastResult` (WP4 do pente fino). Sem a marca, é o
+ * resultado da cópia local: o aceite, ou a recusa do domínio, que nada mandou à
+ * rede. "recusa": o servidor rodou a gravação e disse não. "falha": a gravação
+ * não se confirmou por outro motivo do lado de lá (rede, conflito, corpo, a
+ * refeita que caiu depois de uma resposta). Nos dois casos marcados a mudança
+ * já saiu da tela; a tela que avisa "o servidor recusou" depois de um aviso
+ * verde lê esta marca para nunca acusar o servidor de uma recusa local.
+ */
+export type OrigemDaRecusa = "recusa" | "falha";
+
 interface StoreShape {
   /** O que a tela mostra: o `confirmado` com as gravações a caminho refeitas por cima (D-13). */
   readonly data: DataState;
@@ -150,7 +161,7 @@ interface StoreShape {
   revision: number;
   session: Session & { readonly userId?: string };
   /** Last operation result, so a screen can render the feedback it produced. */
-  lastResult: (OperationResult<unknown> & { readonly at: number }) | null;
+  lastResult: (OperationResult<unknown> & { readonly at: number; readonly doServidor?: OrigemDaRecusa }) | null;
   /** colecao → id → ordem — o que `aplicarDiferenca` precisa para saber onde inserir um registro gravado. */
   readonly ordens: Ordens;
   /** A revisão do Espaço de Trabalho que o servidor confirmou por último — não a local, que não existe mais (D-05/D-06). */
@@ -299,7 +310,7 @@ export function criarStore(opcoes: {
         pendentes: gravacoesNaFila().length,
         revision: estado.revision + 1,
         ...(erroDaRefeita !== null && !causaJaMostrada
-          ? { lastResult: { ok: false as const, error: erroDaRefeita, at: Date.now() } }
+          ? { lastResult: { ok: false as const, error: erroDaRefeita, at: Date.now(), doServidor: "falha" as const } }
           : {}),
       }));
     }
@@ -346,9 +357,9 @@ export function criarStore(opcoes: {
       return false;
     }
 
-    /** Mostra o erro pelo canal de sempre (`lastResult`) e devolve a recusa. */
+    /** Mostra o erro pelo canal de sempre (`lastResult`) e devolve a recusa. Só o envio chama: é uma gravação que não se confirmou. */
     function recusar(erro: string): OperationResult<unknown> {
-      set((estado) => ({ lastResult: { ok: false, error: erro, at: Date.now() }, revision: estado.revision + 1 }));
+      set((estado) => ({ lastResult: { ok: false, error: erro, at: Date.now(), doServidor: "falha" }, revision: estado.revision + 1 }));
       return { ok: false, error: erro };
     }
 
@@ -394,7 +405,7 @@ export function criarStore(opcoes: {
                   return recusar("A alteração foi gravada, mas a tela não conseguiu atualizar. Recarregue a página para ver o estado atual.");
                 }
                 if (!resposta.resultado.ok) {
-                  set({ lastResult: { ...resposta.resultado, at: Date.now() } });
+                  set({ lastResult: { ...resposta.resultado, at: Date.now(), doServidor: "recusa" } });
                 }
                 return resposta.resultado;
               }
@@ -414,7 +425,7 @@ export function criarStore(opcoes: {
                 // nesse caso) já aplicou, e o erro do servidor prevalece sobre o
                 // `ok:true` que a cópia calculou. A recusa encerra o gesto: uma
                 // resposta seguinte `ok` não pode encobri-la.
-                set((estado) => ({ lastResult: { ...resposta.resultado, at: Date.now() }, revision: estado.revision + 1 }));
+                set((estado) => ({ lastResult: { ...resposta.resultado, at: Date.now(), doServidor: "recusa" }, revision: estado.revision + 1 }));
                 return resposta.resultado;
               }
               ultimo = resposta.resultado;
@@ -435,7 +446,7 @@ export function criarStore(opcoes: {
 
             case "conflito": {
               await hidratarAgora();
-              set({ lastResult: { ok: false, error: resposta.erro, at: Date.now() } });
+              set({ lastResult: { ok: false, error: resposta.erro, at: Date.now(), doServidor: "falha" } });
               return { ok: false, error: resposta.erro };
             }
 
@@ -493,7 +504,7 @@ export function criarStore(opcoes: {
         seguinte.concluir({ ok: false, error: erro });
         descartou = true;
       }
-      if (descartou) set((estado) => ({ lastResult: { ok: false, error: erro, at: Date.now() }, revision: estado.revision + 1 }));
+      if (descartou) set((estado) => ({ lastResult: { ok: false, error: erro, at: Date.now(), doServidor: "falha" }, revision: estado.revision + 1 }));
     }
 
     /**
@@ -801,6 +812,15 @@ export function useRunConfirmado() {
 
 export function useLastResult() {
   return useStore((state) => state.lastResult);
+}
+
+/**
+ * Quantas gravações aceitas pela cópia ainda esperam o servidor (D-16). A tela
+ * que avisou um gesto seu na hora sabe por aqui quando a resposta já veio: com
+ * zero, o servidor respondeu tudo.
+ */
+export function usePendentes(): number {
+  return useStore((state) => state.pendentes);
 }
 
 /**

@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
@@ -58,6 +58,17 @@ describe("ShareTaskDialog — o link da Tarefa", () => {
     expect(document.body.textContent ?? "").not.toContain("/p/");
     expect(document.querySelector('a[href*="/p/"]')).toBeNull();
     expect(screen.queryByRole("button", { name: "Copiar link" })).toBeNull();
+  });
+
+  it("segredo vazio: o rodapé tem um botão só para sair, «Fechar», e não um «Fechar» e um «Cancelar» (WP4, escritor-B-07)", () => {
+    montar("");
+    const dialogo = screen.getByRole("alertdialog");
+    // O "Fechar" do canto (aria-label) e o do rodapé (texto): nenhum "Cancelar" ao lado.
+    expect(within(dialogo).queryByRole("button", { name: "Cancelar" })).toBeNull();
+    const doRodape = within(dialogo)
+      .getAllByRole("button", { name: "Fechar" })
+      .filter((b) => b.getAttribute("aria-label") === null);
+    expect(doRodape).toHaveLength(1);
   });
 
   it("com segredo: o link /p/<segredo> aparece como hoje", () => {

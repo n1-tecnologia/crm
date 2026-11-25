@@ -8,9 +8,22 @@
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { instantiateTaskTemplate, saveListAsTemplate, saveTaskAsTemplate } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Select, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, Select, TextInput, TextoTruncado } from "@/features/shell/ui";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
+
+/** Quantos caracteres da descrição o seletor de modelo mostra ao lado do nome. */
+const RESUMO_DO_MODELO = 40;
+
+/**
+ * A descrição de um modelo como detalhe de opção: a primeira linha, curta (WP4, trabalho-42). Inteira,
+ * a descrição numa linha só (46 mil px) espremia o NOME do modelo a zero e cortava seco.
+ */
+export function resumoDoModelo(descricao: string | undefined): string | undefined {
+  const primeira = descricao?.split("\n").find((linha) => linha.trim() !== "")?.trim();
+  if (!primeira) return undefined;
+  return primeira.length > RESUMO_DO_MODELO ? `${primeira.slice(0, RESUMO_DO_MODELO).trimEnd()}…` : primeira;
+}
 
 export function SaveTemplateDialog({
   kind,
@@ -122,12 +135,21 @@ export function NewTaskFromTemplateDialog({
               value={templateId}
               onChange={setTemplateId}
               placeholder="Escolher"
-              options={templates.map((t) => ({ value: t.id, label: t.name, detail: t.body }))}
+              options={templates.map((t) => {
+                const resumo = resumoDoModelo(t.body);
+                return { value: t.id, label: t.name, ...(resumo ? { detail: resumo } : {}) };
+              })}
               disabled={templates.length === 0}
               disabledReason="Não há modelo de Tarefa."
             />
           )}
         </Field>
+        {escolhido?.body ? (
+          // A descrição inteira do modelo escolhido, aqui, em até três linhas: no seletor só cabe o começo.
+          <p className="app-sm" style={{ color: "var(--texto-3)" }}>
+            <TextoTruncado linhas={3}>{escolhido.body}</TextoTruncado>
+          </p>
+        ) : null}
         <Field label="Título" hint={escolhido ? `Vazio usa “${escolhido.creates?.task?.title ?? escolhido.name}”.` : undefined}>
           {(id) => <TextInput id={id} value={title} onChange={setTitle} placeholder="Opcional" />}
         </Field>

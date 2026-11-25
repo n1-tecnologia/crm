@@ -28,6 +28,7 @@ import {
   Toggle,
 } from "@/features/shell/ui";
 import { Selo } from "@/features/estrutura/icone-de-tipo";
+import { resumoDoModelo } from "@/features/estrutura/template-dialogs";
 import { CanaisDeAtendimento, motivoDeCanalEmOutraLista } from "@/features/estrutura/canais-de-atendimento";
 import { AdicionarCanalDialog } from "@/features/crm/adicionar-canal-dialog";
 import type { Canal } from "@n1/dominio/crm/canais";
@@ -53,7 +54,13 @@ export function useCreateContainerDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  /*
+   * O caminho é lido NA HORA do gesto, não no render (WP4, escritor-A-07): logo depois de uma
+   * navegação o componente rende antes de o App Router gravar o endereço novo, e um caminho lido
+   * no render era o da página ANTERIOR. O "Criar" do Espaço, aberto vindo de uma Lista, mandava
+   * para `/estrutura/listas/<a de antes>?criar=…`, e o fundo do diálogo virava aquela Lista.
+   */
+  const caminhoAgora = () => (typeof window === "undefined" ? "" : window.location.pathname);
 
   const raw = query.get(CREATE_CONTAINER_PARAM);
   const creating = ((): CreateTarget | null => {
@@ -73,11 +80,12 @@ export function useCreateContainerDialog(): {
         CREATE_CONTAINER_PARAM,
         kind === "espaco" ? "espaco" : `${kind}:${parentType}:${parentId}`,
       );
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeCreate: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(CREATE_CONTAINER_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
@@ -90,9 +98,9 @@ const KIND_LABEL: Record<ContainerKind, string> = {
 };
 
 const KIND_HINT: Record<ContainerKind, string> = {
-  espaco: "O ponto mais alto da Estrutura. Define o Conjunto de Status que tudo abaixo dele herda.",
-  pasta: "Agrupa Listas e Subpastas. Herda a configuração do Espaço, e pode sobrescrevê-la depois.",
-  lista: "Onde as Tarefas moram. Herda a configuração do contêiner acima; o modelo de Tarefa é dela e se decide agora.",
+  espaco: "O ponto mais alto da Estrutura. Define os Status que tudo dentro dele usa.",
+  pasta: "Agrupa Listas e Subpastas. Usa a configuração do Espaço, que dá para ajustar depois.",
+  lista: "Onde as Tarefas moram. Usa a configuração do nível de cima; o modelo de Tarefa é dela e se decide agora.",
 };
 
 /**
@@ -109,7 +117,7 @@ const MODELOS: ReadonlyArray<{
   {
     valor: "operacional",
     titulo: "Operacional",
-    descricao: "A Tarefa de gestão: título, Status, Responsável e datas — sem Contato nem conversa.",
+    descricao: "A Tarefa de gestão: título, Status, Responsável e datas, sem Contato nem conversa.",
     icone: SquareCheck,
   },
   {
@@ -164,6 +172,28 @@ export function CreateContainerDialog({
   const [templateId, setTemplateId] = useState("");
   const [location, setLocation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /*
+   * escritor-A-06 — entre o "Criar" e a navegação para o que nasceu, o botão diz "Criando…" e o
+   * formulário fica como estava. Antes ele zerava na hora e o diálogo ficava aberto e vazio por
+   * segundos, convidando a criar de novo. O formulário volta ao início quando o diálogo fecha
+   * (o alvo muda), não antes.
+   */
+  const [criando, setCriando] = useState(false);
+  const chaveDoAlvo = target ? `${target.kind}:${target.parentType ?? ""}:${target.parentId ?? ""}` : null;
+  const [alvoVisto, setAlvoVisto] = useState(chaveDoAlvo);
+  if (chaveDoAlvo !== alvoVisto) {
+    setAlvoVisto(chaveDoAlvo);
+    setName("");
+    setDescription("");
+    setIsPrivate(false);
+    setModeloDeTarefa("operacional");
+    setCanais([]);
+    setAdicionando(null);
+    setTemplateId("");
+    setLocation(null);
+    setError(null);
+    setCriando(false);
+  }
   // 3.3.7 — os Canais ativos das tabelas, só enquanto a Lista conversacional escolhe canais. O servidor DESCARTA
   // este argumento e lê `plataforma.canais` na transação; ele existe para a execução local não depender da
   // projeção do Canal no estado antigo.
@@ -196,7 +226,7 @@ export function CreateContainerDialog({
   const conversacional = kind === "lista" && modeloDeTarefa === "conversacional";
   const blockedReason =
     name.trim() === ""
-      ? `Dê um nome à ${label}.`
+      ? `Dê um nome ${kind === "espaco" ? "ao" : "à"} ${label}.`
       : kind !== "espaco" && !parent
         ? "Escolha onde ela vai ficar."
         : conversacional && canais.length === 0
@@ -222,6 +252,7 @@ export function CreateContainerDialog({
   };
 
   const confirm = () => {
+    if (criando) return;
     // Checklist E1 — a tela navega para o que criou, então o id precisa ser o
     // que o SERVIDOR gravou: a cópia local só coincide se ninguém gravou no
     // meio. A recusa local aparece na hora; a do servidor, quando chega.
@@ -260,8 +291,11 @@ export function CreateContainerDialog({
       setError(local.error);
       return;
     }
+    setError(null);
+    setCriando(true);
     void confirmado.then((result) => {
       if (!result.ok) {
+        setCriando(false);
         setError(result.error);
         return;
       }
@@ -272,9 +306,9 @@ export function CreateContainerDialog({
           : kind === "pasta"
             ? `/estrutura/pastas/${created.id}`
             : `/estrutura/listas/${created.id}`;
-      reset();
       // §20 — depois de criar, o usuário vai para o que criou. Quem fecha o
-      // diálogo é a navegação: chamar `onClose` aqui desfaria o `push`.
+      // diálogo é a navegação: chamar `onClose` aqui desfaria o `push`. O
+      // formulário só volta ao início quando o diálogo fecha (acima).
       onDone(`${label} criada: ${created.name}.`, href);
     });
   };
@@ -297,16 +331,16 @@ export function CreateContainerDialog({
               value={templateId}
               onChange={setTemplateId}
               placeholder="Começar em branco"
-              options={templates.map((template) => ({
-                value: template.id,
-                label: template.name,
-                detail: template.body,
-              }))}
+              options={templates.map((template) => {
+                const resumo = resumoDoModelo(template.body);
+                return { value: template.id, label: template.name, ...(resumo ? { detail: resumo } : {}) };
+              })}
             />
           </span>
         ) : null
       }
-      {...(blockedReason ? { confirmDisabledReason: blockedReason } : {})}
+      {...(criando ? { confirmDisabledReason: `Criando ${este} ${label}…` } : blockedReason ? { confirmDisabledReason: blockedReason } : {})}
+      confirmCarregando={criando}
       onConfirm={confirm}
       onCancel={() => {
         reset();
@@ -391,7 +425,7 @@ export function CreateContainerDialog({
             label="Localização"
             {...(kind === "pasta"
               ? {
-                  hint: "Dentro de uma Pasta, a nova nasce Subpasta — e uma Subpasta não contém outra.",
+                  hint: "Dentro de uma Pasta, a nova nasce Subpasta, e uma Subpasta não contém outra.",
                 }
               : {})}
           >
@@ -435,8 +469,8 @@ export function CreateContainerDialog({
                   Tornar privado
                 </span>
                 <span id={privacyHintId} className="app-sm block" style={{ color: "var(--texto-3)" }}>
-                  Some da árvore para quem não tem concessão — inclusive para o Proprietário do Espaço
-                  de Trabalho. Quem fica de fora só entra por um ato de governança registrado.
+                  Some da árvore para quem não recebeu acesso, inclusive para o Proprietário do Espaço de
+                  Trabalho. Quem fica de fora só entra por um pedido de acesso registrado.
                 </span>
               </span>
               <Toggle
@@ -547,7 +581,8 @@ function locationOptions(
       .map((folder) => ({
         value: `folder:${folder.id}`,
         label: folder.name,
-        detail: "Pasta — a nova nasce Subpasta",
+        // A nota de que ali ela nasce Subpasta fica UMA vez, na dica do campo (escritor-A-09).
+        detail: "Pasta",
       }));
     return [...spaces, ...folders];
   }

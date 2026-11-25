@@ -9,9 +9,9 @@
  */
 
 import Link from "next/link";
-import { BookOpen, Link2, MessageSquare } from "lucide-react";
+import { BookOpen, FileStack, FolderInput, KeyRound, LayoutTemplate, Link2, MessageSquare, Settings } from "lucide-react";
 import { use, useState } from "react";
-import { useData, useIdsNaoConfirmados, useRunConfirmado, useSession } from "@/dados/store";
+import { useData, useIdsNaoConfirmados, useLastResult, usePendentes, useRunConfirmado, useSession } from "@/dados/store";
 import {
   containerAdminRefusal,
   effectiveLifecycleOfList,
@@ -75,14 +75,19 @@ import { QuadroConversacional } from "@/features/estrutura/quadro-conversacional
 import { linkVisivel, SEM_LINK_PARA_QUEM_NAO_ADMINISTRA } from "@/features/estrutura/link-publico";
 import {
   Abas,
-  ActionMenu,
-  Button,
+  AcoesDoCabecalho,
   CorpoDeTela,
   Icone,
   EmptyState,
   PageHeader,
   StateSeal,
+  Toast,
+  type AcaoDoCabecalho,
+  type AtalhoDoCabecalho,
+  type ItemDeMenu,
 } from "@/features/shell/ui";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
+import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
 import type { OperationResult } from "@n1/dominio";
 import type { Task, View, ViewFilters } from "@n1/dominio/types";
 import type { RelatorioDeLote } from "@n1/dominio/operations/lote";
@@ -90,6 +95,18 @@ import { AcessosDoConteinerDialog } from "@/features/estrutura/acessos-do-contei
 
 type ViewKind = TipoDeAba;
 const VIEW_LABEL = ROTULO_DA_ABA;
+
+/** O parâmetro da Visualização aberta no endereço (`?visao=quadro`). */
+const PARAMETRO_DA_VISAO = "visao";
+
+/**
+ * O instante de um aviso da tela. Uma função do módulo, e não `Date.now()` direto no `reportar`: o
+ * `reportar` vai como prop `report` aos filhos, e o React Compiler não sabe que ele só roda num gesto
+ * (nunca no render), então acusaria a chamada impura.
+ */
+function agora(): number {
+  return Date.now();
+}
 
 /**
  * A lente de tipos de Visualização: as Listas do Financeiro não têm restrição;
@@ -140,7 +157,27 @@ export default function ListaPage({
   // A Visualização padrão da Lista abre aplicada; o resto parte do vazio. Uma
   // padrão de tipo que a Lista não mostra fica guardada e não abre (D-06).
   const padrao = padraoSalva && abas.includes(abaDaView(padraoSalva.kind)) ? padraoSalva : undefined;
-  const [abaEscolhida, setView] = useState<ViewKind>(abaInicial);
+  const query = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // trabalho-60 — a Visualização aberta também vai ao endereço (`?visao=`): dá para mandar o link do
+  // Quadro e voltar com o navegador. O estado local continua sendo quem desenha (a troca é imediata);
+  // o endereço o acompanha, e um `?visao=` que muda por fora (voltar/avançar) o reconduz.
+  const visaoDaUrl = query.get(PARAMETRO_DA_VISAO);
+  const visaoPedida = visaoDaUrl !== null && (abas as readonly string[]).includes(visaoDaUrl) ? (visaoDaUrl as ViewKind) : null;
+  const [abaEscolhida, setAbaEscolhida] = useState<ViewKind>(visaoPedida ?? abaInicial);
+  const [visaoVista, setVisaoVista] = useState(visaoDaUrl);
+  if (visaoDaUrl !== visaoVista) {
+    setVisaoVista(visaoDaUrl);
+    if (visaoPedida) setAbaEscolhida(visaoPedida);
+  }
+  const setView = (proxima: ViewKind) => {
+    setAbaEscolhida(proxima);
+    const next = new URLSearchParams(query.toString());
+    next.set(PARAMETRO_DA_VISAO, proxima);
+    setVisaoVista(proxima);
+    router.replace(`${pathname}?${next}`, { scroll: false });
+  };
   // Se outro Membro tira o tipo da aba aberta, a Lista volta à inicial: a aba
   // mostrada nunca é uma que a configuração efetiva não oferece.
   const view: ViewKind = abas.includes(abaEscolhida) ? abaEscolhida : abaInicial;
@@ -178,6 +215,45 @@ export default function ListaPage({
     taskId?: string;
   } | null>(null);
   /*
+   * escritor-A-18 — o aviso de sucesso sai na hora (a gravação é otimista), e a recusa do servidor
+   * chega depois, pelo `lastResult` do store. Sem ler isto, a faixa verde ficava dizendo que deu certo
+   * enquanto o valor voltava atrás em silêncio. A faixa vermelha vale só para um gesto DESTA tela que
+   * ainda espera o servidor (o molde do `tentativaAtual` de `painel-aprovacao.tsx`): `espera` é o
+   * instante do aviso verde desse gesto, e acaba quando o servidor respondeu tudo (`usePendentes` em
+   * zero) sem recusar. Uma recusa LOCAL, de qualquer componente (o arrasto do Quadro, o popup da
+   * Tarefa, a árvore da casca), nunca a acende: ela não traz a marca `doServidor` do store, e a desta
+   * tela já virou o aviso de erro (`mostrarErro` encerra a espera).
+   */
+  const [espera, setEspera] = useState<number | null>(null);
+  const ultimoResultado = useLastResult();
+  const pendentes = usePendentes();
+  const recusaDoServidor =
+    espera !== null && ultimoResultado && !ultimoResultado.ok && ultimoResultado.doServidor !== undefined && ultimoResultado.at > espera
+      ? ultimoResultado
+      : undefined;
+  // O servidor respondeu tudo sem recusar: o gesto desta tela terminou bem, e a espera acaba.
+  if (espera !== null && pendentes === 0 && recusaDoServidor === undefined) setEspera(null);
+  const mostrarErro = (mensagem: string) => {
+    setEspera(null);
+    setNotice(null);
+    setError(mensagem);
+  };
+  const reportar = (
+    result: { ok: boolean; error?: string },
+    message: string,
+  ) => {
+    if (result.ok) {
+      // Depois de um sucesso, o -1 garante que uma recusa do servidor no MESMO milissegundo ainda conte.
+      setEspera(agora() - 1);
+      setError(null);
+      setNotice({ text: message });
+    } else {
+      mostrarErro(result.error ?? "Não foi possível concluir a operação.");
+    }
+  };
+  // O Quadro (e o conversacional) avisam a recusa do arrasto por `onError`: é local, e encerra a espera.
+  const aoErroDoQuadro = (mensagem: string | null) => (mensagem === null ? setError(null) : mostrarErro(mensagem));
+  /*
    * O relatório de um lote (Plan 03-13) NÃO pode morar dentro do painel do
    * lote (`SelecaoEmLote`): um lote 100% bem-sucedido esvazia a seleção, e o
    * painel desmonta junto — o relatório sumiria no mesmo instante em que passa
@@ -192,28 +268,16 @@ export default function ListaPage({
     readonly nomeDoStatus: string;
   } | null>(null);
   const { openTaskId, openTask, closeTask } = useTaskPanel();
-  const query = useSearchParams();
-  const router = useRouter();
   // D-15: o `router.push` direto da Reunião no Quadro do Funil não passa pela guarda de âncoras.
   const naoConfirmados = useIdsNaoConfirmados();
-  const pathname = usePathname();
   // O popup da Tarefa abre o diálogo de mover pela URL; a Lista só o hospeda.
   const { movingTaskId, closeMove } = useMoveTaskDialog();
   const { openMover } = useMoverConteinerDialog();
+  // O ciclo de vida da Lista (o mesmo gancho do Espaço e da Pasta): com o estado PRÓPRIO fora de "ativo",
+  // a primária do cabeçalho é a volta (Desarquivar ou Restaurar, PADRÕES §1). Antes do retorno, como todo gancho.
+  const ciclo = useCicloDeVidaDoConteiner({ kind: "list", container: list, report: reportar });
 
-  if (!list || !config) {
-    return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Lista não encontrada" />
-        <CorpoDeTela>
-          <EmptyState
-            title="Lista não encontrada."
-            hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la."
-          />
-        </CorpoDeTela>
-      </div>
-    );
-  }
+  if (!list || !config) return <NaoEncontrado oQue="Lista" />;
 
   const effective = effectiveLifecycleOfList(state, list.id);
   const restrictedBy =
@@ -222,18 +286,6 @@ export default function ListaPage({
   // Quem não cria Tarefa aqui (Convidado) vê o porquê antes do clique.
   const criacaoRecusada =
     canais !== undefined && listaSemCanaisNasTabelas(list, canais) ? LISTA_SEM_CANAIS : listWriteRefusal(state, memberId, list.id);
-  const reportar = (
-    result: { ok: boolean; error?: string },
-    message: string,
-  ) => {
-    if (result.ok) {
-      setError(null);
-      setNotice({ text: message });
-    } else {
-      setNotice(null);
-      setError(result.error ?? "Não foi possível concluir a operação.");
-    }
-  };
   // O Formulário da Lista à mão no topo: abrir a página pública e copiar o link
   // para mandar a quem pede (o editor continua em Configurações › Formulários).
   const formulariosAtivos = state.forms.filter((f) => f.listId === list.id && f.lifecycle === "ativo" && f.enabled);
@@ -299,7 +351,10 @@ export default function ListaPage({
   const aoReceberRelatorio = (relatorio: RelatorioDeLote) => {
     const nomeDoStatus =
       definitions.find((d) => d.id === relatorio.statusId)?.name ?? relatorio.statusId;
-    setRelatorioDeLote({ relatorio, nomeDoStatus });
+    // escritor-A-23 — um lote que só mudou Status já está dito no aviso de uma linha: o painel, com os
+    // zeros, repetia o resultado e empurrava a Lista para baixo. Ele fica para o que pede atenção.
+    const temOQueMostrar = relatorio.recusadas + relatorio.parciais + relatorio.jaEstavam + relatorio.ocorrenciasCriadas > 0;
+    setRelatorioDeLote(temOQueMostrar ? { relatorio, nomeDoStatus } : null);
   };
   // O único gesto de seleção (2.1.4): liga/desliga, limpa as marcadas e, como a
   // seleção só existe na Visualização Lista, leva a pessoa para lá.
@@ -346,9 +401,9 @@ export default function ListaPage({
   /* O aviso e o popup usam o id que o SERVIDOR deu (checklist E1): o da cópia
      local é de outro registro quando a ponte gravou no mesmo instante. */
   const aoConfirmarCriacao = (confirmado: OperationResult<Task>) => {
+    // A resposta do servidor já chegou: o aviso daqui é ela, e o `lastResult` dela não se repete.
     if (!confirmado.ok) {
-      setNotice(null);
-      setError(confirmado.error);
+      mostrarErro(confirmado.error);
       return;
     }
     setNotice({
@@ -377,8 +432,7 @@ export default function ListaPage({
       // popup (que é a Tarefa completa), sem sair da Lista.
       void confirmado.then(aoConfirmarCriacao);
     } else {
-      setNotice(null);
-      setError(result.error);
+      mostrarErro(result.error);
     }
   };
 
@@ -430,8 +484,7 @@ export default function ListaPage({
       void confirmado.then(aoConfirmarCriacao);
       return true;
     }
-    setNotice(null);
-    setError(result.error);
+    mostrarErro(result.error);
     return false;
   };
   /* O seletor do Tipo, quando a Lista enxerga mais de um: a mesma peça na
@@ -447,29 +500,88 @@ export default function ListaPage({
   const maisConversacional =
     conversacional && effective === "ativo" ? { onMais: (statusId: string) => setNovaConversacional({ statusId }) } : {};
 
+  /* O cabeçalho (WP4). As secundárias e a primária são só as que existem hoje: o formulário à mão
+     e, nas Listas do Financeiro, a série de parcelas e a conta nova. O resto mora no ⋯.
+
+     As Listas do Financeiro (a lente) são de outro pacote do pente fino: o cabeçalho delas fica como
+     era, com "Configurações" e "Acessos" à vista, "De modelo" na barra da conta e o ⋯ só com o link do
+     formulário, o Guia, "Salvar como modelo" e "Mover para…". O vídeo do Financeiro acha tudo pelos
+     mesmos nomes: o link "Configurações" e, depois dele, o botão "Ações". */
+  const formularioAberto = formulariosAtivos[0] && linkVisivel(formulariosAtivos[0].secret) ? formulariosAtivos[0] : undefined;
+  const configuracoesDaLista = `/estrutura/listas/${list.id}/configuracoes`;
+  const atalhosDoCabecalho: AtalhoDoCabecalho[] = financeira ? [] : [{ rotulo: "Configurações", icone: Settings, href: configuracoesDaLista }];
+  const secundariasDoCabecalho: AcaoDoCabecalho[] = [
+    ...(formularioAberto ? [{ rotulo: "Abrir formulário", href: `/f/${formularioAberto.secret}`, externo: true }] : []),
+    ...(financeira
+      ? [
+          { rotulo: "Configurações", href: configuracoesDaLista },
+          { rotulo: "Acessos", onClick: () => setVendoAcessos(true) },
+        ]
+      : []),
+    ...(lente?.kind === "receber" && effective === "ativo"
+      ? [{ rotulo: "Nova série de parcelas", onClick: () => setCriandoSerie(true), ...(criacaoRecusada ? { desligadoPor: criacaoRecusada } : {}) }]
+      : []),
+  ];
+  // PADRÕES §1 — com a Lista arquivada ou na lixeira (o estado PRÓPRIO dela), a primária é a volta.
+  const primariaDoCabecalho: AcaoDoCabecalho | undefined =
+    lente && effective === "ativo"
+      ? { rotulo: lente.labels.nova, onClick: () => setCriandoConta(true), ...(criacaoRecusada ? { desligadoPor: criacaoRecusada } : {}) }
+      : ciclo.primaria;
+  // "Nova Tarefa de modelo" saiu da barra de criação (era "De modelo"): na conversacional não existe,
+  // porque a Tarefa de lá nasce de um Contato, no diálogo dela.
+  const recusaDoModelo = effective !== "ativo" ? "Esta Lista não está ativa: não recebe Tarefas novas." : criacaoRecusada;
+  const menuDoCabecalho: ItemDeMenu[] = [
+    ...formulariosAtivos.map((form) => ({
+      label: "Copiar link do formulário",
+      icone: Link2,
+      ...(formulariosAtivos.length > 1 ? { detalhe: form.name } : {}),
+      onSelect: () => void copiarLinkDoFormulario(form.secret),
+      // Fase 9, 1.1.3: sem o segredo (quem não administra a Lista) não há link a copiar.
+      ...(linkVisivel(form.secret) ? {} : { disabledReason: SEM_LINK_PARA_QUEM_NAO_ADMINISTRA }),
+    })),
+    ...(daPastaFinanceiro ? [{ label: "Guia do Financeiro", icone: BookOpen, onSelect: abrirGuiaDoFinanceiro }] : []),
+    ...(financeira ? [] : [{ label: "Acessos", icone: KeyRound, onSelect: () => setVendoAcessos(true) }]),
+    ...(conversacional || financeira
+      ? []
+      : [{ label: "Nova Tarefa de modelo", icone: FileStack, onSelect: () => setCriandoDeModelo(true), ...(recusaDoModelo ? { disabledReason: recusaDoModelo } : {}) }]),
+    { label: "Salvar como modelo", icone: LayoutTemplate, onSelect: () => setSalvandoModelo(true), ...(administra ? { disabledReason: administra } : {}) },
+    // D-10 — por último.
+    { label: "Mover para…", icone: FolderInput, onSelect: () => openMover(list.id), ...(administra ? { disabledReason: administra } : {}) },
+  ];
+  /*
+    trabalho-40 — nas Listas do Financeiro o "Filtros" mora na barra da lente (a `FinanceToolbar`), não na
+    ViewBar: o "Limpar" devolve o foco a ele (ou, sem ele, à busca da mesma barra), e não ao <body>.
+  */
+  const focarFiltrosDaLente = () => {
+    const busca = document.getElementById("busca-contas");
+    const barra = busca?.closest(".barra-de-filtros");
+    const filtros = barra ? [...barra.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^Filtros\b/.test(b.textContent?.trim() ?? "")) : undefined;
+    (filtros ?? busca)?.focus();
+  };
+  // A barra de Visualizações: escondida na lente sem filtro aberto, e numa Lista sem Tarefa nenhuma (escritor-A-39).
+  const barraEscondida = (financeira && !filtrosAbertos && filtrosAvancados === 0) || (todas.length === 0 && filtrosAvancados === 0 && !financeira);
+
   return (
     // 14-15 (3.3.3): UMA chamada ao resumo da api por Lista; o cartão, a linha da tabela, o cartão de
     // Reunião e a ficha aberta em popup leem Contato, Canal, última Mensagem e Negócio desta resposta.
     <ProvedorDoResumoDasTarefas tarefas={conversacional ? todas : []}>
     <div className="flex h-full flex-col">
       <PageHeader
-        path={config.path.map((node, index) => (
+        // escritor-A-11 — a trilha para no pai: o último nó era a própria Lista, repetida ao lado no título.
+        path={config.path.slice(0, -1).map((node, index) => (
           <span key={node.id}>
             {index > 0 ? " › " : ""}
-            {node.type === "list" ? (
-              node.name
-            ) : (
-              <Link
-                href={
-                  node.type === "space"
-                    ? `/estrutura/espacos/${node.id}`
-                    : `/estrutura/pastas/${node.id}`
-                }
-                className="hover:underline"
-              >
-                {node.name}
-              </Link>
-            )}
+            <Link
+              href={
+                node.type === "space"
+                  ? `/estrutura/espacos/${node.id}`
+                  : `/estrutura/pastas/${node.id}`
+              }
+              title={node.name}
+              className="hover:underline"
+            >
+              {node.name}
+            </Link>
           </span>
         ))}
         title={list.name}
@@ -504,79 +616,16 @@ export default function ListaPage({
               details: <DetalhesDaLista list={list} conversacional={conversacional} canais={canais} />,
             }
           : {})}
-        actions={
-          <>
-            {formulariosAtivos[0] && linkVisivel(formulariosAtivos[0].secret) ? (
-              <a
-                href={`/f/${formulariosAtivos[0].secret}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-contorno btn-sm"
-              >
-                Abrir formulário
-              </a>
-            ) : null}
-            <Link
-              href={`/estrutura/listas/${list.id}/configuracoes`}
-              className="btn btn-contorno btn-sm"
-            >
-              Configurações
-            </Link>
-            {/* 12.4.4 — quem tem acesso a este contêiner: conceder e revogar. */}
-            <button type="button" className="btn btn-contorno btn-sm" onClick={() => setVendoAcessos(true)}>
-              Acessos
-            </button>
-            <AcessosDoConteinerDialog open={vendoAcessos} type="list" id={list.id} onClose={() => setVendoAcessos(false)} />
-            {lente?.kind === "receber" && effective === "ativo" ? (
-              <Button
-                size="sm"
-                onClick={() => setCriandoSerie(true)}
-                disabled={criacaoRecusada !== undefined}
-                disabledReason={criacaoRecusada ?? ""}
-              >
-                Nova série de parcelas
-              </Button>
-            ) : null}
-            {lente && effective === "ativo" ? (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => setCriandoConta(true)}
-                disabled={criacaoRecusada !== undefined}
-                disabledReason={criacaoRecusada ?? ""}
-              >
-                {lente.labels.nova}
-              </Button>
-            ) : null}
-            <ActionMenu
-              items={[
-                ...formulariosAtivos.map((form) => ({
-                  label: "Copiar link do formulário",
-                  icone: Link2,
-                  ...(formulariosAtivos.length > 1 ? { detalhe: form.name } : {}),
-                  onSelect: () => void copiarLinkDoFormulario(form.secret),
-                  // Fase 9, 1.1.3: sem o segredo (quem não administra a Lista) não há link a copiar.
-                  ...(linkVisivel(form.secret) ? {} : { disabledReason: SEM_LINK_PARA_QUEM_NAO_ADMINISTRA }),
-                })),
-                ...(daPastaFinanceiro
-                  ? [{ label: "Guia do Financeiro", icone: BookOpen, onSelect: abrirGuiaDoFinanceiro }]
-                  : []),
-                {
-                  label: "Salvar como modelo",
-                  onSelect: () => setSalvandoModelo(true),
-                  ...(administra ? { disabledReason: administra } : {}),
-                },
-                // D-10 — por último.
-                {
-                  label: "Mover para…",
-                  onSelect: () => openMover(list.id),
-                  ...(administra ? { disabledReason: administra } : {}),
-                },
-              ]}
-            />
-          </>
-        }
+        // WP4 — o cabeçalho de toda Lista é o `AcoesDoCabecalho`: a engrenagem das Configurações como
+        // atalho de ícone (o link continua se chamando "Configurações"), a(s) secundária(s), a primária
+        // (a da lente financeira, ou a volta da Lista arquivada ou na lixeira) e o ⋯ "Ações" logo depois
+        // (o vídeo do Financeiro o acha por esse nome, depois do link "Configurações"). Acessos, Nova
+        // Tarefa de modelo, Salvar como modelo e Mover moram no ⋯; na lente, o desenho de antes.
+        actions={<AcoesDoCabecalho atalhos={atalhosDoCabecalho} secundarias={secundariasDoCabecalho} {...(primariaDoCabecalho ? { primaria: primariaDoCabecalho } : {})} menu={menuDoCabecalho} />}
       />
+      {/* 12.4.4 — quem tem acesso a este contêiner: conceder e revogar. Fora do cabeçalho (sticky com z-index). */}
+      <AcessosDoConteinerDialog open={vendoAcessos} type="list" id={list.id} onClose={() => setVendoAcessos(false)} />
+      {ciclo.dialogos}
       <SaveTemplateDialog
         kind="lista"
         sourceId={list.id}
@@ -642,7 +691,8 @@ export default function ListaPage({
             tipo: novoTipo,
             aoMudarTipo: setNovoTipo,
             aoCriar: create,
-            aoCriarDeModelo: () => setCriandoDeModelo(true),
+            // Na lente financeira, "De modelo" continua na barra da conta (o desenho de antes).
+            ...(financeira ? { aoCriarDeModelo: () => setCriandoDeModelo(true) } : {}),
             aoCancelar: fecharCriacao,
             autoFocar: pedidaPelaUrl || criandoConta,
           }}
@@ -682,13 +732,9 @@ export default function ListaPage({
           </div>
         ) : null}
 
-        <div
-          className={
-            financeira && !filtrosAbertos && filtrosAvancados === 0
-              ? "hidden"
-              : `${respiroAntes}mb-4`
-          }
-        >
+        {/* escritor-A-39 — uma Lista sem Tarefa nenhuma não tem o que filtrar: a barra de Visualizações
+            espera a primeira (a não ser que um filtro aberto já esteja valendo). */}
+        <div className={barraEscondida ? "hidden" : `${respiroAntes}mb-4`}>
           <ViewBar
             listId={list.id}
             filters={filters}
@@ -712,50 +758,67 @@ export default function ListaPage({
               if (aberta) setView(abaDaView(aberta.kind));
             }}
             report={reportar}
-            {...(financeira ? { panelOpen: filtrosAbertos } : {})}
+            {...(financeira ? { panelOpen: filtrosAbertos, aoFocarFiltros: focarFiltrosDaLente } : {})}
           />
           {filtrando ? (
             <ContagemFiltrada x={tasks.length} y={todas.length} financeira={financeira} />
           ) : null}
         </div>
 
-        {notice ? (
-          <p
-            role="status"
-            className={`${respiroAntes}app-base mb-4 rounded-[var(--r-controle)] px-3 py-2`}
-            style={{ background: "var(--sucesso-lavado)", color: "var(--sucesso)" }}
+        {/* escritor-A-22 — os avisos são Toast: o de sucesso expira sozinho (não atravessa a troca de
+            modo dizendo o que já passou), o de erro fica até a pessoa dispensar. A recusa do servidor
+            que chega depois do aviso verde (escritor-A-18) toma o lugar dele, e dispensá-la leva o verde
+            junto (ele afirmava um sucesso que não houve). São filhos DIRETOS do corpo: o `sticky` de um
+            Toast só anda dentro do pai, e num invólucro da altura do aviso ele rolava junto com a Lista
+            e nascia fora da vista. O respiro do modo colado, sem nada antes, é um espaço à parte. */}
+        {tabelaColada && barraEscondida && relatorioDeLote === null && (recusaDoServidor || notice || error) ? (
+          <div aria-hidden="true" className="h-3" />
+        ) : null}
+        {recusaDoServidor ? (
+          <Toast
+            tone="error"
+            onDismiss={() => {
+              setEspera(null);
+              setNotice(null);
+            }}
+          >
+            {recusaDoServidor.doServidor === "recusa"
+              ? `O servidor recusou a última alteração e ela foi desfeita: ${recusaDoServidor.error}`
+              : `A última alteração foi desfeita: ${recusaDoServidor.error}`}
+          </Toast>
+        ) : notice ? (
+          <Toast
+            key={notice.text}
+            tone="success"
+            onDismiss={() => setNotice(null)}
+            {...(notice.taskId
+              ? {
+                  acao: (
+                    <Link href={`/estrutura/tarefas/${notice.taskId}`} className="app-base shrink-0 underline">
+                      Abrir
+                    </Link>
+                  ),
+                }
+              : {})}
           >
             {notice.text}
-            {notice.taskId ? (
-              <>
-                {" "}
-                <Link
-                  href={`/estrutura/tarefas/${notice.taskId}`}
-                  className="underline"
-                >
-                  Abrir
-                </Link>
-              </>
-            ) : null}
-          </p>
+          </Toast>
         ) : null}
 
         {error ? (
-          <p
-            role="alert"
-            className={`${respiroAntes}app-base mb-4 rounded-[var(--r-controle)] px-3 py-2`}
-            style={{ background: "var(--erro-lavado)", color: "var(--erro)" }}
-          >
+          <Toast tone="error" onDismiss={() => setError(null)}>
             {error}
-          </p>
+          </Toast>
         ) : null}
 
         <div key={view} className="aparecer">
-        {tasks.length === 0 && (!financeira || todas.length === 0) ? (
+        {/* escritor-A-39 — o Quadro vazio desenha as colunas (cada uma com o "+", que cria ali): uma
+            Lista nova não começa por uma frase solta, e a coluna vazia é o alvo do arraste. */}
+        {tasks.length === 0 && (!financeira || todas.length === 0) && !(view === "quadro" && !filtrando && !conversacional && !lente) ? (
           filtrando ? (
             <EmptyState
               title="Nenhuma Tarefa passa por este filtro."
-              hint={`${todas.length} Tarefa(s) nesta Lista ficam fora dele. Limpe o filtro para vê-las.`}
+              hint={`${todas.length === 1 ? "A única Tarefa desta Lista fica fora dele" : `As ${todas.length} Tarefas desta Lista ficam fora dele`}. Limpe o filtro para vê-las.`}
             />
           ) : lente ? (
             <EmptyState
@@ -763,7 +826,12 @@ export default function ListaPage({
               hint={`Use “${lente.labels.nova}” para lançar a primeira.`}
             />
           ) : (
-            <EmptyState title="Nenhuma Tarefa nesta Lista ainda." />
+            <EmptyState
+              title="Nenhuma Tarefa nesta Lista ainda."
+              {...(effective === "ativo" && criacaoRecusada === undefined
+                ? { hint: conversacional ? "Use “Nova Tarefa”, acima: cada Tarefa nasce de um Contato." : "Escreva o título no campo “Nova Tarefa”, acima, e aperte Enter." }
+                : {})}
+            />
           )
         ) : view === "quadro" && conversacional ? (
           // O quadro de cartões com rosto da Lista conversacional.
@@ -771,7 +839,8 @@ export default function ListaPage({
             state={state}
             tasks={tasks}
             definitions={definitions}
-            onError={setError}
+            onError={aoErroDoQuadro}
+            report={reportar}
             openTask={abrirNoQuadro}
             {...(criacaoRecusada ? { criacaoRecusada } : {})}
             {...maisConversacional}
@@ -781,7 +850,8 @@ export default function ListaPage({
             state={state}
             tasks={tasks}
             definitions={definitions}
-            onError={setError}
+            onError={aoErroDoQuadro}
+            report={reportar}
             openTask={openTask}
             {...(lente ? { financeiro: lente } : {})}
             {...(criaNoGrupo ? { onCreateInGroup: criaNoGrupo, seletorDeTipo } : {})}
@@ -883,9 +953,10 @@ export default function ListaPage({
         movingTaskId={movingTaskId}
         aoFecharMover={closeMove}
         aoMoverTarefa={(text) => {
-          // A Tarefa foi para outra Lista: o popup dela fecha, e o aviso fica à vista.
+          // A Tarefa foi para outra Lista: o popup dela fecha, e o aviso fica à vista. É um gesto desta
+          // tela (o diálogo mora aqui): uma recusa do servidor depois dele toma o lugar do aviso.
           closeTask();
-          setNotice({ text });
+          reportar({ ok: true }, text);
         }}
         report={reportar}
       />

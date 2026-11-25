@@ -7,16 +7,24 @@
  * A tela é o que a Pasta CONTÉM, em primeiro lugar: as Listas, como peças com
  * o que interessa de cada uma (quantas Tarefas abertas, o período planejado).
  * Subpastas vêm depois, como régua — uma seção com zero itens custa uma linha,
- * não uma caixa. Sprints é um modo da Pasta, então mora na coluna lateral, com
- * o formulário empilhado. Tipo e nível são a contagem do cabeçalho.
+ * não uma caixa. Sprints é um modo da Pasta: com ele ligado, a régua das Listas
+ * vira a das Sprints (cada sprint UMA vez, com o período, as abertas e o ⋯ para
+ * fechar) e o modo mora na coluna lateral; desligado, a coluna não existe e
+ * "Habilitar sprints…" mora no ⋯.
  *
  * Criar Lista e Subpasta usa o MESMO diálogo da árvore de navegação: ele vive
  * na casca e é aberto por um parâmetro de URL, então aqui basta pedir.
+ *
+ * O cabeçalho (WP4) é o `AcoesDoCabecalho`: a engrenagem das Configurações como
+ * atalho de ícone, o "Criar" sólido e o ⋯ com Acessos, Mover para…, as sprints
+ * e o ciclo de vida (Arquivar e, no fim, em vermelho, Enviar à lixeira). Com a
+ * Pasta arquivada ou na lixeira, a primária é a volta (Desarquivar ou
+ * Restaurar, PADRÕES §1).
  */
 
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { Folder, List, Plus, Settings } from "lucide-react";
+import { CalendarRange, Folder, FolderInput, KeyRound, List, Plus, Settings } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import {
   containerAdminRefusal,
@@ -29,7 +37,9 @@ import {
 import type { Folder as Pasta, List as Lista } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
 import {
+  AcoesDoCabecalho,
   ActionMenu,
+  BotaoLink,
   Button,
   CorpoDeTela,
   EmptyState,
@@ -38,40 +48,80 @@ import {
   Pilula,
   ReguaDeSecao,
   StateSeal,
+  Toast,
+  type ItemDeMenu,
 } from "@/features/shell/ui";
 import { useCreateContainerDialog } from "@/features/estrutura/create-container-dialog";
 import { useMoverConteinerDialog } from "@/features/estrutura/mover-conteiner-dialog";
-import { SprintPanel } from "@/features/estrutura/sprint-panel";
+import { HabilitarSprintsDialog, recusaDeSprints, SprintPanel, sprintsVisiveis, useFechamentoDeSprint } from "@/features/estrutura/sprint-panel";
 import { AcessosDoConteinerDialog } from "@/features/estrutura/acessos-do-conteiner-dialog";
+import { itensNaLixeiraSob, useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 
 export default function PastaPage({ params }: { params: Promise<{ pasta: string }> }) {
   const { pasta } = use(params);
   const state = useData((data) => data);
   const { memberId } = useSession();
-  const [vendoAcessos, setVendoAcessos] = useState(false);
-  const fmt = useFormat();
-  const { openCreate } = useCreateContainerDialog();
-  const { openMover } = useMoverConteinerDialog();
   const record = state.folders.find((f) => f.id === pasta);
 
   // B38 — privado sem concessão: não existe para quem não alcança, nem o nome.
-  if (!record || !memberReachesContainer(state, memberId, "folder", record.id)) {
-    return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
-        <CorpoDeTela>
-          <EmptyState title="Pasta não encontrada." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
-        </CorpoDeTela>
-      </div>
-    );
-  }
+  if (!record || !memberReachesContainer(state, memberId, "folder", record.id)) return <NaoEncontrado oQue="Pasta" />;
+  return <PaginaDaPasta pastaId={record.id} />;
+}
+
+/** O id do link de uma sprint na régua: o foco volta a ele quando a sprint fecha (o ⋯ dela sai da tela). */
+const idDoLinkDaSprint = (listId: string) => `sprint-${listId}`;
+
+function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
+  const state = useData((data) => data);
+  const { memberId } = useSession();
+  const [vendoAcessos, setVendoAcessos] = useState(false);
+  const [habilitandoSprints, setHabilitandoSprints] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const fmt = useFormat();
+  const { openCreate } = useCreateContainerDialog();
+  const { openMover } = useMoverConteinerDialog();
+  const record = state.folders.find((f) => f.id === pastaId)!;
+  const report = (result: { ok: boolean; error?: string }, message: string) => {
+    if (result.ok) {
+      setErro(null);
+      setAviso(message);
+    } else {
+      setAviso(null);
+      setErro(result.error ?? "Não foi possível concluir a operação.");
+    }
+  };
+  const ciclo = useCicloDeVidaDoConteiner({ kind: "folder", container: record, report });
+
+  /*
+    escritor-B-09 — o gesto que tira da tela o botão que tinha o foco (Desabilitar sprints some com o
+    painel; o ⋯ da sprint fechada some com ela) pede aqui para onde o foco vai. O efeito roda depois do
+    render com a tela nova, e depois de o diálogo devolver o foco ao abridor que já saiu da página.
+    Cada pedido é um objeto novo: dois pedidos iguais seguidos também focam.
+  */
+  const [pedidoDeFoco, setPedidoDeFoco] = useState<{ readonly seletor: string } | null>(null);
+  useEffect(() => {
+    if (pedidoDeFoco) document.querySelector<HTMLElement>(pedidoDeFoco.seletor)?.focus();
+  }, [pedidoDeFoco]);
+  const fechamento = useFechamentoDeSprint({
+    folder: record,
+    report,
+    aoFechada: (listId) => setPedidoDeFoco({ seletor: `[id="${idDoLinkDaSprint(listId)}"]` }),
+  });
 
   const ehPasta = record.parentType === "space";
   const ativa = record.lifecycle === "ativo";
   // F2: a ordem gravada (`order`), a mesma da árvore; o que o Membro não alcança não aparece.
   const pai = { type: "folder", id: record.id } as const;
-  const subpastas = (irmaosOrdenados(state, "folder", pai) as readonly Pasta[]).filter((f) => memberReachesContainer(state, memberId, "folder", f.id));
-  const listas = (irmaosOrdenados(state, "list", pai) as readonly Lista[]).filter((l) => memberReachesContainer(state, memberId, "list", l.id));
+  const subpastasAlcancaveis = (irmaosOrdenados(state, "folder", pai) as readonly Pasta[]).filter((f) => memberReachesContainer(state, memberId, "folder", f.id));
+  const listasAlcancaveis = (irmaosOrdenados(state, "list", pai) as readonly Lista[]).filter((l) => memberReachesContainer(state, memberId, "list", l.id));
+  // trabalho-30 — o que foi para a lixeira some daqui e da contagem, como na árvore.
+  const subpastas = subpastasAlcancaveis.filter((f) => f.lifecycle !== "naLixeira");
+  // escritor-B-08 — com sprints, cada Lista da Pasta é uma sprint: a régua as mostra na ordem do período, uma vez só.
+  const listas: readonly Lista[] = record.sprint ? sprintsVisiveis(state, memberId, record.id) : listasAlcancaveis.filter((l) => l.lifecycle !== "naLixeira");
+  // O que a Lixeira mostra desta Pasta, em qualquer nível (a Lista na lixeira dentro de uma Subpasta também).
+  const naLixeira = itensNaLixeiraSob(state, memberId, record.id);
   const recusaDeMover = containerAdminRefusal(state, memberId, "folder", record.id);
   const abertasEm = (listId: string) =>
     state.tasks.filter(
@@ -79,7 +129,21 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
     ).length;
 
   const tipo = ehPasta ? "Pasta" : "Subpasta";
-  const contagem = `${tipo} de nível ${ehPasta ? 1 : 2} · ${listas.length} ${listas.length === 1 ? "Lista" : "Listas"}`;
+  // trabalho-37 — o subtítulo é a contagem; o "nível 1" era jargão.
+  const contagem = ehPasta
+    ? `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"} · ${subpastas.length} ${subpastas.length === 1 ? "Subpasta" : "Subpastas"}`
+    : `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"}`;
+  const recusaDasSprints = recusaDeSprints(state, memberId, record);
+
+  const itensDoMenu: ItemDeMenu[] = [
+    { label: "Acessos", icone: KeyRound, onSelect: () => setVendoAcessos(true) },
+    { label: "Mover para…", icone: FolderInput, onSelect: () => openMover(record.id), ...(recusaDeMover ? { disabledReason: recusaDeMover } : {}) },
+    // escritor-A-05 — habilitar sprints é raro e estrutural: mora aqui, não num botão sólido largo na lateral.
+    ...(record.sprint
+      ? []
+      : [{ label: "Habilitar sprints…", icone: CalendarRange, onSelect: () => setHabilitandoSprints(true), ...(recusaDasSprints ? { disabledReason: recusaDasSprints } : {}) }]),
+    ...ciclo.menu,
+  ];
 
   return (
     <div className="flex h-full flex-col">
@@ -89,15 +153,11 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
         meta={contagem}
         actions={
           <>
-            <Link href={`/estrutura/pastas/${record.id}/configuracoes`} className="btn btn-fantasma btn-sm">
-              <Icone de={Settings} tamanho="xs" />
-              Configurações
-            </Link>
-            {/* 12.4.4 — quem tem acesso a este contêiner: conceder e revogar. */}
-            <button type="button" className="btn btn-fantasma btn-sm" onClick={() => setVendoAcessos(true)}>
-              Acessos
-            </button>
-            <AcessosDoConteinerDialog open={vendoAcessos} type="folder" id={record.id} onClose={() => setVendoAcessos(false)} />
+            {/* Arquivada ou na lixeira, a primária é a volta (Desarquivar ou Restaurar), no lugar do "Criar". */}
+            <AcoesDoCabecalho
+              atalhos={[{ rotulo: "Configurações", icone: Settings, href: `/estrutura/pastas/${record.id}/configuracoes` }]}
+              {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
+            />
             {ativa ? (
               ehPasta ? (
                 // A Pasta cria Lista ou Subpasta; a Subpasta só cria Lista (A3.4).
@@ -115,41 +175,62 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                   ]}
                 />
               ) : (
-                <Button size="sm" variant="primary" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => openCreate("lista", "folder", record.id)}>
-                  Nova Lista
-                </Button>
+                <AcoesDoCabecalho primaria={{ rotulo: "Nova Lista", icone: Plus, onClick: () => openCreate("lista", "folder", record.id) }} />
               )
             ) : null}
-            {/* A8-bis: a casa das próximas ações da Pasta; hoje só «Mover para…» (D-10). */}
-            <ActionMenu
-              label="Mais ações"
-              gatilhoClassName="btn-icone"
-              items={[{ label: "Mover para…", onSelect: () => openMover(record.id), ...(recusaDeMover ? { disabledReason: recusaDeMover } : {}) }]}
-            />
+            <AcoesDoCabecalho menu={itensDoMenu} destrutivas={ciclo.destrutivas} />
           </>
         }
       />
+      {/* Os diálogos moram FORA do cabeçalho (sticky com z-index prenderia o fixed sob ele). */}
+      <AcessosDoConteinerDialog open={vendoAcessos} type="folder" id={record.id} onClose={() => setVendoAcessos(false)} />
+      <HabilitarSprintsDialog folder={record} open={habilitandoSprints} onClose={() => setHabilitandoSprints(false)} report={report} />
+      {ciclo.dialogos}
+      {fechamento.dialogo}
 
       <CorpoDeTela>
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+        {aviso ? (
+          <Toast tone="success" onDismiss={() => setAviso(null)}>
+            {aviso}
+          </Toast>
+        ) : null}
+        {erro ? (
+          <Toast tone="error" onDismiss={() => setErro(null)}>
+            {erro}
+          </Toast>
+        ) : null}
+        <div className={record.sprint ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--coluna-lateral-w)] xl:items-start" : "grid gap-6"}>
           <div className="grid min-w-0 content-start gap-6">
-            {/* ------------------------------------------------------ listas */}
+            {/* ------------------------------------------------------ listas
+                Com sprints, a régua é a das Sprints: o nome é o link, e o ⋯ da sprint ativa fecha. */}
             <section>
-              <ReguaDeSecao rotulo="Listas" contagem={listas.length} />
+              <ReguaDeSecao rotulo={record.sprint ? "Sprints" : "Listas"} contagem={listas.length} />
               {listas.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon={<Icone de={List} tamanho="lg" />}
-                  title={ehPasta ? "Esta Pasta está vazia." : "Esta Subpasta está vazia."}
-                  hint={ehPasta ? "Crie uma Lista ou uma Subpasta pelo botão Criar." : "Crie uma Lista pelo botão Nova Lista."}
-                  action={
-                    ativa ? (
-                      <Button size="sm" variant="primary" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => openCreate("lista", "folder", record.id)}>
-                        Nova Lista
-                      </Button>
-                    ) : undefined
-                  }
-                />
+                record.sprint ? (
+                  <EmptyState compact icon={<Icone de={CalendarRange} tamanho="lg" />} title="Nenhuma sprint ainda." hint="Use “Nova sprint”, no painel Sprints, para criar a primeira." />
+                ) : (
+                  <EmptyState
+                    compact
+                    icon={<Icone de={List} tamanho="lg" />}
+                    title={`Esta ${tipo} está vazia.`}
+                    hint={ehPasta ? "Crie uma Lista para começar, ou uma Subpasta para agrupar Listas." : "Crie uma Lista para começar."}
+                    action={
+                      ativa ? (
+                        // escritor-A-04 — um só sólido na tela (o do cabeçalho): aqui, contorno.
+                        <span className="flex flex-wrap items-center justify-center gap-2">
+                          <Button size="sm" icon={<Icone de={List} tamanho="xs" />} onClick={() => openCreate("lista", "folder", record.id)}>
+                            Nova Lista
+                          </Button>
+                          {ehPasta ? (
+                            <Button size="sm" icon={<Icone de={Folder} tamanho="xs" />} onClick={() => openCreate("pasta", "folder", record.id)}>
+                              Nova Subpasta
+                            </Button>
+                          ) : null}
+                        </span>
+                      ) : undefined
+                    }
+                  />
+                )
               ) : (
                 <ul className="pilha-solta">
                   {listas.map((list) => {
@@ -158,29 +239,55 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                     const periodo = list.plannedPeriod?.start
                       ? `${fmt.civilDate(list.plannedPeriod.start)}${list.plannedPeriod.end ? ` a ${fmt.civilDate(list.plannedPeriod.end)}` : ""}`
                       : null;
-                    return (
-                      <li key={list.id}>
-                        <Link
-                          href={`/estrutura/listas/${list.id}`}
-                          className="item-solto"
-                          data-atenuado={efetivo !== "ativo" ? "true" : undefined}
-                        >
-                          <Icone de={List} tamanho="sm" style={{ color: "var(--texto-4)" }} />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span className="app-md min-w-0 truncate" style={{ color: "var(--texto)" }}>
+                    const corpo = (
+                      <>
+                        <Icone de={List} tamanho="sm" style={{ color: "var(--texto-4)" }} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex min-w-0 items-center gap-2">
+                            {record.sprint ? (
+                              // A peça da sprint não clica por inteiro: o nome é o link, e o ⋯ é dela (escritor-B-09).
+                              <Link
+                                id={idDoLinkDaSprint(list.id)}
+                                href={`/estrutura/listas/${list.id}`}
+                                className="app-md min-w-0 truncate hover:underline"
+                                title={list.name}
+                                style={{ color: "var(--texto)" }}
+                              >
+                                {list.name}
+                              </Link>
+                            ) : (
+                              <span className="app-md min-w-0 truncate" title={list.name} style={{ color: "var(--texto)" }}>
                                 {list.name}
                               </span>
-                              {/* C35 — o modelo é da Lista: a Pasta mistura os dois. */}
-                              {list.modeloDeTarefa === "conversacional" ? <Pilula tom="acento">Conversacional</Pilula> : null}
-                            </span>
-                            {periodo ? <span className="app-meta app-numero block">{periodo}</span> : null}
+                            )}
+                            {/* C35 — o modelo é da Lista: a Pasta mistura os dois. */}
+                            {list.modeloDeTarefa === "conversacional" ? <Pilula tom="acento">Conversacional</Pilula> : null}
                           </span>
-                          {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
-                          <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
-                            {abertas} {abertas === 1 ? "aberta" : "abertas"}
-                          </span>
-                        </Link>
+                          {periodo ? (
+                            <span className="app-meta app-numero block">{periodo}</span>
+                          ) : record.sprint ? (
+                            <span className="app-meta block">sem período</span>
+                          ) : null}
+                        </span>
+                        {/* A sprint fechada é a Lista arquivada: o selo diz, num termo só. */}
+                        {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
+                        <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
+                          {abertas} {abertas === 1 ? "aberta" : "abertas"}
+                        </span>
+                      </>
+                    );
+                    return (
+                      <li key={list.id}>
+                        {record.sprint ? (
+                          <div className="item-solto" data-estatico="true" data-atenuado={efetivo !== "ativo" ? "true" : undefined}>
+                            {corpo}
+                            {list.lifecycle === "ativo" ? <ActionMenu label={`Ações da sprint ${list.name}`} items={[fechamento.itemFechar(list)]} /> : null}
+                          </div>
+                        ) : (
+                          <Link href={`/estrutura/listas/${list.id}`} className="item-solto" data-atenuado={efetivo !== "ativo" ? "true" : undefined}>
+                            {corpo}
+                          </Link>
+                        )}
                       </li>
                     );
                   })}
@@ -199,7 +306,7 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                 ) : (
                   <ul className="pilha-solta">
                     {subpastas.map((folder) => {
-                      const listasDela = state.lists.filter((l) => l.parentId === folder.id).length;
+                      const listasDela = state.lists.filter((l) => l.parentId === folder.id && l.lifecycle !== "naLixeira").length;
                       return (
                         <li key={folder.id}>
                           <Link
@@ -208,7 +315,7 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                             data-atenuado={folder.lifecycle !== "ativo" ? "true" : undefined}
                           >
                             <Icone de={Folder} tamanho="sm" style={{ color: "var(--texto-4)" }} />
-                            <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+                            <span className="app-md min-w-0 flex-1 truncate" title={folder.name} style={{ color: "var(--texto)" }}>
                               {folder.name}
                             </span>
                             {folder.lifecycle !== "ativo" ? <StateSeal state={folder.lifecycle} /> : null}
@@ -223,12 +330,28 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                 )}
               </section>
             ) : null}
+
+            {naLixeira > 0 ? (
+              <p className="px-1">
+                {/* A Lixeira abre recortada por esta Pasta (`?origem=`): o link cumpre o "desta Pasta". */}
+                <BotaoLink href={`/configuracoes/lixeira?origem=${record.id}`} variant="link" size="sm">
+                  {naLixeira === 1 ? `Ver 1 item desta ${tipo} na lixeira` : `Ver ${naLixeira} itens desta ${tipo} na lixeira`}
+                </BotaoLink>
+              </p>
+            ) : null}
           </div>
 
-          {/* Sprints é um MODO da Pasta, não conteúdo dela: mora ao lado. */}
-          <div className="grid content-start gap-3">
-            <SprintPanel folder={record} />
-          </div>
+          {/* Sprints é um MODO da Pasta, não conteúdo dela: com ele ligado, o modo mora ao lado. */}
+          {record.sprint ? (
+            <div className="grid content-start gap-3">
+              <SprintPanel
+                folder={record}
+                report={report}
+                // O painel sai da tela com o botão que tinha o foco: o foco vai ao ⋯ da Pasta, onde "Habilitar sprints…" volta a morar.
+                aoDesabilitado={() => setPedidoDeFoco({ seletor: '.cabecalho-de-tela button[aria-label="Ações"]' })}
+              />
+            </div>
+          ) : null}
         </div>
       </CorpoDeTela>
     </div>

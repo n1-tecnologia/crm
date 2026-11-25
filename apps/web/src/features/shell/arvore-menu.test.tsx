@@ -575,33 +575,39 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
     expect(idsDePastas()).toEqual([s2, s1]);
   });
 
-  it("«Mais ações» vem depois de «Configurações» e de «Criar» e «Mover para…» abre o diálogo da Pasta", async () => {
+  // WP4 — o ⋯ do cabeçalho é o "Ações" do `AcoesDoCabecalho`: Acessos, Mover para…, as sprints e o ciclo
+  // de vida, com Enviar à lixeira no fim (era «Mais ações», só com «Mover para…»).
+  const ITENS_DO_CABECALHO_DA_PASTA = ["Acessos", "Mover para…", "Habilitar sprints…", "Arquivar", "Enviar à lixeira"];
+
+  it("«Ações» vem depois de «Configurações» e de «Criar» e «Mover para…» abre o diálogo da Pasta", async () => {
     const { pasta: P } = pastaComTresListas();
     await montarPagina(P);
 
     const configuracoes = screen.getByRole("link", { name: /Configurações/ });
     const criar = screen.getByRole("button", { name: "Criar nesta Pasta" });
-    const mais = screen.getByRole("button", { name: "Mais ações" });
+    const mais = screen.getByRole("button", { name: "Ações" });
     expect(configuracoes.compareDocumentPosition(criar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(criar.compareDocumentPosition(mais) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(mais.className).toContain("btn-icone");
 
     fireEvent.click(mais);
-    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(["Mover para…"]);
+    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(ITENS_DO_CABECALHO_DA_PASTA);
+    // A destrutiva vem no fim, separada e em vermelho.
+    expect(item("Enviar à lixeira").getAttribute("data-destrutivo")).toBe("true");
     fireEvent.click(item("Mover para…"));
 
     expect(await screen.findByRole("alertdialog", { name: "Mover “Origem A”" })).toBeTruthy();
     expect((await enderecoAtual()).get("mover")).toBe(P);
   });
 
-  it("a Subpasta também tem «Mais ações»", async () => {
+  it("a Subpasta também tem «Ações»", async () => {
     const { pasta: P } = pastaComTresListas();
     const sub = pasta("Sub A", P, "folder");
     await montarPagina(sub);
 
-    fireEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
 
-    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(["Mover para…"]);
+    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(ITENS_DO_CABECALHO_DA_PASTA);
   });
 
   it("o Membro que não administra vê «Mover para…» desligado com a frase de `containerAdminRefusal`", async () => {
@@ -610,7 +616,7 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
     expect(frase).toBeTruthy();
     await montarPagina(P, JULIA);
 
-    fireEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
 
     expect(desligado(item("Mover para…"))).toBe(true);
     expect(item("Mover para…").getAttribute("title")).toBe(frase);
@@ -618,12 +624,12 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("a Pasta Meus negócios tem «Mais ações» como qualquer Pasta (15-41)", async () => {
+  it("a Pasta Meus negócios tem «Ações» como qualquer Pasta (15-41)", async () => {
     montarMeusNegocios();
     await montarPagina(MEUS_NEGOCIOS_ID);
 
-    fireEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(["Mover para…"]);
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
+    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(ITENS_DO_CABECALHO_DA_PASTA);
     expect(screen.getByRole("button", { name: "Criar nesta Pasta" })).toBeTruthy();
   });
 

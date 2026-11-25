@@ -195,12 +195,18 @@ export function TaskAttributeEditors({
   report,
   features,
   apenas,
+  rotulo,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly features: { readonly prioridade: boolean; readonly estimativa: boolean };
   /** Um controle só, sem rótulo — para a linha compacta da ficha, que já tem o seu. */
   readonly apenas?: AtributoEditavel;
+  /**
+   * Com `apenas`: o nome do controle, num <label> só para o leitor de tela ("Vencimento de Fase 4").
+   * Na Tabela da Lista cada linha tem os seus editores, e sem isto eram 35 campos sem nome (trabalho-47).
+   */
+  readonly rotulo?: string;
 }) {
   const run = useRun();
   const ids = useId();
@@ -282,10 +288,21 @@ export function TaskAttributeEditors({
           />
   );
 
-  if (apenas === "prioridade") return controlePrioridade;
-  if (apenas === "inicio") return controleInicio;
-  if (apenas === "vencimento") return controleVencimento;
-  if (apenas === "estimativa") return controleEstimativa;
+  const sozinho = (sufixo: string, controle: React.ReactNode) =>
+    rotulo ? (
+      <>
+        <label className="sr-only" htmlFor={`${ids}-${sufixo}`}>
+          {rotulo}
+        </label>
+        {controle}
+      </>
+    ) : (
+      controle
+    );
+  if (apenas === "prioridade") return sozinho("prioridade", controlePrioridade);
+  if (apenas === "inicio") return sozinho("inicio", controleInicio);
+  if (apenas === "vencimento") return sozinho("vencimento", controleVencimento);
+  if (apenas === "estimativa") return sozinho("estimativa", controleEstimativa);
 
   return (
     <>
@@ -674,11 +691,14 @@ export function TaskComments({
   antes,
   busca = "",
   ocultarComentarios = false,
+  motivoDeSoLeitura,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly authorLabel: (actor: ActorRef) => string;
   readonly readOnly: boolean;
+  /** Por que não se comenta (a Tarefa na lixeira, o Papel): dito no lugar do compositor. */
+  readonly motivoDeSoLeitura?: string;
   /** O que vem antes das mensagens na mesma rolagem — a Atividade recolhida. */
   readonly antes?: React.ReactNode;
   /** A busca do cabeçalho da Atividade: só os fios com o termo ficam à mostra. */
@@ -873,7 +893,7 @@ export function TaskComments({
                         <Icone de={Check} tamanho="xs" style={{ color: "var(--sucesso)" }} />
                         Fio resolvido por {members.find((m) => m.id === raiz.resolved?.by)?.displayName ?? (raiz.resolved ? nomeDoAgente(state, raiz.resolved.by) : "—")} · {raiz.content.slice(0, 48)}
                         {raiz.content.length > 48 ? "…" : ""}
-                        {respostas.length > 0 ? ` · ${respostas.length} resposta(s)` : ""}
+                        {respostas.length > 0 ? ` · ${respostas.length === 1 ? "1 resposta" : `${respostas.length} respostas`}` : ""}
                       </summary>
                       <div className="mt-2 grid gap-2">
                         <Balao comment={raiz} />
@@ -928,7 +948,7 @@ export function TaskComments({
       </div>
       {readOnly ? (
         <p className="app-meta shrink-0 px-3 py-2" style={{ borderTop: "1px solid var(--linha)" }}>
-          Você não comenta nesta Tarefa.
+          {motivoDeSoLeitura ?? "Você não comenta nesta Tarefa."}
         </p>
       ) : (
         // A doca do robô flutuante, no modo "acima": a coluna é estreita (~300 px)

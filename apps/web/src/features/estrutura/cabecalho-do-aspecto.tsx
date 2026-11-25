@@ -24,6 +24,7 @@ import { useData, useRunConfirmado, useSession } from "@/dados/store";
 import {
   bloqueioAcima,
   containerAdminRefusal,
+  containerPath,
   contagemAcumulada,
   effectiveLifecycleOfContainer,
   origemDoAspecto,
@@ -37,6 +38,9 @@ import type { DataState } from "@n1/dominio/state";
 import type { ConfigurableAspect, Id } from "@n1/dominio/types";
 
 type TipoDeConteiner = "space" | "folder" | "list";
+
+/** Quantos nomes de "Já definido em" aparecem antes do "Ver mais". */
+const PRIMEIROS_ABAIXO = 5;
 
 /** "Subpasta" é a Pasta que mora dentro de outra Pasta: o dado é o mesmo, a palavra muda. */
 function palavraDoTipo(state: DataState, tipo: "space" | "folder", id: Id): "Espaço" | "Pasta" | "Subpasta" {
@@ -106,6 +110,9 @@ export function InterruptorDeBloqueio({
   const listaId = useId();
   const dicaId = useId();
   const [gravando, setGravando] = useState(false);
+  // "Já definido em": os primeiros e um "Ver mais", que abre na própria página (WP4, trabalho-34). A caixa
+  // de rolagem própria escondia metade dos nomes sem barra à vista.
+  const [todosAbaixo, setTodosAbaixo] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -175,8 +182,8 @@ export function InterruptorDeBloqueio({
       {impedidoPorDescendentes ? (
         <div id={listaId} className="basis-full grid gap-1">
           <p className="app-meta">Já definido em:</p>
-          <ul className="pilha-solta max-h-48 overflow-y-auto">
-            {abaixo.map((item) => {
+          <ul className="pilha-solta">
+            {(todosAbaixo ? abaixo : abaixo.slice(0, PRIMEIROS_ABAIXO)).map((item) => {
               const rotulo = rotuloDoDescendente(state, item);
               return (
                 <li key={`${item.tipo}:${item.id}`} className="min-w-0">
@@ -193,6 +200,14 @@ export function InterruptorDeBloqueio({
               );
             })}
           </ul>
+          {abaixo.length > PRIMEIROS_ABAIXO ? (
+            <span>
+              {/* Botão cru: o `Button` do sistema não repassa `aria-expanded`, e o "Ver mais" é um disclosure. */}
+              <button type="button" className="btn alvo-toque btn-sutil btn-sm" onClick={() => setTodosAbaixo((v) => !v)} aria-expanded={todosAbaixo}>
+                {todosAbaixo ? "Mostrar menos" : `Ver mais ${abaixo.length - PRIMEIROS_ABAIXO}`}
+              </button>
+            </span>
+          ) : null}
           <p className="app-meta">Volte a herdar neles para poder bloquear.</p>
         </div>
       ) : null}
@@ -217,6 +232,18 @@ export function InterruptorDeBloqueio({
       ) : null}
     </>
   );
+}
+
+/**
+ * A contagem dos Tipos de Tarefa como a aba os mostra: o padrão da plataforma ("Tarefa", que nasce
+ * no Espaço) conta onde ele nasce. `contagemAcumulada` o deixa de fora, e a aba dizia "0 herdados"
+ * logo acima de um Tipo herdado (WP4, escritor-A-13 e trabalho-35).
+ */
+function contagemDosTipos(state: DataState, tipo: TipoDeConteiner, id: Id): { readonly aqui: number; readonly herdados: number } {
+  const caminho = new Set(containerPath(state, tipo, id).map((n) => n.id));
+  const valem = state.taskTypes.filter((t) => caminho.has(t.definedAtId));
+  const aqui = valem.filter((t) => t.definedAtId === id).length;
+  return { aqui, herdados: valem.length - aqui };
 }
 
 export function CabecalhoDoAspecto({
@@ -251,7 +278,7 @@ export function CabecalhoDoAspecto({
       origem = <Pilula tom="neutro"><span className="min-w-0 truncate">Padrão da plataforma</span></Pilula>;
     }
   } else if (aspecto === "fieldDefinitions" || aspecto === "taskTypes") {
-    const { aqui, herdados } = contagemAcumulada(state, tipo, id, aspecto);
+    const { aqui, herdados } = aspecto === "taskTypes" ? contagemDosTipos(state, tipo, id) : contagemAcumulada(state, tipo, id, aspecto);
     origem = (
       <span className="app-base" style={{ color: "var(--texto-2)" }}>
         {`${aqui} ${aqui === 1 ? "definido" : "definidos"} aqui · ${herdados} ${herdados === 1 ? "herdado" : "herdados"}`}

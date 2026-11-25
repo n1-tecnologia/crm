@@ -34,9 +34,9 @@ import { FeaturesEditor, FieldDefinitionsEditor, StatusSetEditor, TaskTypesEdito
 import { EditorDeVisualizacoesPadrao } from "@/features/estrutura/editor-de-visualizacoes-padrao";
 import { FormsEditor } from "@/features/estrutura/forms-editor";
 import { CicloDeVidaDoConteiner, IdentidadeDoConteiner } from "@/features/estrutura/identidade-e-ciclo-de-vida";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { CaixaDeConfiguracoes } from "@/features/ferramentas/caixa-de-configuracoes";
 import { effectiveContainerConfig, memberReachesContainer } from "@n1/dominio/derive";
-import { FIELD_TYPE_LABEL } from "@/features/shell/format";
 import { Abas, CorpoDeTela, EmptyState, PageHeader, StateSeal, Toast, idDaAba, idDoPainel, type Aba } from "@/features/shell/ui";
 
 /**
@@ -106,6 +106,17 @@ export function ContainerSettings({
   };
 
   const useMayConfigureReason = useMayConfigure(kind, id);
+  // 2.1.8 — a aba ativa vive em `?aba=` (A14): trocar substitui a entrada, não empilha histórico.
+  const aba = abaDasConfiguracoes(query.get("aba"), kind);
+  /*
+    WP4 (escritor-A-12) — as abas com rascunho (Status, Campos e Tipos de Tarefa: o nome digitado a meio,
+    o Campo novo com tipo e opções) ficam MONTADAS, escondidas, depois da primeira visita, como a Geral:
+    trocar de aba não apaga o que a pessoa escrevia. Montam só quando visitadas, para a tela não pagar as
+    três de uma vez. Antes do retorno de "não encontrado", como todo gancho.
+  */
+  const [visitadas, setVisitadas] = useState<ReadonlySet<ChaveDaAba>>(() => new Set([aba]));
+  if (!visitadas.has(aba)) setVisitadas(new Set([...visitadas, aba]));
+  const montada = (chave: ChaveDaAba) => aba === chave || visitadas.has(chave);
   const container =
     kind === "space"
       ? state.spaces.find((s) => s.id === id)
@@ -115,17 +126,7 @@ export function ContainerSettings({
 
   // B38 — privado sem concessão: não existe para quem não alcança, nem as configurações.
   if (!container || !memberReachesContainer(state, memberId, kind, id)) {
-    return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Contêiner não encontrado" />
-        <CorpoDeTela>
-          <EmptyState
-            title="Contêiner não encontrado."
-            hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo."
-          />
-        </CorpoDeTela>
-      </div>
-    );
+    return <NaoEncontrado oQue={kind === "space" ? "Espaço" : kind === "folder" ? "Pasta" : "Lista"} />;
   }
 
   // What a List created right here would consume — resolved from this node,
@@ -143,8 +144,6 @@ export function ContainerSettings({
 
   const backHref = hrefOf({ type: kind, id });
 
-  // 2.1.8 — a aba ativa vive em `?aba=` (A14): trocar substitui a entrada, não empilha histórico.
-  const aba = abaDasConfiguracoes(query.get("aba"), kind);
   const abasVisiveis: ReadonlyArray<Aba> = abasDoNivel(kind).map(({ chave, rotulo }) => ({ chave, rotulo }));
   const trocarDeAba = (chave: string): void => {
     const proxima = new URLSearchParams(query.toString());
@@ -152,8 +151,6 @@ export function ContainerSettings({
     router.replace(`${pathname}?${proxima}`, { scroll: false });
   };
   const criador = state.members.find((m) => m.id === container.createdBy.id)?.displayName ?? "Sistema";
-  const fieldDefinitionIds = config?.fieldDefinitionIds ?? [];
-  const taskTypeIds = config?.taskTypeIds ?? [];
 
   // C35 — o modelo de Tarefa é atributo nativo da Lista (irmão de `isPrivate`),
   // não aspecto herdável: muda só enquanto ela está vazia, contando a lixeira.
@@ -203,42 +200,43 @@ export function ContainerSettings({
         ) : null}
 
         <div className="max-w-3xl" role="tabpanel" id={idDoPainel(ID_BASE, aba)} aria-labelledby={idDaAba(ID_BASE, aba)}>
-          {aba === "geral" ? (
-            <div className="grid gap-3">
-              {/* POSC-09 — nome, descrição, cor, privacidade; e o estado próprio. A chave
-                  reinicia o formulário quando outra gravação (ou outro Membro) muda o registro. */}
-              <IdentidadeDoConteiner key={`${container.id}:${container.name}:${container.description ?? ""}:${container.color ?? ""}:${String(container.isPrivate)}`} kind={kind} container={container} report={report} />
-              {/* 2.1.9 — quem criou: o Membro, ou "Sistema" quando o registro veio do próprio sistema. */}
-              <p className="app-meta">Criado por {criador}</p>
-              <CicloDeVidaDoConteiner kind={kind} container={container} report={report} />
-            </div>
-          ) : null}
+          {/* POSC-09 — nome, descrição, cor, privacidade; e o estado próprio. A aba Geral fica
+              MONTADA (escondida) nas outras abas: trocar de aba não perde a edição a meio
+              (WP4, escritor-A-12). O formulário segue o registro sozinho enquanto ninguém mexe. */}
+          <div className="grid gap-3" hidden={aba !== "geral"}>
+            <IdentidadeDoConteiner key={container.id} kind={kind} container={container} report={report} />
+            {/* 2.1.9 — quem criou: o Membro, ou "Sistema" quando o registro veio do próprio sistema. */}
+            <p className="app-meta">Criado por {criador}</p>
+            <CicloDeVidaDoConteiner kind={kind} container={container} report={report} />
+          </div>
 
-          {aba === "status" ? (
-            config === null ? (
-              <EmptyState
-                compact
-                title="Este contêiner não resolve um Conjunto de Status."
-                hint="O Espaço acima dele precisa definir um: sem isso nenhuma Lista abaixo recebe Tarefas."
-              />
-            ) : (
-              <>
-                <CabecalhoDoAspecto tipo={kind} id={id} aspecto="statusSet" />
-                <StatusSetEditor
-                  containerType={kind}
-                  containerId={id}
-                  own={container.statusSet !== undefined}
-                  set={config.statusSet}
-                  definedAtName={config.statusSetDefinedAt.name}
-                  report={report}
+          {montada("status") ? (
+            <div hidden={aba !== "status"}>
+              {config === null ? (
+                <EmptyState
+                  compact
+                  title="Este nível ainda não tem Conjunto de Status."
+                  hint="O Espaço precisa definir um: sem isso nenhuma Lista abaixo recebe Tarefas."
                 />
-              </>
-            )
+              ) : (
+                <>
+                  <CabecalhoDoAspecto tipo={kind} id={id} aspecto="statusSet" />
+                  <StatusSetEditor
+                    containerType={kind}
+                    containerId={id}
+                    own={container.statusSet !== undefined}
+                    set={config.statusSet}
+                    definedAtName={config.statusSetDefinedAt.name}
+                    report={report}
+                  />
+                </>
+              )}
+            </div>
           ) : null}
 
           {aba === "funcionalidades" ? (
             config === null ? (
-              <EmptyState compact title="Este contêiner não resolve as Funcionalidades." hint="Falta um Conjunto de Status no Espaço acima." />
+              <EmptyState compact title="Este nível ainda não tem Funcionalidades." hint="Falta um Conjunto de Status no Espaço." />
             ) : (
               <>
                 <CabecalhoDoAspecto tipo={kind} id={id} aspecto="features" />
@@ -247,66 +245,26 @@ export function ContainerSettings({
             )
           ) : null}
 
-          {aba === "campos" ? (
-            <div className="grid gap-3">
+          {/* Campos e Tipos de Tarefa: UMA lista de cada (WP4, escritor-A-13 e trabalho-35). Antes a
+              lista acumulada vinha em cima e o editor repetia os do nível embaixo, com dois vazios
+              empilhados. Agora o editor mostra os definidos aqui e, numa régua própria, os herdados. */}
+          {montada("campos") ? (
+            <div className="grid gap-3" hidden={aba !== "campos"}>
               <CabecalhoDoAspecto tipo={kind} id={id} aspecto="fieldDefinitions" />
-              {fieldDefinitionIds.length === 0 ? (
-                <EmptyState compact title="Nenhuma Definição de Campo alcança este caminho." />
-              ) : (
-                <ul className="pilha-solta">
-                  {fieldDefinitionIds.map((definitionId) => {
-                    const definition = state.fieldDefinitions.find((d) => d.id === definitionId);
-                    return (
-                      <li key={definitionId} className="item-solto flex-wrap justify-between" data-estatico="true">
-                        <span className="app-base min-w-0 truncate" style={{ color: "var(--texto)" }}>
-                          {definition?.name ?? definitionId}
-                        </span>
-                        <span className="app-meta shrink-0">
-                          {definition ? (FIELD_TYPE_LABEL[definition.type] ?? definition.type) : "—"}
-                          {definition?.required ? " · obrigatório" : ""}
-                          {definition?.definedAtId && definition.definedAtId !== id
-                            ? ` · de ${path.find((n) => n.id === definition.definedAtId)?.name ?? "acima"}`
-                            : ""}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <div className="pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
-                <FieldDefinitionsEditor containerType={kind} containerId={id} report={report} />
-              </div>
+              <FieldDefinitionsEditor containerType={kind} containerId={id} report={report} />
             </div>
           ) : null}
 
-          {aba === "tipos-de-tarefa" ? (
-            <div className="grid gap-3">
+          {montada("tipos-de-tarefa") ? (
+            <div className="grid gap-3" hidden={aba !== "tipos-de-tarefa"}>
               <CabecalhoDoAspecto tipo={kind} id={id} aspecto="taskTypes" />
-              {taskTypeIds.length === 0 ? (
-                <EmptyState compact title="Nenhum Tipo de Tarefa alcança este caminho." />
-              ) : (
-                <ul className="pilha-solta">
-                  {taskTypeIds.map((taskTypeId) => {
-                    const taskType = state.taskTypes.find((t) => t.id === taskTypeId);
-                    return (
-                      <li key={taskTypeId} className="item-solto" data-estatico="true">
-                        <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
-                          {taskType?.name ?? taskTypeId}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <div className="pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
-                <TaskTypesEditor containerType={kind} containerId={id} report={report} />
-              </div>
+              <TaskTypesEditor containerType={kind} containerId={id} report={report} />
             </div>
           ) : null}
 
           {aba === "visualizacoes" ? (
             config === null ? (
-              <EmptyState compact title="Este contêiner não resolve as Visualizações padrão." hint="Falta um Conjunto de Status no Espaço acima." />
+              <EmptyState compact title="Este nível ainda não tem Visualizações padrão." hint="Falta um Conjunto de Status no Espaço." />
             ) : (
               <>
                 <CabecalhoDoAspecto tipo={kind} id={id} aspecto="defaultViews" />

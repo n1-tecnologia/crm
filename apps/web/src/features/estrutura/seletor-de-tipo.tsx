@@ -32,6 +32,7 @@ export function SeletorDeTipoDeTarefa({
   onChange,
   id,
   largura = "10rem",
+  padrao: preferido,
 }: {
   readonly state: DataState;
   readonly listId: Id;
@@ -40,6 +41,11 @@ export function SeletorDeTipoDeTarefa({
   readonly onChange: (taskTypeId: Id) => void;
   readonly id?: string;
   readonly largura?: string;
+  /**
+   * O Tipo que vale quando ninguém escolheu, se a Lista o alcança (a Subtarefa nasce com o Tipo da mãe,
+   * WP4, escritor-A-36). Sem ele, o padrão da Lista (`tiposDaLista`), como o domínio escolheria.
+   */
+  readonly padrao?: Id;
 }) {
   /* Um id por instância: a barra do topo e o compositor de um grupo podem
      estar abertos ao mesmo tempo, e dois elementos com o mesmo id quebram o
@@ -47,7 +53,7 @@ export function SeletorDeTipoDeTarefa({
   const meuId = useId();
   const idDoCampo = id ?? `tipo-da-nova-tarefa-${meuId.replace(/:/g, "")}`;
   const tipos = useMemo(() => tiposDaLista(state, listId), [state, listId]);
-  const padrao = tipos[0]?.id;
+  const padrao = preferido !== undefined && tipos.some((t) => t.id === preferido) ? preferido : tipos[0]?.id;
   const valido = value !== undefined && tipos.some((t) => t.id === value);
 
   useEffect(() => {

@@ -41,6 +41,24 @@ import type { RelatorioDeLote } from "@n1/dominio/operations/lote";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 
+/** "3 Tarefas foram para “Em andamento”. 1 recusada." — só o que não é zero, com o plural certo. */
+export function resumoDoLote(
+  relatorio: Pick<RelatorioDeLote, "alteradas" | "jaEstavam" | "recusadas" | "parciais" | "ocorrenciasCriadas">,
+  nomeDoStatus: string,
+): string {
+  const partes: string[] = [];
+  if (relatorio.alteradas > 0) {
+    partes.push(`${relatorio.alteradas === 1 ? "1 Tarefa foi" : `${relatorio.alteradas} Tarefas foram`} para “${nomeDoStatus}”.`);
+  }
+  if (relatorio.jaEstavam > 0) partes.push(`${relatorio.jaEstavam === 1 ? "1 já estava" : `${relatorio.jaEstavam} já estavam`} lá.`);
+  if (relatorio.recusadas > 0) partes.push(`${relatorio.recusadas === 1 ? "1 recusada" : `${relatorio.recusadas} recusadas`}.`);
+  if (relatorio.parciais > 0) partes.push(`${relatorio.parciais === 1 ? "1 parcial" : `${relatorio.parciais} parciais`}.`);
+  if (relatorio.ocorrenciasCriadas > 0) {
+    partes.push(`${relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada" : `${relatorio.ocorrenciasCriadas} ocorrências do mês seguinte criadas`}.`);
+  }
+  return partes.length > 0 ? partes.join(" ") : "Nada mudou.";
+}
+
 export function BulkStatusBar({
   tasks,
   definitions,
@@ -111,8 +129,8 @@ export function BulkStatusBar({
     <Painel className="flex flex-wrap items-center gap-2 px-3 py-2">
       <ConfirmDialog
         open={confirmando}
-        title={`Mover ${selected.size} Tarefa(s) para “${alvo?.name ?? ""}”?`}
-        description="O lote vai numa transação só. Cada conta passa pelas mesmas regras de uma mudança individual (requisitos de saída, quem pode entrar, Recorrência); as que forem recusadas ficam onde estão e são listadas depois."
+        title={`Mover ${selected.size === 1 ? "1 Tarefa" : `${selected.size} Tarefas`} para “${alvo?.name ?? ""}”?`}
+        description="Cada uma passa pelas mesmas regras de uma mudança feita à mão. As que uma regra da Lista recusar ficam onde estão e aparecem listadas depois."
         confirmLabel="Mover todas"
         onConfirm={() => {
           setConfirmando(false);
@@ -127,10 +145,8 @@ export function BulkStatusBar({
             return;
           }
           onRelatorio(r.value);
-          report(
-            { ok: true },
-            `${r.value.alteradas} alterada(s), ${r.value.jaEstavam} já estava(m), ${r.value.recusadas} recusada(s), ${r.value.parciais} parcial(is) — ${r.value.ocorrenciasCriadas} ocorrência(s) do mês seguinte criada(s).`,
-          );
+          // WP4 (escritor-A-23) — uma linha, só com o que aconteceu: os zeros e o travessão saíram.
+          report({ ok: true }, resumoDoLote(r.value, alvo.name));
           /*
            * O que fechou não tem mais o que fazer ali; o que já estava é
            * ruído benigno; o que resta selecionado é exatamente o que ainda
@@ -152,7 +168,7 @@ export function BulkStatusBar({
           onChange={(event) => onSelect(event.target.checked ? new Set(tasks.map((t) => t.id)) : new Set())}
           className="size-4 accent-[var(--acento)]"
         />
-        {selected.size === 0 ? "Selecionar todas as visíveis" : `${selected.size} selecionada(s)`}
+        {selected.size === 0 ? "Selecionar todas as visíveis" : selected.size === 1 ? "1 selecionada" : `${selected.size} selecionadas`}
       </label>
       <span className="min-w-56">
         <Field label="Mover para">
@@ -161,7 +177,7 @@ export function BulkStatusBar({
       </span>
       {alvo && motivosPrevistos.length > 0 ? (
         <p className="app-meta" style={{ color: "var(--aviso)" }}>
-          {motivosPrevistos.length} de {selecionadas.length} seria(m) recusada(s){primeiroMotivo ? `: ${primeiroMotivo}` : "."}
+          {motivosPrevistos.length} de {selecionadas.length} {motivosPrevistos.length === 1 ? "seria recusada" : "seriam recusadas"}{primeiroMotivo ? `: ${primeiroMotivo}` : "."}
         </p>
       ) : null}
       <Button variant="primary" onClick={() => setConfirmando(true)} disabled={desabilitado} disabledReason={disabledReason}>

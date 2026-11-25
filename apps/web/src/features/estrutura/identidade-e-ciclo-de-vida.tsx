@@ -6,6 +6,10 @@
  * restaurar). Dois painéis para as Configurações de Espaço, Pasta e Lista;
  * as regras moram em `packages/dominio/src/operations/structure.ts`, e a
  * tela só repete a recusa como motivo do controle desligado.
+ *
+ * O ciclo de vida saiu daqui para `useCicloDeVidaDoConteiner` (WP4): o mesmo
+ * gancho dá ao ⋯ do cabeçalho do Espaço e da Pasta os mesmos gestos, com as
+ * mesmas confirmações. Este painel só desenha os botões.
  */
 
 import Link from "next/link";
@@ -13,11 +17,12 @@ import { useId, useState } from "react";
 import { Archive, ArchiveRestore, Check, Trash2, Undo2 } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { containerAdminRefusal, effectiveLifecycleOfContainer } from "@n1/dominio/derive";
-import { archiveContainer, restoreContainer, trashContainer, unarchiveContainer, updateContainer } from "@n1/dominio/operations";
-import { containerTrashRefusal, type TipoDeConteiner } from "@n1/dominio/operations/structure";
+import { updateContainer } from "@n1/dominio/operations";
+import type { TipoDeConteiner } from "@n1/dominio/operations/structure";
 import type { Folder, List, Space } from "@n1/dominio/types";
 import { SPACE_COLORS } from "@/features/estrutura/create-container-dialog";
-import { Button, CabecalhoDePainel, ConfirmDialog, Field, Icone, Painel, TextArea, TextInput, Toggle } from "@/features/shell/ui";
+import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
+import { Button, CabecalhoDePainel, Field, Icone, Painel, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 
@@ -27,7 +32,47 @@ const ROTULO: Record<TipoDeConteiner, { readonly nome: string; readonly a: "o" |
   list: { nome: "Lista", a: "a" },
 };
 
-/** Nome, descrição, cor (só o Espaço) e privacidade — gravados num "Salvar", nunca a cada tecla. */
+/** O que o formulário edita, tirado do contêiner: a base contra a qual "mudou" é medido. */
+export interface Rascunho {
+  readonly name: string;
+  readonly description: string;
+  readonly color: string;
+  readonly isPrivate: boolean;
+}
+
+const doConteiner = (container: Space | Folder | List): Rascunho => ({
+  name: container.name,
+  description: container.description ?? "",
+  color: container.color ?? SPACE_COLORS[0]?.value ?? "",
+  isPrivate: container.isPrivate,
+});
+
+const CAMPOS: readonly (keyof Rascunho)[] = ["name", "description", "color", "isPrivate"];
+
+const iguais = (a: Rascunho, b: Rascunho) => CAMPOS.every((campo) => a[campo] === b[campo]);
+
+/**
+ * O registro mudou por fora (outra gravação, outro Membro, a releitura da revisão): CAMPO A CAMPO, o
+ * que ninguém mexeu aqui segue o registro, e o que está a meio fica. `conflito` diz se algum campo
+ * mexido aqui também mudou lá, para outro valor.
+ */
+export function rebasearRascunho(rascunho: Rascunho, base: Rascunho, atual: Rascunho): { readonly rascunho: Rascunho; readonly conflito: boolean } {
+  const seguir = <K extends keyof Rascunho>(campo: K): Rascunho[K] => (rascunho[campo] === base[campo] ? atual[campo] : rascunho[campo]);
+  return {
+    rascunho: { name: seguir("name"), description: seguir("description"), color: seguir("color"), isPrivate: seguir("isPrivate") },
+    conflito: CAMPOS.some((campo) => base[campo] !== atual[campo] && rascunho[campo] !== base[campo] && rascunho[campo] !== atual[campo]),
+  };
+}
+
+/**
+ * Nome, descrição, cor (só o Espaço) e privacidade — gravados num "Salvar", nunca a cada tecla.
+ *
+ * O formulário NÃO remonta quando o contêiner muda (a remontagem tirava o foco do Salvar e o
+ * jogava no `<body>`): ele segue o registro campo a campo (`rebasearRascunho`) e guarda o rascunho
+ * de quem está editando. O Salvar manda SÓ o que difere do registro: um campo que ninguém mexeu aqui
+ * nunca regrava o valor velho por cima do que outro Membro acabou de gravar. Trocar de aba nas
+ * Configurações também não perde a edição: a aba Geral fica montada.
+ */
 export function IdentidadeDoConteiner({
   kind,
   container,
@@ -42,10 +87,23 @@ export function IdentidadeDoConteiner({
   const run = useRun();
   const privacyLabelId = useId();
   const privacyHintId = useId();
-  const [name, setName] = useState(container.name);
-  const [description, setDescription] = useState(container.description ?? "");
-  const [color, setColor] = useState(container.color ?? SPACE_COLORS[0]?.value ?? "");
-  const [isPrivate, setIsPrivate] = useState(container.isPrivate);
+  const pendenteId = useId();
+  const atual = doConteiner(container);
+  const [base, setBase] = useState<Rascunho>(atual);
+  const [rascunho, setRascunho] = useState<Rascunho>(atual);
+  // Um campo mexido aqui que também mudou por fora: o aviso pede para conferir antes de salvar.
+  const [mudouPorFora, setMudouPorFora] = useState(false);
+  if (!iguais(base, atual)) {
+    const rebaseado = rebasearRascunho(rascunho, base, atual);
+    setBase(atual);
+    setRascunho(rebaseado.rascunho);
+    if (rebaseado.conflito) setMudouPorFora(true);
+  }
+  const { name, description, color, isPrivate } = rascunho;
+  const setName = (valor: string) => setRascunho((r) => ({ ...r, name: valor }));
+  const setDescription = (valor: string) => setRascunho((r) => ({ ...r, description: valor }));
+  const setColor = (valor: string) => setRascunho((r) => ({ ...r, color: valor }));
+  const setIsPrivate = (valor: boolean) => setRascunho((r) => ({ ...r, isPrivate: valor }));
 
   const rotulo = ROTULO[kind];
   const efetivo = effectiveLifecycleOfContainer(state, kind, container.id);
@@ -57,26 +115,32 @@ export function IdentidadeDoConteiner({
         ? `${rotulo.nome} na lixeira: restaure antes de editar.`
         : undefined);
 
-  const mudou =
-    name.trim() !== container.name ||
-    description.trim() !== (container.description ?? "") ||
-    (kind === "space" && color !== container.color) ||
-    isPrivate !== container.isPrivate;
+  // Medido contra a MESMA base do rascunho (`doConteiner`): um Espaço sem cor nasce com a primeira da
+  // paleta no rascunho, e isso não é uma alteração de ninguém.
+  const diferencas = {
+    name: name.trim() !== atual.name,
+    description: description.trim() !== atual.description,
+    color: kind === "space" && color !== atual.color,
+    isPrivate: isPrivate !== atual.isPrivate,
+  };
+  const mudou = diferencas.name || diferencas.description || diferencas.color || diferencas.isPrivate;
+  if (mudouPorFora && !mudou) setMudouPorFora(false);
   const semNome = name.trim() === "";
 
   const salvar = () => {
+    // Só o que difere do registro: o campo que ninguém mexeu aqui não regrava o valor de antes.
     const result = run((data, me) =>
       updateContainer(data, me, kind, container.id, {
-        name,
-        description,
-        ...(kind === "space" ? { color } : {}),
-        isPrivate,
+        ...(diferencas.name ? { name } : {}),
+        ...(diferencas.description ? { description } : {}),
+        ...(diferencas.color ? { color } : {}),
+        ...(diferencas.isPrivate ? { isPrivate } : {}),
       }),
     );
     report(result, `${rotulo.nome} ${kind === "space" ? "alterado" : "alterada"}.`);
     if (result.ok) {
-      setName(result.value.name);
-      setDescription(result.value.description ?? "");
+      setRascunho((r) => ({ ...r, name: result.value.name, description: result.value.description ?? "" }));
+      setMudouPorFora(false);
     }
   };
 
@@ -137,13 +201,21 @@ export function IdentidadeDoConteiner({
             </span>
             <span id={privacyHintId} className="app-sm block" style={{ color: "var(--texto-3)" }}>
               {isPrivate
-                ? "Ser privado interrompe as permissões vindas do Papel e da herança: aqui dentro, só alcança quem recebeu Concessão direta ou compartilhamento."
-                : "As permissões vindas do Papel e da herança alcançam este contêiner normalmente."}
+                ? "Só vê quem recebeu acesso direto aqui, em Acessos, ou um link compartilhado. O Papel de cada pessoa e o acesso dos níveis de cima deixam de valer."
+                : `Quem tem acesso pelo Papel ou por um nível de cima também vê ${rotulo.a === "o" ? "este" : "esta"} ${rotulo.nome}.`}
             </span>
           </span>
           <Toggle checked={isPrivate} onChange={setIsPrivate} labelledBy={privacyLabelId} describedBy={privacyHintId} disabled={motivo !== undefined} />
         </div>
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {/* A edição a meio fica à vista: trocar de aba não a perde, mas só o Salvar a grava. */}
+          {mudou && !motivo ? (
+            <span id={pendenteId} role="status" className="app-meta" style={{ color: "var(--aviso)" }}>
+              {mudouPorFora
+                ? `${kind === "space" ? "Este" : "Esta"} ${rotulo.nome} mudou enquanto você editava: confira antes de salvar.`
+                : "Alterações não salvas."}
+            </span>
+          ) : null}
           <Button
             size="sm"
             variant="primary"
@@ -169,55 +241,34 @@ export function CicloDeVidaDoConteiner({
   readonly container: Space | Folder | List;
   readonly report: Report;
 }) {
-  const state = useData((data) => data);
-  const { memberId } = useSession();
-  const run = useRun();
-  const [confirmandoLixeira, setConfirmandoLixeira] = useState(false);
-
-  const rotulo = ROTULO[kind];
-  const feminino = kind !== "space";
-  const proprio = container.lifecycle;
-  const efetivo = effectiveLifecycleOfContainer(state, kind, container.id);
-  const motivoDeAdmin = containerAdminRefusal(state, memberId, kind, container.id);
-  const motivoDeLixeira = containerTrashRefusal(state, memberId, kind, container.id);
-  const retencao = state.workspace.trashPolicy.retentionDays;
+  const ciclo = useCicloDeVidaDoConteiner({ kind, container, report });
+  const { proprio, efetivo, palavra, motivoDeAdmin, motivoDeLixeira, retencao } = ciclo;
+  const { nome, feminino } = palavra;
 
   const estadoProprio =
     proprio === "ativo" ? (feminino ? "ativa" : "ativo") : proprio === "arquivado" ? (feminino ? "arquivada" : "arquivado") : "na lixeira";
   const efetivoDiferente =
-    efetivo !== proprio ? ` Efetivamente ${efetivo === "arquivado" ? (feminino ? "arquivada" : "arquivado") : "na lixeira"}, por um contêiner acima.` : "";
+    efetivo !== proprio ? ` Na prática, ${efetivo === "arquivado" ? (feminino ? "arquivada" : "arquivado") : "na lixeira"}, porque um nível de cima está assim.` : "";
 
   return (
     <Painel>
       <CabecalhoDePainel titulo="Ciclo de vida" />
       <div className="grid gap-3 p-3">
         <p className="app-base" style={{ color: "var(--texto)" }}>
-          {rotulo.nome} {estadoProprio}.{efetivoDiferente}
+          {nome} {estadoProprio}.{efetivoDiferente}
         </p>
         <p className="app-meta">
-          Arquivar tira da operação e mantém consultável; a lixeira leva junto tudo o que está abaixo e guarda por {retencao} dias. Restaurar
-          devolve o estado que o registro tinha antes — o que estava arquivado volta arquivado.
+          Arquivar tira da operação e dá para desarquivar. A lixeira leva junto o que está dentro e guarda por {retencao} dias; restaurar devolve
+          tudo como estava, e o que estava arquivado volta arquivado.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {proprio === "ativo" ? (
-            <Button
-              size="sm"
-              icon={<Icone de={Archive} tamanho="xs" />}
-              onClick={() => report(run((data, me) => archiveContainer(data, me, kind, container.id)), `${rotulo.nome} ${feminino ? "arquivada" : "arquivado"}.`)}
-              disabled={motivoDeAdmin !== undefined}
-              disabledReason={motivoDeAdmin ?? ""}
-            >
+            <Button size="sm" icon={<Icone de={Archive} tamanho="xs" />} onClick={ciclo.arquivar} disabled={motivoDeAdmin !== undefined} disabledReason={motivoDeAdmin ?? ""}>
               Arquivar
             </Button>
           ) : null}
           {proprio === "arquivado" ? (
-            <Button
-              size="sm"
-              icon={<Icone de={ArchiveRestore} tamanho="xs" />}
-              onClick={() => report(run((data, me) => unarchiveContainer(data, me, kind, container.id)), `${rotulo.nome} ${feminino ? "desarquivada" : "desarquivado"}.`)}
-              disabled={motivoDeAdmin !== undefined}
-              disabledReason={motivoDeAdmin ?? ""}
-            >
+            <Button size="sm" icon={<Icone de={ArchiveRestore} tamanho="xs" />} onClick={ciclo.desarquivar} disabled={motivoDeAdmin !== undefined} disabledReason={motivoDeAdmin ?? ""}>
               Desarquivar
             </Button>
           ) : null}
@@ -226,7 +277,7 @@ export function CicloDeVidaDoConteiner({
               size="sm"
               variant="danger"
               icon={<Icone de={Trash2} tamanho="xs" />}
-              onClick={() => setConfirmandoLixeira(true)}
+              onClick={ciclo.pedirLixeira}
               disabled={motivoDeLixeira !== undefined}
               disabledReason={motivoDeLixeira ?? ""}
             >
@@ -238,7 +289,7 @@ export function CicloDeVidaDoConteiner({
                 size="sm"
                 variant="primary"
                 icon={<Icone de={Undo2} tamanho="xs" />}
-                onClick={() => report(run((data, me) => restoreContainer(data, me, kind, container.id)), `${rotulo.nome} ${feminino ? "restaurada" : "restaurado"}.`)}
+                onClick={ciclo.restaurar}
                 disabled={motivoDeLixeira !== undefined}
                 disabledReason={motivoDeLixeira ?? ""}
               >
@@ -251,18 +302,7 @@ export function CicloDeVidaDoConteiner({
           )}
         </div>
       </div>
-      <ConfirmDialog
-        open={confirmandoLixeira}
-        title={`Enviar ${rotulo.a} ${rotulo.nome} “${container.name}” à lixeira?`}
-        description={`Tudo o que está abaixo vai junto e volta junto ao restaurar. Fica ${retencao} dias na lixeira antes da eliminação.`}
-        confirmLabel="Enviar à lixeira"
-        destructive
-        onConfirm={() => {
-          setConfirmandoLixeira(false);
-          report(run((data, me) => trashContainer(data, me, kind, container.id)), `${rotulo.nome} ${feminino ? "enviada" : "enviado"} à lixeira.`);
-        }}
-        onCancel={() => setConfirmandoLixeira(false)}
-      />
+      {ciclo.dialogos}
     </Painel>
   );
 }

@@ -37,7 +37,18 @@ const KIND_LABEL: Record<DependencyKind, string> = {
 
 /* ───────────────────────────── Dependências ───────────────────────────── */
 
-export function TaskDependencies({ task, report, readOnly }: { readonly task: Task; readonly report: Report; readonly readOnly: boolean }) {
+export function TaskDependencies({
+  task,
+  report,
+  readOnly,
+  semVazio = false,
+}: {
+  readonly task: Task;
+  readonly report: Report;
+  readonly readOnly: boolean;
+  /** Aberta pelo "+" da régua (a ficha já disse que está vazia): sem o estado vazio, direto no formulário. */
+  readonly semVazio?: boolean;
+}) {
   const run = useRun();
   const { memberId } = useSession();
   const state = useData((data) => data);
@@ -89,7 +100,11 @@ export function TaskDependencies({ task, report, readOnly }: { readonly task: Ta
         onCancel={() => setRemovendo(null)}
       />
       {task.dependencies.length === 0 ? (
-        <EmptyState compact title="Nenhuma Dependência." hint="Uma Tarefa bloqueada não conclui enquanto a que a bloqueia estiver aberta, se a Lista exigir." />
+        semVazio ? (
+          <p className="app-meta px-1">Uma Tarefa bloqueada não conclui enquanto a que a bloqueia estiver aberta, se a Lista exigir.</p>
+        ) : (
+          <EmptyState compact title="Nenhuma Dependência." hint="Uma Tarefa bloqueada não conclui enquanto a que a bloqueia estiver aberta, se a Lista exigir." />
+        )
       ) : (
         <ul className="pilha-solta">
           {task.dependencies.map((dependency) => {
@@ -210,7 +225,8 @@ export function TaskTime({ task, report, readOnly }: { readonly task: Task; read
           {abertoAqui ? (
             <>
               <span className="app-base app-numero" style={{ color: "var(--texto)" }} aria-live="off">
-                {minutos(Math.max(0, Math.floor((agora - Date.parse(abertoAqui.start)) / 60_000)))} correndo
+                {/* escritor-A-34 — o cronômetro conta os segundos (antes: "0 min correndo" parado por um minuto). */}
+                {cronometro(Math.max(0, Math.floor((agora - Date.parse(abertoAqui.start)) / 1000)))} correndo
               </span>
               <Button onClick={() => report(run((data, me) => stopTimer(data, me, task.id)), "Cronômetro parado.")} icon={<Icone de={Square} tamanho="xs" />}>
                 Parar
@@ -280,14 +296,28 @@ export function TaskTime({ task, report, readOnly }: { readonly task: Task; read
   );
 }
 
+/** "00:37", "12:05", "1:02:05": o cronômetro aberto, em segundos. */
+export function cronometro(segundos: number): string {
+  const h = Math.floor(segundos / 3600);
+  const m = Math.floor((segundos % 3600) / 60);
+  const s = segundos % 60;
+  const dois = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${dois(m)}:${dois(s)}` : `${dois(m)}:${dois(s)}`;
+}
+
 /* ───────────────────────────── Recorrência ───────────────────────────── */
 
+/** A unidade da frequência, no seletor (sem número ao lado). */
 const FREQ_LABEL: Record<RecurrenceRule["frequency"], string> = {
-  diaria: "dia(s)",
-  semanal: "semana(s)",
-  mensal: "mês(es)",
-  anual: "ano(s)",
+  diaria: "dias",
+  semanal: "semanas",
+  mensal: "meses",
+  anual: "anos",
 };
+
+/** "1 semana", "2 semanas": a unidade no plural certo para o número. */
+const FREQ_NO_SINGULAR: Record<RecurrenceRule["frequency"], string> = { diaria: "dia", semanal: "semana", mensal: "mês", anual: "ano" };
+const aCada = (n: number, frequencia: RecurrenceRule["frequency"]) => `${n} ${n === 1 ? FREQ_NO_SINGULAR[frequencia] : FREQ_LABEL[frequencia]}`;
 
 export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task; readonly report: Report; readonly readOnly: boolean }) {
   const run = useRun();
@@ -312,12 +342,12 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
   const statusTerminais = useData((data) => (effectiveListConfig(data, task.listId)?.statusSet.definitions ?? []).filter((d) => isTerminalCategory(d.category)));
   const nomeDoStatus = (id: string) => statusTerminais.find((d) => d.id === id)?.name ?? id;
   const descricao = (rule: RecurrenceRule) =>
-    `A cada ${rule.interval} ${FREQ_LABEL[rule.frequency]}, ${
+    `A cada ${aCada(rule.interval, rule.frequency)}, ${
       rule.triggerMode === "aoConcluir" ? (rule.triggerStatusId ? `ao entrar em “${nomeDoStatus(rule.triggerStatusId)}”` : "ao concluir") : "por calendário"
-    }${rule.endsAfter !== undefined ? `, até ${rule.endsAfter} ocorrência(s)` : ""}` +
+    }${rule.endsAfter !== undefined ? `, até ${rule.endsAfter === 1 ? "1 ocorrência" : `${rule.endsAfter} ocorrências`}` : ""}` +
     `${rule.businessDays ? `; fim de semana vai para o dia útil ${rule.businessDays}` : ""}` +
     `${rule.defaultAssigneeMemberId ? `; a próxima nasce com ${membros.find((m) => m.id === rule.defaultAssigneeMemberId)?.displayName ?? rule.defaultAssigneeMemberId}` : ""}` +
-    `${rule.copies.fieldValuesExcept?.length ? `; não copia ${rule.copies.fieldValuesExcept.length} Campo(s)` : ""}.`;
+    `${rule.copies.fieldValuesExcept?.length ? `; não copia ${rule.copies.fieldValuesExcept.length === 1 ? "1 Campo" : `${rule.copies.fieldValuesExcept.length} Campos`}` : ""}.`;
 
   return (
     <div className="grid gap-3">
@@ -469,8 +499,9 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
             {atual ? "Alterar" : "Repetir"}
           </Button>
           {atual ? (
-            <Button variant="danger" onClick={() => setRemovendo(true)}>
-              Remover
+            // escritor-A-33 — remover a Recorrência confirma no diálogo (em vermelho lá): aqui é uma ação comum, com o nome inteiro.
+            <Button variant="ghost" onClick={() => setRemovendo(true)}>
+              Remover recorrência
             </Button>
           ) : null}
         </span>

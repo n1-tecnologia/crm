@@ -38,7 +38,7 @@ import {
 } from "@/features/estrutura/collaboration-editors";
 import { SaveTemplateDialog } from "@/features/estrutura/template-dialogs";
 import { ShareTaskDialog } from "@/features/estrutura/share-task-dialog";
-import { DialogoFluxoManual, fluxoManualRecusado } from "@/features/tarefa/fluxo-manual-dialog";
+import { DialogoFluxoManual, fluxoManualRecusado, fluxoManualSeAplica } from "@/features/tarefa/fluxo-manual-dialog";
 import { DialogoLancamentoNoOmie, lancamentoNoOmieRecusado } from "@/features/tarefa/lancamento-no-omie-dialog";
 import { PainelDeDecisaoDaTarefa, PilulaDaConferencia } from "@/features/tarefa/painel-conferencia-do-resumo";
 import { Timeline } from "@/features/tarefa/timeline";
@@ -57,25 +57,36 @@ import {
   ChevronUp,
   CircleDot,
   Flag,
+  FolderInput,
+  Hand,
+  Handshake,
   Hash,
   Hourglass,
+  Inbox,
+  LayoutTemplate,
   Link2,
   ListChecks,
   Mail,
   MessageSquare,
   Paperclip,
+  Pencil,
   Phone,
+  Plus,
   Radio,
+  Share2,
+  SquareArrowOutUpRight,
   SquareCheck,
   Tag,
   Timer,
   Trash2,
   Type,
+  Undo2,
   UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { corDeTipo, iconeDeTipo } from "@/features/estrutura/icone-de-tipo";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { BotaoDeConversao, DialogoDeConversao } from "@/features/estrutura/conversao-de-item";
@@ -133,6 +144,7 @@ import {
   createTask,
   removeChecklist,
   removeChecklistItem,
+  restoreTask,
   setChecklistItemDone,
   trashTask,
   unassignTask,
@@ -156,6 +168,7 @@ import type { Formatters } from "@/features/shell/format";
 import {
   ActionMenu,
   ActorAvatar,
+  BotaoDeIcone,
   Button,
   CabecalhoDePainel,
   ConditionMarker,
@@ -178,8 +191,12 @@ import {
   cn,
 } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
-import type { ActorRef, Id } from "@n1/dominio/types";
+import type { ActorRef, Id, Lifecycle, Task } from "@n1/dominio/types";
+import type { PathNode } from "@n1/dominio/derive";
 
+
+/** As seções da ficha que, vazias, mostram só a régua e o "+" (WP4). */
+type SecaoQueAbre = "checklist" | "subtarefa" | "dependencia" | "recorrencia";
 
 /** A faixa de aviso entre o cabeçalho e o corpo: arquivada, na lixeira, somente leitura. */
 const FAIXA_DE_AVISO = {
@@ -200,10 +217,16 @@ const AVISO_EM_CAIXA = {
 export function TarefaCompleta({
   taskId: tarefa,
   modo = "pagina",
+  paginaCheiaNoMenu = false,
 }: {
   readonly taskId: string;
   /** Na página, com a barra de 44px; no popup, o mesmo conteúdo sob o título do popup. */
   readonly modo?: "pagina" | "popup";
+  /**
+   * "Abrir em página cheia" no ⋯ da ficha: só quando o hospedeiro do popup pede (o da Lista). O popup
+   * da Conta do Financeiro tem esse link no rodapé dele, e a mesma ação não aparece duas vezes.
+   */
+  readonly paginaCheiaNoMenu?: boolean;
 }) {
   const state = useData((data) => data);
   const fmt = useFormat();
@@ -215,7 +238,7 @@ export function TarefaCompleta({
   const [error, setError] = useState<string | null>(null);
   // O link "Abrir" (a próxima ocorrência ou a Subtarefa recém-convertida) é parte do aviso:
   // trocar ou limpar o aviso leva o link junto, e um aviso posterior não herda o anterior.
-  const [aviso, setAviso] = useState<{ readonly texto: string; readonly abrir?: string } | null>(null);
+  const [aviso, setAviso] = useState<{ readonly texto: string; readonly abrir?: string; readonly desfazer?: () => void } | null>(null);
   const setNotice = (texto: string | null) => setAviso(texto === null ? null : { texto });
   const router = useRouter();
   const query = useSearchParams();
@@ -247,6 +270,9 @@ export function TarefaCompleta({
   // Remoção de Checklist (sem `itemId`) ou de Item: definitiva, por isso confirma antes.
   const [removendo, setRemovendo] = useState<{ readonly checklistId: string; readonly itemId?: string } | null>(null);
   const [newSubtask, setNewSubtask] = useState("");
+  /* WP4 — uma seção vazia mostra só a régua e o "+": o compositor nasce quando a pessoa pede. */
+  const [abrindo, setAbrindo] = useState<ReadonlySet<SecaoQueAbre>>(new Set());
+  const abrir = (secao: SecaoQueAbre) => setAbrindo((atual) => new Set(atual).add(secao));
   /* O Tipo da próxima Subtarefa. Vazio até o seletor recondu­zi-lo ao padrão da
      Lista — o mesmo com que a Subtarefa nascia quando não havia escolha. */
   const [tipoDaSubtarefa, setTipoDaSubtarefa] = useState<string | undefined>(undefined);
@@ -334,29 +360,7 @@ export function TarefaCompleta({
   );
   const config = task ? effectiveListConfig(state, task.listId) : null;
 
-  if (!task || !config) {
-    if (modo === "popup") {
-      return (
-        <div className="p-6">
-          <EmptyState
-            title="Tarefa não encontrada."
-            hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la."
-          />
-        </div>
-      );
-    }
-    return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Tarefa não encontrada" />
-        <CorpoDeTela>
-          <EmptyState
-            title="Tarefa não encontrada."
-            hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la."
-          />
-        </CorpoDeTela>
-      </div>
-    );
-  }
+  if (!task || !config) return <NaoEncontrado oQue="Tarefa" popup={modo === "popup"} />;
 
   const effective = effectiveLifecycleOfTask(state, task.id);
   const escritaRecusada = taskWriteRefusal(state, memberId, task.id);
@@ -530,24 +534,39 @@ export function TarefaCompleta({
     }
   };
 
+  // escritor-A-24 — a lixeira tem volta na própria Tarefa: "Restaurar" na faixa e no ⋯, e "Desfazer" no aviso.
+  const restaurar = () => {
+    const result = run((data, memberId) => restoreTask(data, memberId, task.id));
+    if (result.ok) {
+      setError(null);
+      setNotice("Tarefa restaurada: voltou ao estado que tinha antes de ir à lixeira.");
+    } else {
+      setNotice(null);
+      setError(result.error);
+    }
+  };
   const confirmTrash = () => {
     const result = run((data, memberId) => trashTask(data, memberId, task.id));
     if (result.ok) {
       setError(null);
-      setNotice(
-        "Tarefa enviada à lixeira. Ela pode ser restaurada enquanto estiver lá.",
-      );
+      setAviso({ texto: "Tarefa enviada à lixeira. Ela pode ser restaurada enquanto estiver lá.", desfazer: restaurar });
     } else {
       setNotice(null);
       setError(result.error);
     }
     setConfirmingTrash(false);
   };
+  // O porquê de não comentar, dito na caixa de comentário (antes: "Você não comenta nesta Tarefa.", sem razão).
+  const motivoDeNaoComentar =
+    effective === "naLixeira"
+      ? "Esta Tarefa está na lixeira: restaure-a para comentar."
+      : effective === "arquivado"
+        ? "Esta Tarefa está arquivada: os comentários ficam só para leitura."
+        : (taskCommentRefusal(state, memberId, task.id) ?? escritaRecusada);
 
-  const restrictedBy =
-    effective !== task.lifecycle
-      ? state.lists.find((l) => l.id === task.listId)?.name
-      : undefined;
+  // B36 — o estado que veio de cima, com QUEM está assim: a Tarefa-mãe, a Lista, a Pasta, a Subpasta ou o Espaço.
+  const causa = effective !== task.lifecycle && effective !== "ativo" ? causaDoEstado(state, task, config.path, effective) : undefined;
+  const causaDaLixeira = effective === "naLixeira" ? causa : undefined;
 
   const filhas = state.tasks.filter((t) => t.parentTaskId === task.id);
   const vinculos = state.links.filter(
@@ -557,17 +576,25 @@ export function TarefaCompleta({
     (value) => value.state === "arquivado",
   );
 
-  // O menu de ações da Tarefa: na barra da página, ou no alto da ficha no popup.
+  // O menu de ações da Tarefa: na barra da página, ou no alto da ficha no popup. Todo item tem ícone
+  // (critério 3: um menu com ícone só em parte dos itens desalinha os rótulos).
   const menuDeAcoes = (
     <ActionMenu
       items={[
+        // No popup da Lista, a página cheia é a primeira saída (antes, o rodapé do popup). O ícone não é o
+        // do "Tela cheia" do popup: as duas ações são diferentes.
+        ...(modo === "popup" && paginaCheiaNoMenu
+          ? [{ label: "Abrir em página cheia", icone: SquareArrowOutUpRight, onSelect: () => navegar(`/estrutura/tarefas/${task.id}`) }]
+          : []),
         {
           label: "Editar título e descrição",
+          icone: Pencil,
           onSelect: () => setEditing(true),
           ...(somenteLeitura ? { disabledReason: somenteLeitura } : {}),
         },
         {
           label: "Mover para outra Lista",
+          icone: FolderInput,
           onSelect: () => openMove(task.id),
           ...(somenteLeitura
             ? { disabledReason: somenteLeitura }
@@ -580,6 +607,7 @@ export function TarefaCompleta({
         },
         {
           label: "Salvar como modelo",
+          icone: LayoutTemplate,
           onSelect: () => setSalvandoModelo(true),
           ...(administraLista ? { disabledReason: administraLista } : {}),
         },
@@ -587,6 +615,7 @@ export function TarefaCompleta({
           label: task.publicShare?.active
             ? "Link público"
             : "Compartilhar por link",
+          icone: Share2,
           onSelect: () => setCompartilhando(true),
           ...(task.publicShare?.active
             ? {}
@@ -599,6 +628,7 @@ export function TarefaCompleta({
           ? [
               {
                 label: "Abrir na Caixa de Entrada",
+                icone: Inbox,
                 onSelect: () => {
                   if (conversaId) navegar(`/crm/caixa-de-entrada/${conversaId}`);
                 },
@@ -606,6 +636,7 @@ export function TarefaCompleta({
               },
               {
                 label: "Criar Negócio a partir desta Tarefa",
+                icone: Handshake,
                 onSelect: () => {
                   setFunilDoNegocio("");
                   setTituloDoNegocio(task.title);
@@ -625,23 +656,34 @@ export function TarefaCompleta({
               },
             ]
           : []),
-        {
-          label: "Usar fluxo manual",
-          onSelect: () => setFluxoManualAberto(true),
-          ...(fluxoManualRecusado(state, memberId, task)
-            ? { disabledReason: fluxoManualRecusado(state, memberId, task) }
-            : {}),
-        },
-        {
-          label: "Enviar à lixeira",
-          onSelect: () => setConfirmingTrash(true),
-          destructive: true,
-          ...(effective === "naLixeira"
-            ? { disabledReason: "Já está na lixeira." }
-            : escritaRecusada
-              ? { disabledReason: escritaRecusada }
-              : {}),
-        },
+        // escritor-A-32 — o fluxo manual é do pipeline financeiro: só aparece onde o Campo dele vale.
+        ...(fluxoManualSeAplica(state, task)
+          ? [
+              {
+                label: "Usar fluxo manual",
+                icone: Hand,
+                onSelect: () => setFluxoManualAberto(true),
+                ...(fluxoManualRecusado(state, memberId, task)
+                  ? { disabledReason: fluxoManualRecusado(state, memberId, task) }
+                  : {}),
+              },
+            ]
+          : []),
+        // §10/§11 — restaurar é escrever na Tarefa: quem não escreve (Convidado, acesso de leitura) vê o motivo antes.
+        task.lifecycle === "naLixeira"
+          ? { label: "Restaurar da lixeira", icone: Undo2, onSelect: restaurar, separador: true, ...(escritaRecusada ? { disabledReason: escritaRecusada } : {}) }
+          : {
+              label: "Enviar à lixeira",
+              icone: Trash2,
+              onSelect: () => setConfirmingTrash(true),
+              destructive: true,
+              separador: true,
+              ...(effective === "naLixeira"
+                ? { disabledReason: causaDaLixeira ? `Está na lixeira porque ${causaDaLixeira.quem} está.` : "Já está na lixeira." }
+                : escritaRecusada
+                  ? { disabledReason: escritaRecusada }
+                  : {}),
+            },
       ]}
     />
   );
@@ -678,13 +720,33 @@ export function TarefaCompleta({
       />
       ) : null}
 
-      {restrictedBy ? (
+      {task.lifecycle === "naLixeira" ? (
+        <p role="status" className="app-base flex shrink-0 flex-wrap items-center gap-2 px-4 py-2" style={FAIXA_DE_AVISO}>
+          <span className="min-w-0 flex-1">
+            Esta Tarefa está na lixeira e é só leitura. Restaurar devolve o estado que ela tinha antes.
+          </span>
+          {/* §10/§11 — quem não escreve na Tarefa vê o motivo antes do clique, não o erro depois. */}
+          <Button
+            size="sm"
+            icon={<Icone de={Undo2} tamanho="xs" />}
+            onClick={restaurar}
+            disabled={escritaRecusada !== undefined}
+            disabledReason={escritaRecusada ?? ""}
+          >
+            Restaurar
+          </Button>
+        </p>
+      ) : null}
+
+      {causa ? (
         <p className="app-base shrink-0 px-4 py-2" style={FAIXA_DE_AVISO}>
-          {effective === "arquivado" ? "Arquivada" : "Na lixeira"} porque a
-          Lista <em>{restrictedBy}</em> está{" "}
-          {effective === "arquivado" ? "arquivada" : "na lixeira"}.{" "}
+          {effective === "arquivado" ? "Arquivada" : "Na lixeira"} porque {causa.rotulo}{" "}
+          <Link href={causa.href} className="underline">
+            <em>{causa.nome}</em>
+          </Link>{" "}
+          está {effective === "arquivado" ? (causa.feminino ? "arquivada" : "arquivado") : "na lixeira"}.{" "}
           {effective === "naLixeira" ? (
-            <Link href="/configuracoes/lixeira" className="underline">
+            <Link href={causa.origem ? `/configuracoes/lixeira?origem=${causa.origem}` : "/configuracoes/lixeira"} className="underline">
               Restaurar na Lixeira
             </Link>
           ) : null}
@@ -1028,7 +1090,20 @@ export function TarefaCompleta({
           : {})}
       >
         {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
+          <Toast
+            key={aviso.texto}
+            tone="success"
+            onDismiss={() => setAviso(null)}
+            {...(aviso.desfazer
+              ? {
+                  acao: (
+                    <Button size="sm" variant="ghost" onClick={aviso.desfazer}>
+                      Desfazer
+                    </Button>
+                  ),
+                }
+              : {})}
+          >
             {aviso.texto}
             {aviso.abrir ? (
               <>
@@ -1179,16 +1254,17 @@ export function TarefaCompleta({
                     "Vazio"
                   )
                 }
+                vazio={!task.startDate && !task.dueDate}
                 editavel={editavel}
                 motivo={somenteLeitura}
                 editor={
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="w-44">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="inicio" />
+                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="inicio" rotulo="Data de início" />
                     </span>
                     <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
                     <span className="w-44">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="vencimento" />
+                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="vencimento" rotulo="Data de vencimento" />
                     </span>
                   </span>
                 }
@@ -1198,11 +1274,12 @@ export function TarefaCompleta({
                   icone={Hourglass}
                   rotulo="Estimativa de tempo"
                   valor={task.estimate !== undefined ? `${task.estimate} min` : "Vazio"}
+                  vazio={task.estimate === undefined}
                   editavel={editavel}
                   motivo={somenteLeitura}
                   editor={
                     <span className="block w-40">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="estimativa" />
+                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="estimativa" rotulo="Estimativa de tempo, em minutos" />
                     </span>
                   }
                 />
@@ -1226,6 +1303,7 @@ export function TarefaCompleta({
                     </span>
                   )
                 }
+                vazio={task.tagIds.length === 0}
                 editavel={editavel}
                 motivo={somenteLeitura}
                 editor={<TaskTagsEditor task={task} report={report} id="tags-da-tarefa" />}
@@ -1250,6 +1328,7 @@ export function TarefaCompleta({
                     </span>
                   )
                 }
+                vazio={task.assignees.length === 0}
                 editavel={editavel}
                 motivo={somenteLeitura}
                 editor={
@@ -1286,7 +1365,7 @@ export function TarefaCompleta({
                   motivo={somenteLeitura}
                   editor={
                     <span className="block w-44">
-                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="prioridade" />
+                      <TaskAttributeEditors task={task} report={report} features={config.features} apenas="prioridade" rotulo="Prioridade" />
                     </span>
                   }
                 />
@@ -1294,7 +1373,7 @@ export function TarefaCompleta({
               <LinhaDeProp
                 icone={iconeDeTipo(tipoDaTarefa?.icon)}
                 rotulo="Tipo de Tarefa"
-                valor={tipoDaTarefa?.name ?? "—"}
+                valor={tipoDaTarefa?.name ?? "Tarefa"}
                 editavel={editavel}
                 motivo={somenteLeitura}
                 editor={
@@ -1334,9 +1413,10 @@ export function TarefaCompleta({
                 <LinhaDeProp
                   icone={ListChecks}
                   rotulo="Progresso"
+                  // Sem travessão: o que não existe se diz com palavra ("sem Checklist"), como nas outras linhas.
                   valor={[
-                    config.features.checklists ? `Checklists ${checklist ? `${checklist.done} de ${checklist.total}` : "—"}` : null,
-                    config.features.subtarefas ? `Subtarefas ${subtasks ? `${subtasks.done} de ${subtasks.total}` : "—"}` : null,
+                    config.features.checklists ? (checklist ? `Checklists ${checklist.done} de ${checklist.total}` : "sem Checklist") : null,
+                    config.features.subtarefas ? (subtasks ? `Subtarefas ${subtasks.done} de ${subtasks.total}` : "sem Subtarefa") : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -1687,7 +1767,9 @@ export function TarefaCompleta({
               {config.fieldDefinitionIds.length === 0 ? (
                 <p className="app-meta px-2 py-1">Nenhum campo personalizado se aplica a esta Lista.</p>
               ) : (
-                <div className="grid gap-0.5">
+                // trabalho-51 — `grid-cols-1` (minmax(0, 1fr)): sem ele a coluna crescia até o texto inteiro de um
+                // Campo longo e o valor passava por baixo da Atividade, cortado seco.
+                <div className="grid min-w-0 grid-cols-1 gap-0.5">
                   {config.fieldDefinitionIds.map((definitionId) => {
                     const fieldDefinition = state.fieldDefinitions.find(
                       (d) => d.id === definitionId,
@@ -1707,6 +1789,8 @@ export function TarefaCompleta({
                         rotulo={fieldDefinition.name}
                         obrigatorio={fieldDefinition.required === true}
                         valor={valorDeCampo(state, fmt, fieldDefinition.type, bruto)}
+                        vazio={bruto === undefined || bruto === null || bruto === ""}
+                        linhas={fieldDefinition.type === "text" || fieldDefinition.type === "longText" ? 3 : 1}
                         editavel={edita}
                         motivo={edita ? undefined : (somenteLeitura ?? "Este Campo não é editável por você.")}
                         editor={
@@ -1743,7 +1827,7 @@ export function TarefaCompleta({
                         }
                       >
                         <span style={{ color: "var(--texto-3)" }}>
-                          {String(value.value ?? "—")}
+                          {String(value.value ?? "Vazio")}
                         </span>
                       </Attribute>
                     ))}
@@ -1760,11 +1844,26 @@ export function TarefaCompleta({
           <div className="mt-6 grid gap-6">
             {config.features.checklists ? (
               <section>
-                <ReguaDeSecao rotulo="Checklists" contagem={task.checklists.length} />
+                <ReguaDeSecao
+                  rotulo="Checklists"
+                  contagem={task.checklists.length}
+                  {...(task.checklists.length === 0 && !abrindo.has("checklist")
+                    ? {
+                        acao: (
+                          <BotaoDeIcone
+                            rotulo="Acrescentar Checklist"
+                            icone={Plus}
+                            tamanho="xs"
+                            onClick={() => abrir("checklist")}
+                            {...(!editavel ? { desligadoPor: escritaRecusada ?? "Esta Tarefa não está ativa." } : {})}
+                          />
+                        ),
+                      }
+                    : {})}
+                />
+                {task.checklists.length === 0 && !abrindo.has("checklist") ? null : (
                 <div>
-                  {task.checklists.length === 0 ? (
-                    <EmptyState compact title="Nenhum Checklist." />
-                  ) : (
+                  {task.checklists.length === 0 ? null : (
                     <div className="grid gap-4">
                       {task.checklists.map((group) => {
                         const countable = group.items.filter(
@@ -1994,6 +2093,8 @@ export function TarefaCompleta({
                       value={newChecklist}
                       onChange={(event) => setNewChecklist(event.target.value)}
                       placeholder="Nome do novo Checklist"
+                      // Aberto pelo "+" da régua, o campo já recebe o foco.
+                      autoFocus={task.checklists.length === 0}
                       className="campo flex-1"
                     />
                     <Button
@@ -2010,15 +2111,31 @@ export function TarefaCompleta({
                     </Button>
                   </form>
                 </div>
+                )}
               </section>
             ) : null}
             {config.features.subtarefas ? (
               <section>
-                <ReguaDeSecao rotulo="Subtarefas" contagem={filhas.length} />
+                <ReguaDeSecao
+                  rotulo="Subtarefas"
+                  contagem={filhas.length}
+                  {...(filhas.length === 0 && !abrindo.has("subtarefa") && level < state.workspace.maxSubtaskDepth
+                    ? {
+                        acao: (
+                          <BotaoDeIcone
+                            rotulo="Acrescentar Subtarefa"
+                            icone={Plus}
+                            tamanho="xs"
+                            onClick={() => abrir("subtarefa")}
+                            {...(!editavel ? { desligadoPor: escritaRecusada ?? "Esta Tarefa não está ativa." } : {})}
+                          />
+                        ),
+                      }
+                    : {})}
+                />
+                {filhas.length === 0 && !abrindo.has("subtarefa") && level < state.workspace.maxSubtaskDepth ? null : (
                 <div>
-                  {filhas.length === 0 ? (
-                    <EmptyState compact title="Nenhuma Subtarefa." />
-                  ) : (
+                  {filhas.length === 0 ? null : (
                     <ul className="pilha-solta">
                       {filhas.map((child) => {
                         const situacao = statusDefinition(
@@ -2091,18 +2208,22 @@ export function TarefaCompleta({
                         Nova Subtarefa
                       </label>
                       {/* O Tipo da Subtarefa, quando a Lista enxerga mais de um. */}
+                      {/* escritor-A-36 — a nova Subtarefa nasce com o Tipo da mãe, não com o último Tipo criado na Lista. */}
                       <SeletorDeTipoDeTarefa
                         id="tipo-da-nova-subtarefa"
                         state={state}
                         listId={task.listId}
                         value={tipoDaSubtarefa}
                         onChange={setTipoDaSubtarefa}
+                        padrao={task.taskTypeId}
+                        largura="14rem"
                       />
                       <input
                         id="nova-subtarefa"
                         value={newSubtask}
                         onChange={(event) => setNewSubtask(event.target.value)}
                         placeholder="Título da nova Subtarefa"
+                        autoFocus={filhas.length === 0}
                         className="campo flex-1"
                       />
                       <Button
@@ -2120,25 +2241,40 @@ export function TarefaCompleta({
                     </form>
                   )}
                 </div>
+                )}
               </section>
             ) : null}
 
             <section>
-              <ReguaDeSecao rotulo="Dependências" contagem={task.dependencies.length} />
+              <ReguaDeSecao
+                rotulo="Dependências"
+                contagem={task.dependencies.length}
+                {...(config.features.dependencias && task.dependencies.length === 0 && !abrindo.has("dependencia") && editavel
+                  ? { acao: <BotaoDeIcone rotulo="Acrescentar Dependência" icone={Plus} tamanho="xs" onClick={() => abrir("dependencia")} /> }
+                  : {})}
+              />
               {config.features.dependencias ? (
-                <TaskDependencies
-                  task={task}
-                  report={report}
-                  readOnly={!editavel}
-                />
+                task.dependencies.length === 0 && !abrindo.has("dependencia") ? null : (
+                  <TaskDependencies
+                    task={task}
+                    report={report}
+                    readOnly={!editavel}
+                    semVazio
+                  />
+                )
               ) : (
                 <p className="app-meta px-1">Esta Lista não usa Dependências.</p>
               )}
             </section>
 
             <section>
-              <ReguaDeSecao rotulo="Recorrência" />
-              {config.features.recorrencia ? (
+              <ReguaDeSecao
+                rotulo="Recorrência"
+                {...(config.features.recorrencia && task.recurrence === undefined && !abrindo.has("recorrencia") && editavel
+                  ? { acao: <BotaoDeIcone rotulo="Definir Recorrência" icone={Plus} tamanho="xs" onClick={() => abrir("recorrencia")} /> }
+                  : {})}
+              />
+              {config.features.recorrencia && task.recurrence === undefined && !abrindo.has("recorrencia") && editavel ? null : config.features.recorrencia ? (
                 <TaskRecurrence
                   key={
                     task.recurrence ? JSON.stringify(task.recurrence) : "sem"
@@ -2154,9 +2290,8 @@ export function TarefaCompleta({
 
             <section>
               <ReguaDeSecao rotulo="Vínculos" contagem={vinculos.length} />
-              {vinculos.length === 0 ? (
-                <EmptyState compact title="Nenhum Vínculo." />
-              ) : (
+              {/* Sem Vínculo, só a régua com o zero: a seção não tem o que criar aqui. */}
+              {vinculos.length === 0 ? null : (
                 <ul className="pilha-solta">
                   {vinculos.map((link) => {
                     const otherType =
@@ -2377,6 +2512,7 @@ export function TarefaCompleta({
             report={report}
             authorLabel={(actor) => authorLabel(state, actor)}
             readOnly={!comenta}
+            {...(motivoDeNaoComentar ? { motivoDeSoLeitura: motivoDeNaoComentar } : {})}
             busca={buscaDaAtividade}
             ocultarComentarios={filtroDaAtividade === "atividade"}
             antes={
@@ -2430,9 +2566,51 @@ function iconeDeCampo(tipo: string): LucideIcon {
   }
 }
 
+/**
+ * B36 — de onde vem o estado da Tarefa quando ela mesma não está assim: o nível mais próximo de cima no
+ * mesmo estado (a Tarefa-mãe e as de cima dela, depois a Lista, a Subpasta, a Pasta e o Espaço).
+ * `quem` serve à frase do motivo ("a Lista dela"); `rotulo`, à faixa ("a Lista <nome>"); `origem` é o
+ * contêiner que recorta a Lixeira (`?origem=`).
+ */
+function causaDoEstado(
+  state: DataState,
+  task: Task,
+  caminho: readonly PathNode[],
+  estado: Lifecycle,
+): { readonly quem: string; readonly rotulo: string; readonly nome: string; readonly href: string; readonly feminino: boolean; readonly origem?: string } | undefined {
+  const vistas = new Set<Id>([task.id]);
+  let maeId = task.parentTaskId;
+  while (maeId !== undefined && !vistas.has(maeId)) {
+    vistas.add(maeId);
+    const mae = state.tasks.find((t) => t.id === maeId);
+    if (!mae) break;
+    if (mae.lifecycle === estado) {
+      return { quem: "a Tarefa-mãe", rotulo: "a Tarefa-mãe", nome: mae.title, href: `/estrutura/tarefas/${mae.id}`, feminino: true };
+    }
+    maeId = mae.parentTaskId;
+  }
+  for (const no of [...caminho].reverse()) {
+    if (no.type === "list") {
+      if (state.lists.find((l) => l.id === no.id)?.lifecycle === estado) {
+        return { quem: "a Lista dela", rotulo: "a Lista", nome: no.name, href: `/estrutura/listas/${no.id}`, feminino: true, origem: no.id };
+      }
+    } else if (no.type === "folder") {
+      const pasta = state.folders.find((f) => f.id === no.id);
+      if (pasta?.lifecycle === estado) {
+        const palavra = pasta.parentType === "folder" ? "Subpasta" : "Pasta";
+        return { quem: `a ${palavra} dela`, rotulo: `a ${palavra}`, nome: no.name, href: `/estrutura/pastas/${no.id}`, feminino: true, origem: no.id };
+      }
+    } else if (state.spaces.find((s) => s.id === no.id)?.lifecycle === estado) {
+      return { quem: "o Espaço dela", rotulo: "o Espaço", nome: no.name, href: `/estrutura/espacos/${no.id}`, feminino: false, origem: no.id };
+    }
+  }
+  return undefined;
+}
+
 /** O valor de um Campo como se lê: moeda, porcentagem, data, nome da pessoa, sim/não, lista. */
 function valorDeCampo(state: DataState, fmt: Formatters, tipo: string, valor: unknown): ReactNode {
-  if (valor === undefined || valor === null || valor === "") return <span style={{ color: "var(--texto-4)" }}>—</span>;
+  // O vazio é "Vazio", como nas outras linhas da ficha: a linha o apaga (`vazio`) e o nome acessível fica "<Campo> Vazio".
+  if (valor === undefined || valor === null || valor === "") return "Vazio";
   if (tipo === "checkbox") return valor === true ? "Sim" : "Não";
   // Campo de arquivo guarda ids (checklist 7.3): mostra o nome de cada arquivo.
   if (tipo === "file") {

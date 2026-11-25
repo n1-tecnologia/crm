@@ -7,13 +7,19 @@
  * ficha editável no centro (título, descrição, propriedades, Campos,
  * Checklists, Subtarefas…) e os Comentários e a Atividade à direita. Nada
  * de "olhada rápida" com um botão de editar: o que a página faz, o popup faz,
- * sem custar sair da coleção. O rodapé só guarda o atalho para a página cheia
- * (o endereço que os links apontam).
+ * sem custar sair da coleção.
+ *
+ * WP4 (trabalho-53, trabalho-54): o diálogo se chama pelo título da Tarefa (o
+ * leitor de tela ouvia só "Tarefa"), mas o topo visível continua "Tarefa": o
+ * título já é o `<h1>` da ficha logo abaixo, e repeti-lo no topo, cortado, era
+ * o mesmo texto duas vezes. "Abrir em página cheia" saiu do rodapé para o ⋯ da
+ * ficha (`paginaCheiaNoMenu`): o rodapé gastava uma faixa inteira com um link,
+ * e na Tarefa não encontrada levava ao mesmo erro.
  */
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useIdsNaoConfirmados } from "@/dados/store";
+import { memberSeesTask } from "@n1/dominio/derive";
+import { useData, useIdsNaoConfirmados, useSession } from "@/dados/store";
 import { SidePanel } from "@/features/shell/ui";
 import { TarefaCompleta } from "@/features/estrutura/tarefa-completa";
 
@@ -57,22 +63,13 @@ export function TaskPanel({
   readonly taskId: string | null;
   readonly onClose: () => void;
 }) {
+  const { memberId } = useSession();
+  // B38a — o nome só vai ao diálogo de quem vê a Tarefa; para os outros, a ficha diz "não encontrada".
+  const titulo = useData((data) => (taskId !== null && memberSeesTask(data, memberId, taskId) ? data.tasks.find((t) => t.id === taskId)?.title : undefined));
   if (taskId === null) return null;
   return (
-    <SidePanel
-      title="Tarefa"
-      open
-      onClose={onClose}
-      semRespiro
-      footer={
-        <span className="flex flex-1 items-center justify-end">
-          <Link href={`/estrutura/tarefas/${taskId}`} className="btn btn-fantasma btn-sm">
-            Abrir em página cheia
-          </Link>
-        </span>
-      }
-    >
-      <TarefaCompleta taskId={taskId} modo="popup" />
+    <SidePanel title="Tarefa" {...(titulo ? { nomeAcessivel: titulo } : {})} open onClose={onClose} semRespiro>
+      <TarefaCompleta taskId={taskId} modo="popup" paginaCheiaNoMenu />
     </SidePanel>
   );
 }

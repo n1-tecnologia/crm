@@ -235,12 +235,61 @@ describe("ContainerSettings — a linha de origem de cada aba (D-16)", () => {
     expect(screen.getByText("1 definido aqui · 2 herdados")).toBeTruthy();
   });
 
-  it("Tipos de Tarefa sem nenhum Tipo: \"0 definidos aqui · 0 herdados\"", () => {
+  it("Tipos de Tarefa sem Tipo próprio: o padrão da plataforma conta como herdado do Espaço e aparece uma vez só (WP4)", () => {
     const { estado, pastaId } = cadeia();
     navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
     montar("folder", pastaId, estado);
 
-    expect(screen.getByText("0 definidos aqui · 0 herdados")).toBeTruthy();
+    // Antes: "0 definidos aqui · 0 herdados" logo acima de um Tipo listado (escritor-A-13).
+    expect(screen.getByText("0 definidos aqui · 1 herdado")).toBeTruthy();
+    const herdados = screen.getByRole("region", { name: "Tipos herdados" });
+    expect(within(herdados).getByText("Tarefa")).toBeTruthy();
+    expect(within(herdados).getByText(/padrão da plataforma · de Espaço Operações novas/)).toBeTruthy();
+    // Um vazio só, e sem a lista acumulada repetindo o mesmo Tipo.
+    expect(screen.getAllByText("Tarefa")).toHaveLength(1);
+    expect(screen.getAllByText(/Nenhum Tipo/)).toHaveLength(1);
+  });
+
+  it("no Espaço, o Tipo padrão é dele: \"1 definido aqui · 0 herdados\", listado uma vez", () => {
+    const { estado, espacoId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    montar("space", espacoId, estado);
+
+    expect(screen.getByText("1 definido aqui · 0 herdados")).toBeTruthy();
+    expect(screen.getAllByText("Tarefa")).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Tipos herdados" })).toBeNull();
+  });
+
+  it("Campos sem nada: um vazio só, sem a lista acumulada em cima (WP4, trabalho-35)", () => {
+    const { estado, listaId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "campos" });
+    montar("list", listaId, estado);
+
+    expect(screen.getByText("Nenhum Campo definido neste nível.")).toBeTruthy();
+    expect(screen.queryByText(/Nenhuma Definição de Campo/)).toBeNull();
+    expect(screen.queryByText(/lista acumulada/)).toBeNull();
+  });
+
+  it("o ⋯ de cada Status tem ícone em todo item e o «Remover» depois do separador das destrutivas (WP4)", () => {
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montar("space", "spc_com");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Ações de / })[0]!);
+
+    const menu = screen.getByRole("menu");
+    for (const item of within(menu).getAllByRole("menuitem")) expect(item.querySelector("svg")).not.toBeNull();
+    const remover = within(menu).getByRole("menuitem", { name: "Remover" });
+    expect(remover.closest("li")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+  });
+
+  it("Status herdados aparecem na aba, só leitura, com a frase sem \"contêiner\" (WP4, escritor-A-14)", () => {
+    const { estado, listaId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montar("list", listaId, estado);
+
+    const lista = screen.getByRole("list", { name: "Status de Operações novas" });
+    expect(within(lista).getAllByRole("listitem").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Esta Lista usa os Status de Operações novas/)).toBeTruthy();
+    expect(screen.queryByText(/contêiner/)).toBeNull();
   });
 });
 
@@ -262,9 +311,87 @@ describe("ContainerSettings — Geral e o painel da aba", () => {
     expect(within(painel).getByRole("region", { name: "Campos herdados" })).toBeTruthy();
   });
 
-  it("contêiner inexistente mostra \"Contêiner não encontrado.\"", () => {
+  it("contêiner inexistente diz o que faltou e oferece saída, sem falar em \"Contêiner\" (WP4, escritor-A-37)", () => {
     montar("list", "lst_que_nao_existe");
-    expect(screen.getByText("Contêiner não encontrado.")).toBeTruthy();
+    expect(screen.getByText("Lista não encontrada.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Lista não encontrada");
+    expect(screen.getByRole("link", { name: "Visão geral" }).getAttribute("href")).toBe("/estrutura");
+    expect(screen.queryByText(/Contêiner/)).toBeNull();
+    cleanup();
+
+    montar("folder", "fld_que_nao_existe");
+    expect(screen.getByText("Pasta não encontrada.")).toBeTruthy();
+  });
+
+  it("a edição da aba Geral sobrevive à troca de aba e o Salvar avisa que há alteração pendente (WP4, escritor-A-12)", () => {
+    const estado = buildSeed();
+    // As mesmas props a cada render: só a URL (`?aba=`) muda, como na troca de aba de verdade.
+    const sessao = { memberId: estado.workspace.ownerMemberId };
+    const inicial = { data: estado, revisao: 1, ordens: {} };
+    const tela = () => (
+      <StoreProvider sessao={sessao} estadoInicial={inicial} transporte={TRANSPORTE}>
+        <ContainerSettings kind="space" id="spc_com" />
+      </StoreProvider>
+    );
+    const { rerender } = render(tela());
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Rascunho que não pode sumir" } });
+    expect(screen.getByText("Alterações não salvas.")).toBeTruthy();
+
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    rerender(tela());
+    expect(abaSelecionada()).toBe("Status");
+    navegacao.params = new URLSearchParams({ aba: "geral" });
+    rerender(tela());
+
+    expect((screen.getByLabelText("Descrição") as HTMLTextAreaElement).value).toBe("Rascunho que não pode sumir");
+  });
+
+  it("o nome de um Tipo de Tarefa digitado a meio também sobrevive à troca de aba (WP4, escritor-A-12)", () => {
+    const estado = buildSeed();
+    const sessao = { memberId: estado.workspace.ownerMemberId };
+    const inicial = { data: estado, revisao: 1, ordens: {} };
+    const tela = () => (
+      <StoreProvider sessao={sessao} estadoInicial={inicial} transporte={TRANSPORTE}>
+        <ContainerSettings kind="space" id="spc_com" />
+      </StoreProvider>
+    );
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    const { rerender } = render(tela());
+    fireEvent.change(screen.getByLabelText("Novo Tipo de Tarefa neste nível"), { target: { value: "Chamado a meio" } });
+
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    rerender(tela());
+    expect(abaSelecionada()).toBe("Status");
+    // Escondido, fora da árvore de acessibilidade, mas montado.
+    expect(screen.queryByRole("textbox", { name: "Novo Tipo de Tarefa neste nível" })).toBeNull();
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    rerender(tela());
+
+    expect((screen.getByLabelText("Novo Tipo de Tarefa neste nível") as HTMLInputElement).value).toBe("Chamado a meio");
+  });
+
+  it("um Espaço sem cor não abre com «Alterações não salvas.»: a cor do rascunho é a mesma base do registro", () => {
+    const estado = buildSeed();
+    const dono = estado.workspace.ownerMemberId;
+    const semCor = createSpace(estado, dono, { name: "Produto e Tecnologia" });
+    if (!semCor.ok) throw new Error(semCor.error);
+    expect(semCor.value.color).toBeUndefined();
+    montar("space", semCor.value.id, estado);
+
+    expect(screen.queryByText("Alterações não salvas.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Salvar" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("salvar a Identidade não tira o foco do botão nem remonta o formulário", () => {
+    montar("space", "spc_com");
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Nova descrição" } });
+    const salvar = screen.getByRole("button", { name: "Salvar" });
+    salvar.focus();
+    fireEvent.click(salvar);
+
+    expect(screen.getByRole("button", { name: "Salvar" })).toBe(salvar);
+    expect(document.activeElement).toBe(salvar);
+    expect(screen.queryByText("Alterações não salvas.")).toBeNull();
   });
 });
 

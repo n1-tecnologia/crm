@@ -4,6 +4,7 @@ import { useRun, useSession } from "@/dados/store";
 import {
   effectiveLifecycleOfTask,
   effectiveListConfig,
+  isOverdue,
   statusCategory,
   statusDefinition,
 } from "@n1/dominio/derive";
@@ -11,7 +12,7 @@ import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
 import { PRIORITY_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { useRecente } from "@/features/shell/recente";
-import { CategoryDot, StatusPicker } from "@/features/shell/ui";
+import { CategoryDot, ConditionMarker, StatusPicker } from "@/features/shell/ui";
 import { TaskAttributeEditors } from "@/features/estrutura/task-editors";
 import { nomeDoAgente } from "@/features/estrutura/nome-do-ator";
 import type { DataState } from "@n1/dominio/state";
@@ -40,6 +41,7 @@ export function TabelaPlana({
   const { memberId } = useSession();
   const recente = useRecente();
   const somenteLeitura = editavel ? undefined : "Esta Lista não está ativa: a Tabela é só leitura.";
+  const agora = new Date();
   return (
     <div>
       <table className="tabela">
@@ -69,6 +71,8 @@ export function TabelaPlana({
             const category = statusCategory(state, task);
             const config = effectiveListConfig(state, task.listId);
             const motivo = somenteLeitura ?? (effectiveLifecycleOfTask(state, task.id) !== "ativo" ? "Esta Tarefa não está ativa." : undefined);
+            // trabalho-47 — a vencida tem o mesmo realce da Visualização Lista.
+            const vencida = isOverdue(state, task, agora);
             return (
               <tr key={task.id} data-recente={task.id === recente ? "true" : undefined}>
                 <td>
@@ -102,7 +106,7 @@ export function TabelaPlana({
                     "—"
                   )}
                 </td>
-                <td style={{ color: "var(--texto-3)" }}>
+                <td className="whitespace-nowrap" style={{ color: "var(--texto-3)" }}>
                   {category ? STATUS_CATEGORY_LABEL[category] : "—"}
                 </td>
                 <td style={{ color: "var(--texto-3)" }}>
@@ -110,18 +114,21 @@ export function TabelaPlana({
                     <span title={motivo}>{PRIORITY_LABEL[task.priority]}</span>
                   ) : (
                     <span className="block w-40">
-                      <TaskAttributeEditors task={task} report={report} features={{ prioridade: true, estimativa: false }} apenas="prioridade" />
+                      <TaskAttributeEditors task={task} report={report} features={{ prioridade: true, estimativa: false }} apenas="prioridade" rotulo={`Prioridade de ${task.title}`} />
                     </span>
                   )}
                 </td>
-                <td style={{ color: "var(--texto-3)" }}>
-                  {motivo ? (
-                    <span title={motivo}>{task.dueDate ? fmt.taskDate(task.dueDate) : "—"}</span>
-                  ) : (
-                    <span className="block w-44">
-                      <TaskAttributeEditors task={task} report={report} features={{ prioridade: true, estimativa: false }} apenas="vencimento" />
-                    </span>
-                  )}
+                <td style={{ color: vencida ? "var(--erro)" : "var(--texto-3)" }}>
+                  <span className="flex items-center gap-2 whitespace-nowrap">
+                    {motivo ? (
+                      <span title={motivo}>{task.dueDate ? fmt.taskDate(task.dueDate) : "—"}</span>
+                    ) : (
+                      <span className="block w-44">
+                        <TaskAttributeEditors task={task} report={report} features={{ prioridade: true, estimativa: false }} apenas="vencimento" rotulo={`Vencimento de ${task.title}`} />
+                      </span>
+                    )}
+                    {vencida ? <ConditionMarker tone="danger">Vencida</ConditionMarker> : null}
+                  </span>
                 </td>
                 <td style={{ color: "var(--texto-3)" }}>
                   {task.assignees.length === 0
