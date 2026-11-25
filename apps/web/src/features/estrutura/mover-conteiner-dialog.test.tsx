@@ -672,10 +672,13 @@ describe("Mover para… — as linhas de Pasta, Subpasta e Lista da árvore (D-0
     await abrirArvore(JULIA);
 
     const itens = itensDoMenu(ALFA);
-    // WP2: «Configurações» abre o menu; «Mover para…» vem logo depois, e «Subir» e «Descer» (10-19) depois dele.
+    // WP2: «Configurações» abre o menu; desde a segunda passada (U-043), «Acessos» e «Copiar link» vêm antes de
+    // «Mover para…», e «Subir» e «Descer» (10-19) depois dele.
     const mover = itens.find((item) => item.textContent?.includes("Mover para…"));
     expect(itens[0]?.textContent).toContain("Configurações");
-    expect(itens[1]).toBe(mover);
+    expect(itens[1]?.textContent).toContain("Acessos");
+    expect(itens[2]?.textContent).toContain("Copiar link");
+    expect(itens[3]).toBe(mover);
     expect(mover?.getAttribute("aria-disabled")).toBe("true");
     expect(mover?.getAttribute("title")).toBe(frase);
     fireEvent.click(mover!);

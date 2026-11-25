@@ -29,8 +29,9 @@ function ordensDeTodasAsColecoes(estado: DataState): Ordens {
   return resultado;
 }
 
-function montar(opcoes: { readonly secret?: string } = {}) {
+function montar(opcoes: { readonly secret?: string; readonly ajustar?: (estado: DataState) => void } = {}) {
   const estado = buildSeed();
+  opcoes.ajustar?.(estado);
   // 09-02: quem não administra a Lista recebe o segredo do Formulário como "".
   if (opcoes.secret !== undefined) {
     const secret = opcoes.secret;
@@ -135,5 +136,65 @@ describe("FormsEditor — o Formulário editável (checklist 1.2/1.3/1.7)", () =
     const [, input] = (gravar.mock.calls[0]![0] as PedidoDeGravacao).chamadas[0]!.args as [string, { questions: Array<Record<string, unknown>> }];
     expect(input.questions.map((q) => q.label)).toEqual(["Assunto", "Detalhes", "Cliente"]);
     expect(input.questions[2]).not.toHaveProperty("showWhen");
+  });
+});
+
+describe("FormsEditor — segunda passada (U-251, U-274)", () => {
+  it("U-251: sem pergunta anterior que decida, o «Mostrar» some (só teria «Sempre»); com uma, aparece", () => {
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
+    const dialogo = screen.getByRole("alertdialog");
+    // As duas de antes (o título e a descrição) não decidem nada: a 2ª não tem "Mostrar".
+    expect(within(cartao(2)).queryByRole("combobox", { name: "Mostrar" })).toBeNull();
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Pergunta" }));
+    fireEvent.change(within(cartao(3)).getByLabelText("Pergunta 3"), { target: { value: "Centro" } });
+    escolher(within(cartao(3)).getByRole("combobox", { name: "Preenche" }), /^Campo: Centro de custo/);
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Pergunta" }));
+    // A 3ª ainda não tem quem a decida; a 4ª tem a 3ª (escolha única).
+    expect(within(cartao(3)).queryByRole("combobox", { name: "Mostrar" })).toBeNull();
+    expect(within(cartao(4)).getByRole("combobox", { name: "Mostrar" })).toBeTruthy();
+  });
+
+  it("varredura: Subir e Descer desligados nas pontas e a «Obrigatória» do título dizem por quê", () => {
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
+    const dialogo = screen.getByRole("alertdialog");
+    const motivo = (botao: HTMLElement) =>
+      (botao.getAttribute("aria-describedby") ?? "")
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ");
+
+    const subir = within(dialogo).getByRole("button", { name: "Subir pergunta 1" });
+    expect(subir.getAttribute("aria-disabled")).toBe("true");
+    expect(motivo(subir)).toContain("Já é a primeira pergunta.");
+    const descer = within(dialogo).getByRole("button", { name: "Descer pergunta 2" });
+    expect(descer.getAttribute("aria-disabled")).toBe("true");
+    expect(motivo(descer)).toContain("Já é a última pergunta.");
+    // Desligado, o clique não move nada.
+    fireEvent.click(subir);
+    expect(within(cartao(1)).getByLabelText("Pergunta 1")).toBeTruthy();
+    expect((within(cartao(1)).getByLabelText("Pergunta 1") as HTMLInputElement).value).toBe("Assunto");
+
+    // A 1ª preenche o título: a chave "Obrigatória" fica ligada e desligada, dizendo por quê.
+    const obrigatoria = within(cartao(1)).getByRole("switch", { name: "Obrigatória" });
+    expect((obrigatoria as HTMLButtonElement).disabled).toBe(true);
+    expect(motivo(obrigatoria)).toBe("O título da Tarefa é sempre obrigatório.");
+    // A da descrição se mexe e não tem motivo.
+    expect(within(cartao(2)).getByRole("switch", { name: "Obrigatória" }).getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("U-274: o Formulário desatualizado diz o motivo sem travessão", () => {
+    montar({
+      ajustar: (estado) => {
+        estado.fieldDefinitions = estado.fieldDefinitions.map((d) => (d.id === "fd_centro" ? { ...d, required: true } : d));
+      },
+    });
+    const aviso = screen.getByRole("alert");
+    expect(aviso.textContent).toMatch(/^Desatualizado: o link recusa envios\. /);
+    expect(aviso.textContent).not.toContain("—");
   });
 });

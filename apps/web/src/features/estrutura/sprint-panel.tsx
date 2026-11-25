@@ -137,7 +137,7 @@ export function useFechamentoDeSprint({
         abertas === 0
           ? "Nenhuma Tarefa aberta fica para trás."
           : `${tarefasAbertas(abertas)} ${abertas === 1 ? "vai" : "vão"} para ${proxima ? `“${proxima.name}”` : "a próxima sprint"}, e cada uma ganha um Registro.`
-      } ${proxima ? "" : "A próxima sprint ainda não existe: ela é criada agora. "}Esta Lista fica arquivada.`}
+      } ${proxima ? "" : "A próxima sprint ainda não existe: ela é criada agora. "}A sprint fica fechada, só para consulta.`}
       confirmLabel="Fechar sprint"
       destructive
       onConfirm={() => {

@@ -295,6 +295,14 @@ function comTarefas(n: number, titulo: (i: number) => string) {
 /** As famílias na ordem da tela. */
 const familiasNaTela = (): string[] => [...document.querySelectorAll<HTMLElement>("ul[data-familia]")].map((ul) => ul.dataset.familia ?? "");
 
+/** O que o leitor de tela ouve como descrição do campo (os ids do `aria-describedby`). */
+const descricaoDoCampo = (el: HTMLElement): string =>
+  (el.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ")
+    .trim();
+
 describe("Busca › WP2: o endereço, o «Limpar a busca», o «Ver mais» e a ordem estável", () => {
   it("a opção dos inativos é LIDA do endereço (?inativos=1): já chega marcada e as consultas de arquivados e lixeira saem", async () => {
     parametros.atual = new URLSearchParams("q=Ana&inativos=1");
@@ -321,11 +329,74 @@ describe("Busca › WP2: o endereço, o «Limpar a busca», o «Ver mais» e a o
     parametros.atual = new URLSearchParams("q=Ana");
     await montar(<BuscarPage />);
     const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+    // O X do próprio campo (o vazio também tem o seu, desde a segunda passada).
+    const doCampo = within(campo.closest("label")?.parentElement as HTMLElement).getByRole("button", { name: "Limpar a busca" });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Limpar a busca" }));
+      fireEvent.click(doCampo);
     });
     expect(substituir).toHaveBeenLastCalledWith("/buscar", { scroll: false });
     expect(document.activeElement).toBe(campo);
+  });
+
+  it("U-072: o vazio diz o termo entre aspas curvas numa região viva, sem «Registros» nem «acima», e tem o próprio «Limpar a busca»", async () => {
+    parametros.atual = new URLSearchParams("q=zzqx");
+    await montar(<BuscarPage />);
+    const vazio = await screen.findByText("Nada encontrado para “zzqx”.");
+    const regiao = vazio.closest('[role="status"]') as HTMLElement;
+    expect(regiao).not.toBeNull();
+    expect(regiao.getAttribute("aria-live")).toBe("polite");
+    expect(regiao.textContent).toContain("Confira a grafia, ou marque Incluir arquivados e itens da lixeira.");
+    expect(regiao.textContent).not.toMatch(/Registros?|acima|"/);
+    const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+    const barra = campo.closest("label")?.parentElement as HTMLElement;
+    const doVazio = screen.getAllByRole("button", { name: "Limpar a busca" }).find((botao) => !barra.contains(botao));
+    expect(doVazio).toBeTruthy();
+    // O botão não entra no que a região anuncia.
+    expect(regiao.contains(doVazio as HTMLElement)).toBe(false);
+    await act(async () => {
+      fireEvent.click(doVazio as HTMLElement);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar", { scroll: false });
+    expect(document.activeElement).toBe(campo);
+  });
+
+  it("U-050: o código casa do jeito que se digita («OPS 6578», «OPS6578»), Enter abre a Tarefa do código exato e o nome do cartão separa o título do resto", async () => {
+    const estado = buildSeed();
+    const tarefa = estado.tasks.find((t) => t.lifecycle === "ativo" && t.parentTaskId === undefined && memberSeesTask(estado, THIAGO, t.id))!;
+    tarefa.readableId = "OPS-6578";
+    for (const termo of ["OPS 6578", "ops6578", "OPS-6578"]) {
+      cleanup();
+      roteador.push.mockClear();
+      parametros.atual = new URLSearchParams({ q: termo });
+      await montar(<BuscarPage />, structuredClone(estado));
+      const lista = document.querySelector('ul[data-familia="Tarefas"]') as HTMLElement;
+      const cartao = within(lista).getAllByRole("link")[0] as HTMLAnchorElement;
+      expect(cartao.getAttribute("href")).toBe(`/estrutura/tarefas/${tarefa.id}`);
+      expect(cartao.textContent?.startsWith(`${tarefa.title}, OPS-6578 · `)).toBe(true);
+      const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+      expect(descricaoDoCampo(campo)).toBe(`Enter no campo abre OPS-6578, ${tarefa.title}.`);
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(roteador.push).toHaveBeenCalledWith(`/estrutura/tarefas/${tarefa.id}`);
+    }
+  });
+
+  it("U-050: o termo com cara de código que não acha nada lembra o formato do código, e Enter sem código exato não leva a lugar nenhum", async () => {
+    parametros.atual = new URLSearchParams("q=OPS 99999");
+    await montar(<BuscarPage />);
+    const vazio = await screen.findByText("Nada encontrado para “OPS 99999”.");
+    expect((vazio.closest('[role="status"]') as HTMLElement).textContent).toContain("Códigos têm o formato OPS-1234. Confira o número");
+    roteador.push.mockClear();
+    fireEvent.keyDown(screen.getByRole("searchbox", { name: "Termo da busca" }), { key: "Enter" });
+    expect(roteador.push).not.toHaveBeenCalled();
+  });
+
+  it("revisão do U-050: só o prefixo do Espaço faz um código; «Sprint 3» sem resultado pede para conferir a grafia, sem falar do formato do código", async () => {
+    parametros.atual = new URLSearchParams("q=Sprint 3");
+    await montar(<BuscarPage />);
+    const vazio = await screen.findByText("Nada encontrado para “Sprint 3”.");
+    const regiao = vazio.closest('[role="status"]') as HTMLElement;
+    expect(regiao.textContent).toContain("Confira a grafia, ou marque Incluir arquivados e itens da lixeira.");
+    expect(regiao.textContent).not.toContain("Códigos têm o formato");
   });
 
   it("no store, «Ver mais» passa de 200 (o teto da api é só do CRM): as 230 Tarefas aparecem todas", async () => {

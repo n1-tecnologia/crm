@@ -4,13 +4,15 @@
  * Sobre o `buildSeed()`, sem DOM.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
 import { memberSeesTask } from "@n1/dominio/derive";
 import type { ApprovalRequest } from "@n1/dominio/types";
 import { alcancaAAprovacao, aprovacoesPendentes, detalheDeMinhasTarefas, plural } from "./assuntos-do-trilho";
-import { NOTA_SO_CONTEUDO, notaDoCasamento, ocorrencias, ordenarEmLotes, ordenarPorCasamento, resumoDaBusca } from "./busca-global";
+import { NOTA_SO_CONTEUDO, codigoDoTermo, notaDoCasamento, ocorrencias, ordenarEmLotes, ordenarPorCasamento, resumoDaBusca } from "./busca-global";
 import { MARCA, nomeDaRota, tituloDaRota } from "./titulo-da-aba";
+import { ESPERA_MAXIMA_DA_REVISAO_MS, INTERVALO_DA_REVISAO_MS, LIMIAR_SEM_SINCRONIA, criarStore, intervaloDaRevisao } from "@/dados/store";
+import { transporteHttp, type LeituraDaRevisao, type Transporte } from "@/dados/transporte";
 
 const TELAS = [
   { href: "/", rotulo: "Início" },
@@ -188,5 +190,141 @@ describe("busca-global — quem casa pelo nome vem antes", () => {
     expect(achadas).toEqual([{ inicio: 9, fim: 15 }]);
     for (const { fim } of achadas) expect(fim).toBeLessThanOrEqual(texto.length);
     expect(texto.slice(9, 15)).toBe("contas");
+  });
+});
+
+/* ── Segunda passada · G4 ─────────────────────────────────────────────────── */
+
+describe("U-005 — o store conta as leituras de fundo que falham, e a pergunta da revisão se espaça", () => {
+  const ordens = {};
+  function comServidor(revisoes: Array<number | undefined>, hidratar: Transporte["hidratar"] = async () => ({ tipo: "falha", erro: "Sem conexão com o servidor." })) {
+    const transporte: Transporte = {
+      gravar: async () => ({ tipo: "falha", erro: "não usado" }),
+      hidratar,
+      revisaoAtual: async () => revisoes.shift(),
+    };
+    return criarStore({ sessao: { memberId: "mem_thiago" }, estadoInicial: { data: buildSeed(), revisao: 7, ordens }, transporte });
+  }
+
+  it("cada pergunta sem resposta conta uma falha (antes valia 'sem mudança'), e a primeira que responde zera e anota a hora", async () => {
+    const store = comServidor([undefined, undefined, undefined, 7]);
+    const carga = store.getState().ultimaLeituraBoaEm;
+    for (let vez = 1; vez <= 3; vez += 1) {
+      expect(await store.getState().verificarRevisao()).toBe(false);
+      expect(store.getState().falhasDeLeitura).toBe(vez);
+    }
+    // A hora mostrada é a da última leitura boa: a carga, enquanto nada respondeu.
+    expect(store.getState().ultimaLeituraBoaEm).toBe(carga);
+    expect(store.getState().falhasDeLeitura).toBeGreaterThanOrEqual(LIMIAR_SEM_SINCRONIA);
+    await store.getState().verificarRevisao();
+    expect(store.getState().falhasDeLeitura).toBe(0);
+    expect(store.getState().ultimaLeituraBoaEm).toBeGreaterThanOrEqual(carga);
+  });
+
+  it("o 'Tentar de novo' da faixa relê pela fila sem pôr a falha em `lastResult`; `rehidratar()` segue avisando como antes", async () => {
+    const store = comServidor([]);
+    expect(await store.getState().tentarSincronizar()).toBe(false);
+    expect(store.getState().falhasDeLeitura).toBe(1);
+    expect(store.getState().lastResult).toBeNull();
+    await store.getState().rehidratar();
+    expect(store.getState().falhasDeLeitura).toBe(2);
+    expect(store.getState().lastResult?.ok).toBe(false);
+  });
+
+  it("o servidor que volta: `tentarSincronizar` dá true e zera as falhas", async () => {
+    const estado = buildSeed();
+    let falhar = true;
+    const store = comServidor([], async () => (falhar ? { tipo: "falha", erro: "Sem conexão com o servidor." } : { data: estado, revisao: 8, ordens, memberId: "mem_thiago" }));
+    await store.getState().tentarSincronizar();
+    falhar = false;
+    expect(await store.getState().tentarSincronizar()).toBe(true);
+    expect(store.getState().falhasDeLeitura).toBe(0);
+    expect(store.getState().revisaoDoServidor).toBe(8);
+  });
+
+  it("a pergunta da revisão espera 5 s até o limiar e depois dobra, até 1 minuto", () => {
+    expect([0, 1, 2].map(intervaloDaRevisao)).toEqual([INTERVALO_DA_REVISAO_MS, INTERVALO_DA_REVISAO_MS, INTERVALO_DA_REVISAO_MS]);
+    expect(intervaloDaRevisao(LIMIAR_SEM_SINCRONIA)).toBe(2 * INTERVALO_DA_REVISAO_MS);
+    expect(intervaloDaRevisao(LIMIAR_SEM_SINCRONIA + 1)).toBe(4 * INTERVALO_DA_REVISAO_MS);
+    expect(intervaloDaRevisao(LIMIAR_SEM_SINCRONIA + 2)).toBe(8 * INTERVALO_DA_REVISAO_MS);
+    expect(intervaloDaRevisao(LIMIAR_SEM_SINCRONIA + 3)).toBe(ESPERA_MAXIMA_DA_REVISAO_MS);
+    expect(intervaloDaRevisao(50)).toBe(ESPERA_MAXIMA_DA_REVISAO_MS);
+  });
+});
+
+describe("revisão do U-005 — a sessão que acabou não é queda do servidor", () => {
+  const ordens = {};
+  function comLeituras(leituras: LeituraDaRevisao[], hidratar: Transporte["hidratar"] = async () => ({ tipo: "falha", erro: "Sem conexão com o servidor." })) {
+    const transporte: Transporte = {
+      gravar: async () => ({ tipo: "falha", erro: "não usado" }),
+      hidratar,
+      lerRevisao: async () => leituras.shift() ?? { tipo: "falha" },
+    };
+    return criarStore({ sessao: { memberId: "mem_thiago" }, estadoInicial: { data: buildSeed(), revisao: 7, ordens }, transporte });
+  }
+
+  it("a pergunta sem sessão liga `sessaoExpirada` sem contar falha; a boa desliga, e a que falha COM sessão conta e desliga", async () => {
+    const store = comLeituras([{ tipo: "semSessao" }, { tipo: "semSessao" }, { tipo: "revisao", revisao: 7 }, { tipo: "semSessao" }, { tipo: "falha" }]);
+    for (let vez = 0; vez < 2; vez += 1) {
+      expect(await store.getState().verificarRevisao()).toBe(false);
+      expect(store.getState().sessaoExpirada).toBe(true);
+      expect(store.getState().falhasDeLeitura).toBe(0);
+    }
+    await store.getState().verificarRevisao();
+    expect(store.getState().sessaoExpirada).toBe(false);
+    await store.getState().verificarRevisao();
+    expect(store.getState().sessaoExpirada).toBe(true);
+    await store.getState().verificarRevisao();
+    expect(store.getState().sessaoExpirada).toBe(false);
+    expect(store.getState().falhasDeLeitura).toBe(1);
+  });
+
+  it("a re-hidratação sem sessão: `tentarSincronizar` dá false, liga `sessaoExpirada` e não conta falha", async () => {
+    const store = comLeituras([], async () => ({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true }));
+    expect(await store.getState().tentarSincronizar()).toBe(false);
+    expect(store.getState().sessaoExpirada).toBe(true);
+    expect(store.getState().falhasDeLeitura).toBe(0);
+  });
+
+  it("o transporte de produção diz o porquê: sem token ou 401 é `semSessao`; 500, rede e corpo estranho são `falha`; `revisaoAtual` segue em `undefined`", async () => {
+    const buscar = vi.fn();
+    vi.stubGlobal("fetch", buscar);
+    const resposta = (status: number, corpo: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => corpo }) as Response;
+    try {
+      const semToken = transporteHttp({ apiUrl: "http://api", obterToken: async () => undefined });
+      expect(await semToken.lerRevisao?.()).toEqual({ tipo: "semSessao" });
+      expect(await semToken.revisaoAtual?.()).toBeUndefined();
+      expect(await semToken.hidratar()).toEqual({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
+      expect(buscar).not.toHaveBeenCalled();
+
+      const comToken = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
+      buscar.mockResolvedValueOnce(resposta(401, {}));
+      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "semSessao" });
+      buscar.mockResolvedValueOnce(resposta(500, {}));
+      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
+      buscar.mockRejectedValueOnce(new Error("rede"));
+      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
+      buscar.mockResolvedValueOnce(resposta(200, { revisao: "9" }));
+      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
+      buscar.mockResolvedValueOnce(resposta(200, { revisao: 42 }));
+      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "revisao", revisao: 42 });
+      buscar.mockResolvedValueOnce(resposta(401, {}));
+      expect(await comToken.hidratar()).toEqual({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("revisão do U-050 — só o prefixo do Espaço faz um código", () => {
+  it("o código casa do jeito que se digita, com o prefixo do Espaço", () => {
+    for (const termo of ["OPS-6578", "ops 6578", "OPS6578", "ops.6578", " OPS 6578 "]) expect(codigoDoTermo(termo, "OPS")).toBe("ops6578");
+    for (const termo of ["N1-6578", "n1 6578", "N16578"]) expect(codigoDoTermo(termo, "N1")).toBe("n16578");
+  });
+
+  it("palavra curta seguida de número não é código: «Sprint 3», «nota 2024», «q4»; nem o prefixo sozinho, nem sem prefixo", () => {
+    for (const termo of ["Sprint 3", "nota 2024", "q4", "OPS", "OPS-12a", "N1 6578"]) expect(codigoDoTermo(termo, "OPS")).toBeNull();
+    expect(codigoDoTermo("OPS-6578", "")).toBeNull();
+    expect(codigoDoTermo("OPS-6578", undefined)).toBeNull();
   });
 });

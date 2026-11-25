@@ -24,7 +24,7 @@ import { buildSeed } from "@n1/dominio/seed";
 import { memberSeesTask } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { ApprovalRequest } from "@n1/dominio/types";
-import { StoreProvider } from "@/dados/store";
+import { StoreProvider, useSincronia } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import AprovacoesPage from "@/app/(shell)/ia/aprovacoes/page";
 import TarefasPage from "@/app/(shell)/estrutura/tarefas/page";
@@ -40,6 +40,17 @@ vi.mock("@/features/financeiro/guia/guia-do-financeiro-dialogo", () => ({
   GuiaDoFinanceiro: () => null,
   abrirGuiaDoFinanceiro: () => undefined,
 }));
+/*
+  Segunda passada (revisão do U-004): o jsdom não lê os tokens, e a janela em que a casca espera o título da tela
+  nova (`--dur-navegacao-max`, 30 s no tokens.css) seria 0. Só esse token é dublado; os outros seguem o de verdade.
+*/
+vi.mock("@/design/movimento", async (original) => {
+  const real = await original<typeof import("@/design/movimento")>();
+  return {
+    ...real,
+    lerDuracao: (token: string, opcoes?: { readonly medidor?: boolean }) => (token === "--dur-navegacao-max" ? 30_000 : real.lerDuracao(token, opcoes)),
+  };
+});
 
 const navegacao = vi.hoisted(() => {
   const ouvintes = new Set<() => void>();
@@ -594,5 +605,219 @@ describe("WP2 — Servidor indisponível", () => {
     const formulario = sair.closest("form");
     expect(formulario?.getAttribute("action")).toBe("/sair");
     expect(formulario?.getAttribute("method")).toBe("post");
+  });
+});
+
+/* ── Segunda passada · G4 ─────────────────────────────────────────────────── */
+
+/**
+ * Os casos da segunda passada montam a casca inteira e fazem vários gestos: com a máquina carregada (a suíte
+ * inteira, outros processos), passam dos 5 s padrão. O prazo é só deles (a nota do WP2 sobre a casca já previa
+ * um prazo por arquivo se a lentidão voltasse).
+ */
+const PRAZO_DA_CASCA = { timeout: 20_000 } as const;
+
+describe("Segunda passada · U-004 — o Tab começa pelo conteúdo, e o foco chega à tela nova", PRAZO_DA_CASCA, () => {
+  /** A casca de verdade com o mesmo store, para trocar de rota sem remontar o StoreProvider. */
+  function casca(conteudo: ReactElement) {
+    return (
+      <StoreProvider sessao={{ memberId: THIAGO }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+        <AppShell>{conteudo}</AppShell>
+      </StoreProvider>
+    );
+  }
+  const focaveis = (): HTMLElement[] =>
+    [...document.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")].filter(
+      (el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"),
+    );
+
+  it("o primeiro focável da casca é «Pular para o conteúdo», que leva o foco ao título da tela sem mexer no endereço", async () => {
+    await abrirCasca("/estrutura", <h1>Visão geral de teste</h1>);
+    const pular = focaveis()[0] as HTMLAnchorElement;
+    expect(pular.textContent).toBe("Pular para o conteúdo");
+    expect(pular.getAttribute("href")).toBe("#conteudo");
+    expect(document.getElementById("conteudo")?.tagName).toBe("MAIN");
+    fireEvent.click(pular);
+    const titulo = screen.getByRole("heading", { level: 1, name: "Visão geral de teste" });
+    expect(document.activeElement).toBe(titulo);
+    expect(titulo.getAttribute("tabindex")).toBe("-1");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("trocar de tela leva o foco ao h1 da nova (vindo do trilho), mas a primeira carga não mexe no foco e o campo que já pegou o foco fica com ele", async () => {
+    rota.atual = "/estrutura";
+    const tela = render(casca(<h1>Primeira tela</h1>));
+    await screen.findByRole("heading", { level: 1, name: "Primeira tela" });
+    expect(document.activeElement).toBe(document.body);
+
+    trilho().getByRole("button", { name: "CRM" }).focus();
+    rota.atual = "/crm/contatos";
+    tela.rerender(casca(<h1>Contatos de teste</h1>));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Contatos de teste" })));
+
+    rota.atual = "/buscar";
+    tela.rerender(
+      casca(
+        <>
+          <h1>Buscar de teste</h1>
+          {/* A tela que põe o foco num campo ao chegar (como a de /buscar). */}
+          <input aria-label="Termo de teste" autoFocus />
+        </>,
+      ),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Termo de teste" })));
+  });
+
+  it("só a busca do endereço mudando é a mesma tela: o foco fica onde estava", async () => {
+    rota.atual = "/estrutura/tarefas";
+    const tela = render(casca(<h1>Minhas Tarefas de teste</h1>));
+    await screen.findByRole("heading", { level: 1, name: "Minhas Tarefas de teste" });
+    const recolher = screen.getByRole("button", { name: "Recolher o menu" });
+    recolher.focus();
+    act(() => navegacao.definirBusca(new URLSearchParams("recorte=vencidas")));
+    tela.rerender(casca(<h1>Minhas Tarefas de teste</h1>));
+    expect(document.activeElement).toBe(recolher);
+  });
+
+  it("revisão: a ficha que troca o esqueleto depois do foco (a resposta da api) recebe o foco de volta; a pessoa que move o foco encerra isso", async () => {
+    rota.atual = "/estrutura";
+    const tela = render(casca(<h1>Primeira tela</h1>));
+    await screen.findByRole("heading", { level: 1, name: "Primeira tela" });
+    trilho().getByRole("button", { name: "CRM" }).focus();
+
+    // A ficha de Contato aberta sem cache: o esqueleto com o título genérico enquanto a api não responde.
+    rota.atual = "/crm/contatos/ctt_teste";
+    tela.rerender(
+      casca(
+        <div>
+          <h1>Contato</h1>
+        </div>,
+      ),
+    );
+    const esqueleto = screen.getByRole("heading", { level: 1, name: "Contato" });
+    await waitFor(() => expect(document.activeElement).toBe(esqueleto));
+
+    // A resposta chega e a página devolve OUTRA árvore: o h1 que tinha o foco sai, e o foco vai ao novo (não ao body).
+    tela.rerender(
+      casca(
+        <section>
+          <h1>Fulana de teste</h1>
+        </section>,
+      ),
+    );
+    expect(esqueleto.isConnected).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Fulana de teste" })));
+
+    // A pessoa levou o foco a outro lugar: dali em diante ele é dela. Mesmo que caia depois (ela clicou no vazio),
+    // a troca seguinte da árvore não o puxa de volta ao título.
+    const recolher = screen.getByRole("button", { name: "Recolher o menu" });
+    recolher.focus();
+    expect(document.activeElement).toBe(recolher);
+    recolher.blur();
+    tela.rerender(
+      casca(
+        <article>
+          <h1>Fulana de teste, outra versão</h1>
+        </article>,
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolver) => setTimeout(resolver, 0));
+    });
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("Segunda passada · U-005 — a faixa de sincronia", PRAZO_DA_CASCA, () => {
+  it("depois de três leituras de fundo seguidas que falham, a faixa diz que perdeu o servidor, com a hora da última boa e «Tentar de novo»; some quando ele volta", async () => {
+    let sincronia: ReturnType<typeof useSincronia> | null = null;
+    function Espiao() {
+      sincronia = useSincronia();
+      return <h1>Tela de teste</h1>;
+    }
+    await abrirCasca("/estrutura", <Espiao />);
+    await screen.findByRole("heading", { level: 1, name: "Tela de teste" });
+    expect(screen.queryByText(/Sem conexão com o servidor/)).toBeNull();
+    // Com tudo em dia, a região viva existe, vazia e sem o papel de aviso.
+    expect(screen.queryAllByRole("status").some((el) => el.classList.contains("faixa-de-sincronia-texto"))).toBe(false);
+
+    for (let vez = 0; vez < 2; vez += 1) {
+      await act(async () => {
+        await sincronia?.tentarDeNovo();
+      });
+    }
+    // Duas falhas ainda não são "sem conexão": a próxima pergunta pode dar certo.
+    expect(screen.queryByText(/Sem conexão com o servidor/)).toBeNull();
+    await act(async () => {
+      await sincronia?.tentarDeNovo();
+    });
+    const faixa = (await screen.findByText(/Sem conexão com o servidor/)).closest("p") as HTMLElement;
+    expect(faixa.getAttribute("role")).toBe("status");
+    expect(faixa.textContent).toMatch(/^Sem conexão com o servidor, tentando de novo · atualizado às \d{2}:\d{2}/);
+    expect(faixa.textContent).not.toContain("—");
+
+    // A tentativa manual que também falha diz isso; a que dá certo tira a faixa.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(screen.getByText(/também falhou/)).toBeTruthy());
+    vi.mocked(transporte.hidratar).mockResolvedValueOnce({ data: state, revisao: 2, ordens: {}, memberId: THIAGO });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(screen.queryByText(/Sem conexão com o servidor/)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+
+    // Revisão: a queda seguinte nasce sem a tentativa da queda de antes ("A tentativa das HH:MM também falhou.").
+    for (let vez = 0; vez < 3; vez += 1) {
+      await act(async () => {
+        await sincronia?.tentarDeNovo();
+      });
+    }
+    const outraFaixa = (await screen.findByText(/Sem conexão com o servidor/)).closest("p") as HTMLElement;
+    expect(outraFaixa.textContent).not.toContain("também falhou");
+  });
+
+  it("revisão: a sessão que acabou não é queda do servidor; a faixa diz para entrar de novo, com o link que volta à tela, e sai com a primeira leitura boa", async () => {
+    let sincronia: ReturnType<typeof useSincronia> | null = null;
+    function Espiao() {
+      sincronia = useSincronia();
+      return <h1>Tela de teste</h1>;
+    }
+    await abrirCasca("/estrutura/tarefas?recorte=vencidas", <Espiao />);
+    await screen.findByRole("heading", { level: 1, name: "Tela de teste" });
+
+    // Uma leitura só, sem esperar o limiar: sem sessão, nada que se tente aqui resolve.
+    vi.mocked(transporte.hidratar).mockResolvedValueOnce({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
+    await act(async () => {
+      await sincronia?.tentarDeNovo();
+    });
+    const faixa = (await screen.findByText("Sua sessão expirou. Entre de novo.")).closest("p") as HTMLElement;
+    expect(faixa.getAttribute("role")).toBe("status");
+    expect(screen.queryByText(/Sem conexão com o servidor/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+    // Uma carga inteira para entrar (o `<a>` comum), e o login devolve à tela de onde a pessoa saiu.
+    const entrar = screen.getByRole("link", { name: "Entrar" });
+    expect(entrar.getAttribute("href")).toBe(`/entrar?para=${encodeURIComponent("/estrutura/tarefas?recorte=vencidas")}`);
+    expect(sincronia?.semConexao).toBe(false);
+
+    // A pessoa entrou de novo (noutra aba): a primeira leitura boa tira a faixa.
+    vi.mocked(transporte.hidratar).mockResolvedValueOnce({ data: state, revisao: 2, ordens: {}, memberId: THIAGO });
+    await act(async () => {
+      await sincronia?.tentarDeNovo();
+    });
+    await waitFor(() => expect(screen.queryByText(/Sua sessão expirou/)).toBeNull());
+    expect(screen.queryByRole("link", { name: "Entrar" })).toBeNull();
+  });
+});
+
+describe("Segunda passada · U-243 — a pasta do Chat é um rótulo, não o ancestral inerte da Estrutura", PRAZO_DA_CASCA, () => {
+  it("o nome da pasta não diz «só navegação» nem fica desligado; a Sessão segue como link", async () => {
+    await abrirCasca("/ia/chat");
+    const nome = within(painel()).getByText("Propostas");
+    const rotulo = nome.closest("span.app-base") as HTMLElement;
+    expect(rotulo.getAttribute("aria-disabled")).toBeNull();
+    expect(rotulo.getAttribute("title")).toBeNull();
+    expect(within(painel()).queryByTitle("Nome exibido apenas para navegação.")).toBeNull();
   });
 });

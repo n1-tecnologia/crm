@@ -188,13 +188,13 @@ export default function TarefasPage() {
               key: "lista",
               label: "Lista",
               className: "max-w-[24ch]",
-              render: (task) => <TextoTruncado>{state.lists.find((l) => l.id === task.listId)?.name ?? "—"}</TextoTruncado>,
+              render: (task) => <TextoTruncado>{state.lists.find((l) => l.id === task.listId)?.name ?? ""}</TextoTruncado>,
             },
             {
               key: "status",
               label: "Status",
               className: "whitespace-nowrap",
-              render: (task) => statusDefinition(state, task.listId, task.statusId)?.name ?? "—",
+              render: (task) => statusDefinition(state, task.listId, task.statusId)?.name ?? "",
             },
             {
               key: "categoria",
@@ -202,7 +202,7 @@ export default function TarefasPage() {
               className: "whitespace-nowrap",
               render: (task) => {
                 const categoria = statusCategory(state, task);
-                return categoria ? (STATUS_CATEGORY_LABEL[categoria] ?? categoria) : "—";
+                return categoria ? (STATUS_CATEGORY_LABEL[categoria] ?? categoria) : "";
               },
             },
             {
@@ -210,7 +210,7 @@ export default function TarefasPage() {
               label: "Prioridade",
               className: "whitespace-nowrap",
               render: (task) =>
-                task.priority ? (PRIORITY_LABEL[task.priority] ?? task.priority) : "—",
+                task.priority ? (PRIORITY_LABEL[task.priority] ?? task.priority) : "",
             },
             {
               key: "vencimento",
@@ -225,7 +225,7 @@ export default function TarefasPage() {
                     {isOverdue(state, task, now) ? <ConditionMarker tone="danger">Vencida</ConditionMarker> : null}
                   </span>
                 ) : (
-                  "—"
+                  <span className="app-meta">sem vencimento</span>
                 ),
             },
           ]}

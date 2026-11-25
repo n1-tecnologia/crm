@@ -32,8 +32,8 @@ import {
 } from "@n1/dominio/derive";
 import { setContainerBlock } from "@n1/dominio/operations";
 import { ASPECTOS_QUE_SUBSTITUEM, blockedAbove } from "@n1/dominio/operations/configuration";
-import { ReadOnlyNote } from "@/features/estrutura/configuration-editors";
-import { Icone, Pilula, Toast, Toggle } from "@/features/shell/ui";
+import { CHAVES_DAS_FUNCIONALIDADES, ReadOnlyNote, nesteNivel } from "@/features/estrutura/configuration-editors";
+import { Icone, Pilula, TextoTruncado, Toast, Toggle } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 import type { ConfigurableAspect, Id } from "@n1/dominio/types";
 
@@ -246,6 +246,40 @@ function contagemDosTipos(state: DataState, tipo: TipoDeConteiner, id: Id): { re
   return { aqui, herdados: valem.length - aqui };
 }
 
+/* ── Segunda passada · G4: a origem dita do mesmo jeito em toda aba (U-048) ── */
+
+/** As Funcionalidades que o nó define e de onde vêm as outras (U-265: "1 de 12 definida nesta Pasta"). */
+export function origemDasFuncionalidades(
+  state: DataState,
+  tipo: TipoDeConteiner,
+  id: Id,
+): { readonly aqui: number; readonly total: number; readonly de: readonly { readonly tipo: "space" | "folder"; readonly id: Id; readonly nome: string }[]; readonly daPlataforma: number } {
+  const caminho = containerPath(state, tipo, id);
+  const proprias = (no: { readonly type: TipoDeConteiner; readonly id: Id }) =>
+    (no.type === "space" ? state.spaces.find((s) => s.id === no.id) : no.type === "folder" ? state.folders.find((f) => f.id === no.id) : state.lists.find((l) => l.id === no.id))
+      ?.features ?? {};
+  let aqui = 0;
+  let daPlataforma = 0;
+  const origens = new Map<Id, { readonly tipo: "space" | "folder"; readonly id: Id; readonly nome: string }>();
+  for (const chave of CHAVES_DAS_FUNCIONALIDADES) {
+    if (proprias({ type: tipo, id })[chave] !== undefined) {
+      aqui += 1;
+      continue;
+    }
+    const acima = [...caminho.slice(0, -1)].reverse().find((no) => no.type !== "list" && proprias(no)[chave] !== undefined);
+    if (acima && acima.type !== "list") origens.set(acima.id, { tipo: acima.type, id: acima.id, nome: acima.name });
+    else daPlataforma += 1;
+  }
+  return { aqui, total: CHAVES_DAS_FUNCIONALIDADES.length, de: [...origens.values()], daPlataforma };
+}
+
+/** "Espaço Operações" e "Pasta Contratos": as origens numa frase ("de Espaço X e de Pasta Y"), com o padrão no fim. */
+function deOnde(state: DataState, de: readonly { readonly tipo: "space" | "folder"; readonly id: Id; readonly nome: string }[], daPlataforma: number): string {
+  const partes = [...de.map((no) => `de ${palavraDoTipo(state, no.tipo, no.id)} ${no.nome}`), ...(daPlataforma > 0 ? ["do padrão da plataforma"] : [])];
+  if (partes.length <= 1) return partes.join("");
+  return `${partes.slice(0, -1).join(", ")} e ${partes.at(-1)}`;
+}
+
 export function CabecalhoDoAspecto({
   tipo,
   id,
@@ -261,29 +295,56 @@ export function CabecalhoDoAspecto({
   const bloqueio = bloqueioAcima(state, tipo, id, aspecto);
   const frase = bloqueio ? blockedAbove(state, tipo, id, aspecto) : undefined;
 
+  /*
+    Segunda passada (U-048): a mesma linha em toda aba, no mesmo selo. O que substitui diz de onde vem
+    ("Definido nesta Pasta", "Herdado de Espaço X", "Padrão da plataforma"); as Funcionalidades, chave a
+    chave, contam as definidas aqui ("1 de 12 definida nesta Pasta", U-265) e dizem de onde vêm as outras,
+    uma vez (cada linha repetia "herdada"); o que acumula conta só o que existe ("21 definidos nesta Pasta ·
+    3 herdados", sem "0 definidos"). Antes eram cinco jeitos na mesma tela.
+  */
+  const nivel = nesteNivel(state, tipo, id);
+  // O texto cortado (a origem com vários níveis, o nome longo) tem o inteiro na dica, só quando corta.
+  const selo = (texto: string, tom: "info" | "neutro") => (
+    <Pilula tom={tom} className="max-w-full">
+      <TextoTruncado className="min-w-0">{texto}</TextoTruncado>
+    </Pilula>
+  );
   let origem: ReactNode = null;
   let defineAqui = false;
-  if (aspecto === "statusSet" || aspecto === "features" || aspecto === "defaultViews") {
+  if (aspecto === "features") {
+    const lida = origemDasFuncionalidades(state, tipo, id);
+    defineAqui = lida.aqui > 0;
+    const outras = deOnde(state, lida.de, lida.daPlataforma);
+    if (lida.aqui === lida.total) origem = selo(`Definidas ${nivel}`, "info");
+    else if (lida.aqui === 0) origem = lida.de.length === 0 ? selo("Padrão da plataforma", "neutro") : selo(`Herdadas ${outras}`, "neutro");
+    else {
+      const frase = `${lida.aqui} de ${lida.total} ${lida.aqui === 1 ? "definida" : "definidas"} ${nivel}`;
+      origem = (
+        <>
+          {selo(frase, "info")}
+          <span className="app-meta">{`as outras, ${lida.de.length === 0 ? "do padrão da plataforma" : `herdadas ${outras}`}`}</span>
+        </>
+      );
+    }
+  } else if (aspecto === "statusSet" || aspecto === "defaultViews") {
     const lida = origemDoAspecto(state, tipo, id, aspecto);
     defineAqui = lida.origem === "aqui";
+    const feminino = aspecto === "defaultViews";
     if (lida.origem === "aqui") {
-      origem = <Pilula tom="info"><span className="min-w-0 truncate">Definido aqui</span></Pilula>;
+      origem = selo(`${feminino ? "Definidas" : "Definido"} ${nivel}`, "info");
     } else if (lida.origem === "herdado") {
-      origem = (
-        <Pilula tom="neutro" className="max-w-full">
-          <span className="min-w-0 truncate">{`Herdado de ${palavraDoTipo(state, lida.de.tipo, lida.de.id)} ${lida.de.nome}`}</span>
-        </Pilula>
-      );
+      const texto = `${feminino ? "Herdadas" : "Herdado"} de ${palavraDoTipo(state, lida.de.tipo, lida.de.id)} ${lida.de.nome}`;
+      origem = selo(texto, "neutro");
     } else {
-      origem = <Pilula tom="neutro"><span className="min-w-0 truncate">Padrão da plataforma</span></Pilula>;
+      origem = selo("Padrão da plataforma", "neutro");
     }
   } else if (aspecto === "fieldDefinitions" || aspecto === "taskTypes") {
     const { aqui, herdados } = aspecto === "taskTypes" ? contagemDosTipos(state, tipo, id) : contagemAcumulada(state, tipo, id, aspecto);
-    origem = (
-      <span className="app-base" style={{ color: "var(--texto-2)" }}>
-        {`${aqui} ${aqui === 1 ? "definido" : "definidos"} aqui · ${herdados} ${herdados === 1 ? "herdado" : "herdados"}`}
-      </span>
-    );
+    const partes = [
+      aqui > 0 ? `${aqui} ${aqui === 1 ? "definido" : "definidos"} ${nivel}` : "",
+      herdados > 0 ? `${herdados} ${herdados === 1 ? "herdado" : "herdados"}` : "",
+    ].filter(Boolean);
+    origem = partes.length > 0 ? selo(partes.join(" · "), aqui > 0 ? "info" : "neutro") : null;
     defineAqui = true; // a contagem é informação própria, não uma "origem" que o bloqueio substitui
   }
 
@@ -295,7 +356,7 @@ export function CabecalhoDoAspecto({
       {bloqueio ? (
         <Pilula tom="aviso" className="max-w-full">
           <Icone de={Lock} tamanho="xs" />
-          <span className="min-w-0 truncate">{`Bloqueado por ${palavraDoTipo(state, bloqueio.tipo, bloqueio.id)} ${bloqueio.nome}`}</span>
+          <TextoTruncado className="min-w-0">{`Bloqueado por ${palavraDoTipo(state, bloqueio.tipo, bloqueio.id)} ${bloqueio.nome}`}</TextoTruncado>
         </Pilula>
       ) : null}
       {mostraOrigem ? origem : null}

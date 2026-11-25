@@ -8,7 +8,7 @@
  */
 
 import { ArrowDown, ArrowUp, ListChecks, Pencil, Plus, Trash2, UserCheck } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
   addStatus,
@@ -30,8 +30,8 @@ import { blockedAbove } from "@n1/dominio/operations/configuration";
 import { containerAdminRefusal, containerPath, effectiveContainerConfig, effectiveListConfig } from "@n1/dominio/derive";
 import { FIELD_TYPE_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { RequisitosDoStatusDialog } from "@/features/estrutura/requisitos-do-status-dialog";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Segmentos, Select, TextInput, Toggle } from "@/features/shell/ui";
-import type { OperationResult } from "@n1/dominio/state";
+import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Segmentos, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
+import type { DataState, OperationResult } from "@n1/dominio/state";
 import type { EnabledFeatures, FieldDefinition, FieldRequirement, FieldType, StatusCategory, StatusSet } from "@n1/dominio/types";
 
 type Report = (result: OperationResult<unknown>, message: string) => void;
@@ -108,6 +108,8 @@ export function StatusSetEditor({
   const [escolhidos, setEscolhidos] = useState<readonly string[]>([]);
   // RELO-04 — "Requisitos de entrada e saída": o Status em edição.
   const [requisitosDe, setRequisitosDe] = useState<string | null>(null);
+  // Segunda passada (U-267): o "Renomear" em linha abre com o foco no Nome e, fechado, devolve o foco ao ⋯ do Status.
+  useFocoDoEditorEmLinha(editando);
 
   const definicoes = [...set.definitions].sort((a, b) => a.order - b.order);
   const membros = state.members.filter((m) => m.state !== "removido");
@@ -333,11 +335,12 @@ export function StatusSetEditor({
         {definicoes.map((definition, indice) => {
           const naoRemove = motivoParaNaoRemover(definition.category);
           return (
-            <li key={definition.id} className="item-solto flex-wrap" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
+            <li key={definition.id} className="item-solto flex-wrap" data-estatico="true" data-menu-do-item={definition.id} style={{ paddingBlock: "var(--e-2)" }}>
               <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: definition.color }} />
               {editando === definition.id ? (
                 <form
                   className="flex min-w-0 flex-1 items-center gap-2"
+                  data-editor-do-item={definition.id}
                   onSubmit={(event) => {
                     event.preventDefault();
                     const result = run((data, me) => updateStatus(data, me, containerType, containerId, definition.id, { name: nomeEditado }));
@@ -347,19 +350,23 @@ export function StatusSetEditor({
                   }}
                 >
                   <span className="min-w-0 flex-1">
-                    <TextInput value={nomeEditado} onChange={setNomeEditado} placeholder="Nome do Status" />
+                    <label htmlFor={`${ids}-nome-${definition.id}`} className="sr-only">
+                      Nome do Status
+                    </label>
+                    <TextInput id={`${ids}-nome-${definition.id}`} value={nomeEditado} onChange={setNomeEditado} placeholder="Nome do Status" />
                   </span>
+                  {/* Segunda passada (U-267): a mesma ordem dos editores de Campo e de Tipo e dos diálogos. */}
+                  <Button onClick={() => setEditando(null)}>Cancelar</Button>
                   <Button type="submit" variant="primary" disabled={nomeEditado.trim() === ""} disabledReason="Dê um nome ao Status.">
                     Salvar
                   </Button>
-                  <Button onClick={() => setEditando(null)}>Cancelar</Button>
                 </form>
               ) : (
                 <>
                   <span className="min-w-0 flex-1">
-                    <span className="app-base block truncate" style={{ color: "var(--texto)" }}>
+                    <TextoTruncado className="app-base" style={{ color: "var(--texto)" }}>
                       {definition.name}
-                    </span>
+                    </TextoTruncado>
                     {(() => {
                       const requisito = (r: FieldRequirement) =>
                         (r.label ?? (r.attribute ? (r.attribute === "dueDate" ? "Data de vencimento" : r.attribute) : state.fieldDefinitions.find((d) => d.id === r.definitionId)?.name ?? r.definitionId)) +
@@ -511,6 +518,27 @@ export function StatusSetEditor({
 
 /* ───────────────────────────── Campos ────────────────────────────── */
 
+/**
+ * Segunda passada (U-267) — o editor em linha de um item (Status, Campo, Tipo de Tarefa) abre com o foco e a seleção
+ * no Nome (abria com o foco no `<body>`, e quem usa teclado recomeçava a página) e, fechado por Cancelar ou
+ * Salvar, devolve o foco ao ⋯ do item, que volta à linha no lugar do editor. O editor leva
+ * `data-editor-do-item` e a linha, `data-menu-do-item`.
+ */
+function useFocoDoEditorEmLinha(editando: string | null): void {
+  const anterior = useRef<string | null>(null);
+  useEffect(() => {
+    const antes = anterior.current;
+    anterior.current = editando;
+    if (editando !== null && editando !== antes) {
+      const campo = document.querySelector<HTMLInputElement>(`[data-editor-do-item="${editando}"] input`);
+      campo?.focus();
+      campo?.select();
+    } else if (editando === null && antes !== null) {
+      document.querySelector<HTMLElement>(`[data-menu-do-item="${antes}"] button[aria-haspopup="menu"]`)?.focus();
+    }
+  }, [editando]);
+}
+
 const CAMPO_VAZIO = { name: "", type: "text" as FieldType, options: "", required: false, description: "" };
 
 export function FieldDefinitionsEditor({
@@ -532,6 +560,7 @@ export function FieldDefinitionsEditor({
   const [editando, setEditando] = useState<string | null>(null);
   const [edicao, setEdicao] = useState({ name: "", description: "", options: "" });
   const ids = useId();
+  useFocoDoEditorEmLinha(editando);
 
   const proprias = state.fieldDefinitions.filter(
     (d) => d.target === "task" && d.lifecycle === "ativo" && d.definedAtType === containerType && d.definedAtId === containerId,
@@ -575,10 +604,11 @@ export function FieldDefinitionsEditor({
           {proprias.map((definition) => {
             const deSelecao = definition.type === "singleSelect" || definition.type === "multiSelect";
             return (
-              <li key={definition.id} className="item-solto" data-bloco="true" data-estatico="true">
+              <li key={definition.id} className="item-solto" data-bloco="true" data-estatico="true" data-menu-do-item={definition.id}>
                 {editando === definition.id ? (
                   <form
                     className="grid gap-2 py-1"
+                    data-editor-do-item={definition.id}
                     onSubmit={(event) => {
                       event.preventDefault();
                       const result = run((data, me) =>
@@ -622,9 +652,9 @@ export function FieldDefinitionsEditor({
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1">
-                      <span className="app-base block truncate" style={{ color: "var(--texto)" }}>
+                      <TextoTruncado className="app-base" style={{ color: "var(--texto)" }}>
                         {definition.name}
-                      </span>
+                      </TextoTruncado>
                       <span className="app-meta block">
                         {FIELD_TYPE_LABEL[definition.type] ?? definition.type}
                         {definition.options?.length ? ` · ${definition.options.join(", ")}` : ""}
@@ -708,7 +738,7 @@ export function FieldDefinitionsEditor({
               {(id) => <textarea id={id} value={novo.options} onChange={(event) => setNovo({ ...novo, options: event.target.value })} rows={3} className={TEXTAREA} />}
             </Field>
           ) : null}
-          <Field label="Descrição" hint="A pergunta que o Campo responde — aparece abaixo do rótulo na Tarefa.">
+          <Field label="Descrição" hint="A pergunta que o Campo responde. Aparece abaixo do rótulo na Tarefa.">
             {(id) => <TextInput id={id} value={novo.description} onChange={(description) => setNovo({ ...novo, description })} />}
           </Field>
           <label className="app-base flex items-center gap-2" style={{ color: "var(--texto)" }}>
@@ -780,6 +810,8 @@ function CamposHerdados({ containerType, containerId, report }: { readonly conta
           // Só quem configura onde o Campo nasce o deixa de fora (a mesma regra do domínio).
           const naOrigem = definition.definedAtType ? containerAdminRefusal(state, memberId, definition.definedAtType, definition.definedAtId!) : undefined;
           const rotulo = `herdado-${definition.id}`;
+          // Segunda passada (varredura do G4): a chave desligada diz por quê (a recusa de quem não configura a origem era muda).
+          const motivoDoUso = bloqueio ?? naOrigem ?? (foraAcima ? "Deixado de fora num nível acima: volte a usá-lo lá primeiro." : undefined);
           return (
             <li key={definition.id} className="item-solto app-base flex flex-wrap items-center gap-2" data-estatico="true">
               <span className="min-w-0 flex-1">
@@ -791,20 +823,28 @@ function CamposHerdados({ containerType, containerId, report }: { readonly conta
                 </span>
               </span>
               <span className="inline-flex items-center gap-2">
-                <Toggle
-                  checked={usado}
-                  onChange={(usar) =>
-                    report(
-                      run((data, me) => usarCampoHerdado(data, me, containerType, containerId, definition.id, usar)),
-                      usar ? `“${definition.name}” volta a ser usado aqui.` : `“${definition.name}” deixa de ser usado aqui.`,
-                    )
-                  }
-                  labelledBy={rotulo}
-                  disabled={bloqueio !== undefined || naOrigem !== undefined || foraAcima}
-                />
+                <span title={motivoDoUso} className="inline-flex">
+                  <Toggle
+                    checked={usado}
+                    onChange={(usar) =>
+                      report(
+                        run((data, me) => usarCampoHerdado(data, me, containerType, containerId, definition.id, usar)),
+                        usar ? `“${definition.name}” volta a ser usado aqui.` : `“${definition.name}” deixa de ser usado aqui.`,
+                      )
+                    }
+                    labelledBy={rotulo}
+                    {...(motivoDoUso ? { describedBy: `${rotulo}-motivo` } : {})}
+                    disabled={motivoDoUso !== undefined}
+                  />
+                </span>
                 <span id={rotulo} className="app-meta">
                   usar aqui
                 </span>
+                {motivoDoUso ? (
+                  <span id={`${rotulo}-motivo`} hidden>
+                    {motivoDoUso}
+                  </span>
+                ) : null}
               </span>
             </li>
           );
@@ -833,6 +873,8 @@ export function TaskTypesEditor({
   const [editando, setEditando] = useState<string | null>(null);
   const [nomeEditado, setNomeEditado] = useState("");
   const [removendo, setRemovendo] = useState<string | null>(null);
+  const idDoNomeEditado = useId();
+  useFocoDoEditorEmLinha(editando);
 
   const proprios = state.taskTypes.filter((t) => t.definedAtType === containerType && t.definedAtId === containerId);
   // Os que chegam de cima (o Tipo padrão da plataforma, que nasce no Espaço, inclusive): só leitura, com a origem.
@@ -876,10 +918,11 @@ export function TaskTypesEditor({
                 ? `${usos === 1 ? "1 Tarefa é" : `${usos} Tarefas são`} deste Tipo. Troque o Tipo ${usos === 1 ? "dela" : "delas"} antes.`
                 : undefined;
             return (
-              <li key={taskType.id} className="item-solto flex-wrap" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
+              <li key={taskType.id} className="item-solto flex-wrap" data-estatico="true" data-menu-do-item={taskType.id} style={{ paddingBlock: "var(--e-2)" }}>
                 {editando === taskType.id ? (
                   <form
                     className="flex min-w-0 flex-1 items-center gap-2"
+                    data-editor-do-item={taskType.id}
                     onSubmit={(event) => {
                       event.preventDefault();
                       const result = run((data, me) => updateTaskType(data, me, taskType.id, { name: nomeEditado }));
@@ -888,18 +931,22 @@ export function TaskTypesEditor({
                     }}
                   >
                     <span className="min-w-0 flex-1">
-                      <TextInput value={nomeEditado} onChange={setNomeEditado} placeholder="Nome do Tipo" />
+                      <label htmlFor={idDoNomeEditado} className="sr-only">
+                        Nome do Tipo
+                      </label>
+                      <TextInput id={idDoNomeEditado} value={nomeEditado} onChange={setNomeEditado} placeholder="Nome do Tipo" />
                     </span>
+                    {/* U-267: Cancelar à esquerda e Salvar à direita, como no editor do Campo e nos diálogos. */}
+                    <Button onClick={() => setEditando(null)}>Cancelar</Button>
                     <Button type="submit" variant="primary" disabled={nomeEditado.trim() === ""} disabledReason="Dê um nome ao Tipo.">
                       Salvar
                     </Button>
-                    <Button onClick={() => setEditando(null)}>Cancelar</Button>
                   </form>
                 ) : (
                   <>
-                    <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+                    <TextoTruncado className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
                       {taskType.name}
-                    </span>
+                    </TextoTruncado>
                     <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
                       {taskType.isPlatformDefault ? "padrão da plataforma" : `${usos} ${usos === 1 ? "Tarefa" : "Tarefas"}`}
                     </span>
@@ -982,7 +1029,8 @@ export function TaskTypesEditor({
 
 const FEATURE_LABEL: Record<keyof EnabledFeatures, string> = {
   prioridade: "Prioridade",
-  registroDeTempo: "Registro de Tempo",
+  // Segunda passada (U-265): o nome da Tarefa ("Rastrear tempo"), um só nas duas telas.
+  registroDeTempo: "Rastrear tempo",
   estimativa: "Estimativa",
   dependencias: "Dependências",
   recorrencia: "Recorrência",
@@ -994,6 +1042,39 @@ const FEATURE_LABEL: Record<keyof EnabledFeatures, string> = {
   impedirConclusaoDeTarefaBloqueada: "Impedir concluir Tarefa bloqueada por Dependência",
   compartilhamentoPublico: "Compartilhamento público",
 };
+
+/** As Funcionalidades configuráveis, na ordem da aba (a linha de origem conta "1 de 12" sobre elas, U-265). */
+export const CHAVES_DAS_FUNCIONALIDADES = Object.keys(FEATURE_LABEL) as ReadonlyArray<keyof EnabledFeatures>;
+
+/** "neste Espaço", "nesta Pasta", "nesta Subpasta", "nesta Lista": o nível dito na frase. */
+export function nesteNivel(state: DataState, tipo: ContainerType, id: string): string {
+  if (tipo === "space") return "neste Espaço";
+  if (tipo === "list") return "nesta Lista";
+  return state.folders.find((f) => f.id === id)?.parentType === "folder" ? "nesta Subpasta" : "nesta Pasta";
+}
+
+/**
+ * U-265 — quantas Tarefas com tempo lançado deixam de mostrá-lo se "Rastrear tempo" desligar aqui: as das
+ * Listas deste nível para baixo que herdam a chave dele (uma Lista ou Pasta abaixo que a define por conta
+ * própria não muda). Os lançamentos ficam guardados; só somem da Tarefa até a chave voltar.
+ */
+export function tarefasComTempoQueSomem(state: DataState, tipo: ContainerType, id: string): number {
+  const definida = (no: { readonly type: ContainerType; readonly id: string }): boolean => {
+    const registro = no.type === "space" ? state.spaces.find((s) => s.id === no.id) : no.type === "folder" ? state.folders.find((f) => f.id === no.id) : state.lists.find((l) => l.id === no.id);
+    return registro?.features?.registroDeTempo !== undefined;
+  };
+  const listas = new Set<string>();
+  for (const lista of state.lists) {
+    if (lista.lifecycle === "naLixeira") continue;
+    const caminho = containerPath(state, "list", lista.id);
+    const posicao = caminho.findIndex((no) => no.id === id && no.type === tipo);
+    if (posicao < 0) continue;
+    // Um nível abaixo deste (a Lista inclusive) que define a chave segura o próprio valor.
+    if (caminho.slice(posicao + 1).some((no) => definida(no))) continue;
+    listas.add(lista.id);
+  }
+  return state.tasks.filter((t) => listas.has(t.listId) && t.lifecycle !== "naLixeira" && t.timeEntries.length > 0).length;
+}
 
 export function FeaturesEditor({
   containerType,
@@ -1011,35 +1092,94 @@ export function FeaturesEditor({
   readonly report: Report;
 }) {
   const run = useRun();
+  const state = useData((data) => data);
+  const { memberId } = useSession();
   const bloqueio = useMayConfigure(containerType, containerId);
   const bloqueadoAcima = useBlockedAbove(containerType, containerId, "features");
   const desligado = bloqueio ?? bloqueadoAcima;
   const ids = useId();
+  // U-265: desligar "Rastrear tempo" com tempo lançado confirma antes; U-048: "Voltar a herdar" sempre confirma.
+  const [desligandoTempo, setDesligandoTempo] = useState<number | null>(null);
+  const [voltando, setVoltando] = useState<{ readonly feature: keyof EnabledFeatures; readonly fica: boolean } | null>(null);
+  // Depois de "Voltar a herdar" o botão sai da linha com o foco: ele vai à chave da mesma linha (num efeito, depois de o diálogo devolver o dele).
+  const focoNaChave = useRef<keyof EnabledFeatures | null>(null);
+  useEffect(() => {
+    const feature = focoNaChave.current;
+    if (!feature) return;
+    focoNaChave.current = null;
+    document.querySelector<HTMLElement>(`[role="switch"][aria-labelledby="${ids}-${feature}"]`)?.focus();
+  });
+  const nivel = nesteNivel(state, containerType, containerId);
+
+  const gravar = (feature: keyof EnabledFeatures, valor: boolean | null) =>
+    report(
+      run((data, me) => setContainerFeature(data, me, containerType, containerId, feature, valor)),
+      valor === null ? `“${FEATURE_LABEL[feature]}” volta a ser herdada.` : valor ? `“${FEATURE_LABEL[feature]}” ligada.` : `“${FEATURE_LABEL[feature]}” desligada.`,
+    );
+  const alternar = (feature: keyof EnabledFeatures, valor: boolean) => {
+    if (feature === "registroDeTempo" && !valor) {
+      const afetadas = tarefasComTempoQueSomem(state, containerType, containerId);
+      if (afetadas > 0) {
+        setDesligandoTempo(afetadas);
+        return;
+      }
+    }
+    gravar(feature, valor);
+  };
+  // O valor que a chave passa a ter herdando: conferido numa cópia, com a mesma operação que grava.
+  const pedirVoltaAHerdar = (feature: keyof EnabledFeatures) => {
+    const copia = structuredClone(state);
+    const r = setContainerFeature(copia, memberId, containerType, containerId, feature, null);
+    const fica = r.ok ? (effectiveContainerConfig(copia, containerType, containerId)?.features[feature] ?? features[feature]) : features[feature];
+    setVoltando({ feature, fica });
+  };
+
   return (
     <div className="grid gap-2">
+      <ConfirmDialog
+        open={desligandoTempo !== null}
+        title="Desligar Rastrear tempo?"
+        description={`${desligandoTempo === 1 ? "1 Tarefa tem" : `${desligandoTempo ?? 0} Tarefas têm`} tempo lançado ${nivel}. Os lançamentos ficam guardados, mas somem das Tarefas até “Rastrear tempo” voltar a ser ligada.`}
+        confirmLabel="Desligar"
+        onConfirm={() => {
+          setDesligandoTempo(null);
+          gravar("registroDeTempo", false);
+        }}
+        onCancel={() => setDesligandoTempo(null)}
+      />
+      <ConfirmDialog
+        open={voltando !== null}
+        title={`Voltar a herdar “${voltando ? FEATURE_LABEL[voltando.feature] : ""}”?`}
+        description={`A Funcionalidade deixa de ser definida ${nivel} e passa a seguir o nível de cima: fica ${voltando?.fica ? "ligada" : "desligada"}.`}
+        confirmLabel="Voltar a herdar"
+        onConfirm={() => {
+          const alvo = voltando;
+          setVoltando(null);
+          if (!alvo) return;
+          focoNaChave.current = alvo.feature;
+          gravar(alvo.feature, null);
+        }}
+        onCancel={() => setVoltando(null)}
+      />
       {/* O motivo de um ancestral bloquear mora na linha de origem da aba (CabecalhoDoAspecto): repeti-lo aqui seria a mesma frase duas vezes. */}
       <ReadOnlyNote reason={bloqueio} />
       <ul className="pilha-solta">
-        {(Object.keys(FEATURE_LABEL) as Array<keyof EnabledFeatures>).map((feature) => {
+        {CHAVES_DAS_FUNCIONALIDADES.map((feature) => {
           const definidaAqui = own[feature] !== undefined;
           return (
             <li key={feature} className="item-solto flex-wrap justify-between" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
               <span id={`${ids}-${feature}`} className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
                 {FEATURE_LABEL[feature]}
-                <span className="app-meta block">{definidaAqui ? "definida aqui" : "herdada"}</span>
+                {/* U-048: a origem é dita uma vez, na linha do topo; aqui só a marca de quem foi definida neste nível. */}
+                {definidaAqui ? <span className="app-meta block">definida {nivel}</span> : null}
               </span>
               {definidaAqui && !desligado ? (
-                <Button size="sm" onClick={() => report(run((data, me) => setContainerFeature(data, me, containerType, containerId, feature, null)), "Funcionalidade volta a ser herdada.")}>
+                <Button size="sm" onClick={() => pedirVoltaAHerdar(feature)}>
                   Voltar a herdar
                 </Button>
               ) : null}
               <span title={desligado ?? FEATURE_LABEL[feature]} className="inline-flex">
-                <Toggle
-                  checked={features[feature]}
-                  onChange={(v) => report(run((data, me) => setContainerFeature(data, me, containerType, containerId, feature, v)), v ? "Funcionalidade ativada." : "Funcionalidade desativada.")}
-                  labelledBy={`${ids}-${feature}`}
-                  disabled={desligado !== undefined}
-                />
+                <Toggle checked={features[feature]} onChange={(v) => alternar(feature, v)} labelledBy={`${ids}-${feature}`} disabled={desligado !== undefined} />
               </span>
             </li>
           );

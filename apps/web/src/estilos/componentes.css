@@ -2764,3 +2764,197 @@
 [data-abas-mais] .sublinhado::after {
   bottom: 0;
 }
+
+/* ══ Segunda passada · G4 (casca, Início, busca, notificações, sincronia e
+   Configurações dos contêineres) ═════════════════════════════════════════════
+   Acrescentado no fim; nada acima foi mexido. As regras que vencem a camada
+   (o anel de foco global, a folha do navegador) ficam fora dela, as outras na
+   mesma camada das que ajustam, depois delas. */
+
+/* ── O "Pular para o conteúdo" da casca (U-004, `features/shell/app-shell.tsx`) ──
+   O primeiro focável de toda tela: recolhido (sem tamanho, ainda na árvore de
+   acessibilidade) até receber o foco do teclado; aí aparece no canto, por cima
+   do trilho. Nada de transform: a casca é ancestral dos diálogos `fixed`. */
+.pular-para-o-conteudo {
+  position: absolute;
+  top: var(--e-2);
+  inset-inline-start: var(--e-2);
+  z-index: var(--z-dica);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--controle-h-sm);
+  padding-inline: var(--e-3);
+  border: 1px solid var(--linha-acento);
+  border-radius: var(--r-controle);
+  background: var(--card);
+  color: var(--texto);
+  box-shadow: var(--sombra-suspensa);
+}
+.pular-para-o-conteudo:not(:focus) {
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+/* O `<main>` sem título recebe o foco do pular só até perdê-lo: um contorno em
+   volta da tela inteira não diz nada (o próximo Tab acende o controle). */
+#conteudo:focus {
+  outline: none;
+}
+
+/* ── A faixa de sincronia (U-005, `FaixaDeSincronia` em `app-shell.tsx`) ──────
+   Entre a barra global e a tela, discreta: uma linha em aviso, sem cartão. A
+   região viva fica montada sempre; vazia, é recolhida (fora do fluxo, sem
+   tamanho, ainda lá), como o estado da caixa do assistente. */
+.faixa-de-sincronia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-2) var(--e-3);
+  min-height: var(--controle-h-sm);
+  padding: var(--e-1) var(--e-4);
+  border-bottom: 1px solid var(--linha);
+  background: var(--aviso-lavado);
+}
+.faixa-de-sincronia[data-vazio] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.faixa-de-sincronia-texto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-2);
+  min-width: 0;
+  color: var(--aviso);
+}
+
+@layer components {
+  /* A linha da árvore com o foco no nome mostra o «+» e o «⋯» dela (U-004): são
+     os dois Tabs seguintes, e o foco único da árvore só os põe na ordem da linha
+     da vez. */
+  .arvore-linha:focus-within .arvore-acao {
+    max-width: none;
+    overflow: visible;
+  }
+}
+
+@layer components {
+  /* O Início sem leitura boa (U-016) e o gráfico sem nada no período (U-077,
+     `features/inicio/resumo-do-inicio.tsx`): o lugar do gráfico fica com a
+     altura dele e a frase no meio, em vez de sete trilhos iguais. */
+  .inicio-grafico-vazio {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--e-2);
+    min-height: var(--colunas-h);
+    text-align: center;
+  }
+  /* O atalho que não leu deixa de ser link e ganha o "Tentar de novo", do tamanho dele. */
+  .inicio-atalho[data-falhou] > .btn {
+    align-self: flex-start;
+  }
+  .inicio-bloco-carregando {
+    padding-block: var(--e-3);
+  }
+}
+
+@layer components {
+  /* O balão do robô não entra por baixo do "Seu resumo" (U-046): com o ponto da
+     cabeça acima do pé do atalho (a linha do título do palco, `--e-10` mais a
+     altura dele), o balão do lado direito começa logo abaixo dela; o bico sobe
+     junto, sem passar do alto do balão, e a altura máxima desconta o que ele
+     desceu (o pé do balão fica onde estava, longe da caixa do assistente). Em
+     1366 e 1536 o canto do balão passava sob o botão. */
+  .cena-spline:not([data-balao-lado="esquerda"]) .balao-do-robo {
+    --balao-topo: max(var(--balao-y), calc(var(--e-10) + var(--controle-h-sm) + var(--e-2)));
+    top: var(--balao-topo);
+    max-height: calc(var(--balao-robo-h) - (var(--balao-topo) - var(--balao-y)));
+  }
+  .cena-spline:not([data-balao-lado="esquerda"]) .balao-do-robo::before {
+    top: max(var(--e-2), calc(var(--e-4) + var(--balao-y) - var(--balao-topo)));
+  }
+
+  /* As respostas do robô com links (U-047): a Tarefa e a tela citadas, no
+     sublinhado do sistema (o link que só a cor separaria não passa, WCAG 1.4.1). */
+  .balao-do-robo-link {
+    color: var(--acento);
+    text-decoration: underline;
+    text-decoration-color: var(--linha-acento-forte);
+    text-underline-offset: 2px;
+  }
+  .balao-do-robo-link:hover {
+    text-decoration-color: currentColor;
+  }
+  /* As perguntas sugeridas: botões em pílula logo abaixo das respostas. */
+  .balao-do-robo-sugestoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--e-1);
+    padding-top: var(--e-2);
+  }
+  .balao-do-robo-sugestao {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--botao-icone-xs);
+    padding-inline: var(--e-2);
+    border: 1px solid var(--linha-forte);
+    border-radius: var(--r-pilula);
+    color: var(--texto-2);
+    transition:
+      color var(--dur-2) var(--easing),
+      border-color var(--dur-2) var(--easing);
+  }
+  .balao-do-robo-sugestao:hover {
+    color: var(--texto);
+    border-color: var(--linha-acento);
+  }
+
+  /* O campo do assistente mostra o foco do teclado (U-057): a moldura é a caixa,
+     então o anel do sistema vai nela (o campo é `.campo-sem-anel`). A hairline
+     que só firmava no `:focus-within` era imperceptível. */
+  .caixa-do-assistente:has(.campo-sem-anel:focus-visible) {
+    outline: 2px solid var(--linha-acento-forte);
+    outline-offset: 2px;
+  }
+}
+
+/* ── A célula do rádio "Inicial" das Visualizações padrão (U-070,
+   `features/estrutura/editor-de-visualizacoes-padrao.tsx`) ───────────────────
+   A célula inteira é o rótulo do rádio: o alvo passa de 16 px para a altura de um
+   controle pequeno, e o foco do teclado acende a célula (o anel do círculo, dentro
+   dela, sai). Fora de camada: o anel global (`:focus-visible`, em tokens.css)
+   também é. */
+.celula-de-escolha {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--controle-h-sm);
+  min-height: var(--controle-h-sm);
+  border-radius: var(--r-controle);
+  cursor: pointer;
+}
+.celula-de-escolha:hover:not(:has(input:disabled)) {
+  background: var(--superficie-hover);
+}
+.celula-de-escolha:has(input:disabled) {
+  cursor: not-allowed;
+}
+.celula-de-escolha:has(input:focus-visible) {
+  outline: 2px solid var(--linha-acento-forte);
+  outline-offset: 2px;
+}
+.celula-de-escolha input:focus-visible {
+  outline: none;
+}

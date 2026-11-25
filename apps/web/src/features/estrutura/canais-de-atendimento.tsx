@@ -50,7 +50,8 @@ import type { DataState } from "@n1/dominio/state";
 import type { Id } from "@n1/dominio/types";
 import { Button, ConditionMarker, Icone, Toggle } from "@/features/shell/ui";
 
-const DESCONECTADO = "Desconectado — reconecte nas configurações da Caixa de Entrada.";
+// Segunda passada (varredura do G4): sem travessão no texto da tela.
+const DESCONECTADO = "Desconectado: reconecte nas configurações da Caixa de Entrada.";
 
 /**
  * 5.1.2 (A): por que a conta não se marca nesta Lista — ela já atende em outra Lista conversacional ativa —, ou

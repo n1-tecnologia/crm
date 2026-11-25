@@ -101,11 +101,23 @@ export function CaixaDoAssistente({ assistente }: { readonly assistente: Assiste
   const anunciado = simulacao ? aviso : agora;
   const soAVista = simulacao ? agora : "";
   const resolver = simulacao ? comoResolver(sistema, simulacao.motivo) : "";
-  const rotuloDoMicrofone = simulacao ? "Encerrar a conversa simulada" : conversando ? "Desligar o microfone" : "Falar pelo microfone";
+  /*
+    Segunda passada (U-057): este microfone e o botão grande do palco são o MESMO
+    interruptor (`alternarMicrofone`): o mesmo nome nos dois, e a dica deste diz
+    que é o mesmo. Antes eram "Falar com o robô" e "Falar pelo microfone", sem
+    dica, e pareciam duas ações. (O robô não transcreve fala: "Ditar a pergunta"
+    prometeria o que ele não faz.)
+  */
+  const rotuloDoMicrofone = simulacao ? "Encerrar a conversa simulada" : conversando ? "Parar de falar com o robô" : "Falar com o robô";
+  const dicaDoMicrofone = simulacao ? `${rotuloDoMicrofone}. ${resolver}` : `${rotuloDoMicrofone}: o mesmo microfone do botão grande do palco.`;
   const enviar = (evento: FormEvent) => {
     evento.preventDefault();
     if (vazio) return;
-    if (perguntar(texto)) setTexto("");
+    if (perguntar(texto)) {
+      setTexto("");
+      // U-047: enviado pelo botão, o foco volta ao campo (pelo Enter ele já estava lá) para a próxima pergunta.
+      campo.current?.focus();
+    }
   };
 
   return (
@@ -184,7 +196,7 @@ export function CaixaDoAssistente({ assistente }: { readonly assistente: Assiste
           aria-pressed={conversando}
           aria-describedby={simulacao ? idComoResolver : undefined}
           aria-label={rotuloDoMicrofone}
-          title={simulacao ? `${rotuloDoMicrofone}. ${resolver}` : undefined}
+          title={dicaDoMicrofone}
           onClick={alternarMicrofone}
         >
           <Icone de={pedindo ? Loader2 : simulacao ? AudioLines : Mic} tamanho="sm" className={pedindo ? "girando" : undefined} />

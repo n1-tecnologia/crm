@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FALA_OUVIDA, ROTEIRO_SIMULADO, intencaoDe, normalizar, responderEmTexto, type Panorama } from "./respostas-do-robo";
+import { FALA_OUVIDA, PERGUNTAS_SUGERIDAS, ROTEIRO_SIMULADO, TELAS_DO_ROBO, intencaoDe, normalizar, responderComLigacoes, responderEmTexto, type Panorama } from "./respostas-do-robo";
 
 const PANORAMA: Panorama = {
   nome: "Thiago",
@@ -85,7 +85,7 @@ describe("responderEmTexto", () => {
   });
 
   it("negócios, contatos e conversas leem o panorama", () => {
-    expect(responderEmTexto("e os negócios?", PANORAMA)).toBe("Há 3 negócios abertos — R$ 12.500,00 em valor ponderado. Os funis estão em Negócios.");
+    expect(responderEmTexto("e os negócios?", PANORAMA)).toBe("Há 3 negócios abertos, somando R$ 12.500,00 em valor ponderado. Os funis estão em Negócios.");
     expect(responderEmTexto("negócios", { ...PANORAMA, negocios: { abertos: 1, valorPonderado: null } })).toBe(
       "Há 1 negócio aberto. Os funis estão em Negócios.",
     );
@@ -104,5 +104,58 @@ describe("responderEmTexto", () => {
 
   it("o que não reconhece, diz que não sabe — e o que sabe", () => {
     expect(responderEmTexto("qual a capital da França?", PANORAMA)).toMatch(/^Ainda não sei responder isso/);
+  });
+});
+
+describe("responderComLigacoes (segunda passada, U-047)", () => {
+  const COM_LINKS: Panorama = {
+    ...PANORAMA,
+    tarefas: {
+      abertas: 136,
+      vencidas: 86,
+      urgentes: [
+        { titulo: "2ª Parcela", href: "/estrutura/listas/lst_a?tarefa=tsk_1" },
+        { titulo: "Contabilidade", href: "/estrutura/listas/lst_a?tarefa=tsk_2" },
+        { titulo: "ISS", href: "/estrutura/listas/lst_b?tarefa=tsk_3" },
+      ],
+    },
+  };
+
+  it("as Tarefas citadas e Minhas Tarefas são links; com mais vencidas que as citadas, elas são exemplos («entre elas:»)", () => {
+    const r = responderComLigacoes("quantas tarefas vencidas eu tenho?", COM_LINKS);
+    expect(r.texto).toBe("Você tem 136 tarefas abertas, 86 vencidas, entre elas: 2ª Parcela, Contabilidade e ISS. Está tudo em Minhas Tarefas.");
+    const links = r.partes.filter((parte) => parte.href !== undefined);
+    expect(links.map((parte) => [parte.texto, parte.href])).toEqual([
+      ["2ª Parcela", "/estrutura/listas/lst_a?tarefa=tsk_1"],
+      ["Contabilidade", "/estrutura/listas/lst_a?tarefa=tsk_2"],
+      ["ISS", "/estrutura/listas/lst_b?tarefa=tsk_3"],
+      ["Minhas Tarefas", TELAS_DO_ROBO.vencidas],
+    ]);
+    // O texto corrido é sempre a soma das partes: a voz diz o mesmo que o balão mostra.
+    expect(r.partes.map((parte) => parte.texto).join("")).toBe(r.texto);
+  });
+
+  it("sem vencida, Minhas Tarefas leva às abertas", () => {
+    const r = responderComLigacoes("tarefas", { ...PANORAMA, tarefas: { abertas: 1, vencidas: 0, urgentes: [] } });
+    expect(r.partes.find((parte) => parte.texto === "Minhas Tarefas")?.href).toBe(TELAS_DO_ROBO.abertas);
+  });
+
+  it("as telas nomeadas são links: Notificações, Negócios, Contatos e Caixa de Entrada", () => {
+    expect(responderComLigacoes("notificações", PANORAMA).partes.find((p) => p.texto === "Notificações")?.href).toBe(TELAS_DO_ROBO.notificacoes);
+    expect(responderComLigacoes("negócios", PANORAMA).partes.find((p) => p.texto === "Negócios")?.href).toBe(TELAS_DO_ROBO.negocios);
+    expect(responderComLigacoes("contatos", PANORAMA).partes.find((p) => p.texto === "Contatos")?.href).toBe(TELAS_DO_ROBO.contatos);
+    expect(responderComLigacoes("conversas", PANORAMA).partes.find((p) => p.texto === "Caixa de Entrada")?.href).toBe(TELAS_DO_ROBO.caixa);
+  });
+
+  it("o que o robô não reconhece, a ajuda e a saudação sugerem perguntas (os botões do balão); as respostas sem travessão", () => {
+    for (const pergunta of ["qual a capital da França?", "ajuda", "oi"]) {
+      expect(responderComLigacoes(pergunta, PANORAMA).sugestoes).toEqual(PERGUNTAS_SUGERIDAS);
+    }
+    expect(responderComLigacoes("quantas tarefas?", PANORAMA).sugestoes).toEqual([]);
+    for (const pergunta of [null, "qual a capital da França?", "negócios", "tarefas", "notificações", "contatos", "conversas", "ajuda", "oi"]) {
+      expect(responderEmTexto(pergunta, PANORAMA)).not.toContain("—");
+    }
+    // Cada sugestão cai numa intenção que o robô sabe responder.
+    for (const sugestao of PERGUNTAS_SUGERIDAS) expect(intencaoDe(sugestao)).not.toBeNull();
   });
 });

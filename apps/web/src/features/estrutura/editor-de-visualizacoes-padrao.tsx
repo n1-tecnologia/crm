@@ -12,14 +12,14 @@
  * o editor inteiro com o mesmo motivo.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { setContainerDefaultViews } from "@n1/dominio/operations";
 import { blockedAbove } from "@n1/dominio/operations/configuration";
 import { containerAdminRefusal, effectiveContainerConfig, effectiveListConfig } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
-import { ReadOnlyNote } from "@/features/estrutura/configuration-editors";
-import { Button, Toast } from "@/features/shell/ui";
+import { ReadOnlyNote, nesteNivel } from "@/features/estrutura/configuration-editors";
+import { Button, ConfirmDialog, Toast } from "@/features/shell/ui";
 import { ORDEM_DAS_ABAS, ROTULO_DA_ABA, abaDaView, kindDaAba, type TipoDeAba } from "@/features/estrutura/tipo-de-visualizacao";
 import type { Id, TipoDeVisualizacao, VisualizacoesPadrao } from "@n1/dominio/types";
 
@@ -75,6 +75,16 @@ export function EditorDeVisualizacoesPadrao({
   const ids = useId();
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // Segunda passada (U-048): "Voltar a herdar" confirma antes (gravava na hora e descartava a inicial escolhida aqui).
+  const [voltando, setVoltando] = useState(false);
+  const raiz = useRef<HTMLDivElement>(null);
+  // O botão sai com o foco no mesmo gesto: o foco vai à primeira escolha da tabela (num efeito, depois de o diálogo devolver o dele).
+  const focoNaTabela = useRef(false);
+  useEffect(() => {
+    if (!focoNaTabela.current) return;
+    focoNaTabela.current = false;
+    raiz.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus();
+  });
 
   const container =
     tipo === "space"
@@ -140,7 +150,19 @@ export function EditorDeVisualizacoesPadrao({
   };
 
   return (
-    <div className="grid gap-2">
+    <div ref={raiz} className="grid gap-2">
+      <ConfirmDialog
+        open={voltando}
+        title="Voltar a herdar as Visualizações padrão?"
+        description={`As escolhas ${nesteNivel(state, tipo, id)} saem, inclusive a Visualização inicial, e as Listas abaixo passam a seguir o nível de cima.`}
+        confirmLabel="Voltar a herdar"
+        onConfirm={() => {
+          setVoltando(false);
+          focoNaTabela.current = true;
+          gravar(null, "Visualizações padrão voltaram a ser herdadas.");
+        }}
+        onCancel={() => setVoltando(false)}
+      />
       {aviso ? (
         <Toast tone="success" onDismiss={() => setAviso(null)}>
           {aviso}
@@ -186,15 +208,19 @@ export function EditorDeVisualizacoesPadrao({
                   />
                 </span>
                 <span className="flex w-24 justify-center">
-                  <input
-                    type="radio"
-                    name={`${ids}-inicial`}
-                    aria-label={`Inicial: ${rotulo}`}
-                    checked={inicial}
-                    disabled={desligado !== undefined || foraDaLente || !marcada}
-                    onChange={() => escolherInicial(aba)}
-                    className="size-4 accent-[var(--acento)]"
-                  />
+                  {/* U-070: a célula é o rótulo do rádio, com alvo de pelo menos 24 px e o foco à vista (o círculo tinha 16 px, e
+                      errar por pouco trocava a Visualização inicial na hora). */}
+                  <label className="celula-de-escolha">
+                    <input
+                      type="radio"
+                      name={`${ids}-inicial`}
+                      aria-label={`Inicial: ${rotulo}`}
+                      checked={inicial}
+                      disabled={desligado !== undefined || foraDaLente || !marcada}
+                      onChange={() => escolherInicial(aba)}
+                      className="size-4 accent-[var(--acento)]"
+                    />
+                  </label>
                 </span>
                 {motivo ? (
                   <span id={idMotivo} className="app-sm basis-full" style={{ color: "var(--texto-3)" }}>
@@ -209,7 +235,7 @@ export function EditorDeVisualizacoesPadrao({
 
       {propria && desligado === undefined ? (
         <div className="flex justify-end">
-          <Button size="sm" onClick={() => gravar(null, "Visualizações padrão voltaram a ser herdadas.")}>
+          <Button size="sm" onClick={() => setVoltando(true)}>
             Voltar a herdar
           </Button>
         </div>
