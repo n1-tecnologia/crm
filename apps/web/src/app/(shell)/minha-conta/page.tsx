@@ -3,12 +3,17 @@
 /**
  * T03 — Minha Conta.
  *
- * A1.4 — Usuário and Membro are different things. This screen shows the Membro,
- * which is what this prototype simulates; the Usuário identity that would
- * authenticate has no backend here (PENDENCIAS-FRONTEND, A2).
+ * A1.4 — Usuário and Membro are different things. This screen shows the Membro
+ * da sessão; a senha da conta (o Usuário que autentica) se troca aqui mesmo, em
+ * `TrocaDeSenha`.
  *
  * B86 — the Memória de Usuário is internal to the Member: it never retains
  * third-party data, and disabling it stops new items without erasing history.
+ *
+ * WP2 — saiu o que era do protótipo: o botão "Trocar de Membro" (um link para
+ * `/entrar`, que com login de verdade não troca nada) e a frase "a identidade
+ * que autentica não faz parte deste protótipo". O selo do Proprietário não
+ * repete o do Papel quando os dois dizem a mesma coisa.
  */
 
 import Link from "next/link";
@@ -16,7 +21,9 @@ import { useData, useSession } from "@/dados/store";
 import { AVAILABILITY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { TrocaDeSenha } from "@/features/conta/troca-de-senha";
+import { plural } from "@/features/shell/assuntos-do-trilho";
 import {
+  BotaoLink,
   CabecalhoDePainel,
   CorpoDeTela,
   EmptyState,
@@ -28,12 +35,20 @@ import {
   StateSeal,
 } from "@/features/shell/ui";
 
-
 const AVAILABILITY_ORIGIN_LABEL: Record<string, string> = {
   membro: "definida pelo Membro",
   automacao: "definida por Automação",
   horarioDeAtendimento: "definida pelo horário de atendimento",
 };
+
+/** O rótulo do Proprietário do Espaço de Trabalho, o mesmo do Papel de sistema dele. */
+const PROPRIETARIO = "Proprietário do Espaço de Trabalho";
+
+/** Dois rótulos que dizem a mesma coisa, sem olhar maiúsculas, acentos nem espaços nas pontas. */
+function mesmoRotulo(a: string, b: string): boolean {
+  const normal = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+  return normal(a) === normal(b);
+}
 
 export default function MinhaContaPage() {
   const state = useData((data) => data);
@@ -47,13 +62,9 @@ export default function MinhaContaPage() {
         <PageHeader title="Membro não encontrado" />
         <CorpoDeTela>
           <EmptyState
-            title="Nenhum Membro nesta sessão."
-            hint="Escolha um Membro para simular a sessão."
-            action={
-              <Link href="/entrar" className="btn btn-contorno btn-sm">
-                Trocar de Membro
-              </Link>
-            }
+            title="Sua conta não está ligada a um Membro deste Espaço de Trabalho."
+            hint="Peça a quem administra o Espaço de Trabalho para conferir o seu convite."
+            action={<BotaoLink href="/" size="sm">Voltar ao Início</BotaoLink>}
           />
         </CorpoDeTela>
       </div>
@@ -69,6 +80,9 @@ export default function MinhaContaPage() {
   );
   const activeItems = member.userMemory.items.filter((item) => item.state === "ativo");
   const isOwner = state.workspace.ownerMemberId === member.id;
+  const rotuloDoPapel = role?.name ?? "Papel não encontrado";
+  // O Proprietário com o Papel de sistema de mesmo nome via o mesmo selo duas vezes seguidas.
+  const seloDeProprietario = isOwner && !mesmoRotulo(rotuloDoPapel, PROPRIETARIO);
 
   return (
     <div className="flex h-full flex-col">
@@ -77,17 +91,12 @@ export default function MinhaContaPage() {
         seal={<StateSeal state={member.state} />}
         details={
           <>
-            <Pilula tom="neutro">{role?.name ?? "Papel não encontrado"}</Pilula>
-            {isOwner ? <Pilula tom="acento">Proprietário do Espaço de Trabalho</Pilula> : null}
+            <Pilula tom={isOwner && !seloDeProprietario ? "acento" : "neutro"}>{rotuloDoPapel}</Pilula>
+            {seloDeProprietario ? <Pilula tom="acento">{PROPRIETARIO}</Pilula> : null}
             <Pilula tom="neutro">
               {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
             </Pilula>
           </>
-        }
-        actions={
-          <Link href="/entrar" className="btn btn-contorno btn-sm">
-            Trocar de Membro
-          </Link>
         }
       />
 
@@ -152,7 +161,7 @@ export default function MinhaContaPage() {
                       <li key={team.id}>
                         <Link href="/configuracoes/equipes" className="item-solto">
                           <span className="app-base min-w-0 flex-1 truncate text-[var(--texto)]">{team.name}</span>
-                          <span className="app-sm app-numero shrink-0 text-[var(--texto-3)]">{team.memberIds.length} Membro(s)</span>
+                          <span className="app-sm app-numero shrink-0 text-[var(--texto-3)]">{plural(team.memberIds.length, "Membro", "Membros")}</span>
                         </Link>
                       </li>
                     ))}
@@ -168,7 +177,7 @@ export default function MinhaContaPage() {
                   <EmptyState
                     compact
                     title="Você não é elegível em nenhuma Fila."
-                    hint="A elegibilidade concede ver as Conversas que passam pela Fila — e nada além."
+                    hint="Ser elegível numa Fila deixa ver as Conversas que passam por ela, e nada além."
                   />
                 ) : (
                   <ul className="pilha-solta">
@@ -188,11 +197,14 @@ export default function MinhaContaPage() {
           <aside className="grid min-w-0 content-start gap-3">
             <RecordPanel title="Participação">
               <dl>
-                <RecordRow label="Papel">{role?.name ?? "—"}</RecordRow>
-                <RecordRow label="Papel de sistema">{role?.system ? "sim" : `não · teto ${role?.base}`}</RecordRow>
-                <RecordRow label="Entrou em">{member.joinedAt ? fmt.instant(member.joinedAt) : "—"}</RecordRow>
+                {/* WP2: o vazio é dito em palavras, não com o travessão. */}
+                <RecordRow label="Papel">{role?.name ?? "não informado"}</RecordRow>
+                <RecordRow label="Papel de sistema">
+                  {role ? (role.system ? "sim, não pode ser editado" : `não · teto ${role.base}`) : "não informado"}
+                </RecordRow>
+                <RecordRow label="Entrou em">{member.joinedAt ? fmt.instant(member.joinedAt) : "não informado"}</RecordRow>
                 <RecordRow label="Convidado por">
-                  {state.members.find((m) => m.id === member.invitedBy)?.displayName ?? "—"}
+                  {state.members.find((m) => m.id === member.invitedBy)?.displayName ?? "não informado"}
                 </RecordRow>
                 <RecordRow label="Disponibilidade">
                   {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
@@ -210,10 +222,6 @@ export default function MinhaContaPage() {
                 <RecordRow label="Moeda">{state.workspace.locale.currency}</RecordRow>
                 <RecordRow label="Idioma">{state.workspace.locale.language}</RecordRow>
               </dl>
-              <p className="app-meta mt-2">
-                Usuário e Membro são coisas distintas: a identidade que autentica não faz parte deste
-                protótipo.
-              </p>
             </RecordPanel>
           </aside>
         </div>

@@ -19,6 +19,13 @@
  * aberta só pelo ponteiro, o Esc a fecha e segue para quem tem o foco. Sem
  * camada do topo, não desenha nem abre: põe o `title` nativo no gatilho, por
  * efeito (nunca no HTML do servidor).
+ *
+ * WP2 — `atravessavel`: o balão que cai sobre outros controles (o trilho, a
+ * barra global) deixa o ponteiro passar ao que está embaixo, e o clique ali
+ * chega ao controle em vez de só fechar a dica. Continua pairável (WCAG
+ * 1.4.13): fica aberto enquanto o ponteiro está sobre ele ou na ponte até o
+ * gatilho, pela POSIÇÃO (o balão não recebe evento), e fecha no primeiro
+ * movimento fora dela e em qualquer clique.
  */
 
 import {
@@ -53,14 +60,21 @@ export interface PropsDaDica {
    * atalho do cabeçalho, pela prop `teclas`).
    */
   readonly atalho?: string;
-  /** Padrão "cima" (vira para "baixo" no cabeçalho). */
+  /** Padrão "cima" (vira para "baixo" no cabeçalho). Numa pilha vertical de alvos (o trilho), "direita" ou "esquerda". */
   readonly lado?: LadoDoFlutuante;
-  /** Padrão "centro" (não vira, só limita). */
+  /** Padrão "centro" (não vira, só limita). Ao lado do gatilho, vale na vertical. */
   readonly alinhar?: AlinhamentoDoFlutuante;
   /** O texto já é o nome acessível do gatilho (o aria-label do botão só de ícone): ele NÃO vai ao aria-describedby; o detalhe vai. */
   readonly textoEhONome?: boolean;
   /** Verdadeiro: não abre, e some se estiver aberta (o menu do próprio gatilho aberto, um arraste). */
   readonly desligada?: boolean;
+  /**
+   * O balão não pega o ponteiro: o clique sobre ele chega ao controle de baixo
+   * (o quadrado vizinho do trilho, a ação do cabeçalho sob a barra global). Ele
+   * continua pairável, pela posição do ponteiro. Para o balão que cai sobre
+   * outros controles; o comum (padrão falso) segura o ponteiro.
+   */
+  readonly atravessavel?: boolean;
   /**
    * UM elemento que recebe foco e repassa aria-describedby ao DOM: <button>,
    * <a>, <Link>, o `Button` do sistema. Um componente que engole a prop cala a
@@ -83,7 +97,37 @@ function pairaOPonteiro(): boolean {
   return typeof window.matchMedia !== "function" || window.matchMedia("(hover: hover)").matches;
 }
 
-export function Dica({ texto, detalhe, atalho, lado = "cima", alinhar = "centro", textoEhONome = false, desligada = false, children }: PropsDaDica): ReactNode {
+/**
+ * WP2 — o ponteiro está sobre o balão ou na ponte até o gatilho? A conta da Dica
+ * `atravessavel`, que não recebe o ponteiro e por isso não sabe dele por evento.
+ * A ponte é o retângulo do balão esticado até a borda do gatilho que o encara
+ * (o mesmo desenho do `::before` da Dica comum), com 1 px dentro do gatilho: a
+ * saída pela borda conta.
+ */
+export function sobreADica(ancora: Element | null, balao: Element | null, x: number, y: number): boolean {
+  if (!ancora || !balao) return false;
+  const a = ancora.getBoundingClientRect();
+  const b = balao.getBoundingClientRect();
+  let { left, right, top, bottom } = b;
+  const lado = balao.getAttribute("data-lado");
+  if (lado === "baixo") top = Math.min(top, a.bottom - 1);
+  else if (lado === "cima") bottom = Math.max(bottom, a.top + 1);
+  else if (lado === "direita") left = Math.min(left, a.right - 1);
+  else if (lado === "esquerda") right = Math.max(right, a.left + 1);
+  return x >= left && x <= right && y >= top && y <= bottom;
+}
+
+export function Dica({
+  texto,
+  detalhe,
+  atalho,
+  lado = "cima",
+  alinhar = "centro",
+  textoEhONome = false,
+  desligada = false,
+  atravessavel = false,
+  children,
+}: PropsDaDica): ReactNode {
   const [aberta, setAberta] = useState(false);
   const envoltorio = useRef<HTMLSpanElement>(null);
   const ancoraRef = useRef<HTMLElement | null>(null);
@@ -217,6 +261,29 @@ export function Dica({ texto, detalhe, atalho, lado = "cima", alinhar = "centro"
     };
   }, [visivel, fechar]);
 
+  // WP2 — atravessável: o balão não recebe o ponteiro (o clique chega ao que
+  // está embaixo), então o movimento e o aperto são ouvidos no documento
+  // enquanto ele está à vista. Fora do balão e da ponte, fecha; um clique em
+  // qualquer lugar fora do gatilho também (o do gatilho é do invólucro).
+  useEffect(() => {
+    if (!visivel || !atravessavel) return;
+    const aoMover = (evento: PointerEvent): void => {
+      if (porPonteiro.current || porFoco.current) return;
+      if (!sobreADica(ancoraRef.current, dicaRef.current, evento.clientX, evento.clientY)) fechar();
+    };
+    const aoApertar = (evento: PointerEvent): void => {
+      const alvo = evento.target;
+      if (alvo instanceof Node && envoltorio.current?.contains(alvo)) return;
+      fechar();
+    };
+    document.addEventListener("pointermove", aoMover, { passive: true });
+    document.addEventListener("pointerdown", aoApertar, true);
+    return () => {
+      document.removeEventListener("pointermove", aoMover);
+      document.removeEventListener("pointerdown", aoApertar, true);
+    };
+  }, [visivel, atravessavel, fechar]);
+
   useEffect(() => cancelarEspera, [cancelarEspera]);
 
   const segurar = (): void => {
@@ -234,9 +301,11 @@ export function Dica({ texto, detalhe, atalho, lado = "cima", alinhar = "centro"
         porPonteiro.current = true;
         abrir();
       }}
-      onPointerLeave={() => {
+      onPointerLeave={(evento) => {
         porPonteiro.current = false;
         suprimida.current = false;
+        // Atravessável, rumo ao balão: ele fica (pairável); quem fecha é o movimento seguinte fora dele (o efeito acima).
+        if (atravessavel && visivel && sobreADica(ancoraRef.current, dicaRef.current, evento.clientX, evento.clientY)) return;
         segurar();
       }}
       onPointerDown={() => {
@@ -262,7 +331,14 @@ export function Dica({ texto, detalhe, atalho, lado = "cima", alinhar = "centro"
         </span>
       ) : null}
       {visivel && naCamadaDoTopo ? (
-        <span ref={dicaRef} data-flutuante="dica" aria-hidden="true" {...atributos} className="dica flutuante-ancorado">
+        <span
+          ref={dicaRef}
+          data-flutuante="dica"
+          data-atravessavel={atravessavel || undefined}
+          aria-hidden="true"
+          {...atributos}
+          className="dica flutuante-ancorado"
+        >
           <span className="dica-conteudo">
             <span className="dica-linha">
               <span>{texto}</span>

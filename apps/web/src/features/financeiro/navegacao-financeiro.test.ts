@@ -4,7 +4,7 @@ import { CP, CR } from "@n1/dominio/operations/financeiro";
 import { TELAS_DO_FINANCEIRO, vePastaFinanceiro } from "./navegacao-financeiro";
 
 describe("navegacao-financeiro — o assunto e as oito telas", () => {
-  it("as oito href estão presentes, nesta ordem exata, e o Dashboard não tem prefixo", () => {
+  it("as oito href estão presentes, nesta ordem exata, e o Resumo (a raiz) não tem prefixo", () => {
     expect(TELAS_DO_FINANCEIRO.map((t) => t.href)).toEqual([
       "/financeiro",
       "/financeiro/notas-fiscais",
@@ -20,6 +20,13 @@ describe("navegacao-financeiro — o assunto e as oito telas", () => {
 
   it("nenhum href começa com /ferramentas (D4-08 — não é uma ferramenta, é assunto de primeiro nível)", () => {
     expect(TELAS_DO_FINANCEIRO.some((t) => t.href.startsWith("/ferramentas"))).toBe(false);
+  });
+
+  it("WP2: a raiz se chama Resumo (nada de Dashboard em inglês) e cada tela tem um ícone só dela", () => {
+    expect(TELAS_DO_FINANCEIRO[0]!.rotulo).toBe("Resumo");
+    expect(TELAS_DO_FINANCEIRO.map((t) => t.rotulo)).not.toContain("Dashboard");
+    const icones = TELAS_DO_FINANCEIRO.map((t) => t.icone);
+    expect(new Set(icones).size).toBe(icones.length);
   });
 });
 

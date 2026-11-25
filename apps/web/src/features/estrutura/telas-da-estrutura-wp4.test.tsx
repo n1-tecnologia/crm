@@ -105,6 +105,16 @@ describe("Minhas Tarefas (WP4)", () => {
     expect(new URL(url, "http://x").searchParams.get("recorte")).toBe("vencidas");
   });
 
+  it("com um ?recorte= já no endereço, a aba troca na hora, antes de o endereço chegar (o ajuste do WP2, na fusão)", async () => {
+    navegacao.params = new URLSearchParams({ recorte: "hoje" });
+    await montar(<TarefasPage />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Vencidas/ }));
+    // O `replace` deste teste não muda o endereço (no Next ele chega depois, numa transição): a aba escolhida vale até lá.
+    expect(screen.getByRole("tab", { selected: true }).textContent).toMatch(/^Vencidas/);
+    const url = String(navegacao.replace.mock.calls.at(-1)?.[0] ?? "");
+    expect(new URL(url, "http://x").searchParams.get("recorte")).toBe("vencidas");
+  });
+
   it("«Hoje» mostra a Tarefa que vence hoje, mesmo sem hora marcada", async () => {
     const tarefa = tarefaQueVenceHoje();
     navegacao.params = new URLSearchParams({ recorte: "hoje" });

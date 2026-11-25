@@ -8,10 +8,29 @@ import {
   arquivoDoGuia,
   deveAbrirSozinho,
   dispensarGuia,
+  ehAreaDoFinanceiro,
   lerProgresso,
   passosPara,
   registrarAbertura,
 } from "./guia-do-financeiro";
+import { LISTA_ID as LISTA_DE_SOLICITACOES } from "@n1/dominio/solicitacao-de-pagamento-evolver";
+
+describe("Guia do Financeiro — WP2: a área em que ele pode abrir sozinho", () => {
+  it("as telas do Financeiro, a Pasta Financeiro e as Listas dos passos (com as telas de dentro delas)", () => {
+    expect(ehAreaDoFinanceiro("/financeiro")).toBe(true);
+    expect(ehAreaDoFinanceiro("/financeiro/notas-fiscais")).toBe(true);
+    expect(ehAreaDoFinanceiro(`/estrutura/pastas/${CP.folderId}`)).toBe(true);
+    expect(ehAreaDoFinanceiro(`/estrutura/listas/${CP.listId}`)).toBe(true);
+    expect(ehAreaDoFinanceiro(`/estrutura/listas/${CR.listId}`)).toBe(true);
+    expect(ehAreaDoFinanceiro(`/estrutura/listas/${LISTA_DE_SOLICITACOES}/configuracoes`)).toBe(true);
+  });
+
+  it("nunca o Início, o CRM, a IA, outra Lista ou uma rota que só começa parecida", () => {
+    for (const caminho of ["/", "/crm/caixa-de-entrada", "/ia/agentes", "/estrutura/listas/lst_outra", "/estrutura/pastas/fld_outra", "/financeirox", "/notificacoes"]) {
+      expect(ehAreaDoFinanceiro(caminho)).toBe(false);
+    }
+  });
+});
 
 describe("Guia do Financeiro — quando abre sozinho", () => {
   it("abre nas três primeiras entradas e não na quarta", () => {

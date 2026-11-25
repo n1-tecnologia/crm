@@ -10,15 +10,26 @@
  * vídeo, "Ver o passo a passo" abre os passos com atalho para cada tela; "Ir
  * para lá" leva à tela e encolhe o guia num aviso embaixo, no centro (o canto
  * direito é do robô), de onde se continua do mesmo passo.
+ *
+ * WP2 (a auditoria achou o guia aberto sozinho por cima do CRM, da IA e do
+ * Início, com o foco em "Não mostrar mais": um Enter por reflexo o desligava
+ * para sempre):
+ *  - abre sozinho só na ÁREA do Financeiro (`ehAreaDoFinanceiro`);
+ *  - o foco entra em "Ver o passo a passo" (`focoInicial="confirmar"`): Enter
+ *    leva aos passos, nada se perde; "Não mostrar mais" só por escolha;
+ *  - fechado o guia que abriu sozinho (não há quem o abriu para receber o
+ *    foco de volta), o foco vai ao título da tela, não ao `<body>`;
+ *  - o vídeo tem nome, anel de foco e cabe na janela (`.guia-video`, a altura
+ *    limitada pela janela, sem rolagem dentro do diálogo em 1366×768).
  */
 
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, X } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import type { Id } from "@n1/dominio/types";
 import { vePastaFinanceiro } from "@/features/financeiro/navegacao-financeiro";
-import { Button, ConfirmDialog, Icone } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, Icone } from "@/features/shell/ui";
 import {
   EVENTO_ABRIR_GUIA,
   VIDEO_DO_GUIA,
@@ -26,12 +37,27 @@ import {
   chaveDoProgresso,
   deveAbrirSozinho,
   dispensarGuia,
+  ehAreaDoFinanceiro,
   lerProgresso,
   passosPara,
   registrarAbertura,
 } from "./guia-do-financeiro";
 
 type Modo = "fechado" | "video" | "passos" | "encolhido";
+
+/** O foco ficou sem dono: no `<body>`, num nó que saiu da página ou dentro do diálogo que está saindo (inerte). */
+function focoPerdido(): boolean {
+  const ativo = document.activeElement;
+  return !ativo || ativo === document.body || !ativo.isConnected || ativo.closest("[inert]") !== null;
+}
+
+/** Leva o foco ao título da tela aberta (o `h1` do `<main>`), sem rolar. */
+function focarTituloDaTela(): void {
+  const titulo = document.querySelector<HTMLElement>("main h1");
+  if (!titulo) return;
+  if (!titulo.hasAttribute("tabindex")) titulo.setAttribute("tabindex", "-1");
+  titulo.focus({ preventScroll: true });
+}
 
 /** O navegador pode recusar o armazenamento (aba anônima, cota): sem ele, o guia não abre sozinho. */
 function armazenamento(tipo: "local" | "sessao"): Storage | undefined {
@@ -67,6 +93,7 @@ export function GuiaDoFinanceiro() {
   const { memberId } = useSession();
   const estado = useData((data) => data);
   const router = useRouter();
+  const pathname = usePathname();
   const passos = useMemo(
     () => (memberId && vePastaFinanceiro(estado, memberId) ? passosPara(estado, memberId) : []),
     [estado, memberId],
@@ -74,11 +101,12 @@ export function GuiaDoFinanceiro() {
   const [modo, setModo] = useState<Modo>("fechado");
   const [indice, setIndice] = useState(0);
   // A entrada é decidida UMA vez por pessoa, durante a renderização (o mesmo
-  // ajuste de estado do `usePresenca`), quando os dados dela chegam: sem
-  // `setState` dentro de efeito (`react-hooks/set-state-in-effect`).
+  // ajuste de estado do `usePresenca`), quando os dados dela chegam E ela está
+  // na área do Financeiro (WP2): sem `setState` dentro de efeito
+  // (`react-hooks/set-state-in-effect`).
   const [entradaDe, setEntradaDe] = useState<Id | null>(null);
   const [contarEntrada, setContarEntrada] = useState(false);
-  if (memberId && passos.length > 0 && entradaDe !== memberId) {
+  if (memberId && passos.length > 0 && entradaDe !== memberId && ehAreaDoFinanceiro(pathname)) {
     setEntradaDe(memberId);
     if (abreNestaEntrada(memberId)) {
       setIndice(0);
@@ -113,6 +141,21 @@ export function GuiaDoFinanceiro() {
     return () => window.removeEventListener(EVENTO_ABRIR_GUIA, abrir);
   }, []);
 
+  // WP2 — fechou o vídeo, os passos ou o aviso encolhido: se o foco ficou sem
+  // dono (o guia abriu sozinho, sem um botão que o abriu para recebê-lo de
+  // volta; ou o "Fechar o guia" do aviso, que sai da página com o foco), ele vai
+  // ao título da tela, no quadro seguinte ao do diálogo devolver o foco.
+  const modoAntes = useRef<Modo>("fechado");
+  useEffect(() => {
+    const antes = modoAntes.current;
+    modoAntes.current = modo;
+    if (modo !== "fechado" || antes === "fechado") return;
+    const quadro = requestAnimationFrame(() => {
+      if (focoPerdido()) focarTituloDaTela();
+    });
+    return () => cancelAnimationFrame(quadro);
+  }, [modo]);
+
   if (!memberId || passos.length === 0) return null;
   const atual = Math.min(indice, passos.length - 1);
   const passo = passos[atual]!;
@@ -136,7 +179,8 @@ export function GuiaDoFinanceiro() {
       <ConfirmDialog
         open={modo === "video"}
         title="Como funciona o Financeiro"
-        description="A tela de verdade, em uns três minutos: do pedido de pagamento à conferência e ao Omie."
+        // WP2: não promete "a tela de verdade": a gravação é de um Espaço de demonstração, com outro nome e dados de exemplo.
+        description="Uma demonstração de uns três minutos, com dados de exemplo: do pedido de pagamento à conferência e ao Omie."
         confirmLabel="Ver o passo a passo"
         cancelLabel="Fechar"
         onConfirm={() => {
@@ -149,6 +193,8 @@ export function GuiaDoFinanceiro() {
             Não mostrar mais
           </Button>
         }
+        // WP2: o foco entra no caminho que não perde nada (Enter abre os passos), nunca em "Não mostrar mais".
+        focoInicial="confirmar"
         extraLargo
       >
         {modo === "video" ? (
@@ -161,8 +207,8 @@ export function GuiaDoFinanceiro() {
             muted
             playsInline
             preload="metadata"
-            className="block w-full"
-            style={{ aspectRatio: "16 / 10", background: "var(--superficie-2)", borderRadius: "var(--r-painel)", border: "1px solid var(--linha)" }}
+            aria-label="Vídeo: como funciona o Financeiro"
+            className="guia-video"
           />
         ) : null}
       </ConfirmDialog>
@@ -209,7 +255,8 @@ export function GuiaDoFinanceiro() {
         <div
           role="region"
           aria-label="Guia do Financeiro"
-          className="flutuante fixed bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 px-3 py-2"
+          // Centrado por margem, não por `translate`: nada de transform em repouso (WP2).
+          className="flutuante fixed inset-x-0 bottom-4 mx-auto flex w-fit items-center gap-2 px-3 py-2"
           style={{ zIndex: "var(--z-flutuante)" }}
         >
           <Icone de={BookOpen} />
@@ -219,9 +266,8 @@ export function GuiaDoFinanceiro() {
           <Button size="sm" variant="primary" onClick={() => setModo("passos")}>
             Continuar
           </Button>
-          <button type="button" onClick={() => setModo("fechado")} aria-label="Fechar o guia" title="Fechar o guia" className="btn-icone btn-icone-nu">
-            <Icone de={X} />
-          </button>
+          {/* WP2: o botão só de ícone do sistema (a Dica no lugar do `title`). */}
+          <BotaoDeIcone icone={X} rotulo="Fechar o guia" onClick={() => setModo("fechado")} />
         </div>
       ) : null}
     </>

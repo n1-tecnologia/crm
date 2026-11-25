@@ -9,6 +9,8 @@
  * vídeo) na entrada de quem alcança a Pasta Financeiro, no máximo
  * `VEZES_DO_GUIA` vezes, e nunca mais depois de "Não mostrar mais"; reabre à
  * mão pelo item "Guia do Financeiro" do menu ⋯ das Listas do Financeiro.
+ * Desde o WP2 a "entrada" é a primeira chegada à ÁREA do Financeiro na sessão
+ * (`ehAreaDoFinanceiro`), não a primeira tela qualquer.
  *
  * O progresso é preferência de tela, por pessoa E por navegador (como a barra
  * recolhida e a largura do Chat): mora no `localStorage`, não no domínio.
@@ -106,6 +108,21 @@ export const PASSOS_DO_GUIA: readonly PassoDoGuia[] = [
 /** Só os passos das Listas que a pessoa alcança — sem caminho para tela que ela não abre. */
 export function passosPara(estado: DataState, memberId: Id): readonly PassoDoGuia[] {
   return PASSOS_DO_GUIA.filter((passo) => memberReachesContainer(estado, memberId, "list", passo.lista));
+}
+
+/**
+ * WP2 — ONDE o guia pode abrir sozinho: a área do Financeiro (as telas
+ * `/financeiro/*`, a Pasta Financeiro e as Listas dos passos, com as telas
+ * de dentro delas). Antes ele abria na entrada, por cima da tela que fosse — o
+ * CRM, a IA, o Início —, com um vídeo sobre outro assunto e o foco em "Não
+ * mostrar mais". A "entrada" passa a ser a primeira chegada à área na sessão;
+ * fora dela o guia só abre pelo menu ("Guia do Financeiro").
+ */
+export function ehAreaDoFinanceiro(pathname: string): boolean {
+  if (pathname === "/financeiro" || pathname.startsWith("/financeiro/")) return true;
+  const lista = /^\/estrutura\/listas\/([^/]+)/.exec(pathname)?.[1];
+  if (lista !== undefined && PASSOS_DO_GUIA.some((passo) => passo.lista === lista)) return true;
+  return /^\/estrutura\/pastas\/([^/]+)/.exec(pathname)?.[1] === CP.folderId;
 }
 
 /** Abre sozinho: não dispensado, ainda dentro das vezes, e não aberto nesta entrada. */

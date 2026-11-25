@@ -37,6 +37,7 @@ import {
 } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
+import { TextoTruncado } from "./ui";
 
 /**
  * Com a visibilidade derivada do Campo, o conjunto deixou de ser "as quatro
@@ -97,17 +98,21 @@ export function TarefasCompartilhadas() {
           <li key={t.id}>
             <Link
               href={`/estrutura/tarefas/${t.id}`}
-              className={`app-base block truncate rounded-[var(--r-controle)] px-3 py-1 transition-colors hover:bg-[var(--superficie-hover)] ${pathname === `/estrutura/tarefas/${t.id}` ? "bg-[var(--acento-lavado)] text-[var(--texto)]" : "text-[var(--texto-2)]"}`}
+              // WP2: o nome corta com o inteiro no `title` (TextoTruncado), e o vencimento nunca some.
+              className={`app-base flex min-w-0 items-center gap-1 rounded-[var(--r-controle)] px-3 py-1 transition-colors hover:bg-[var(--superficie-hover)] ${pathname === `/estrutura/tarefas/${t.id}` ? "bg-[var(--acento-lavado)] text-[var(--texto)]" : "text-[var(--texto-2)]"}`}
             >
-              {t.title}
-              {t.dueDate ? <span className="text-[var(--texto-4)]"> · vence {t.dueDate.value.slice(0, 10).split("-").reverse().slice(0, 2).join("/")}</span> : null}
+              <TextoTruncado>{t.title}</TextoTruncado>
+              {t.dueDate ? (
+                <span className="shrink-0 text-[var(--texto-4)]">· vence {t.dueDate.value.slice(0, 10).split("-").reverse().slice(0, 2).join("/")}</span>
+              ) : null}
             </Link>
           </li>
         ))}
       </ul>
       {restantes > 0 ? (
         <Link
-          href="/estrutura/tarefas"
+          // WP2: o link diz "Todas que eu vejo" e abre nesse recorte (sem o parâmetro, a lista abria em "Atribuídas a mim").
+          href="/estrutura/tarefas?recorte=todas"
           className="app-meta block truncate rounded-[var(--r-controle)] px-3 py-1 text-[var(--texto-3)] transition-colors hover:bg-[var(--superficie-hover)]"
         >
           + {restantes} em Todas que eu vejo

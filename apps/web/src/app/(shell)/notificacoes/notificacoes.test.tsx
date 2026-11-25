@@ -15,6 +15,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { conversaAntigaDeTeste } from "@/testes/crm-antigo-de-teste";
 import { addTaskComment, changeTaskStatus, updateTask } from "@n1/dominio/operations";
+import { effectiveLifecycleOfTask, isTerminalCategory, memberSeesTask, statusCategory } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import { SWRConfig } from "swr";
 import { StoreProvider } from "@/dados/store";
@@ -117,6 +118,60 @@ describe("Notificações › Menções a você (11-04)", () => {
     await montar();
 
     expect(screen.queryByText(/na descrição de/)).toBeNull();
+  });
+});
+
+describe("Notificações › WP2", () => {
+  /** Tarefas abertas (fora de categoria terminal e ativas) passam a ser da Júlia, vencidas em dias diferentes. */
+  function vencidasDaJulia(quantas: number): string[] {
+    const abertas = state.tasks.filter(
+      (t) => effectiveLifecycleOfTask(state, t.id) === "ativo" && !isTerminalCategory(statusCategory(state, t)) && memberSeesTask(state, JULIA, t.id),
+    );
+    expect(abertas.length).toBeGreaterThanOrEqual(quantas);
+    // Do mais recente para o mais antigo no array: a tela tem de reordenar.
+    return abertas.slice(0, quantas).map((t, i) => {
+      t.assignees = [{ kind: "member", id: JULIA }];
+      t.dueDate = { form: "civilDay", value: `2024-${String(12 - i).padStart(2, "0")}-01` };
+      return t.id;
+    });
+  }
+
+  it("as vencidas vêm da mais atrasada à mais recente, só as dez mais atrasadas, com o caminho para todas", async () => {
+    vencidasDaJulia(12);
+    await montar();
+
+    const secao = screen.getByText("Tarefas vencidas").closest("section") ?? document.body;
+    const datas = [...secao.querySelectorAll("a[href^='/estrutura/tarefas/']")].map((a) => /vence (\S+)/.exec(a.textContent ?? "")?.[1]);
+    expect(datas.length).toBeGreaterThan(0);
+    expect(datas.length).toBeLessThanOrEqual(10);
+    // A primeira é a mais atrasada (janeiro de 2024).
+    expect(datas[0]).toMatch(/01\/01\/2024|1 de jan/);
+    const todas = screen.getByRole("link", { name: /^Ver as \d+ em Minhas Tarefas$/ });
+    expect(todas.getAttribute("href")).toBe("/estrutura/tarefas?recorte=vencidas");
+  });
+
+  it("o cabeçalho conta em avisos, sem 'item(ns)'", async () => {
+    vencidasDaJulia(2);
+    await montar();
+    expect(screen.getByText(/^\d+ avisos?$/)).toBeTruthy();
+    expect(screen.queryByText(/item\(ns\)/)).toBeNull();
+  });
+
+  it("o comentário de uma Automação numa Tarefa que você acompanha diz quem comentou (era 'Alguém')", async () => {
+    const tarefa = state.tasks.find((t) => effectiveLifecycleOfTask(state, t.id) === "ativo" && memberSeesTask(state, JULIA, t.id))!;
+    const automacao = state.automations[0]!;
+    tarefa.observerMemberIds = [...tarefa.observerMemberIds, JULIA];
+    tarefa.comments.push({
+      id: "cmt_da_automacao",
+      author: { kind: "automation", id: automacao.id },
+      content: "Lançado no Omie.",
+      attachments: [],
+      mentions: [],
+      createdAt: new Date().toISOString(),
+    });
+    await montar();
+    expect(screen.getByText(`${automacao.name} (Automação) comentou em “${tarefa.title}”`)).toBeTruthy();
+    expect(screen.queryByText(/^Alguém comentou/)).toBeNull();
   });
 });
 

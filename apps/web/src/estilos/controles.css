@@ -1049,3 +1049,36 @@
   transform: none;
   transition-property: color, border-color, background-color;
 }
+
+/* ══ WP2 · casca e navegação ═════════════════════════════════════════════════
+   Acrescentado no fim pelo pacote WP2 do pente fino. A pílula da busca da
+   barra global e a tecla "/" ao lado dela liam em `--texto-4`, 4,37:1 sobre a
+   lavagem da pílula (abaixo do AA, achado da auditoria): passam ao
+   `--texto-3`, que passa AA sobre a página, o cartão e o #2a2a2a. */
+@layer components {
+  .barra-global-pilula,
+  .barra-global-tecla {
+    color: var(--texto-3);
+  }
+
+  /* A Dica AO LADO do gatilho (`lado` "direita" ou "esquerda", o trilho): a
+     ponte cobre o vão na horizontal, da altura do balão. */
+  .dica:is([data-lado="direita"], [data-lado="esquerda"])::before {
+    inset-inline: auto;
+    inset-block: 0;
+    width: var(--flutuante-folga);
+    height: auto;
+  }
+  .dica[data-lado="direita"]::before {
+    right: 100%;
+  }
+  .dica[data-lado="esquerda"]::before {
+    left: 100%;
+  }
+  /* A Dica que cai sobre outros controles (`atravessavel`, o trilho e a barra
+     global) não pega o ponteiro: o clique sobre ela chega ao controle de baixo.
+     Continua pairável pela posição do ponteiro (design/dica.tsx). */
+  .dica[data-atravessavel] {
+    pointer-events: none;
+  }
+}

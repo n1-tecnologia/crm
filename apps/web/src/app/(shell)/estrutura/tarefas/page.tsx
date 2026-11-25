@@ -20,6 +20,14 @@
  * ganhou busca e ordem, e perdeu a coluna "Estado", que ficava vazia (todo
  * recorte só tem Tarefa ativa). O título é o do menu, "Minhas Tarefas", e a
  * contagem é a do recorte aberto.
+ *
+ * WP2 — o recorte É o do endereço, a cada desenho (não só na montagem): os
+ * links da casca com `?recorte=` (Minhas Tarefas no painel e na barra, "+ N em
+ * Todas que eu vejo", "Ver as N em Minhas Tarefas") funcionam também de dentro
+ * desta tela, que o Next não remonta quando só a busca muda, e voltar e avançar
+ * no navegador trocam a aba. Trocar de aba grava o `?recorte=`
+ * (`router.replace`, sem rolar), e a aba troca na hora, antes de o endereço
+ * chegar. Sem `?recorte=` (ou com um desconhecido), vale a aba inicial do WP4.
  */
 
 import { useState } from "react";
@@ -61,28 +69,34 @@ function ordenar(tasks: readonly Task[], ordem: Ordem): readonly Task[] {
   return [...tasks].sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
 }
 
+/** O recorte que o endereço pede; sem pedido (ou um desconhecido), o inicial ("Abertas"). */
+function recorteDoEndereco(pedido: string | null): Recorte {
+  return RECORTES.find((r) => r.value === pedido)?.value ?? RECORTE_INICIAL;
+}
+
 export default function TarefasPage() {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const fmt = useFormat();
-  const query = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const query = useSearchParams();
   const pedido = query.get(PARAMETRO_DO_RECORTE);
-  const recorteDaUrl = RECORTES.find((r) => r.value === pedido)?.value;
-  const [recorte, setRecorteLocal] = useState<Recorte>(recorteDaUrl ?? RECORTE_INICIAL);
-  // Voltar e avançar no navegador trocam o `?recorte=`: a aba acompanha.
-  const [recorteVisto, setRecorteVisto] = useState(pedido);
-  if (pedido !== recorteVisto) {
-    setRecorteVisto(pedido);
-    if (recorteDaUrl) setRecorteLocal(recorteDaUrl);
-  }
-  const setRecorte = (proximo: Recorte) => {
-    setRecorteLocal(proximo);
-    setRecorteVisto(proximo);
-    const next = new URLSearchParams(query.toString());
-    next.set(PARAMETRO_DO_RECORTE, proximo);
-    router.replace(`${pathname}?${next}`, { scroll: false });
+  /*
+    A aba escolhida vale até o endereço mudar: ela troca na hora, e quando o
+    `?recorte=` que ela gravou chega (ou outro link, ou voltar e avançar no
+    navegador, muda o endereço), quem manda volta a ser o endereço. O ajuste é
+    no render (o padrão do `usePresenca`), sem efeito copiando o endereço para
+    o estado.
+  */
+  const [escolha, setEscolha] = useState<{ readonly noEndereco: string | null; readonly recorte: Recorte } | null>(null);
+  if (escolha !== null && escolha.noEndereco !== pedido) setEscolha(null);
+  const recorte = escolha !== null && escolha.noEndereco === pedido ? escolha.recorte : recorteDoEndereco(pedido);
+  const trocarRecorte = (proximo: Recorte) => {
+    setEscolha({ noEndereco: pedido, recorte: proximo });
+    const parametros = new URLSearchParams(query.toString());
+    parametros.set(PARAMETRO_DO_RECORTE, proximo);
+    router.replace(`${pathname}?${parametros.toString()}`, { scroll: false });
   };
   const [busca, setBusca] = useState("");
   const [ordem, setOrdem] = useState<Ordem>("vencimento");
@@ -133,7 +147,7 @@ export default function TarefasPage() {
         rotulo="Recorte das Tarefas"
         abas={RECORTES.map((opcao) => ({ chave: opcao.value, rotulo: opcao.label, contador: porRecorte[opcao.value].length }))}
         ativa={recorte}
-        aoTrocar={(chave) => setRecorte(chave as Recorte)}
+        aoTrocar={(chave) => trocarRecorte(chave as Recorte)}
       />
 
       <BarraDeFiltros>

@@ -972,3 +972,13 @@ svg {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* ══ WP2 · casca e navegação ═════════════════════════════════════════════════
+   Acrescentado no fim pelo pacote WP2 do pente fino. */
+:root {
+  /* O que o vídeo do Guia do Financeiro desconta da altura da janela: o
+     respiro em volta do diálogo, o cabeçalho de duas linhas, o rodapé e o
+     respiro do corpo (`.guia-video`). Em 1366×768 o vídeo fica com 528 px de
+     altura e cabe sem rolar dentro do diálogo. */
+  --guia-video-folga: 15rem;
+}
