@@ -850,8 +850,9 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
         }
       : { secundarias: [{ rotulo: "Reabrir", onClick: () => setDialogo("reabrir"), ...desligadoPor(semReabrir) }] };
   const primaria = ciclo.primaria ?? encerramento.primaria;
-
-  const desligado = semEditar ? { disabled: true, disabledReason: semEditar } : {};
+  // Fechamento · Frente C (U-004): Editar é a primeira ação, antes do encerramento e do ⋯ (que guarda o raro e, no fim,
+  // Arquivar e Excluir). Morava na régua "Dados", depois do ⋯ na ordem do Tab.
+  const editar: readonly AcaoDoCabecalho[] = ativo ? [{ rotulo: "Editar", onClick: () => setEditando(true), ...desligadoPor(semEditar) }] : [];
 
   return (
     <div className="flex h-full flex-col">
@@ -880,7 +881,7 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
         meta={`Proprietário: ${nomeDoMembro(negocio.proprietarioId)}`}
         actions={
           <AcoesDoCabecalho
-            secundarias={encerramento.secundarias}
+            secundarias={[...editar, ...encerramento.secundarias]}
             {...(primaria ? { primaria } : {})}
             menu={ciclo.menu}
             destrutivas={ciclo.destrutivas}
@@ -914,16 +915,8 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
           <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
         </AvisosFlutuantes>
 
-        <Section
-          title="Dados"
-          action={
-            ativo ? (
-              <Button size="sm" onClick={() => setEditando(true)} {...desligado}>
-                Editar
-              </Button>
-            ) : undefined
-          }
-        >
+        {/* O "Editar" destes dados mora no cabeçalho, antes do ⋯ (Fechamento · Frente C). */}
+        <Section title="Dados">
           <Painel className="p-4">
             <dl>
               <LinhaDeDado rotulo="Título">{negocio.titulo}</LinhaDeDado>

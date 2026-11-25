@@ -223,6 +223,12 @@ export type Aba = {
  *     aba cuja troca muda de contexto (a Conversa de outro Canal).
  *   `Aba.desligadoPor`: a aba fica, focável e na navegação das setas, mas não
  *     abre; o motivo é a Dica e a descrição (não o nome).
+ *   `setasPulamDesligadas` (Fechamento · Frente C, U-004): as setas, Home e End
+ *     pulam a aba desligada, e o `tabIndex` móvel nunca cai numa (sem a ativa na
+ *     fileira, vai à primeira ligada). Para a fileira em que a desligada só
+ *     informa (a aba do Canal que o Contato não alcança mais, no fio da
+ *     Conversa): o motivo continua na Dica dela, no ponteiro, e na descrição,
+ *     para o leitor de tela. A ativa desligada continua com o Tab (é a aba da vez).
  */
 export const idDaAba = (idBase: string, chave: string): string => `${idBase}-aba-${chave}`;
 export const idDoPainel = (idBase: string, chave: string): string => `${idBase}-painel-${chave}`;
@@ -267,6 +273,7 @@ export function Abas({
   transbordo = false,
   densidade = "normal",
   ativacao = "automatica",
+  setasPulamDesligadas = false,
 }: {
   readonly abas: ReadonlyArray<Aba>;
   readonly ativa: string;
@@ -281,6 +288,8 @@ export function Abas({
   readonly densidade?: "normal" | "compacta";
   /** "manual": as setas só movem o foco; Enter ou Espaço troca. Para aba cuja troca muda de contexto (a Conversa de outro Canal). */
   readonly ativacao?: "automatica" | "manual";
+  /** As setas, Home e End pulam a aba desligada, e o Tab nunca para numa (fora a ativa). Padrão false: a desligada é navegável. */
+  readonly setasPulamDesligadas?: boolean;
 }) {
   const botoes = useRef(new Map<string, HTMLButtonElement>());
   const faixa = useRef<HTMLDivElement>(null);
@@ -376,12 +385,29 @@ export function Abas({
   const aoTeclar = (evento: KeyboardEvent<HTMLButtonElement>, chave: string): void => {
     const indice = visiveis.findIndex((a) => a.chave === chave);
     if (indice < 0) return;
-    const ultimo = visiveis.length - 1;
+    const total = visiveis.length;
+    // Onde a seta pode parar: toda aba à vista, ou (com `setasPulamDesligadas`) só as ligadas.
+    const paraEm = (i: number): boolean => !setasPulamDesligadas || visiveis[i]?.desligadoPor === undefined;
+    // A vizinha na direção, em círculo, pulando as que não param; sem nenhuma, a própria.
+    const vizinha = (passo: 1 | -1): number => {
+      for (let n = 1; n <= total; n += 1) {
+        const i = (indice + passo * n + total) % total;
+        if (paraEm(i)) return i;
+      }
+      return indice;
+    };
+    const ponta = (passo: 1 | -1): number => {
+      for (let n = 0; n < total; n += 1) {
+        const i = passo === 1 ? n : total - 1 - n;
+        if (paraEm(i)) return i;
+      }
+      return -1;
+    };
     const alvo =
-      evento.key === "ArrowRight" ? (indice === ultimo ? 0 : indice + 1)
-      : evento.key === "ArrowLeft" ? (indice === 0 ? ultimo : indice - 1)
-      : evento.key === "Home" ? 0
-      : evento.key === "End" ? ultimo
+      evento.key === "ArrowRight" ? vizinha(1)
+      : evento.key === "ArrowLeft" ? vizinha(-1)
+      : evento.key === "Home" ? ponta(1)
+      : evento.key === "End" ? ponta(-1)
       : -1;
     const proxima = visiveis[alvo];
     if (!proxima) return;
@@ -395,7 +421,8 @@ export function Abas({
     aoTrocar(chave);
   };
 
-  const primeiraVisivel = visiveis[0]?.chave;
+  // Sem a ativa na fileira, o Tab cai na primeira aba (com `setasPulamDesligadas`, na primeira ligada).
+  const primeiraVisivel = (setasPulamDesligadas ? visiveis.find((a) => a.desligadoPor === undefined) : undefined)?.chave ?? visiveis[0]?.chave;
 
   const lista = (
     <div role="tablist" aria-label={rotulo} className="sem-barra flex items-center overflow-x-auto">

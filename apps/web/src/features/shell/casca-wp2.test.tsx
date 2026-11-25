@@ -570,11 +570,19 @@ describe("WP2 — a barra global", () => {
     expect(conta.hasAttribute("title")).toBe(false);
   });
 
-  it("a pílula tem nome e a tecla na Dica; em /buscar ela não aparece (a página tem o campo)", async () => {
+  /*
+    Fechamento · Frente C: era UM caso que montava a casca inteira duas vezes (em "/" e em "/buscar") e, com a máquina
+    carregada (a suíte inteira e outros processos), passava dos 5 s. Agora são dois casos, cada um com UMA montagem, e
+    um prazo próprio de 15 s só neles (montar a casca é o caso mais pesado do arquivo fora da segunda passada, que já
+    tem o `PRAZO_DA_CASCA`). Nada mais muda: cada asserção continua, e uma que falhe continua falhando na hora.
+  */
+  it("a pílula tem nome e a tecla na Dica", { timeout: 15_000 }, async () => {
     await abrirCasca("/");
     const pilula = screen.getByRole("link", { name: "Buscar em tudo" });
     expect(pilula.getAttribute("aria-keyshortcuts")).toBe("/");
-    cleanup();
+  });
+
+  it("em /buscar a pílula não aparece (a página tem o campo)", { timeout: 15_000 }, async () => {
     await abrirCasca("/buscar");
     expect(screen.queryByRole("link", { name: "Buscar em tudo" })).toBeNull();
   });

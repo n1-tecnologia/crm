@@ -409,6 +409,8 @@ export function FinanceToolbar({
           style={{ height: "var(--controle-h-sm)" }}
         />
       </span>
+      {/* Fechamento · Frente C: o «Filtros» da lente é o da barra das Visualizações (`view-bar.tsx`): aberto, diz
+          «Ocultar filtros» (e `aria-expanded`), e o Esc em camadas do painel o fecha e devolve o foco a ele. */}
       <Button
         size="sm"
         onClick={onOpenFilters}
@@ -416,7 +418,7 @@ export function FinanceToolbar({
         {...(filtrosAbertos !== undefined ? { "aria-expanded": filtrosAbertos } : {})}
         {...(idDoPainelDeFiltros ? { "aria-controls": idDoPainelDeFiltros } : {})}
       >
-        Filtros{filtrosAvancados > 0 ? ` (${filtrosAvancados})` : ""}
+        {filtrosAbertos ? "Ocultar filtros" : `Filtros${filtrosAvancados > 0 ? ` (${filtrosAvancados})` : ""}`}
       </Button>
       <span className="w-52">
         <label htmlFor="filtro-empresa" className="sr-only">
@@ -960,6 +962,19 @@ export function FinanceTable({
                           ));
                   const podeAutorizar = motivoDe(acao1);
                   const podePagar = motivoDe(acao2);
+                  /*
+                    Fechamento · Frente C (U-195, como na tabela das Listas): a ação rápida que leva ao Status em que a
+                    conta JÁ está ("Já está paga.", "Já foi recebida.", "Já está em cobrança.") não ocupa a linha nem o
+                    Tab, e o ⋯ também não a repete desligada: o Status da linha já diz isso. Na conta em Status FINAL
+                    (paga, recebida, negada, descartada), também some a que não se aplica a ela ("Autorizar pagamento"
+                    na paga, "Iniciar cobrança" na recebida): desligada para sempre, ela repetia o motivo em cada linha
+                    do grupo. Mudar o Status continua no ⋯ ("Mudar Status"). A que fica de fora só pela permissão ou
+                    pelo arquivamento segue à vista, desligada e dizendo por quê.
+                  */
+                  const mostraAcao = (acao: FinanceQuickAction) =>
+                    acao.statusId !== task.statusId && !(terminal && acao.notApplicable(task) !== undefined);
+                  const mostraAcao1 = mostraAcao(acao1);
+                  const mostraAcao2 = mostraAcao(acao2);
                   const selecionada = selected.has(task.id);
                   const prioridade = PRIORITY_ICON[task.priority];
                   const empresa = textoDe(task, CP.fields.empresa);
@@ -1125,36 +1140,40 @@ export function FinanceTable({
                               icone={PanelRightOpen}
                               onClick={() => abrirConta(task.id)}
                             />
-                            <BotaoDeIcone
-                              tamanho="xs"
-                              rotulo={rotuloDaAcaoNaLinha(acao1, task, vence)}
-                              icone={ICONE_DA_ACAO[acao1.statusId] ?? CheckCircle2}
-                              onClick={() =>
-                                setConfirmando({
-                                  taskId: task.id,
-                                  statusId: acao1.statusId,
-                                  label: acao1.label,
-                                })
-                              }
-                              {...(podeAutorizar
-                                ? { desligadoPor: podeAutorizar }
-                                : {})}
-                            />
-                            <BotaoDeIcone
-                              tamanho="xs"
-                              rotulo={rotuloDaAcaoNaLinha(acao2, task, vence)}
-                              icone={ICONE_DA_ACAO[acao2.statusId] ?? CheckCircle2}
-                              onClick={() =>
-                                setConfirmando({
-                                  taskId: task.id,
-                                  statusId: acao2.statusId,
-                                  label: acao2.label,
-                                })
-                              }
-                              {...(podePagar
-                                ? { desligadoPor: podePagar }
-                                : {})}
-                            />
+                            {mostraAcao1 ? (
+                              <BotaoDeIcone
+                                tamanho="xs"
+                                rotulo={rotuloDaAcaoNaLinha(acao1, task, vence)}
+                                icone={ICONE_DA_ACAO[acao1.statusId] ?? CheckCircle2}
+                                onClick={() =>
+                                  setConfirmando({
+                                    taskId: task.id,
+                                    statusId: acao1.statusId,
+                                    label: acao1.label,
+                                  })
+                                }
+                                {...(podeAutorizar
+                                  ? { desligadoPor: podeAutorizar }
+                                  : {})}
+                              />
+                            ) : null}
+                            {mostraAcao2 ? (
+                              <BotaoDeIcone
+                                tamanho="xs"
+                                rotulo={rotuloDaAcaoNaLinha(acao2, task, vence)}
+                                icone={ICONE_DA_ACAO[acao2.statusId] ?? CheckCircle2}
+                                onClick={() =>
+                                  setConfirmando({
+                                    taskId: task.id,
+                                    statusId: acao2.statusId,
+                                    label: acao2.label,
+                                  })
+                                }
+                                {...(podePagar
+                                  ? { desligadoPor: podePagar }
+                                  : {})}
+                              />
+                            ) : null}
                           </span>
                           <ActionMenu
                             label={`Mais opções de ${conta}`}
@@ -1172,30 +1191,38 @@ export function FinanceTable({
                                   ? { disabledReason: "Salvando…" }
                                   : {}),
                               },
-                              {
-                                label: acao1.label,
-                                onSelect: () =>
-                                  setConfirmando({
-                                    taskId: task.id,
-                                    statusId: acao1.statusId,
-                                    label: acao1.label,
-                                  }),
-                                ...(podeAutorizar
-                                  ? { disabledReason: podeAutorizar }
-                                  : {}),
-                              },
-                              {
-                                label: acao2.label,
-                                onSelect: () =>
-                                  setConfirmando({
-                                    taskId: task.id,
-                                    statusId: acao2.statusId,
-                                    label: acao2.label,
-                                  }),
-                                ...(podePagar
-                                  ? { disabledReason: podePagar }
-                                  : {}),
-                              },
+                              ...(mostraAcao1
+                                ? [
+                                    {
+                                      label: acao1.label,
+                                      onSelect: () =>
+                                        setConfirmando({
+                                          taskId: task.id,
+                                          statusId: acao1.statusId,
+                                          label: acao1.label,
+                                        }),
+                                      ...(podeAutorizar
+                                        ? { disabledReason: podeAutorizar }
+                                        : {}),
+                                    },
+                                  ]
+                                : []),
+                              ...(mostraAcao2
+                                ? [
+                                    {
+                                      label: acao2.label,
+                                      onSelect: () =>
+                                        setConfirmando({
+                                          taskId: task.id,
+                                          statusId: acao2.statusId,
+                                          label: acao2.label,
+                                        }),
+                                      ...(podePagar
+                                        ? { disabledReason: podePagar }
+                                        : {}),
+                                    },
+                                  ]
+                                : []),
                               // Os outros Status numa seção "Mudar Status", só com o nome, e o motivo do desligado na
                               // dica (o molde da tabela das Listas, `tabela-de-tarefas.tsx`): numa conta arquivada, ou
                               // para quem não escreve, o bloco embaixo de cada um repetia a mesma frase. "Mover para"

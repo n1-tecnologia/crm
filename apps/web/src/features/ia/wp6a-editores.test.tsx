@@ -362,15 +362,19 @@ describe("Personalizar: um h1 só, e as seções como links (U-160)", () => {
     semCodigoNaTela();
   });
 
-  it("Conectar pelo ⋯ de uma Integração pede a mesma confirmação de Configurações › Integrações (PADRÕES §12)", async () => {
+  it("o Conectar de uma Integração fora do ar pede a mesma confirmação de Configurações › Integrações (PADRÕES §12), e o ⋯ não o repete", async () => {
     await montar(
       <PersonalizarShell secao="conectores">
         <ConectoresCatalogo />
       </PersonalizarShell>,
     );
-    await abrirMenu("Ações de Agenda (Google)");
+    // Fechamento · Frente C: o "Conectar" mora no botão à vista do cartão. O ⋯ repetia o mesmo gesto ao lado e,
+    // sem mais nada a oferecer, não existe na Integração fora do ar (a conectada segue com o "Desconectar…" no ⋯).
+    expect(screen.queryByRole("button", { name: "Ações de Agenda (Google)" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Conectar" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ações de ERP financeiro" })).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole("menuitem", { name: "Conectar" }));
+      fireEvent.click(screen.getByRole("button", { name: "Conectar Agenda (Google)" }));
     });
     const dialogo = screen.getByRole("alertdialog", { name: "Conectar “Agenda (Google)”?" });
     expect(within(dialogo).getByText(/A conta e a credencial do outro sistema não mudam por aqui/)).toBeTruthy();

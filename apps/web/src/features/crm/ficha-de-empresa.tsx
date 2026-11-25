@@ -733,8 +733,6 @@ export function FichaDeEmpresa({
     conferirExclusao: (aoConferir) => <ConferenciaDaEmpresa empresaId={empresaId} acao="permanente" aoConferir={aoConferir} />,
   });
 
-  const desligado = motivoDeEscrita ? { disabled: true, disabledReason: motivoDeEscrita } : {};
-
   const corpo = (
     <div className="flex h-full flex-col">
       <PageHeader
@@ -746,6 +744,8 @@ export function FichaDeEmpresa({
             <AcoesDoCabecalho
               // No popup, um título só (o do registro) e um jeito só de ampliar (crm-44): a página cheia.
               atalhos={modo === "popup" ? [{ rotulo: "Abrir página cheia", icone: Maximize2, href: `/crm/empresas/${empresaId}` }] : []}
+              // Fechamento · Frente C (U-004): Editar antes do ⋯ (Arquivar e Excluir no fim dele); morava na régua "Dados".
+              secundarias={ativa ? [{ rotulo: "Editar", onClick: () => setEditando(true), ...(motivoDeEscrita ? { desligadoPor: motivoDeEscrita } : {}) }] : []}
               {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
               menu={ciclo.menu}
               destrutivas={ciclo.destrutivas}
@@ -771,16 +771,8 @@ export function FichaDeEmpresa({
           <MensagemDeRecusa erro={recusa} onFechar={() => recusar(null)} {...(acaoDaRecusa ? { acao: acaoDaRecusa } : {})} />
         </AvisosFlutuantes>
 
-        <Section
-          title="Dados"
-          action={
-            ativa ? (
-              <Button size="sm" onClick={() => setEditando(true)} {...desligado}>
-                Editar
-              </Button>
-            ) : undefined
-          }
-        >
+        {/* O "Editar" destes dados mora no cabeçalho, antes do ⋯ (Fechamento · Frente C). */}
+        <Section title="Dados">
           {/* O Proprietário fica no cabeçalho (PADRÕES §1), uma vez só (escritor-C-22). */}
           <Painel className="p-4">
             <dl>

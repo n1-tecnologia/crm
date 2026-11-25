@@ -93,7 +93,6 @@ import { irParaForaDoApp } from "@/features/crm/ir-para-fora";
 import { ContaDoEmailNaFicha, PainelDoEmail } from "@/features/crm/painel-do-email";
 import { PainelDoQrCode } from "@/features/crm/painel-do-qrcode";
 import { PainelDoTokenDoWhatsApp } from "@/features/crm/painel-do-token";
-import { ReservaFixaDoRobo } from "@/features/crm/reserva-fixa-do-robo";
 import { MarcaDeConexaoSimulada, SeloDoProvedor } from "@/features/crm/selo-do-provedor";
 import { CHANNEL_TYPE_LABEL, IDENTIFIER_TYPE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
@@ -110,6 +109,7 @@ import {
   Pilula,
   RecordPanel,
   RecordRow,
+  ReservaFixaDoRobo,
   Section,
   Select,
   StateSeal,

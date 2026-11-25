@@ -1175,3 +1175,32 @@ describe("FichaDeContato — segunda passada (U-257, U-111)", () => {
     expect(within(dialogo).getByRole("combobox", { name: "Idioma" }).textContent).toContain("Português (Brasil)");
   });
 });
+
+/* ── Fechamento · Frente C ───────────────────────────────────────────────────────────────────────────────── */
+
+describe("FichaDeContato, Fechamento · Frente C: Editar primeiro, o raro e o destrutivo no fim do ⋯ (U-004)", () => {
+  it("o cabeçalho começa por Editar, antes do ⋯; no ⋯, Arquivar e Excluir são os últimos; a régua Dados não repete o Editar", async () => {
+    servir();
+    const { container } = montar();
+    await vi.waitFor(() => expect(container.textContent).toContain("ana@x.com"));
+    const cabecalho = screen.getByRole("heading", { level: 1 }).closest(".cabecalho-de-tela") as HTMLElement;
+    const nomes = within(cabecalho)
+      .getAllByRole("button")
+      .map((botao) => botao.getAttribute("aria-label") ?? botao.textContent);
+    expect(nomes).toEqual(["Editar", "Ações de Ana Souza"]);
+    const dados = screen.getByText("Dados").closest("section") as HTMLElement;
+    expect(within(dados).queryByRole("button", { name: "Editar" })).toBeNull();
+    // O Editar do cabeçalho abre o mesmo formulário de antes.
+    fireEvent.click(within(cabecalho).getByRole("button", { name: "Editar" }));
+    expect(await screen.findByRole("alertdialog", { name: "Editar Contato" })).toBeTruthy();
+  });
+
+  it("no ⋯ do cabeçalho, Mesclar vem antes, e Arquivar e Excluir fecham a lista (Excluir depois do separador)", async () => {
+    servir();
+    const { container } = montar();
+    await vi.waitFor(() => expect(container.textContent).toContain("ana@x.com"));
+    await abrirAcoesDoContato();
+    const itens = screen.getAllByRole("menuitem").map((item) => item.querySelector(".item-menu-rotulo")?.textContent);
+    expect(itens).toEqual(["Mesclar com…", "Arquivar", "Excluir"]);
+  });
+});

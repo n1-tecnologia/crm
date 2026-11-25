@@ -1,5 +1,5 @@
 import type { TomPilula } from "@/design/basicos";
-import type { Attachment, DocumentVersion, KnowledgeDocument, KnowledgeSource } from "@n1/dominio/types";
+import type { Attachment, DocumentVersion, KnowledgeSource } from "@n1/dominio/types";
 import { CONTENT_TYPE_LABEL } from "@n1/dominio/rotulos";
 
 export { CONTENT_TYPE_LABEL };

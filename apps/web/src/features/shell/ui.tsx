@@ -246,3 +246,8 @@ export { dentroDaModalDoTopo } from "@/design/components";
 // `Pilula` (U-215), para quem precisa saber se uma cor veio do usuário.
 export { idDoRotuloDoCampo } from "@/design/components";
 export { ehCorDeDado } from "@/design/pilula";
+
+// ── Fechamento · Frente C ───────────────────────────────────────────────────
+// A reserva fixa do robô no fim de uma tela que não rola (U-118, U-161): nasceu em `features/crm/` e veio para a
+// casca, que é dona do robô. A ficha do Canal e o editor de Automação a importam daqui.
+export { ReservaFixaDoRobo } from "./reserva-fixa-do-robo";
