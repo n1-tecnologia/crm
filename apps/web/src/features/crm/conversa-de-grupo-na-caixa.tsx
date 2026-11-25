@@ -18,7 +18,6 @@ import Link from "next/link";
 import { MessageSquare, PanelRight, Radio, Tag, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
-import { InboxColumns } from "@/features/crm/inbox-columns";
 import { ConversaDoGrupo } from "@/features/ferramentas/conversa-do-grupo";
 import { useCanaisDasFerramentas } from "@/features/ferramentas/crm-das-ferramentas";
 import { CONVERSATION_STATE_LABEL } from "@/features/shell/format";
@@ -58,14 +57,15 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
     ? state.grupos.find((g) => g.canalId === conversation.channelId && g.identificadorExterno === conversation.groupIdentifier?.externalId)
     : undefined;
 
+  // A lista da Caixa vem do layout (`caixa-de-entrada/layout.tsx`): aqui só a terceira coluna.
   if (!conversation) {
     return (
-      <InboxColumns>
+      <>
         <PageHeader title="Conversa não encontrada" />
         <CorpoDeTela>
           <EmptyState title="Conversa não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
-      </InboxColumns>
+      </>
     );
   }
 
@@ -126,7 +126,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
   const capabilities = canal ? capacidadesDoCanal({ channelType: canal.tipo, provider: canal.provedor }) : undefined;
 
   return (
-    <InboxColumns>
+    <>
       <PageHeader
         title={conversation.title}
         seal={<StateSeal state={conversation.lifecycle} />}
@@ -308,6 +308,6 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
           </div>
         </aside>
       </div>
-    </InboxColumns>
+    </>
   );
 }

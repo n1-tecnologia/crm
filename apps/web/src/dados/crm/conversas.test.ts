@@ -8,8 +8,8 @@
 import type { ReactNode } from "react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { SWRConfig, useSWRConfig } from "swr";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
 
@@ -30,6 +30,7 @@ import {
   chaveDaConversa,
   chaveDeConversas,
   conversaParaLixeira,
+  marcarComoLida,
   marcarConversa,
   moverConversa,
   reabrirConversa,
@@ -201,5 +202,107 @@ describe("mutações de Conversa — a rota certa e a invalidação", () => {
     expect(erro).toBeInstanceOf(ErroDeApi);
     expect(erro.codigo).toBe("CONVERSA_SITUACAO_INVALIDA");
     expect(invalidarCrm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("marcarComoLida — abrir o fio lê a Conversa sem reler a lista (WP3)", () => {
+  const conversa = (id: string, naoLidas: number) => ({ id, naoLidas });
+
+  /** A lista da Caixa (página), a contagem da aba Não lidos (uma linha) e o `mutate` do MESMO cache. */
+  function montarCache() {
+    return renderHook(
+      () => ({
+        lista: useConversas({ naoLidas: true }),
+        contagem: useConversas({ naoLidas: true, limite: 1 }),
+        mutar: useSWRConfig().mutate,
+      }),
+      { wrapper: envoltorio },
+    );
+  }
+
+  const pedidosDe = (limite: string) =>
+    fetchMock.mock.calls.filter((c) => {
+      const alvo = new URL(String(c[0]));
+      return ((c[1] as RequestInit | undefined)?.method ?? "GET") === "GET" && alvo.pathname === "/conversas" && alvo.searchParams.get("limite") === limite;
+    }).length;
+
+  it("(e) grava PUT /conversas/<id>/marcacao { lidaAte }, zera o naoLidas dela nas listas em cache sem pedir a lista de novo e relê só a contagem", async () => {
+    let totalDeNaoLidas = 3;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const alvo = new URL(url);
+      if (init?.method === "PUT") return resposta(200, { ok: true, dados: { estrela: false, lidaAte: "2026-11-06T10:00:00.000Z" } });
+      if (alvo.searchParams.get("limite") === "1") return resposta(200, { ok: true, itens: [], total: totalDeNaoLidas });
+      return resposta(200, { ok: true, itens: [conversa("v1", 2), conversa("v2", 1)], total: 2 });
+    });
+    const { result } = montarCache();
+    await waitFor(() => expect(result.current.lista.data?.itens).toHaveLength(2));
+    await waitFor(() => expect(result.current.contagem.data?.total).toBe(3));
+    const listaAntes = pedidosDe("50");
+    const contagemAntes = pedidosDe("1");
+
+    totalDeNaoLidas = 2;
+    await act(async () => {
+      await marcarComoLida("v1", "2026-11-06T10:00:00.000Z", result.current.mutar);
+    });
+
+    const put = (fetchMock.mock.calls as Array<[string, RequestInit | undefined]>).find(([, init]) => init?.method === "PUT");
+    expect(put?.[0]).toBe("http://api/conversas/v1/marcacao");
+    expect(put?.[1]?.body).toBe(JSON.stringify({ lidaAte: "2026-11-06T10:00:00.000Z" }));
+    // A leitura só invalida a chave da própria Conversa (como sempre); a lista não é relida.
+    expect(invalidarCrm).toHaveBeenCalledWith("/conversas/v1");
+    expect(invalidarCrm).not.toHaveBeenCalledWith("/conversas");
+    await waitFor(() => expect(result.current.lista.data?.itens).toEqual([conversa("v1", 0), conversa("v2", 1)]));
+    expect(pedidosDe("50")).toBe(listaAntes);
+    // A contagem da aba (a consulta de uma linha) é relida, e baixa.
+    await waitFor(() => expect(result.current.contagem.data?.total).toBe(2));
+    expect(pedidosDe("1")).toBeGreaterThan(contagemAntes);
+  });
+
+  it("(e) numa recusa da api nada muda no cache e o erro sobe", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return resposta(403, { ok: false, error: "Sem permissão." });
+      return resposta(200, { ok: true, itens: [conversa("v1", 2)], total: 1 });
+    });
+    const { result } = montarCache();
+    await waitFor(() => expect(result.current.lista.data?.itens).toHaveLength(1));
+    const erro = await marcarComoLida("v1", "2026-11-06T10:00:00.000Z", result.current.mutar).catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(ErroDeApi);
+    expect(result.current.lista.data?.itens).toEqual([conversa("v1", 2)]);
+  });
+
+  it("(f) nas listas só de não lidas (a página da aba e o recorte de 200 da tela) o total desconta a Conversa lida, que fica na página; as outras mantêm o total", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const alvo = new URL(url);
+      if (init?.method === "PUT") return resposta(200, { ok: true, dados: { estrela: false, lidaAte: "2026-11-06T10:00:00.000Z" } });
+      if (alvo.searchParams.get("limite") === "1") return resposta(200, { ok: true, itens: [], total: 2 });
+      return resposta(200, { ok: true, itens: [conversa("v1", 2), conversa("v2", 1)], total: 2 });
+    });
+    const { result } = renderHook(
+      () => ({
+        daAba: useConversas({ naoLidas: true }),
+        recorte: useConversas({ naoLidas: true, limite: 200 }),
+        todas: useConversas({}),
+        mutar: useSWRConfig().mutate,
+      }),
+      { wrapper: envoltorio },
+    );
+    await waitFor(() => expect(result.current.daAba.data?.total).toBe(2));
+    await waitFor(() => expect(result.current.recorte.data?.total).toBe(2));
+    await waitFor(() => expect(result.current.todas.data?.total).toBe(2));
+
+    await act(async () => {
+      await marcarComoLida("v1", "2026-11-06T10:00:00.000Z", result.current.mutar);
+    });
+    // A aba e a linha "N Conversas" leem o mesmo número; a Conversa aberta continua na página, sob o cursor.
+    await waitFor(() => expect(result.current.daAba.data).toEqual({ ok: true, itens: [conversa("v1", 0), conversa("v2", 1)], total: 1 }));
+    expect(result.current.recorte.data).toEqual({ ok: true, itens: [conversa("v1", 0), conversa("v2", 1)], total: 1 });
+    // Em "Todos" ela continua sendo uma Conversa da lista: só o contador do cartão zera.
+    expect(result.current.todas.data).toEqual({ ok: true, itens: [conversa("v1", 0), conversa("v2", 1)], total: 2 });
+
+    // Ler de novo a que já está lida não desconta outra vez.
+    await act(async () => {
+      await marcarComoLida("v1", "2026-11-06T10:00:00.000Z", result.current.mutar);
+    });
+    expect(result.current.daAba.data?.total).toBe(1);
   });
 });

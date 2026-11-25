@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CamposDoEmail, enderecosDoTexto, enderecosDosCampos, type ValorDosCamposDoEmail } from "@/features/crm/campos-do-email";
+import { CamposDoEmail, enderecosDoTexto, enderecosDosCampos, MOTIVO_DOS_CAMPOS_ABERTOS, type ValorDosCamposDoEmail } from "@/features/crm/campos-do-email";
 
 afterEach(cleanup);
 
@@ -66,10 +66,46 @@ describe("CamposDoEmail", () => {
     );
   }
 
-  it("mostra Assunto, Para, Cópia e Cópia oculta com rótulos acessíveis", () => {
+  it("mostra Assunto, Para, Cópia e Cópia oculta com rótulos acessíveis (os três de endereço montados, atrás do Cc/Cco)", () => {
     render(<Montado />);
     expect((screen.getByLabelText("Assunto") as HTMLInputElement).value).toBe("Re: Pedido 42");
     for (const nome of ["Para", "Cópia", "Cópia oculta"]) expect(screen.getByLabelText(nome)).toBeTruthy();
+  });
+
+  it("WP3 (crm-29): o Assunto fica à vista; Para, Cópia e Cópia oculta, escondidos até o Cc/Cco, que é um disclosure de verdade", () => {
+    render(<Montado />);
+    expect(screen.getByRole("textbox", { name: "Assunto" })).toBeTruthy();
+    for (const nome of ["Para", "Cópia", "Cópia oculta"]) expect(screen.queryByRole("textbox", { name: nome })).toBeNull();
+    const ccCco = screen.getByRole("button", { name: "Cc/Cco" });
+    expect(ccCco.getAttribute("aria-expanded")).toBe("false");
+    const copias = document.getElementById(ccCco.getAttribute("aria-controls") ?? "");
+    expect(copias?.hasAttribute("hidden")).toBe(true);
+    expect(copias?.contains(screen.getByLabelText("Cópia"))).toBe(true);
+
+    fireEvent.click(ccCco);
+    expect(ccCco.getAttribute("aria-expanded")).toBe("true");
+    for (const nome of ["Para", "Cópia", "Cópia oculta"]) expect(screen.getByRole("textbox", { name: nome })).toBeTruthy();
+    fireEvent.click(ccCco);
+    expect(screen.queryByRole("textbox", { name: "Cópia" })).toBeNull();
+  });
+
+  it("WP3: com endereço digitado (ou um erro) os campos se abrem sozinhos e não se escondem, dizendo por quê", () => {
+    render(<Montado />);
+    // O campo escondido continua montado: o valor que chega a ele abre os três.
+    fireEvent.change(screen.getByLabelText("Cópia"), { target: { value: "socio@x.com" } });
+    const ccCco = screen.getByRole("button", { name: "Cc/Cco" });
+    expect(ccCco.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Cópia" })).toBeTruthy();
+    // Esconder um endereço que vai sair no envio seria uma surpresa: o botão fica desligado com o motivo.
+    expect(ccCco.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(ccCco.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MOTIVO_DOS_CAMPOS_ABERTOS);
+    fireEvent.click(ccCco);
+    expect(screen.getByRole("textbox", { name: "Cópia" })).toBeTruthy();
+
+    cleanup();
+    render(<Montado erros={{ para: "Confira o endereço: x@" }} />);
+    expect(screen.getByRole("button", { name: "Cc/Cco" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Para" })).toBeTruthy();
   });
 
   it("onMudar recebe o valor inteiro, com só o campo editado trocado", () => {

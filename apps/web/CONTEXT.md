@@ -546,32 +546,42 @@ Governança (`resolveResource`) já não reconhece Funil como Recurso: o Funil n
 se governa por `privado` e pelo Papel no servidor.
 
 **O fio da Conversa pelo CRM novo (Fase 15, 15-20).** `ConversationThread` recebe ids —
-`conversaId?`, `contatoId`, `canalPreferidoId?`, `tarefaId?` (declarado e não lido: a Nota é do Contato e o
-"Criar Tarefa" nasce da Lista escolhida), mais `canalSelecionado`/`onCanalChange` (a aba controlada pela ficha) e
-`onConversaAberta?` — e lê tudo pela api: `useContato` (nome e Identificadores), `useCanais`
+`conversaId?`, `contatoId`, `canalPreferidoId?`, `tarefaId?` (declarado e não lido: a nota é uma Mensagem `interna` da
+Conversa e o "Criar Tarefa" nasce da Lista escolhida), mais `canalSelecionado`/`onCanalChange` (a aba controlada pela ficha),
+`onConversaAberta?` e, desde o WP3, `aoCriarTarefa?` (a tela com o diálogo completo de Nova Tarefa: o botão do fio o abre),
+`motivoSemTarefa?` (o mesmo motivo que a tela dá aos outros gatilhos da Tarefa), `pedidoDeFoco?` (um número que, ao mudar, leva o
+foco ao campo de escrever) e `avisoAoAbrir?` (o aviso que atravessa a navegação, ver "WP3 · Caixa de Entrada", no fim) — e
+lê tudo pela api: `useContato` (nome e Identificadores), `useCanais`
 (as abas), `useConversas({ contatoId })` (as Conversas do Contato, com `ultimaRecebidaEm`),
 `useConversa` (a Conversa que a tela pediu, mesmo fora da lista) e `useMensagens` (as 200 últimas
 do fio). Nada do fio lê Conversa, Contato nem Canal do `DataState`; o estado guarda só Listas,
-Tarefas, Membros e Agentes ("Criar Tarefa" e a aba Meet). As abas e o Canal padrão de resposta
-são `crm/canais-de-resposta` do domínio; a aba que abre é, em ordem, a de `canalSelecionado`, a que a
+Tarefas, Membros e Agentes ("Criar Tarefa" e a Reunião). As abas e o Canal padrão de resposta
+são `crm/canais-de-resposta` do domínio (WP3: a tela desenha só as dos Canais em que o Contato tem Conversa, mais a
+atual, e abrir o fio marca a Conversa como lida; ver "WP3 · Caixa de Entrada", no fim); a aba que abre é, em ordem, a de `canalSelecionado`, a que a
 pessoa clicou, a Conversa pedida, `canalPreferidoId` e o Canal da última recebida. Responder é
 `enviarMensagem` (`POST /mensagens`, uma linha em `plataforma.mensagens`); sem Conversa no Canal da
 aba o campo vira "Primeira Mensagem" e Enviar é `abrirConversa` (`POST /conversas`, a Conversa nasce
-COM a Mensagem, F14-D-07), com `onConversaAberta(id)` para a tela trocar a URL. O envio liga um `ref`
+COM a Mensagem, F14-D-07), com `onConversaAberta(id, primeiraMensagemId)` para a tela trocar a URL (a Conversa nova já
+está no cache quando a chamada chega, `useGuardarConversaNoCache`: a página não passa pelo "Carregando"). O envio liga um `ref`
 e desliga o botão em voo (duas vezes Enviar mandam uma só); a recusa da api (janela fechada,
 consentimento, Canal arquivado) aparece no fio com a frase dela e o texto fica no campo. O modelo
 novo não tem Rascunho de IA (D-15-11) nem Mensagem de modelo (`plataforma.canais` não guarda modelos):
-fora da janela de 24 h do WhatsApp oficial o envio fica desligado dizendo por quê. A aba Meet acha as
-Reuniões pelos Vínculos com os Negócios de `useNegocios({ contatoId })`. `seletor-de-canal`,
+fora da janela de 24 h do WhatsApp oficial o envio fica desligado dizendo por quê. O botão Reunião (WP3: só quando
+há uma; era a aba Meet) acha as Reuniões pelos Vínculos com os Negócios de `useNegocios({ contatoId })`. `seletor-de-canal`,
 `separador-de-canal` e `selo-do-provedor` tipam com `Canal` de `@n1/dominio/crm/canais`.
 
-**Nota e consentimento do fio, e a ficha da Tarefa por Vínculos (Fase 15, 15-25).** A aba "Nota
-interna" do fio grava por `adicionarNotaAoContato` (`POST /contatos/:id/notas`, uma linha em
-`contato_notas`, autor da sessão): `validarNovaNota` e `recusaDeNotaNoContato` do domínio conferem
-ANTES de ir à api, um `ref` e o botão desligado em voo seguram o duplo clique, e a recusa da api aparece
-no fio com o texto no campo. O aviso de consentimento de marketing é a conta do CRM novo:
+**Nota e consentimento do fio, e a ficha da Tarefa por Vínculos (Fase 15, 15-25).** A nota do fio é,
+desde o WP3, o modo "Nota interna" do compositor (não mais uma aba) e grava uma Mensagem `interna` da
+Conversa (`enviarMensagem`, `POST /mensagens` com `direcao: "interna"`, autor da sessão), que aparece no
+fio, do lado de quem atende, e que a api nunca põe na fila de envio (`servicos/crm/mensagens.ts`: só a
+`enviada` é enfileirada): `validarNovaMensagem` do domínio confere ANTES de ir à api, um `ref` e o botão
+desligado em voo seguram o duplo clique, e a recusa da api aparece no compositor com o texto no campo. Sem
+Conversa no Canal da aba não há nota (ela é da Conversa). A nota do Contato (`adicionarNotaAoContato`,
+`contato_notas`) segue só na ficha do Contato. O aviso de consentimento de marketing é a conta do CRM novo:
 `consentimentoVigente` sobre `useConsentimentosDoContato`, para a finalidade "Marketing" do Catálogo e o
-tipo do Canal da aba; vigente que não seja `concedido` (ou nenhum registro) mostra o aviso, que NÃO
+tipo do Canal da aba, e (WP3) só no Canal que tem Mensagem de modelo (o WhatsApp oficial,
+`foraDaJanela: "soModelo"`) e com um modelo enviável para escolher (sem modelo não há marketing a guardar); vigente que não
+seja `concedido` (ou nenhum registro) mostra o aviso, que NÃO
 bloqueia o envio (texto livre dentro da janela não é marketing) e não aparece enquanto a leitura não
 chegou. A ficha da Tarefa conversacional (`tarefa-completa.tsx`) não lê mais Contato, Conversa nem Canal
 do `DataState`: o Contato do fio é o do resumo (`useResumoDaTarefa`, o sobrevivente se foi mesclado) ou,
@@ -687,3 +697,128 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
 - A seção "Mensagens de modelo" da ficha lista todos os modelos do Canal (estado, o motivo da rejeição da Meta e o motivo de um
   aprovado ainda não ser enviável) e o botão "Sincronizar com a Meta" (só para quem pode conectar o Canal, só no oficial conectado
   de verdade). Nenhuma tela foi aberta num navegador, e nada disto falou com a Meta real.
+
+<!-- ── WP3 · Caixa de Entrada (pente fino de UI) ─────────────────────────────────────────────────────────────── -->
+
+**WP3 · Caixa de Entrada (pente fino de UI).** A lista, a página da Conversa e o fio foram enxugados a partir da auditoria
+(o exemplo ruim do dono) e acertados depois da revisão do pacote. Só front: nenhuma rota nova, nenhum contrato mudou. O que vale
+daqui em diante (e o que mudou em 15-11, 15-20, 15-24 e 15-25):
+
+- **A lista no layout da Caixa.** `InboxColumns` mora em `app/(shell)/crm/caixa-de-entrada/layout.tsx`, um layout cliente que entrega
+  as `configuracoes/…` como vieram, sem a lista. As páginas (`page.tsx`, `[conversa]/page.tsx`) e `conversa-de-grupo-na-caixa.tsx`
+  desenham só a terceira coluna. Antes cada página desenhava a sua lista, e trocar de Conversa trocava a árvore duas vezes (o
+  "Carregando a conversa…" e depois a Conversa): a rolagem voltava ao topo, o "Mostrar mais" voltava às 50 primeiras, a estrela em
+  voo se perdia e o foco caía no `<body>`. Os caminhos das páginas não mudaram (o guarda `sem-crm-antigo` os lista pelo caminho).
+- **Lista (`inbox-columns.tsx`).** O cartão diz o Canal UMA vez: o ícone e o nome na linha de baixo, com "nome · provedor" no
+  `title` e no texto do leitor de tela (o disco no rosto saiu). Nome e prévia são `TextoTruncado`. A linha do Canal e a hora usam
+  `--texto-3`: sobre o cartão destacado (`--acento-lavado`) o meta ficava abaixo de 4,5:1. A situação só aparece fora de "aberta"
+  (`--cor-cxe-*`). A janela de 24 h fechada é "janela expirada" (não "fora do Prazo"), com a regra do Canal no `title` e no
+  `aria-describedby` do link (`explicacaoDaJanela`: no oficial, só modelo; no Instagram, só o Contato reabre), e some da Conversa
+  resolvida. A estrela é um `BotaoDeIcone` alternador dentro de `.estrela-da-conversa`, com nome FIXO que diz de qual Conversa
+  ("Marcar a Conversa com <nome>") e o estado só no `aria-pressed`; some em repouso e aparece no hover, no foco, marcada e sem
+  ponteiro que paire (controles.css, bloco do WP3). Saíram a aba "Recentes" (pedia o mesmo que Todos; `abaDoEndereco` abre
+  `?aba=recentes` em Todos) e as caixas de seleção sem ação; a linha (`data-resumo-da-lista`) diz "Mostrando N de M" (ou só "N
+  Conversas"), a ordem quando não é a padrão ("· mais antigas primeiro") e "Limpar filtros" quando há recorte. Filtros e
+  Configurações são `BotaoDeIcone`; Ordenar é um `ActionMenu` com itens de escolha, aceso (`.ordem-escolhida`, o acento lavado do
+  Filtros) quando a ordem não é a padrão, e "Maior atraso do Prazo" desligado com o motivo (`MOTIVO_SEM_PRAZO`: "Esta Caixa ainda
+  não tem Prazo de resposta."; o Prazo não existe nem nas Configurações). Os Filtros valem ao Aplicar: o diálogo edita um rascunho e
+  Cancelar o descarta. Os dois "Limpar filtros" (o da linha e o do vazio) devolvem o foco ao botão Filtros. O vazio diz o porquê por
+  aba e, com recorte, oferece "Limpar filtros". `useRecorte` separa a resposta da chave pedida (`carregada`, por
+  `useTemRespostaDaChave` de `dados/crm/conversas.ts`) da que o `keepPreviousData` empresta da anterior (`comDados`): a falha de
+  uma chave sem resposta própria (a primeira carga, a aba ou o filtro recém-escolhidos) é o estado de erro com "Tentar de novo" e
+  sem número nenhum, nunca as Conversas da aba de antes; a faixa "Não foi possível atualizar a lista agora." fica para a releitura
+  que falha na MESMA chave, com a lista dela à vista. A largura é `--caixa-lista-w`, que cresce nos três degraus (tokens.css, bloco
+  do WP3). O título da tela sem Conversa aberta é um `h1` só para o leitor de tela, e a contagem usa `contagemDeConversas` (nada de
+  "Conversa(s)").
+- **Página da Conversa (`[conversa]/page.tsx`).** O cabeçalho é a barra de 44 px de toda tela (o rosto pequeno), com a situação
+  num selo fora de "aberta", o Atribuído como `Select` pequeno (`--caixa-atribuido-w`) cuja lista abre mais larga
+  (`larguraDaLista`, `--caixa-atribuido-lista-w`), o nome que ainda corta com o inteiro no `title`; só o Agente leva marca (B18), um
+  ícone (`Bot`) com a palavra "Agente" só para o leitor de tela (`Option.marca`, também no gatilho). O Atribuído que não é mais opção
+  (o Membro suspenso, o Agente pausado) entra na lista desligado, com o estado e o motivo, e o gatilho mostra quem atende em vez de
+  "Escolher". Depois, `AcoesDoCabecalho`: o atalho "Dados do Contato" (alternador, `ContactRound`) e o ⋯ "Ações da Conversa" com
+  Criar Negócio…, Criar Tarefa… ("Com o Contato e o Canal"), Criar Tarefa avulsa… ("Numa Lista operacional"), Resolver ou
+  Reabrir, Mover… ("Para outro Contato") e, depois do separador, Enviar à lixeira. Embaixo, UMA linha
+  (`data-detalhes-da-conversa`): Empresa · Negócio aberto e valor (+N abertos), ou "Sem Negócio aberto · Criar Negócio"; o "·"
+  depois da Empresa só existe quando algo vem depois, e a leitura dos Negócios que falha diz "Negócios indisponíveis agora". Criar
+  Negócio abre o `DialogoNovoNegocio` ali, com `valorInicial.contato` = o Contato da Conversa: o diálogo só monta quando o Contato
+  chegou da api (chaveado pelo `contatoId`, nunca remonta aberto) e, até lá, o item e o "Criar Negócio" da linha ficam desligados
+  com o motivo; ao criar, o aviso traz "Abrir Negócio" e o foco vai para ele (o "Criar Negócio" que abriu o diálogo some).
+  **Trocar de Canal** passa por `trocarCanal`, numa ordem em que a página e o fio concordam: o Canal DESTA Conversa (a da URL) volta
+  a ela e nunca navega, mesmo depois de um desvio por um Canal sem Conversa; o Canal sem Conversa em que o fio já está fica; outro
+  Canal em que o Contato conversa NAVEGA até aquela Conversa (`conversaDoCanal`, a viva do par ou a mais recente; leva a query da
+  lista); um sem Conversa fica na página para o fio dizer "Nenhuma Conversa em …". A ação rápida do painel também leva o foco ao
+  campo de escrever: aqui, por `pedidoDeFoco` (o fio volta da nota a Mensagem, fecha a Reunião e foca o campo ou o seletor de
+  modelo); na página para onde navegou, por `pedirFocoNoFio`. A primeira Mensagem num Canal sem Conversa abre a Conversa e a página
+  navega até ela (`onConversaAberta`): o aviso "Conversa aberta e Mensagem enviada." e o realce da Mensagem atravessam a navegação
+  (guardados fora da árvore chaveada, lidos uma vez pela página nova, válidos por 10 s) e chegam ao fio por `avisoAoAbrir`. **A
+  Tarefa da Conversa**: o botão do fio, o "Criar Tarefa…" do ⋯ e o botão do painel abrem o MESMO
+  `NovaTarefaConversacionalDialog`, com o mesmo nome ("Criar Tarefa") e uma regra só: na lixeira, os três ficam desligados com o
+  mesmo motivo (`motivoSemTarefa` no fio, `criarDesligadoPor` em `TarefasDoContato`). A Tarefa de Lista operacional, sem Contato
+  nem Canal, que o formulário curto do fio criava antes do WP3, nasce pelo "Criar Tarefa avulsa…" (`nova-tarefa-avulsa-dialog.tsx`:
+  Lista operacional ao alcance de quem cria, título e Tipo; `createTask` pelo store, com quem cria como Responsável). O painel do
+  Contato (`.painel-do-contato-na-caixa`, `--coluna-lateral-w`) continua coluna; abaixo de 96rem, enquanto ele está aberto, a lista
+  de Conversas (`.lista-da-caixa`) recolhe por `:has()` e o fio fica com a largura dela (cobrir o fio esconderia o Enviar), só com
+  `display`; ali aparece, no começo do cabeçalho e pela mesma regra, o botão "Conversas" (`.voltar-as-conversas`), que fecha o
+  painel e traz a lista de volta. Nada de transform nem overflow num ancestral de diálogo. Saíram do painel o Atribuído e a Situação
+  (foram para o cabeçalho), as Capacidades do Canal, o texto de permissão e "Participantes" quando só há o Contato. Na coluna
+  (`coluna-do-contato.tsx`) saíram a ação rápida "Nota" e a prop `abaixo` (sem chamador), o Instagram tem o ícone dele, e a
+  Qualificação sem itens diz `SEM_QUALIFICACAO_NO_CATALOGO`.
+- **Fio (`conversation-thread.tsx`).** As abas são `Abas` compactas com transbordo ("Mais") e ativação manual, só dos Canais em
+  que o Contato tem Conversa mais a atual (a de uma Conversa que o Contato não alcança mais fica, desligada, dizendo o que falta);
+  o teste de domínio que pede todos os Canais continua valendo, o recorte é só da tela. Reunião (só quando há uma; o ponto "ao vivo"
+  no canto do ícone, DENTRO do botão, e "Em andamento" na descrição) e "Criar Tarefa" (`ListPlus`; nas fichas, o alternador "Nova
+  Tarefa" do formulário curto) são botões de ícone ao lado das abas (`.acoes-do-fio`). O compositor tem dois modos (`Segmentos`
+  "Escrever como": Mensagem | Nota interna, só com Conversa). **O que se escreveu e ainda não saiu mora fora do fio**
+  (`rascunhos-do-fio.ts`, um `Map` de módulo, memória da aba): a resposta por par Contato × Canal (também a "Primeira Mensagem"), a
+  nota, o Assunto editado e Para, Cópia e Cópia oculta por Conversa. Na Caixa, trocar de aba navega e remonta o fio, e o texto volta
+  com a aba; enviar apaga o que saiu (o Assunto fica); trocar de modo nunca apaga nem leva texto. As cópias não saem mais ao trocar
+  de Canal: ficam guardadas com a Conversa delas, e o "Cc/Cco" abre sozinho quando há endereço. **O foco atravessa a troca de
+  Canal** (`pedirFocoNoFio`/`tomarFocoNoFio`, válido por 5 s): a aba ativada pelo teclado continua com ele no fio que monta, e o
+  "Responder por" o leva ao campo de escrever. A linha de regra do Canal (`data-regra-do-canal`) só aparece com janela, com o Canal
+  fora do ar ou com conexão simulada, e diz só a regra (o Canal está na aba); ela só fica em alerta (`data-em-alerta`) quando nada
+  abaixo diz a regra ou o Canal está fora do ar: com o aviso acima do campo ou o seletor de modelo, fica só o horário, sem o "só
+  Mensagem de modelo aprovada" (uma mensagem por regra, crm-16 e crm-26). O aviso de consentimento só aparece no WhatsApp oficial
+  com um modelo enviável para escolher; nenhum dos dois na nota. A linha "Esta Mensagem sai como modelo aprovado pela Meta" saiu (o
+  seletor acima já explica). O que o Canal impede (a janela fechada sem modelo, a regra do Instagram) aparece acima do campo ANTES
+  de digitar (`data-aviso-do-compositor`, que também descreve o campo) e é a mesma frase do Enviar desligado. No Canal sem Conversa
+  em que a empresa não pode começar (o Instagram; o oficial sem modelo), o vazio diz "A Conversa nasce quando o Contato escrever por
+  este Canal." (nunca "com a sua primeira Mensagem"), o campo fica desligado e, no "Responder por", o Instagram em que o Contato
+  nunca escreveu fica desligado com `FRASE_SO_RESPONDE` (`motivoDoCanal` do `SeletorDeCanalDeResposta`). O "+" de anexar fica
+  `aria-disabled`, focável e com o motivo na Dica (sem Conversa: "Abra a Conversa com uma Mensagem antes de anexar um arquivo."; com
+  o envio impedido pelo Canal, a frase do aviso), nunca o `disabled` mudo. A bolha tem `min-w-0` e `overflow-wrap: anywhere` (a URL
+  longa quebra). "Responder por" é compacto (`--caixa-responder-por-w`) e some quando a única opção já é o Canal da aba. No e-mail
+  o Assunto fica à vista e Para, Cópia e Cópia oculta ficam atrás do "Cc/Cco" (`campos-do-email.tsx`), sempre montados, abertos
+  sozinhos com endereço ou erro e presos abertos enquanto houver endereço. A confirmação de envio continua (§12), com
+  `focoInicial="confirmar"`: Enter e Enter envia, e a REPETIÇÃO do Enter que abriu a confirmação (a tecla ainda apertada) é cancelada
+  pelo `ConfirmDialog`, que só aceita um Enter novo. A Conversa que a primeira Mensagem abre vai ao cache
+  (`useGuardarConversaNoCache`) antes de `onConversaAberta(id, primeiraMensagemId)`.
+- **Ler ao abrir.** Com o fio à vista (a aba do navegador visível, nenhum painel por cima) e a última página carregada, o fio chama
+  `useMarcarComoLida` (`dados/crm/conversas.ts`), uma vez por recebida nova, com `lidaAte` = o `criadoEm` da recebida mais
+  recente que ele mostra (nunca o relógio do navegador) e só se a Conversa tem não lidas para o Membro (ou se não se sabe).
+  `marcarComoLida` é o `marcarConversa` de sempre e, no cache de quem chama, sem reler as listas: zera o `naoLidas` dela; nas listas
+  só de não lidas (a página da aba e o recorte de 200 dos escopos que a tela recorta) desconta-a do `total`, e ela continua na
+  página, sob o cursor, sem contar; e relê só as contagens `naoLidas=true&limite=1`. Na aba Não lidos a linha do resumo usa a
+  contagem da aba e não conta o cartão que ficou lido, e o recorte feito na tela conta só as que continuam não lidas: os dois
+  números do topo dizem o mesmo. A falha é silenciosa (ler é efeito de abrir).
+- **`Select` e `ConfirmDialog` (design).** O `Select` corta o rótulo do gatilho e das opções com `TextoTruncado` (o texto inteiro
+  no `title` só quando corta), aceita `larguraDaLista` (a largura mínima da lista, nunca menos de 12rem) e `Option.marca` (um ícone
+  com o nome só para o leitor de tela). O `ConfirmDialog` com `focoInicial="confirmar"` cancela o Enter com `repeat`.
+- **Ícones de Canal (`icone-do-canal.tsx`).** Um desenho por tipo, no traço 1,5: `IconeDoCanal` (tipo + tamanho do token; o
+  Lucide pelo `<Icone>`, as marcas de `brand-icons.tsx`, agora no mesmo traço) e `CHANNEL_ICON` (a medida na classe), que
+  continua exportado também de `conversation-thread.tsx`. O separador "via …" e a lista usam `IconeDoCanal`.
+- **Iniciais.** `ActorAvatar` e `AvatarDoContato` (`iniciaisDoNome`) tiram a inicial da primeira LETRA de cada palavra:
+  "Demo (acesso de teste)" é "DA", não "D(".
+- **Decisões tomadas, para o dono vetar:** (1) a Tarefa avulsa (de Lista operacional) voltou à Conversa como "Criar Tarefa avulsa…"
+  no ⋯, num diálogo próprio; desfazer é tirar o item e o `NovaTarefaAvulsaDialog` (aí a Conversa só cria Tarefa conversacional);
+  (2) Para, Cópia e Cópia oculta ficam guardados por Conversa e não saem mais ao trocar de Canal; (3) escolher no "Responder por" leva
+  o foco ao campo de escrever; (4) na aba Não lidos, a Conversa aberta continua na lista, lida e sem contar, até a próxima releitura;
+  (5) o Canal em que só o Contato começa (o Instagram) e em que ele nunca escreveu fica desligado no "Responder por"; (6) a estrela
+  tem nome fixo ("Marcar a Conversa com …"); (7) o Agente do Atribuído é um ícone, e a palavra fica só para o leitor de tela; (8) o
+  aviso "Conversa aberta e Mensagem enviada." atravessa a navegação por 10 s, e o pedido de foco, por 5 s.
+- **Fica para o backend (só relatado):** ações em lote nas Conversas; a ordenação da lista no servidor (a página é cortada por
+  `atualizadoEm`, e qualquer outra ordem vale só para a página carregada); um filtro "Recentes" de verdade; o SLA de Prazo (o
+  "Maior atraso do Prazo" segue desligado); o Vínculo Negócio↔Conversa na criação (o Negócio nasce do Contato); a regra das abas no
+  domínio; a busca da lista por nome, telefone ou e-mail (a api só busca no título). Nenhuma tela foi aberta num navegador neste
+  pacote: a lista que recolhe abaixo de 96rem (e o "Conversas" que a traz de volta), a estrela no hover, o Ordenar aceso, o ponto ao
+  vivo da Reunião e o transbordo das abas só foram provados no jsdom e no CSS; o foco que atravessa a navegação, no jsdom, com a
+  remontagem simulada.
