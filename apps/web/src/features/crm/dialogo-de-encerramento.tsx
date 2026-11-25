@@ -29,7 +29,7 @@ import { ganharNegocio, perderNegocio, reabrirNegocio, valorDigitadoParaDecimal 
 import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, motivoSemCodigo, Select, TextArea, TextInput } from "@/features/shell/ui";
 
 export type ModoDeEncerramento = "ganhar" | "perder" | "reabrir";
 
@@ -149,7 +149,8 @@ export function DialogoDeEncerramento({ modo, negocio, funil, etapas, onClose, o
     if (!resultado.ok) motivoDoDominio = resultado.error;
   }
 
-  const motivo = enviando ? "Gravando…" : (semPermissao ?? motivoDoDominio);
+  // O motivo (do Papel ou do domínio) sem o código da regra ("(RN-NEG-10)", "(RN-FUN-14)").
+  const motivo = enviando ? "Gravando…" : motivoSemCodigo(semPermissao ?? motivoDoDominio);
 
   const fechar = () => {
     setRecusa(null);

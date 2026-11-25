@@ -25,6 +25,7 @@
  * probabilidade efetiva (`totaisDoQuadro`). A lista do quadro é lida aqui e no
  * `QuadroDoFunil` com a MESMA chave de SWR — uma ida à api, não duas. Os Funis
  * do `Select` são os ativos; o quadro abre no Funil de `?funil=` e, sem ele, no
+ * último que o Membro escolheu neste navegador (U-258) ou, sem lembrança, no
  * Funil padrão do Espaço (D-13). O Funil escolhido vai para a URL (escritor-C-11:
  * sair e voltar caía sempre no padrão), e a ficha do Negócio volta a ele.
  *
@@ -43,7 +44,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Briefcase, Check } from "lucide-react";
 import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm, type SituacaoNegocio } from "@n1/dominio/crm/comum";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
@@ -52,7 +53,7 @@ import { useFunis } from "@/dados/crm/funis";
 import { excluirNegocioPermanentemente, restaurarNegocio, useNegocios } from "@/dados/crm/negocios";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useSession } from "@/dados/store";
-import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
+import { AbasDeEstado, AcoesDaLinhaDaLixeira, FRASE_DA_LIXEIRA_DO_CRM, MensagemDeRecusa, SemValorNaCelula, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
 import { CREATE_PARAM, useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoNegocio, FUNIS_ATIVOS } from "@/features/crm/formulario-de-negocio";
@@ -72,6 +73,33 @@ const PARAMETRO_FUNIL = "funil";
 /** A Etapa da coluna cujo "+" abriu o Novo Negócio (crm-46). */
 const PARAMETRO_ETAPA = "etapa";
 
+/**
+ * O último Funil que o Membro escolheu (U-258): quem entra em Negócios sem `?funil=` (pelo menu, pela barra) cai
+ * nele, não no padrão. É conveniência de quem olha, por isso mora no `localStorage` deste navegador, por Membro, e
+ * toda leitura e escrita passa por try/catch: sem armazenamento (janela privada, dados bloqueados) vale o padrão.
+ * Um Funil lembrado que saiu do ativo não é escolhido.
+ */
+const chaveDoFunilLembrado = (memberId: string): string => `n1:crm:funil-do-quadro:${memberId}`;
+
+function lerFunilLembrado(memberId: string): string | null {
+  try {
+    return window.localStorage.getItem(chaveDoFunilLembrado(memberId));
+  } catch {
+    return null;
+  }
+}
+
+function lembrarFunil(memberId: string, funilId: string): void {
+  try {
+    window.localStorage.setItem(chaveDoFunilLembrado(memberId), funilId);
+  } catch {
+    // Sem armazenamento, a escolha vale só pelo endereço.
+  }
+}
+
+/** Ninguém de fora muda a lembrança enquanto a tela está aberta: a escolha também vai ao endereço, que manda. */
+const semAssinatura = () => () => undefined;
+
 const PILULA_DA_SITUACAO: Record<SituacaoNegocio, { readonly rotulo: string; readonly cor: string }> = {
   aberto: { rotulo: "Aberto", cor: "var(--cor-neg-aberto)" },
   ganho: { rotulo: "Ganho", cor: "var(--cor-neg-ganho)" },
@@ -80,7 +108,7 @@ const PILULA_DA_SITUACAO: Record<SituacaoNegocio, { readonly rotulo: string; rea
 
 const VAZIO_POR_ESTADO: Record<Exclude<EstadoCrm, "ativo">, { readonly titulo: string; readonly dica: string }> = {
   arquivado: { titulo: "Nenhum Negócio arquivado neste Funil.", dica: "Negócios arquivados saem do quadro, mas continuam consultáveis aqui." },
-  na_lixeira: { titulo: "Nenhum Negócio na Lixeira neste Funil.", dica: "Negócios excluídos ficam aqui até serem restaurados ou excluídos permanentemente." },
+  na_lixeira: { titulo: "Nenhum Negócio na Lixeira neste Funil.", dica: FRASE_DA_LIXEIRA_DO_CRM },
 };
 
 function estadoDaUrl(valor: string | null): EstadoCrm {
@@ -174,13 +202,13 @@ function ListaDoEstado({
             key: "cliente",
             label: "Cliente",
             className: "hidden whitespace-nowrap @3xl:table-cell",
-            render: (negocio) => (negocio.empresa ?? negocio.contato)?.nome ?? "—",
+            render: (negocio) => (negocio.empresa ?? negocio.contato)?.nome ?? <SemValorNaCelula />,
           },
           {
             key: "valor",
             label: "Valor",
             className: "whitespace-nowrap",
-            render: (negocio) => (negocio.valor === null ? "—" : fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })),
+            render: (negocio) => (negocio.valor === null ? <SemValorNaCelula /> : fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })),
           },
           {
             key: "proprietario",
@@ -238,7 +266,9 @@ export default function NegociosPage() {
 
   // `keepPreviousData`: só os Funis ativos entram, venha a lista de onde vier.
   const ativos = (funis.data?.itens ?? []).filter((item) => item.funil.estado === "ativo").map((item) => item.funil);
-  const escolhido = busca.get(PARAMETRO_FUNIL) ?? "";
+  // U-258: sem `?funil=`, o último que o Membro escolheu (no servidor não há armazenamento: o desenho é o do padrão).
+  const lembrado = useSyncExternalStore(semAssinatura, () => lerFunilLembrado(memberId), () => null);
+  const escolhido = busca.get(PARAMETRO_FUNIL) ?? lembrado ?? "";
   const funil = ativos.find((item) => item.id === escolhido) ?? ativos.find((item) => item.padrao) ?? ativos[0];
   // "Meus": a MESMA chave de SWR na página (totais) e no quadro (cartões), com e sem o filtro.
   const meus = busca.get(PARAMETRO_MEUS) === "1";
@@ -412,7 +442,10 @@ export default function NegociosPage() {
                   <Select
                     id="funil-do-quadro"
                     value={funil.id}
-                    onChange={(id) => trocarParametros({ [PARAMETRO_FUNIL]: id })}
+                    onChange={(id) => {
+                      lembrarFunil(memberId, id);
+                      trocarParametros({ [PARAMETRO_FUNIL]: id });
+                    }}
                     options={ativos.map((item) => ({ value: item.id, label: item.nome, ...(item.padrao ? { detail: "padrão" } : {}) }))}
                   />
                 </span>

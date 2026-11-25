@@ -70,12 +70,23 @@ export interface CampoSpec {
   /** O campo só aparece quando a função diz — o subtipo do Evento, o valor do operador. */
   readonly visivelSe?: (valor: ValorDoBloco) => boolean;
   /**
+   * A opção vazia de um campo de escolha opcional diz o que o vazio QUER DIZER (segunda passada): "Sem teto" na
+   * Autonomia máxima, "Automático" no Canal, "Ninguém" no Mencionar. Um "Nenhum" geral mentia onde o vazio não é
+   * nenhum: na Autonomia máxima ele é a autonomia toda. Sem ele, vale `ROTULO_DO_VAZIO`.
+   */
+  readonly rotuloDoVazio?: string;
+  /** O que a opção vazia faz, quando cabe numa linha ("o Canal do Grupo ou o primeiro WhatsApp conectado"). */
+  readonly detalheDoVazio?: string;
+  /**
    * Para onde o valor vai: `raiz` é um atributo do próprio tipo (`agentId`,
    * `timeoutHours`, `params` cru); `json` é uma chave do JSON de
    * `params`/`expression`. O Gatilho tem os seus próprios destinos.
    */
   readonly destino?: "raiz" | "json";
 }
+
+/** A opção vazia de um campo de escolha opcional que não declara `rotuloDoVazio`: diz que nada foi escolhido, sem afirmar o efeito. */
+export const ROTULO_DO_VAZIO = "Não definido";
 
 export interface BlocoSpec {
   readonly rotulo: string;
@@ -434,13 +445,13 @@ const SPEC_DA_FERRAMENTA: Record<string, readonly CampoSpec[]> = {
   "tarefa.removerResponsavel": [{ chave: "memberId", rotulo: "Membro", controle: "membro", obrigatorio: true }],
   "tarefa.adicionarObservadores": [
     { chave: "memberIds", rotulo: "Observadores", controle: "membros" },
-    { chave: "fromFieldDefinitionId", rotulo: "Também quem estiver no Campo", controle: "campo", alvo: "task", ajuda: "Um Campo de pessoa da Tarefa." },
+    { chave: "fromFieldDefinitionId", rotulo: "Também quem estiver no Campo", controle: "campo", alvo: "task", ajuda: "Um Campo de pessoa da Tarefa.", rotuloDoVazio: "Nenhum Campo" },
   ],
   "tarefa.alterarStatus": [{ chave: "statusName", rotulo: "Status de destino", controle: "status", obrigatorio: true }],
   "tarefa.comentar": [
     { chave: "template", rotulo: "Texto do Comentário", controle: "textoLongo", obrigatorio: true, ajuda: TEMPLATE_DA_TAREFA, placeholder: "Bem-vindo, {{titulo}}" },
-    { chave: "mentionMemberId", rotulo: "Mencionar", controle: "membro" },
-    { chave: "mentionFieldDefinitionId", rotulo: "Mencionar quem estiver no Campo", controle: "campo", alvo: "task" },
+    { chave: "mentionMemberId", rotulo: "Mencionar", controle: "membro", rotuloDoVazio: "Ninguém" },
+    { chave: "mentionFieldDefinitionId", rotulo: "Mencionar quem estiver no Campo", controle: "campo", alvo: "task", rotuloDoVazio: "Nenhum Campo" },
     { chave: "mentionClientOwner", rotulo: "Mencionar o dono do cliente no CRM", controle: "booleano" },
   ],
   "tarefa.definirCampo": [
@@ -471,6 +482,9 @@ const SPEC_DA_FERRAMENTA: Record<string, readonly CampoSpec[]> = {
       usaCanais: true,
       opcoes: ({ canais }) => (canais ?? []).filter((c) => c.estado === "ativo").map((c) => ({ value: c.id, label: c.nome, detail: c.conexao })),
       ajuda: "Vazio = o Canal do Grupo, ou o primeiro WhatsApp conectado.",
+      // O vazio não é "nenhum Canal": a Mensagem sai pelo Canal do Grupo (ou pelo primeiro WhatsApp conectado).
+      rotuloDoVazio: "Automático",
+      detalheDoVazio: "o Canal do Grupo ou o primeiro WhatsApp conectado",
     },
   ],
 };
@@ -480,8 +494,18 @@ const SPEC_DO_CONTROLE: Record<ControleDeAcao, readonly CampoSpec[]> = {
     { chave: "agentId", rotulo: "Agente", controle: "agente", obrigatorio: true, destino: "raiz" },
     { chave: "skillId", rotulo: "Habilidade", controle: "habilidade", destino: "raiz", ajuda: "Concedida ao Agente; vazio = o Agente decide." },
     { chave: "params", rotulo: "Instrução", controle: "textoLongo", destino: "raiz", placeholder: "Resumir o Negócio e propor o próximo passo." },
-    { chave: "maxAutonomy", rotulo: "Autonomia máxima", controle: "escolha", destino: "raiz", opcoes: AUTONOMIAS, ajuda: "Teto sobre a autonomia do Agente." },
-    { chave: "approverMemberId", rotulo: "Aprovador", controle: "membro", destino: "raiz" },
+    // O vazio da Autonomia máxima é a autonomia toda do Agente (sem teto), o oposto de "nenhuma autonomia".
+    {
+      chave: "maxAutonomy",
+      rotulo: "Autonomia máxima",
+      controle: "escolha",
+      destino: "raiz",
+      opcoes: AUTONOMIAS,
+      ajuda: "Teto sobre a autonomia do Agente.",
+      rotuloDoVazio: "Sem teto",
+      detalheDoVazio: "vale a autonomia do Agente",
+    },
+    { chave: "approverMemberId", rotulo: "Aprovador", controle: "membro", destino: "raiz", rotuloDoVazio: ROTULO_DO_VAZIO },
     { chave: "timeoutHours", rotulo: "Prazo da aprovação (horas)", controle: "numero", destino: "raiz", placeholder: "72" },
   ],
   solicitarAprovacao: [
@@ -583,8 +607,8 @@ export function nomeDaAcao(state: DataState, action: Pick<AutomationAction, "kin
 
 /** Uma linha que diz a Ação: quem, o quê, com que texto. */
 export function resumoDaAcao(state: DataState, action: AutomationAction): string {
-  const nomeDoMembro = (id: unknown): string => state.members.find((m) => m.id === id)?.displayName ?? String(id ?? "—");
-  const nomeDoCampo = (id: unknown): string => state.fieldDefinitions.find((d) => d.id === id)?.name ?? String(id ?? "—");
+  const nomeDoMembro = (id: unknown): string => state.members.find((m) => m.id === id)?.displayName ?? String(id ?? "nenhum Membro");
+  const nomeDoCampo = (id: unknown): string => state.fieldDefinitions.find((d) => d.id === id)?.name ?? String(id ?? "Campo não escolhido");
   const spec = jsonOuNada(action.params) ?? {};
   if (action.kind === "controle") {
     if (action.controlKind === "invocarAgente") {
@@ -612,11 +636,11 @@ export function resumoDaAcao(state: DataState, action: AutomationAction): string
     case "mensagem.enviarAoContato":
       return typeof spec.template === "string" ? `“${spec.template}”` : action.params;
     case "tarefa.definirCampo":
-      return `${nomeDoCampo(spec.definitionId)} = ${spec.today ? "hoje" : String(spec.value ?? "—")}${spec.onlyIfEmpty ? " (se vazio)" : ""}`;
+      return `${nomeDoCampo(spec.definitionId)} = ${spec.today ? "hoje" : String(spec.value ?? "vazio")}${spec.onlyIfEmpty ? " (se vazio)" : ""}`;
     case "contato.adicionarTag":
       return state.tags.find((t) => t.id === spec.tagId)?.name ?? "Tag a escolher";
     case "contato.definirCampo":
-      return `${nomeDoCampo(spec.definitionId)} = ${String(spec.value ?? "—")}`;
+      return `${nomeDoCampo(spec.definitionId)} = ${String(spec.value ?? "vazio")}`;
     default: {
       // WP6a (U-233): o cartão não mostra o JSON cru; o texto inteiro fica no formulário da Ação.
       const comParametros = action.params.trim() !== "" && action.params.trim() !== "{}";

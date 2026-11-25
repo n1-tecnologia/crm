@@ -24,6 +24,10 @@
  *   - o popup antigo da Empresa e a coluna "Negócios" do modelo em memória: a
  *     seção de Negócios da Empresa chega com o 07-11.
  *
+ * Segunda passada (U-122, U-123): cada aba diz o total dela (Ativas · Arquivadas · Lixeira, por
+ * `limite=1`) e o cabeçalho diz o recorte ("1 Empresa", "0 na Lixeira", "0 de 1 na busca"); a Lixeira vazia
+ * tem a frase única do CRM; a busca sem resultado tem "Limpar busca", e a aba vazia não mostra a busca.
+ *
  * Nota de paginação: o `RecordList` do sistema fatia a tabela em 25 linhas com
  * o próprio "Mostrar mais"; o daqui, abaixo dele, busca as próximas 50 no
  * servidor e só aparece enquanto houver mais Empresas do que as carregadas.
@@ -31,12 +35,21 @@
 
 import { Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirEmpresaPermanentemente, restaurarEmpresa, useEmpresa, useEmpresas } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
+import {
+  AbasDeEstado,
+  AcoesDaLinhaDaLixeira,
+  contagemDoRecorte,
+  focarAbaAtiva,
+  FRASE_DA_LIXEIRA_DO_CRM,
+  MensagemDeRecusa,
+  SemValorNaCelula,
+  useExclusaoNaLista,
+} from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { DialogoNovaEmpresa } from "@/features/crm/formulario-de-empresa";
@@ -71,7 +84,7 @@ const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly di
   },
   na_lixeira: {
     titulo: "Nenhuma Empresa na Lixeira.",
-    dica: "Restaurar uma Empresa da Lixeira pede um Contato admin.",
+    dica: FRASE_DA_LIXEIRA_DO_CRM,
   },
 };
 
@@ -168,12 +181,35 @@ export default function EmpresasPage() {
   }, [busca]);
 
   const { data, error, isLoading, isValidating } = useEmpresas({ estado, q, limite });
+  // U-122: o total de cada aba (sem a busca), um pedido de uma linha por aba.
+  const ativas = useEmpresas({ estado: "ativo", limite: 1 });
+  const arquivadas = useEmpresas({ estado: "arquivado", limite: 1 });
+  const naLixeira = useEmpresas({ estado: "na_lixeira", limite: 1 });
+  const campoDaBusca = useRef<HTMLInputElement>(null);
+  const abas = useRef<HTMLDivElement>(null);
 
   // `keepPreviousData` mostra a lista anterior enquanto a nova chega; ao trocar de aba ela é de outro estado.
   const dados = data && data.itens.every((item) => item.estado === estado) ? data : undefined;
   const itens = dados?.itens ?? [];
   const total = dados?.total ?? 0;
   const carregando = isLoading || (dados === undefined && !error) || (isValidating && itens.length === 0);
+  // A aba que está à vista e sem busca conta pela própria lista (o mesmo número que a tela mostra).
+  const daAba = (aba: EstadoCrm, leitura: { readonly data?: { readonly total: number } | undefined }): number | undefined =>
+    aba === estado && q === "" && dados ? dados.total : leitura.data?.total;
+  const contagens = { ativo: daAba("ativo", ativas), arquivado: daAba("arquivado", arquivadas), na_lixeira: daAba("na_lixeira", naLixeira) };
+  const totalDaAba = contagens[estado];
+  // U-123: a aba vazia, sem nada digitado, não tem o que buscar.
+  const semBusca = totalDaAba === 0 && busca === "";
+
+  const limparBusca = () => {
+    setBusca("");
+    setQ("");
+    setLimite(LIMITES_CRM.paginaPadrao);
+    // Na aba vazia a barra da busca some com o próprio gesto (sem nada digitado, não há o que buscar): o foco vai à
+    // aba ativa, que fica, em vez de ao campo que sai da tela e o deixaria no <body>.
+    if (totalDaAba === 0) focarAbaAtiva(abas.current);
+    else campoDaBusca.current?.focus();
+  };
 
   const trocarEstado = (proximo: EstadoCrm) => {
     const seguinte = new URLSearchParams(parametros.toString());
@@ -211,7 +247,7 @@ export default function EmpresasPage() {
 
   const vazio =
     q !== ""
-      ? { titulo: "Nenhuma Empresa encontrada.", dica: `Nada corresponde a “${q}”. Confira a grafia ou limpe a busca.` }
+      ? { titulo: "Nenhuma Empresa encontrada.", dica: `Nada corresponde a “${q}” nesta aba. Confira a grafia ou limpe a busca.` }
       : VAZIO_POR_ESTADO[estado];
 
   // A linha da Lixeira só pede; o diálogo é daqui, fora da tabela (Lei 2), e confere antes o que impede.
@@ -260,7 +296,7 @@ export default function EmpresasPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Empresas"
-        meta={`${total} ${total === 1 ? "Empresa" : "Empresas"}`}
+        {...(dados ? { meta: contagemDoRecorte(estado, total, { um: "Empresa", varios: "Empresas", feminino: true }, { termo: q, totalDaAba }) } : {})}
         actions={semPermissao === undefined ? <Button variant="primary" onClick={openCreate}>Nova Empresa</Button> : undefined}
       />
 
@@ -274,29 +310,34 @@ export default function EmpresasPage() {
         }}
       />
 
-      <AbasDeEstado valor={estado} onChange={trocarEstado} feminino />
-      <BarraDeFiltros>
-        <span className="relative min-w-56 flex-1">
-          <Icone
-            de={Search}
-            tamanho="xs"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-            style={{ color: "var(--texto-4)" }}
-          />
-          <label htmlFor="busca-empresas" className="sr-only">
-            Buscar Empresa
-          </label>
-          <input
-            id="busca-empresas"
-            type="search"
-            value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
-            placeholder="Buscar por nome, domínio ou documento"
-            className="campo pl-9"
-            style={{ height: "var(--controle-h-sm)" }}
-          />
-        </span>
-      </BarraDeFiltros>
+      <div ref={abas} className="contents">
+        <AbasDeEstado valor={estado} onChange={trocarEstado} feminino contagens={contagens} />
+      </div>
+      {semBusca ? null : (
+        <BarraDeFiltros>
+          <span className="relative min-w-56 flex-1">
+            {/* O ícone centra por flex, como na busca da Caixa: nada de `transform` em repouso. */}
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center" style={{ color: "var(--texto-4)" }}>
+              <Icone de={Search} tamanho="xs" />
+            </span>
+            <label htmlFor="busca-empresas" className="sr-only">
+              Buscar Empresa
+            </label>
+            <input
+              ref={campoDaBusca}
+              id="busca-empresas"
+              type="search"
+              data-atalho-busca=""
+              aria-keyshortcuts="/"
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              placeholder="Buscar por nome, domínio ou documento"
+              className="campo pl-9"
+              style={{ height: "var(--controle-h-sm)" }}
+            />
+          </span>
+        </BarraDeFiltros>
+      )}
 
       {exclusao.dialogo}
 
@@ -325,11 +366,12 @@ export default function EmpresasPage() {
               hrefOf={(item) => hrefDaLinha(item.id)}
               emptyTitle={vazio.titulo}
               emptyHint={vazio.dica}
+              {...(q !== "" ? { aoLimparBusca: limparBusca } : {})}
               columns={[
                 { key: "nome", label: "Nome de exibição", render: (item) => <span className="truncate" title={item.nomeDeExibicao}>{item.nomeDeExibicao}</span> },
-                { key: "dominio", label: "Domínio", render: (item) => item.dominioPrincipal ?? "—" },
-                { key: "documento", label: "Documento", className: "hidden @4xl:table-cell", render: (item) => item.documentoPrincipal ?? "—" },
-                { key: "matriz", label: "Empresa matriz", render: (item) => item.matriz?.nome ?? "—" },
+                { key: "dominio", label: "Domínio", render: (item) => item.dominioPrincipal ?? <SemValorNaCelula /> },
+                { key: "documento", label: "Documento", className: "hidden @4xl:table-cell", render: (item) => item.documentoPrincipal ?? <SemValorNaCelula /> },
+                { key: "matriz", label: "Empresa matriz", render: (item) => item.matriz?.nome ?? <SemValorNaCelula /> },
                 { key: "proprietario", label: "Proprietário", render: (item) => nomeDoMembro(item.proprietarioId) },
                 ...colunaDeAcoes,
               ]}

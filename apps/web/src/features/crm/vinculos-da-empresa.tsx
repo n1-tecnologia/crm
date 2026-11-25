@@ -120,26 +120,34 @@ function LinhaDeVinculoVigente({
  * do ativo, a rede) fica DENTRO do diálogo, como no "Trocar admin": no aviso da
  * ficha ela ficava atrás do véu, e o "Salvar cargo" voltava sem dizer por quê. Um
  * 409 trava o salvar com a frase; o sucesso fecha e avisa.
+ *
+ * Desde a segunda passada (U-257) a ficha do Contato usa o MESMO diálogo, no ⋯ de
+ * cada Empresa: a peça recebe só o vínculo (a Empresa, o id e o cargo de agora) e o
+ * título de quem a abre ("Cargo de Ana Souza" aqui, "Cargo em Alfa" lá).
  */
-function DialogoDeCargo({
+export function DialogoDeCargo({
   empresaId,
-  vinculo,
+  vinculoId,
+  cargoAtual,
+  titulo,
   onFechar,
   avisar,
 }: {
   readonly empresaId: string;
-  readonly vinculo: VinculoDaEmpresa;
+  readonly vinculoId: string;
+  readonly cargoAtual: string | null;
+  readonly titulo: string;
   readonly onFechar: () => void;
   readonly avisar: (texto: string) => void;
 }) {
-  const [cargo, setCargo] = useState(vinculo.cargo ?? "");
+  const [cargo, setCargo] = useState(cargoAtual ?? "");
   const [enviando, setEnviando] = useState(false);
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
   const motivo = enviando
     ? "Gravando o cargo…"
     : recusa && recusa.status === 409
       ? recusa.message
-      : cargo.trim() === (vinculo.cargo ?? "")
+      : cargo.trim() === (cargoAtual ?? "")
         ? "Nada para salvar."
         : undefined;
 
@@ -147,7 +155,7 @@ function DialogoDeCargo({
     setRecusa(null);
     setEnviando(true);
     try {
-      await editarVinculo(empresaId, vinculo.id, { cargo: cargo.trim() });
+      await editarVinculo(empresaId, vinculoId, { cargo: cargo.trim() });
       avisar("Cargo salvo.");
       onFechar();
     } catch (falha) {
@@ -159,7 +167,7 @@ function DialogoDeCargo({
   return (
     <ConfirmDialog
       open
-      title={`Cargo de ${vinculo.contatoNome}`}
+      title={titulo}
       description="O cargo aparece na ficha da Empresa e na do Contato."
       confirmLabel="Salvar cargo"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
@@ -504,7 +512,14 @@ export function VinculosDaEmpresa({
         <DialogoTrocarAdmin detalhado={detalhado} vinculoAtualId={trocando} onFechar={() => setTrocando(null)} avisar={avisar} />
       ) : null}
       {editandoCargo !== null ? (
-        <DialogoDeCargo empresaId={empresa.id} vinculo={editandoCargo} onFechar={() => setEditandoCargo(null)} avisar={avisar} />
+        <DialogoDeCargo
+          empresaId={empresa.id}
+          vinculoId={editandoCargo.id}
+          cargoAtual={editandoCargo.cargo}
+          titulo={`Cargo de ${editandoCargo.contatoNome}`}
+          onFechar={() => setEditandoCargo(null)}
+          avisar={avisar}
+        />
       ) : null}
       <ConfirmDialog
         open={encerrando !== null}

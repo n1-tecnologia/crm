@@ -215,6 +215,28 @@ describe("NegociosDoRegistro — a lista (a)", () => {
     expect(texto()).toContain("Negócios");
   });
 
+  it("(a) revisão da segunda passada: a Etapa só aparece com o nome dela; sem o Funil, nunca \"Etapa: Etapa\"", async () => {
+    rotas[LISTA_DO_CONTATO] = () => resposta(200, NEGOCIOS);
+    const { unmount } = provedores(<NegociosDoRegistro contato={{ id: "c1", nome: "Ana Souza" }} avisar={vi.fn()} />);
+    // O aberto diz a Etapa; o encerrado, a última Etapa, sempre com o nome dela.
+    await vi.waitFor(() => expect(texto()).toContain("Etapa: Prospecção"), { timeout: 3000 });
+    expect(texto()).toContain("Última Etapa: Proposta");
+    unmount();
+
+    // O Funil que não responde: a linha diz que a Etapa está indisponível, sem fingir um nome.
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      const caminho = url.replace("http://api", "");
+      if ((init.method ?? "GET") === "GET" && caminho === "/funis/f2") return resposta(500, { ok: false, error: "O banco não respondeu." });
+      if ((init.method ?? "GET") === "GET" && caminho === LISTA_DO_CONTATO.replace("GET ", "")) return resposta(200, NEGOCIOS);
+      return resposta(404, { ok: false, error: "não roteado", codigo: "NAO_ROTEADO" });
+    });
+    provedores(<NegociosDoRegistro contato={{ id: "c1", nome: "Ana Souza" }} avisar={vi.fn()} />);
+    await vi.waitFor(() => expect(texto()).toContain("Proposta Alfa"), { timeout: 3000 });
+    await vi.waitFor(() => expect(screen.getAllByText("Etapa indisponível")).toHaveLength(2), { timeout: 3000 });
+    expect(texto()).not.toContain("Etapa: Etapa");
+    expect(texto()).not.toContain("Última Etapa: Etapa");
+  });
+
   it("(a) sem Negócios diz de quem é o vazio: do Contato ou da Empresa", async () => {
     rotas[LISTA_DO_CONTATO] = () => resposta(200, VAZIA);
     const { unmount } = provedores(<NegociosDoRegistro contato={{ id: "c1", nome: "Ana Souza" }} avisar={vi.fn()} />);

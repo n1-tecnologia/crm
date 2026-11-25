@@ -64,6 +64,7 @@ import {
   type IdentificadorDeContato,
   type TipoIdentificadorContato,
 } from "@n1/dominio/crm/contatos";
+import { validarRetiradaDeAdmin } from "@n1/dominio/crm/empresas";
 import { validarMesclagem } from "@n1/dominio/crm/mesclagem";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import {
@@ -77,11 +78,13 @@ import {
   restaurarContato,
   useContato,
 } from "@/dados/crm/contatos";
-import { vincularContatoAEmpresa } from "@/dados/crm/empresas";
+import { encerrarVinculo, useEmpresa, vincularContatoAEmpresa } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
 import { ConfirmacaoComRecusa, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
+import { civilParaDataDigitada } from "@/features/crm/data-digitada";
+import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
 import { EditorDeCamposAdicionais } from "@/features/crm/editor-de-campos-adicionais";
 import { EditorDeEnderecos } from "@/features/crm/editor-de-enderecos";
 import {
@@ -94,12 +97,14 @@ import {
   type ValoresDoContato,
 } from "@/features/crm/formulario-de-contato";
 import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
+import { rotuloDoFuso, rotuloDoIdioma } from "@/features/crm/idiomas-e-fusos";
 import { ConsentimentosDoContato } from "@/features/crm/consentimentos-do-contato";
 import { MesclarContatoDialog } from "@/features/crm/mesclar-contato-dialog";
 import { NegociosDoRegistro } from "@/features/crm/negocios-do-registro";
 import { NotasDoContato } from "@/features/crm/notas-do-contato";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
 import { TransferirIdentificadorDialog } from "@/features/crm/transferir-identificador-dialog";
+import { DialogoDeCargo } from "@/features/crm/vinculos-da-empresa";
 import { marcarChegada } from "@/features/shell/recente";
 import {
   AcoesDoCabecalho,
@@ -139,7 +144,8 @@ function valoresDoContato(contato: Contato): ValoresDoContato {
     telefone: "",
     whatsapp: "",
     instagram: "",
-    dataNascimento: contato.dataNascimento ?? "",
+    // O formulário abre a data como se digita (DD/MM/AAAA, U-111).
+    dataNascimento: contato.dataNascimento ? civilParaDataDigitada(contato.dataNascimento) : "",
     idioma: contato.idioma ?? "",
     fusoHorario: contato.fusoHorario ?? "",
     descricao: contato.descricao ?? "",
@@ -159,9 +165,16 @@ function DialogoDeEdicao({
   readonly onFechar: () => void;
   readonly agir: Agir;
 }) {
-  const [valores, setValores] = useState<ValoresDoContato>(() => valoresDoContato(detalhado.contato));
+  const [inicial] = useState<ValoresDoContato>(() => valoresDoContato(detalhado.contato));
+  const [valores, setValores] = useState<ValoresDoContato>(inicial);
   const [erros, setErros] = useState<ErrosDoContato>({});
   const [salvando, setSalvando] = useState(false);
+  // U-088: com algo mudado, o Esc, o X, o clique fora e o Cancelar perguntam antes de descartar (como no Editar Empresa).
+  const descarte = useDescarteConfirmado({
+    sujo: JSON.stringify(valores) !== JSON.stringify(inicial),
+    fechar: onFechar,
+    oQueSePerde: "O que você mudou neste Contato ainda não foi salvo e se perde ao fechar.",
+  });
 
   const salvar = async () => {
     const montado = montarEdicaoDeContato(valores, detalhado.identificadores.length);
@@ -177,27 +190,31 @@ function DialogoDeEdicao({
   };
 
   return (
-    <ConfirmDialog
-      open
-      wide
-      title="Editar Contato"
-      description="Os Identificadores ficam na seção própria, logo abaixo."
-      confirmLabel="Salvar alterações"
-      {...(salvando ? { confirmDisabledReason: "Gravando o Contato…" } : {})}
-      onConfirm={() => void salvar()}
-      onCancel={onFechar}
-    >
-      <FormularioDeContato
-        valores={valores}
-        onChange={(proximo) => {
-          // Só o erro do campo que mudou some: o outro campo inválido continua marcado até o próximo envio.
-          setErros(errosSemOQueMudou(erros, valores, proximo));
-          setValores(proximo);
-        }}
-        erros={erros}
-        comIdentificadores={false}
-      />
-    </ConfirmDialog>
+    <>
+      <ConfirmDialog
+        open
+        wide
+        title="Editar Contato"
+        description="Os Identificadores ficam na seção própria, logo abaixo."
+        confirmLabel="Salvar alterações"
+        {...(salvando ? { confirmDisabledReason: "Gravando o Contato…" } : {})}
+        onConfirm={() => void salvar()}
+        onCancel={descarte.pedirParaFechar}
+      >
+        <FormularioDeContato
+          valores={valores}
+          onChange={(proximo) => {
+            // Só o erro do campo que mudou some: o outro campo inválido continua marcado até o próximo envio.
+            setErros(errosSemOQueMudou(erros, valores, proximo));
+            setValores(proximo);
+          }}
+          erros={erros}
+          comIdentificadores={false}
+        />
+      </ConfirmDialog>
+      {/* A pergunta é irmã do diálogo, depois dele (nunca dentro: Lei 2), e é o último aria-modal: o Esc é dela. */}
+      {descarte.dialogo}
+    </>
   );
 }
 
@@ -444,7 +461,8 @@ function SecaoDeEnderecos({
   const sujo = JSON.stringify(rascunho) !== JSON.stringify(contato.enderecos);
 
   return (
-    <Section title="Endereços" count={rascunho.length}>
+    // A contagem é a do que está salvo (U-121): a linha nova do rascunho não conta antes de "Salvar endereços".
+    <Section title="Endereços" count={contato.enderecos.length}>
       <EditorDeEnderecos
         key={versao}
         valor={rascunho}
@@ -489,7 +507,8 @@ function SecaoDeCamposAdicionais({
   const sujo = JSON.stringify(rascunho) !== JSON.stringify(contato.camposAdicionais);
 
   return (
-    <Section title="Campos adicionais" count={Object.keys(rascunho).length}>
+    // A contagem é a do que está salvo (U-121), como a dos Endereços.
+    <Section title="Campos adicionais" count={Object.keys(contato.camposAdicionais).length}>
       <EditorDeCamposAdicionais
         key={versao}
         valor={rascunho}
@@ -592,35 +611,120 @@ function CampoDeAdmin({ ligado, onChange }: { readonly ligado: boolean; readonly
   );
 }
 
+type VinculoDoContato = ContatoDetalhado["vinculos"][number];
+
+/**
+ * "Encerrar vínculo" pela ficha do Contato (U-257): a mesma rota e a mesma confirmação da ficha da Empresa. O
+ * admin a ficha do Contato não enxerga inteiro (ela traz só os vínculos DESTE Contato), então, para um vínculo de
+ * admin, a confirmação lê a Empresa e confere a MESMA `validarRetiradaDeAdmin` antes do clique: o último admin trava
+ * o confirmar com a frase do domínio e leva à ficha da Empresa, onde mora o "Trocar admin…". Enquanto lê, espera;
+ * a leitura que falha não trava (decide a api, cuja recusa fica dentro do diálogo).
+ */
+function EncerrarVinculoDoContato({
+  vinculo,
+  contatoNome,
+  aoConcluir,
+  aoFechar,
+}: {
+  readonly vinculo: VinculoDoContato;
+  readonly contatoNome: string;
+  readonly aoConcluir: () => void;
+  readonly aoFechar: () => void;
+}) {
+  const empresa = useEmpresa(vinculo.admin ? vinculo.empresaId : undefined);
+  const retirada = empresa.data ? validarRetiradaDeAdmin(empresa.data.vinculos, vinculo.id) : undefined;
+  const impedimento = !vinculo.admin
+    ? undefined
+    : empresa.data === undefined
+      ? empresa.error
+        ? undefined
+        : { frase: "Conferindo os admins da Empresa…", corpo: null }
+      : retirada && !retirada.ok
+        ? {
+            frase: retirada.error,
+            corpo: (
+              <p role="note" className="app-base">
+                {retirada.error}{" "}
+                <Link href={`/crm/empresas/${vinculo.empresaId}`} className="underline" style={{ color: "var(--texto)" }}>
+                  {`Trocar o admin em ${vinculo.empresaNome}`}
+                </Link>
+              </p>
+            ),
+          }
+        : undefined;
+
+  return (
+    <ConfirmacaoComRecusa
+      titulo={`Encerrar o vínculo com ${vinculo.empresaNome}?`}
+      descricao={`${contatoNome} deixa de constar entre os Contatos de ${vinculo.empresaNome}. A Empresa continua existindo, e o vínculo fica em “Vínculos encerrados”.`}
+      rotuloDoConfirmar="Encerrar vínculo"
+      rotuloEmEspera="Encerrando…"
+      destrutiva
+      falhaPadrao="Não foi possível encerrar o vínculo. Tente de novo."
+      executar={() => encerrarVinculo(vinculo.empresaId, vinculo.id)}
+      aoConcluir={aoConcluir}
+      aoFechar={aoFechar}
+      impedimento={impedimento}
+    />
+  );
+}
+
 function SecaoDeEmpresas({
+  contatoNome,
   vinculos,
   podeVincular,
   motivoDeVincular,
   onVincular,
+  avisar,
 }: {
+  readonly contatoNome: string;
   readonly vinculos: ContatoDetalhado["vinculos"];
   readonly podeVincular: boolean;
   readonly motivoDeVincular: string | undefined;
   readonly onVincular: () => void;
+  /** O aviso de sucesso da ficha (o cargo salvo, o vínculo encerrado). */
+  readonly avisar: (texto: string) => void;
 }) {
   const fmt = useFormat();
   const vigentes = vinculos.filter((vinculo) => vinculo.fim === null);
   const encerrados = vinculos.filter((vinculo) => vinculo.fim !== null);
+  const [editandoCargo, setEditandoCargo] = useState<VinculoDoContato | null>(null);
+  const [encerrando, setEncerrando] = useState<VinculoDoContato | null>(null);
+  const vincular = useRef<HTMLButtonElement>(null);
+  // Encerrado o vínculo, a linha vai para "Vínculos encerrados" com o ⋯ que tinha o foco: ele vai ao "Vincular a uma Empresa".
+  const focarVincular = useRef(false);
 
-  const linha = (vinculo: ContatoDetalhado["vinculos"][number]) => (
+  // Roda depois de o diálogo fechar e devolver o foco ao ⋯ (que já saiu da lista dos vigentes).
+  useEffect(() => {
+    if (encerrando !== null || !focarVincular.current) return;
+    focarVincular.current = false;
+    vincular.current?.focus();
+  }, [encerrando]);
+
+  /** U-257: o ⋯ da Empresa vigente, com o que a ficha da Empresa oferece para o vínculo (o admin se troca lá). */
+  const acoesDe = (vinculo: VinculoDoContato): ItemDeMenu[] => {
+    const comMotivo = motivoDeVincular ? { disabledReason: motivoDeVincular } : {};
+    return [
+      { label: "Editar cargo…", onSelect: () => setEditandoCargo(vinculo), ...comMotivo },
+      { label: "Encerrar vínculo", destructive: true, separador: true, onSelect: () => setEncerrando(vinculo), ...comMotivo },
+    ];
+  };
+
+  const linha = (vinculo: VinculoDoContato) => (
     <li key={vinculo.id} className="flex flex-wrap items-center gap-2 py-2" style={{ borderBottom: "1px solid var(--linha-sutil)" }}>
       <Link href={`/crm/empresas/${vinculo.empresaId}`} className="app-base underline" style={{ color: "var(--texto)" }}>
         {vinculo.empresaNome}
       </Link>
       {vinculo.cargo ? <span className="app-base">{vinculo.cargo}</span> : null}
       {vinculo.admin ? <Pilula tom="info">admin</Pilula> : null}
-      <span className="app-meta">
+      <span className="app-meta min-w-0 flex-1">
         {vinculo.fim !== null
           ? `encerrado em ${fmt.civilDate(vinculo.fim)}`
           : vinculo.inicio !== null
             ? `desde ${fmt.civilDate(vinculo.inicio)}`
             : null}
       </span>
+      {podeVincular && vinculo.fim === null ? <ActionMenu label={`Ações de ${vinculo.empresaNome}`} items={acoesDe(vinculo)} /> : null}
     </li>
   );
 
@@ -630,7 +734,7 @@ function SecaoDeEmpresas({
       count={vigentes.length}
       action={
         podeVincular ? (
-          <Button size="sm" onClick={onVincular} {...(motivoDeVincular ? { disabled: true, disabledReason: motivoDeVincular } : {})}>
+          <Button ref={vincular} size="sm" onClick={onVincular} {...(motivoDeVincular ? { disabled: true, disabledReason: motivoDeVincular } : {})}>
             Vincular a uma Empresa
           </Button>
         ) : undefined
@@ -640,7 +744,7 @@ function SecaoDeEmpresas({
         <EmptyState
           compact
           title="Este Contato não está vinculado a nenhuma Empresa."
-          {...(podeVincular ? { hint: "Vincule com “Vincular a uma Empresa”. Cargo e admin também podem ser alterados na ficha da Empresa." } : {})}
+          {...(podeVincular ? { hint: "Vincule com “Vincular a uma Empresa”. O cargo e o vínculo se editam aqui; o admin se troca na ficha da Empresa." } : {})}
         />
       ) : (
         <Painel className="px-4">
@@ -653,6 +757,28 @@ function SecaoDeEmpresas({
           ) : null}
         </Painel>
       )}
+      {editandoCargo !== null ? (
+        <DialogoDeCargo
+          empresaId={editandoCargo.empresaId}
+          vinculoId={editandoCargo.id}
+          cargoAtual={editandoCargo.cargo}
+          titulo={`Cargo em ${editandoCargo.empresaNome}`}
+          onFechar={() => setEditandoCargo(null)}
+          avisar={avisar}
+        />
+      ) : null}
+      {encerrando !== null ? (
+        <EncerrarVinculoDoContato
+          vinculo={encerrando}
+          contatoNome={contatoNome}
+          aoConcluir={() => {
+            focarVincular.current = true;
+            setEncerrando(null);
+            avisar(`Vínculo com ${encerrando.empresaNome} encerrado.`);
+          }}
+          aoFechar={() => setEncerrando(null)}
+        />
+      ) : null}
     </Section>
   );
 }
@@ -801,14 +927,14 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
           {/* O Proprietário fica no cabeçalho (PADRÕES §1), uma vez só (escritor-C-22). */}
           <Painel className="p-4">
             <dl>
-              <LinhaDeDado rotulo="Nome">{contato.nome ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Sobrenome">{contato.sobrenome ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Data de nascimento">{contato.dataNascimento ? fmt.civilDate(contato.dataNascimento) : "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Idioma">{contato.idioma ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Fuso horário">{contato.fusoHorario ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Origem">{contato.origem ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Qualificação">{contato.qualificacao ? nomeDaQualificacao(catalogo, contato.qualificacao) : "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Descrição">{contato.descricao ?? "—"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Nome">{contato.nome ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Sobrenome">{contato.sobrenome ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Data de nascimento">{contato.dataNascimento ? fmt.civilDate(contato.dataNascimento) : "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Idioma">{contato.idioma ? rotuloDoIdioma(contato.idioma) : "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Fuso horário">{contato.fusoHorario ? rotuloDoFuso(contato.fusoHorario) : "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Origem">{contato.origem ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Qualificação">{contato.qualificacao ? nomeDaQualificacao(catalogo, contato.qualificacao) : "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Descrição">{contato.descricao ?? "não informado"}</LinhaDeDado>
             </dl>
           </Painel>
         </Section>
@@ -837,7 +963,14 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
           motivo={motivoDeEscrita}
           agir={agir}
         />
-        <SecaoDeEmpresas vinculos={vinculos} podeVincular={ativo} motivoDeVincular={motivoDeVincular} onVincular={() => setVinculando(true)} />
+        <SecaoDeEmpresas
+          contatoNome={nome}
+          vinculos={vinculos}
+          podeVincular={ativo}
+          motivoDeVincular={motivoDeVincular}
+          onVincular={() => setVinculando(true)}
+          avisar={avisar}
+        />
         <NegociosDoRegistro contato={{ id: contatoId, nome }} avisar={avisar} />
         <NotasDoContato contatoId={contatoId} estado={contato.estado} motivo={motivoDeEscrita} />
         <ConsentimentosDoContato contatoId={contatoId} estado={contato.estado} motivo={motivoDeEscrita} avisar={avisar} />

@@ -15,6 +15,11 @@
  * Origem padrão. O Canal que conecta por QR code ou por token abre a ficha com `?conectar=1`, e o painel (do QR code ou
  * do token) abre sozinho. O botão desabilitado diz o motivo
  * (§11), na mesma ordem que a api aplica: Papel → nome → identificador → forma.
+ *
+ * Segunda passada (U-110): o botão final só CRIA o Canal (desconectado), então se chama "Criar Canal" (era
+ * "Conectar", e a conexão é outro "Conectar", na ficha); a pílula do espaço reservado é o "Próximo passo", neutra
+ * (era verde, a cor de sucesso, num aviso); o passo do QR code fala da ficha do Canal; ao lado há "Cancelar"; e o
+ * número ou e-mail na forma errada diz o erro em texto sob o campo (era só a borda vermelha).
  */
 
 import Link from "next/link";
@@ -29,7 +34,7 @@ import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { useData, useRehidratar } from "@/dados/store";
 import { ORIENTACAO_DO_PROVEDOR } from "@/features/crm/conectar-canal";
-import { Button, CorpoDeTela, Field, PageHeader, Painel, Pilula, Select, TextInput } from "@/features/shell/ui";
+import { BotaoLink, Button, CorpoDeTela, Field, motivoSemCodigo, PageHeader, Painel, Pilula, Select, TextInput } from "@/features/shell/ui";
 
 const DESTINO = "/crm/caixa-de-entrada/configuracoes";
 
@@ -62,7 +67,7 @@ interface Erro {
 export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCanal }) {
   const router = useRouter();
   const rehidratar = useRehidratar();
-  const permissao = usePodeNoCrm("criar", "canal");
+  const permissao = motivoSemCodigo(usePodeNoCrm("criar", "canal"));
   const { tipo, rotulo } = PROVEDORES[provedor];
   const forma = FORMA_DO_IDENTIFICADOR[tipo];
   const orientacao = ORIENTACAO_DO_PROVEDOR[provedor];
@@ -122,6 +127,10 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
             <Link href={DESTINO} className="hover:underline">
               Configurações
             </Link>
+            {" › "}
+            <Link href={`${DESTINO}/canais/conectar`} className="hover:underline">
+              Conectar Canal
+            </Link>
           </>
         }
         title={`Conectar ${rotulo}`}
@@ -129,7 +138,7 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
 
       <CorpoDeTela>
         <p className="app-base mb-4" style={{ color: "var(--texto-2)" }}>
-          O Canal nasce desconectado: a conexão com o provedor acontece depois.
+          Aqui você cria o Canal, que nasce desconectado. A conexão com o provedor vem depois, na ficha dele.
         </p>
 
         <div className="grid max-w-xl gap-4">
@@ -153,9 +162,9 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
             <div className="grid gap-1">
               <p className="app-md flex flex-wrap items-center gap-2" style={{ color: "var(--texto)" }}>
                 {orientacao.espacoReservado.titulo}
-                {/* Sessão 8 e Sessão 4: o Instagram e o WhatsApp não oficial já conectam de verdade, pela ficha do Canal. */}
+                {/* Os que já conectam de verdade o fazem pela ficha do Canal: é o próximo passo, um aviso neutro (U-110). */}
                 {PROVEDORES_COM_INTEGRACAO.has(provedor) ? (
-                  <Pilula tom="sucesso">na ficha do Canal, depois de criar</Pilula>
+                  <Pilula tom="neutro">Próximo passo, na ficha do Canal</Pilula>
                 ) : (
                   <Pilula tom="neutro">disponível quando a integração chegar</Pilula>
                 )}
@@ -168,7 +177,7 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
             <Field
               label="Nome"
               required
-              hint="Como a conta aparece na Caixa de Entrada — “Comercial SP”, “Suporte”."
+              hint="Como a conta aparece na Caixa de Entrada, por exemplo “Comercial SP” ou “Suporte”."
               {...(erro?.campo === "nome" ? { error: erro.texto } : {})}
             >
               {(id) => (
@@ -179,7 +188,8 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
               label={forma.rotulo}
               required
               hint={forma.dica}
-              {...(erro?.campo === "identificador" ? { error: erro.texto } : {})}
+              // A forma errada diz o erro em texto sob o campo (U-110), não só a borda vermelha.
+              {...(erro?.campo === "identificador" ? { error: erro.texto } : formaInvalida ? { error: forma.dica } : {})}
             >
               {(id) => (
                 <TextInput
@@ -195,7 +205,7 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 label="Setor (Fila padrão)"
-                hint="A Fila em que as Conversas desta conta entram — quem atende por ela."
+                hint="A Fila em que as Conversas desta conta entram: quem atende por ela."
                 {...(erro?.campo === "filaPadraoId" ? { error: erro.texto } : {})}
               >
                 {(id) => (
@@ -204,7 +214,7 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
                     value={filaId}
                     onChange={setFilaId}
                     placeholder="Nenhum"
-                    options={[{ value: "", label: "Nenhum — a Conversa nasce sem Fila" }, ...filas.map((f) => ({ value: f.id, label: f.name }))]}
+                    options={[{ value: "", label: "Nenhum", detail: "a Conversa nasce sem Fila" }, ...filas.map((f) => ({ value: f.id, label: f.name }))]}
                   />
                 )}
               </Field>
@@ -238,14 +248,18 @@ export function ConectarProvedor({ provedor }: { readonly provedor: ProvedorDeCa
               </p>
             ) : null}
 
-            <div>
+            {/* Cancelar antes da ação principal, como nos diálogos (U-110: só havia a trilha de 14 px). */}
+            <div className="flex items-center gap-2">
+              <BotaoLink href={`${DESTINO}/canais/conectar`} variant="ghost">
+                Cancelar
+              </BotaoLink>
               <Button
                 variant="primary"
                 onClick={() => void confirmar()}
                 disabled={motivo !== undefined || enviando}
-                {...(motivo !== undefined ? { disabledReason: motivo } : enviando ? { disabledReason: "Conectando…" } : {})}
+                {...(motivo !== undefined ? { disabledReason: motivo } : enviando ? { disabledReason: "Criando o Canal…" } : {})}
               >
-                Conectar
+                Criar Canal
               </Button>
             </div>
           </Painel>

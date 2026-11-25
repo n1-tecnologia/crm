@@ -44,11 +44,19 @@ const PILULA_DA_SITUACAO: Record<SituacaoNegocio, { readonly rotulo: string; rea
   perdido: { rotulo: "Perdido", cor: "var(--cor-neg-perdido)" },
 };
 
-/** O nome da Etapa pelo Funil (`GET /funis/:id`, uma vez por Funil); "—" até chegar. */
-function NomeDaEtapa({ funilId, etapaId }: { readonly funilId: string; readonly etapaId: string }) {
+/**
+ * A Etapa do Negócio pelo Funil (`GET /funis/:id`, uma vez por Funil), com o rótulo montado junto com o nome e só
+ * quando ele chegou: "Etapa: Proposta" ou "Última Etapa: Fechamento". Enquanto o Funil carrega, um texto que não parece
+ * dado ("carregando a Etapa"); se a leitura falhou, "Etapa indisponível"; se o Funil não tem a Etapa, "Etapa não
+ * encontrada", como o quadro do Funil diz. Antes o rótulo vinha pronto e o nome que faltava virava a palavra "Etapa":
+ * "Etapa: Etapa" parecia o nome de uma Etapa de verdade.
+ */
+function EtapaDoNegocio({ funilId, etapaId, rotulo }: { readonly funilId: string; readonly etapaId: string; readonly rotulo: string }) {
   const funil = useFunil(funilId);
-  const etapa = funil.data?.funil.id === funilId ? funil.data.etapas.find((item) => item.id === etapaId) : undefined;
-  return <>{etapa?.nome ?? "—"}</>;
+  const doFunil = funil.data?.funil.id === funilId ? funil.data : undefined;
+  if (doFunil === undefined) return <>{funil.error ? "Etapa indisponível" : "carregando a Etapa"}</>;
+  const etapa = doFunil.etapas.find((item) => item.id === etapaId);
+  return <>{etapa ? `${rotulo}: ${etapa.nome}` : "Etapa não encontrada"}</>;
 }
 
 function LinhaDeNegocio({ negocio }: { readonly negocio: NegocioResumo }) {
@@ -62,8 +70,7 @@ function LinhaDeNegocio({ negocio }: { readonly negocio: NegocioResumo }) {
       </Link>
       <Pilula cor={pilula.cor}>{pilula.rotulo}</Pilula>
       <span className="app-meta">
-        {negocio.situacao === "aberto" ? "Etapa: " : "Última Etapa: "}
-        <NomeDaEtapa funilId={negocio.funilId} etapaId={negocio.etapaId} />
+        <EtapaDoNegocio funilId={negocio.funilId} etapaId={negocio.etapaId} rotulo={negocio.situacao === "aberto" ? "Etapa" : "Última Etapa"} />
       </span>
       <span className="app-base app-numero shrink-0" style={valor === null ? { color: "var(--texto-4)" } : undefined}>
         {valor ?? "sem valor declarado"}

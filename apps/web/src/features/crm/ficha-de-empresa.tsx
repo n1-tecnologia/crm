@@ -66,6 +66,7 @@ import {
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { ConfirmacaoComRecusa, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
+import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
 import { EditorDeCamposAdicionais } from "@/features/crm/editor-de-campos-adicionais";
 import { EditorDeEnderecos } from "@/features/crm/editor-de-enderecos";
 import { ADMIN_VAZIO, BlocoDoContatoAdmin, MOTIVO_SEM_ADMIN, type ValoresDoAdmin } from "@/features/crm/formulario-de-empresa";
@@ -146,11 +147,18 @@ function DialogoDeEdicao({
   readonly onFechar: () => void;
   readonly agir: Agir;
 }) {
-  const [valores, setValores] = useState<ValoresDeEdicao>(() => valoresDeEdicao(detalhado));
+  const [inicial] = useState<ValoresDeEdicao>(() => valoresDeEdicao(detalhado));
+  const [valores, setValores] = useState<ValoresDeEdicao>(inicial);
   const [erroDeNome, setErroDeNome] = useState<string | undefined>(undefined);
   const [erroDaMatriz, setErroDaMatriz] = useState<string | undefined>(undefined);
   const [salvando, setSalvando] = useState(false);
   const { empresa } = detalhado;
+  // U-088: com algo mudado, o Esc, o X, o clique fora e o Cancelar perguntam antes de descartar.
+  const descarte = useDescarteConfirmado({
+    sujo: JSON.stringify(valores) !== JSON.stringify(inicial),
+    fechar: onFechar,
+    oQueSePerde: "O que você mudou nesta Empresa ainda não foi salvo e se perde ao fechar.",
+  });
 
   const salvar = async () => {
     const nome = validarEmpresa({ nomeFantasia: valores.nomeFantasia, razaoSocial: valores.razaoSocial });
@@ -184,55 +192,59 @@ function DialogoDeEdicao({
   };
 
   return (
-    <ConfirmDialog
-      open
-      wide
-      title="Editar Empresa"
-      description="Os Identificadores e os Contatos ficam nas seções próprias, logo abaixo."
-      confirmLabel="Salvar alterações"
-      {...(salvando ? { confirmDisabledReason: "Gravando a Empresa…" } : {})}
-      onConfirm={() => void salvar()}
-      onCancel={onFechar}
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Nome fantasia" {...(erroDeNome ? { error: erroDeNome } : {})}>
-          {(id) => (
-            <TextInput id={id} value={valores.nomeFantasia} onChange={(nomeFantasia) => setValores({ ...valores, nomeFantasia })} invalid={erroDeNome !== undefined} />
-          )}
-        </Field>
-        <Field label="Razão social">
-          {(id) => <TextInput id={id} value={valores.razaoSocial} onChange={(razaoSocial) => setValores({ ...valores, razaoSocial })} />}
-        </Field>
-        <Field label="Origem">{(id) => <TextInput id={id} value={valores.origem} onChange={(origem) => setValores({ ...valores, origem })} />}</Field>
-        <Field label="Proprietário">
-          {(id) => (
-            <SeletorDeProprietario id={id} valor={valores.proprietarioId} onChange={(proprietarioId) => setValores({ ...valores, proprietarioId })} rotuloVazio={null} />
-          )}
-        </Field>
-        <div className="sm:col-span-2">
-          <Field label="Empresa matriz" {...(erroDaMatriz ? { error: erroDaMatriz } : {})}>
+    <>
+      <ConfirmDialog
+        open
+        wide
+        title="Editar Empresa"
+        description="Os Identificadores e os Contatos ficam nas seções próprias, logo abaixo."
+        confirmLabel="Salvar alterações"
+        {...(salvando ? { confirmDisabledReason: "Gravando a Empresa…" } : {})}
+        onConfirm={() => void salvar()}
+        onCancel={descarte.pedirParaFechar}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nome fantasia" {...(erroDeNome ? { error: erroDeNome } : {})}>
             {(id) => (
-              <SeletorDeRegistro
-                id={id}
-                recurso="empresas"
-                rotulo="Empresa matriz"
-                valor={valores.matriz}
-                onChange={(matriz) => {
-                  setErroDaMatriz(undefined);
-                  setValores({ ...valores, matriz });
-                }}
-                excluirIds={[empresa.id]}
-              />
+              <TextInput id={id} value={valores.nomeFantasia} onChange={(nomeFantasia) => setValores({ ...valores, nomeFantasia })} invalid={erroDeNome !== undefined} />
             )}
           </Field>
-        </div>
-        <div className="sm:col-span-2">
-          <Field label="Descrição">
-            {(id) => <TextArea id={id} value={valores.descricao} onChange={(descricao) => setValores({ ...valores, descricao })} />}
+          <Field label="Razão social">
+            {(id) => <TextInput id={id} value={valores.razaoSocial} onChange={(razaoSocial) => setValores({ ...valores, razaoSocial })} />}
           </Field>
+          <Field label="Origem">{(id) => <TextInput id={id} value={valores.origem} onChange={(origem) => setValores({ ...valores, origem })} />}</Field>
+          <Field label="Proprietário">
+            {(id) => (
+              <SeletorDeProprietario id={id} valor={valores.proprietarioId} onChange={(proprietarioId) => setValores({ ...valores, proprietarioId })} rotuloVazio={null} />
+            )}
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Empresa matriz" {...(erroDaMatriz ? { error: erroDaMatriz } : {})}>
+              {(id) => (
+                <SeletorDeRegistro
+                  id={id}
+                  recurso="empresas"
+                  rotulo="Empresa matriz"
+                  valor={valores.matriz}
+                  onChange={(matriz) => {
+                    setErroDaMatriz(undefined);
+                    setValores({ ...valores, matriz });
+                  }}
+                  excluirIds={[empresa.id]}
+                />
+              )}
+            </Field>
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="Descrição">
+              {(id) => <TextArea id={id} value={valores.descricao} onChange={(descricao) => setValores({ ...valores, descricao })} />}
+            </Field>
+          </div>
         </div>
-      </div>
-    </ConfirmDialog>
+      </ConfirmDialog>
+      {/* A pergunta é irmã do diálogo, depois dele (nunca dentro: Lei 2), e é o último aria-modal: o Esc é dela. */}
+      {descarte.dialogo}
+    </>
   );
 }
 
@@ -530,9 +542,11 @@ function SecaoDeEnderecos({
   const sujo = JSON.stringify(rascunho) !== JSON.stringify(empresa.enderecos);
 
   return (
-    <Section title="Endereços" count={rascunho.length}>
+    // A contagem é a do que está salvo (U-121): a linha nova do rascunho não conta antes de "Salvar endereços".
+    <Section title="Endereços" count={empresa.enderecos.length}>
       <EditorDeEnderecos
         key={versao}
+        tipoPadrao="comercial"
         valor={rascunho}
         onChange={(lista, frase) => {
           setRascunho(lista);
@@ -575,7 +589,8 @@ function SecaoDeCamposAdicionais({
   const sujo = JSON.stringify(rascunho) !== JSON.stringify(empresa.camposAdicionais);
 
   return (
-    <Section title="Campos adicionais" count={Object.keys(rascunho).length}>
+    // A contagem é a do que está salvo (U-121), como a dos Endereços.
+    <Section title="Campos adicionais" count={Object.keys(empresa.camposAdicionais).length}>
       <EditorDeCamposAdicionais
         key={versao}
         valor={rascunho}
@@ -769,10 +784,10 @@ export function FichaDeEmpresa({
           {/* O Proprietário fica no cabeçalho (PADRÕES §1), uma vez só (escritor-C-22). */}
           <Painel className="p-4">
             <dl>
-              <LinhaDeDado rotulo="Nome fantasia">{empresa.nomeFantasia ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Razão social">{empresa.razaoSocial ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Origem">{empresa.origem ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Descrição">{empresa.descricao ?? "—"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Nome fantasia">{empresa.nomeFantasia ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Razão social">{empresa.razaoSocial ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Origem">{empresa.origem ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Descrição">{empresa.descricao ?? "não informado"}</LinhaDeDado>
             </dl>
           </Painel>
         </Section>

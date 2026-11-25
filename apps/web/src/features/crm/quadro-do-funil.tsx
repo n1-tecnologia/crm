@@ -60,7 +60,7 @@ import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { DialogoDeEncerramento, type ModoDeEncerramento } from "@/features/crm/dialogo-de-encerramento";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { ColunaDeQuadro, VazioDaColuna } from "@/features/shell/quadro";
-import { AvisosFlutuantes, BotaoDeIcone, Button, EmptyState, EsqueletoDeLinhas, Pilula, RolagemNoTopo, Section, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, BotaoDeIcone, Button, EmptyState, EsqueletoDeLinhas, motivoSemCodigo, Pilula, RolagemNoTopo, Section, Toast } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A coluna carrega até 200 Negócios por Funil (UI-SPEC §9); acima disso, o rodapé diz "Mostrando 200 de N". */
@@ -170,8 +170,9 @@ export function QuadroDoFunil({
   const semMover = usePodeNoCrm("mover", "negocio");
   const semGanhar = usePodeNoCrm("ganhar", "negocio");
   const semPerder = usePodeNoCrm("perder", "negocio");
-  const semReabrirGanho = usePodeNoCrm("reabrir", "negocio", { situacao: "ganho" });
-  const semReabrirPerdido = usePodeNoCrm("reabrir", "negocio", { situacao: "perdido" });
+  // Os motivos do Papel sem o código da regra ("(RN-NEG-10)").
+  const semReabrirGanho = motivoSemCodigo(usePodeNoCrm("reabrir", "negocio", { situacao: "ganho" }));
+  const semReabrirPerdido = motivoSemCodigo(usePodeNoCrm("reabrir", "negocio", { situacao: "perdido" }));
 
   const detalhado = funil.data?.funil.id === funilId ? funil.data : undefined;
   const erro = funil.error ?? lista.error;
@@ -382,7 +383,7 @@ export function QuadroDoFunil({
                         ) : null}
                       </p>
                       <p className="app-meta mt-1">
-                        Última Etapa: {etapa?.nome ?? "—"}
+                        {etapa ? `Última Etapa: ${etapa.nome}` : "Etapa não encontrada"}
                         {negocio.valor !== null ? ` · ${fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })}` : ""}
                       </p>
                     </Link>

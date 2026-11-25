@@ -1051,11 +1051,127 @@ describe("FichaDeContato — revisão do WP5", () => {
     expect(screen.getByLabelText("Nome").getAttribute("aria-invalid")).toBe("false");
   });
 
-  it("a dica das Empresas diz que cargo e admin também podem ser alterados na ficha da Empresa", async () => {
+  it("a dica das Empresas diz o que se edita aqui (U-257: o cargo e o vínculo) e que o admin se troca na ficha da Empresa", async () => {
     servir({ detalhado: { ...detalhado(), vinculos: [] } });
     montar();
     expect(
-      await screen.findByText("Vincule com “Vincular a uma Empresa”. Cargo e admin também podem ser alterados na ficha da Empresa."),
+      await screen.findByText("Vincule com “Vincular a uma Empresa”. O cargo e o vínculo se editam aqui; o admin se troca na ficha da Empresa."),
     ).toBeTruthy();
+  });
+});
+
+describe("FichaDeContato — segunda passada (U-257, U-111)", () => {
+  /** A Empresa e1 como a api a devolve: Ana (c1) admin pelo vínculo v1 e, se pedido, um segundo admin. */
+  function empresaE1(outroAdmin: boolean) {
+    return {
+      empresa: { id: "e1", nomeFantasia: "Alfa", razaoSocial: null, descricao: null, matrizId: null, enderecos: [], camposAdicionais: {}, origem: null, estado: "ativo", proprietarioId: "mem_julia", criadoPor: "mem_julia", criadoEm: "2026-10-01T10:00:00.000Z", atualizadoEm: "2026-10-01T10:00:00.000Z" },
+      identificadores: [],
+      vinculos: [
+        { id: "v1", contatoId: "c1", contatoNome: "Ana Souza", contatoEstado: "ativo", cargo: "Diretora", admin: true, inicio: "2025-01-10", fim: null },
+        ...(outroAdmin ? [{ id: "v9", contatoId: "c9", contatoNome: "Caio Dias", contatoEstado: "ativo", cargo: null, admin: true, inicio: "2025-01-10", fim: null }] : []),
+      ],
+      matriz: null,
+      filiais: [],
+    };
+  }
+
+  /** A api da ficha com a Empresa e1 roteada (a confirmação de um vínculo de admin a lê). */
+  function servirComEmpresa(outroAdmin: boolean) {
+    const servidor = servir();
+    const base = fetchMock.getMockImplementation() as (url: string, init: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      const caminho = url.replace("http://api", "");
+      if (caminho === "/empresas/e1" && (init.method ?? "GET") === "GET") return resposta(200, { ok: true, dados: empresaE1(outroAdmin) });
+      if (caminho === "/empresas/e1/contatos/v1/encerrar") return resposta(200, { ok: true, dados: empresaE1(outroAdmin) });
+      if (caminho === "/empresas/e1/contatos/v1") return resposta(200, { ok: true, dados: empresaE1(outroAdmin) });
+      return base(url, init);
+    });
+    return servidor;
+  }
+
+  it("U-257: a Empresa vigente tem um ⋯ com Editar cargo… e Encerrar vínculo; a encerrada, nenhum", async () => {
+    servirComEmpresa(true);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Alfa" }));
+    const menu = screen.getByRole("menu", { name: "Ações de Alfa" });
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Editar cargo…", "Encerrar vínculo"]);
+    expect(within(menu).getByRole("menuitem", { name: "Encerrar vínculo" }).getAttribute("data-destrutivo")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Ações de Beta" })).toBeNull();
+
+    // Editar cargo… é o mesmo diálogo da ficha da Empresa, com o PATCH do vínculo.
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Editar cargo…" }));
+    const dialogo = await screen.findByRole("alertdialog", { name: "Cargo em Alfa" });
+    fireEvent.change(within(dialogo).getByLabelText("Cargo"), { target: { value: "CEO" } });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cargo" }));
+    await waitFor(() => expect(chamadas()).toContain("PATCH /empresas/e1/contatos/v1"));
+    expect(await screen.findByText("Cargo salvo.")).toBeTruthy();
+  });
+
+  it("U-257: encerrar o vínculo do único admin trava antes do clique, com a frase do domínio e o caminho da Empresa", async () => {
+    servirComEmpresa(false);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Alfa" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Encerrar vínculo" }));
+    const dialogo = await screen.findByRole("alertdialog", { name: "Encerrar o vínculo com Alfa?" });
+    const link = await within(dialogo).findByRole("link", { name: "Trocar o admin em Alfa" });
+    expect(link.getAttribute("href")).toBe("/crm/empresas/e1");
+    const confirmar = within(dialogo).getByRole("button", { name: "Encerrar vínculo" });
+    expect(confirmar.getAttribute("aria-disabled")).toBe("true");
+    expect(confirmar.getAttribute("title")).toBe("Indique o novo admin antes de retirar o último.");
+    fireEvent.click(confirmar);
+    expect(chamadas().some((chamada) => chamada.endsWith("/encerrar"))).toBe(false);
+  });
+
+  it("U-257: com outro admin, encerrar vai à api, avisa e leva o foco ao Vincular a uma Empresa", async () => {
+    servirComEmpresa(true);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Alfa" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Encerrar vínculo" }));
+    const dialogo = await screen.findByRole("alertdialog", { name: "Encerrar o vínculo com Alfa?" });
+    const confirmar = within(dialogo).getByRole("button", { name: "Encerrar vínculo" });
+    await waitFor(() => expect(confirmar.getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(chamadas()).toContain("POST /empresas/e1/contatos/v1/encerrar"));
+    expect(await screen.findByText("Vínculo com Alfa encerrado.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Vincular a uma Empresa" })));
+  });
+
+  it("U-088 (revisão): com alteração, o Esc e o X do Editar Contato perguntam; Continuar editando volta ao campo e Descartar fecha e devolve o foco ao Editar", async () => {
+    servir();
+    montar();
+    const editarBotao = await screen.findByRole("button", { name: "Editar" });
+    // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
+    editarBotao.focus();
+    fireEvent.click(editarBotao);
+    const dialogo = await screen.findByRole("alertdialog", { name: "Editar Contato" });
+    const nome = within(dialogo).getByLabelText("Nome") as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Ana Maria" } });
+    nome.focus();
+
+    // O Esc pergunta (o que foi digitado não some), e "Continuar editando" devolve o foco ao campo.
+    fireEvent.keyDown(nome, { key: "Escape" });
+    const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull());
+    expect(nome.value).toBe("Ana Maria");
+    await waitFor(() => expect(document.activeElement).toBe(nome));
+
+    // O X também pergunta; "Descartar alterações" fecha os dois e o foco volta ao Editar, sem gravar nada.
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Fechar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Editar" })));
+    expect(chamadas().some((chamada) => chamada.startsWith("PATCH"))).toBe(false);
+  });
+
+  it("U-111: a ficha mostra o idioma e o fuso pelo nome, e o Editar abre a data como se digita", async () => {
+    servir({ detalhado: { ...detalhado({ dataNascimento: "1990-03-15", fusoHorario: "America/Sao_Paulo" }) } });
+    montar();
+    expect(await screen.findByText("Português (Brasil)")).toBeTruthy();
+    expect(screen.getByText("Brasília (UTC-3)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const dialogo = await screen.findByRole("alertdialog", { name: "Editar Contato" });
+    expect((within(dialogo).getByLabelText("Data de nascimento") as HTMLInputElement).value).toBe("15/03/1990");
+    expect(within(dialogo).getByRole("combobox", { name: "Idioma" }).textContent).toContain("Português (Brasil)");
   });
 });

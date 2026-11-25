@@ -30,7 +30,7 @@ import { transporteEmMemoria } from "@/dados/transporte";
 import CaixaDeEntradaPage from "@/app/(shell)/crm/caixa-de-entrada/page";
 import LayoutDaCaixaDeEntrada from "@/app/(shell)/crm/caixa-de-entrada/layout";
 import { useMarcarComoLida } from "@/dados/crm/conversas";
-import { abaDoEndereco, filtroDoEscopo, foraDaJanela, InboxColumns, MOTIVO_SEM_PRAZO } from "@/features/crm/inbox-columns";
+import { abaDoEndereco, conferirEco, filtroDoEscopo, foraDaJanela, InboxColumns, MOTIVO_SEM_PRAZO } from "@/features/crm/inbox-columns";
 
 const { navegacao, obterSessao, revalidador } = vi.hoisted(() => ({
   // `replace` é o do roteador: os testes leem o endereço que a tela pediu.
@@ -876,5 +876,162 @@ describe("InboxColumns — a revisão do WP3", () => {
     expect(linhaDoCanal.style.color).toBe("var(--texto-3)");
     const hora = Array.from(item.querySelectorAll<HTMLElement>(".app-numero")).find((no) => no.className.includes("app-meta"));
     expect(hora?.style.color).toBe("var(--texto-3)");
+  });
+});
+
+describe("InboxColumns — segunda passada (U-102, U-095)", () => {
+  beforeEach(() => {
+    conversasDaApi = [conversaDoCrm("ana", { titulo: "Ana Souza", contatoNome: "Ana Souza" }), conversaDoCrm("beto", { titulo: "Beto Lima", contatoNome: "Beto Lima" })];
+    const base = rotaPadrao;
+    // A api falsa busca no título, como `GET /conversas?q=` (a de verdade olha só o título).
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      const q = alvo.searchParams.get("q");
+      if (alvo.pathname === "/conversas" && q !== null) {
+        const itens = filtrar(alvo).filter((c) => c.titulo.toLowerCase().includes(q.toLowerCase()));
+        return resposta(200, { ok: true, itens: itens.slice(0, Number(alvo.searchParams.get("limite") ?? 50)), total: itens.length });
+      }
+      return base(url, init);
+    };
+  });
+
+  it("U-102: o campo de busca é a busca da tela do \"/\", e o termo vai ao endereço (?q=) mantendo a aba e o recorte", async () => {
+    navegacao.busca = "aba=todos&canal=k_comercial";
+    montar();
+    await itemApareceu("ana");
+    const campo = screen.getByLabelText("Buscar Conversa") as HTMLInputElement;
+    expect(campo.hasAttribute("data-atalho-busca")).toBe(true);
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("/");
+
+    fireEvent.change(campo, { target: { value: "ana " } });
+    // Uma ida por pausa, não por letra: o endereço muda depois da espera, com o termo aparado.
+    expect(trocarRota).not.toHaveBeenCalled();
+    await waitFor(() => expect(trocarRota).toHaveBeenCalledWith("/crm/caixa-de-entrada?aba=todos&canal=k_comercial&q=ana", { scroll: false }));
+    // O espaço que a pessoa acabou de digitar fica no campo (ela vai continuar escrevendo).
+    expect(campo.value).toBe("ana ");
+  });
+
+  it("U-102: com ?q= no endereço, a lista e os contadores pedem a api com q, e só a Conversa que casa aparece", async () => {
+    navegacao.busca = "aba=todos&q=ana";
+    montar();
+    await itemApareceu("ana");
+    expect(() => itemDe("beto")).toThrow();
+    expect(listasPedidas().every((u) => u.searchParams.get("q") === "ana")).toBe(true);
+    const contagens = chamadas().filter((u) => u.pathname === "/conversas" && u.searchParams.get("limite") === "1");
+    expect(contagens.length).toBeGreaterThan(0);
+    expect(contagens.every((u) => u.searchParams.get("q") === "ana")).toBe(true);
+    expect((screen.getByLabelText("Buscar Conversa") as HTMLInputElement).value).toBe("ana");
+  });
+
+  it("U-102: a busca sem resultado diz o termo e tem Limpar busca, que tira o ?q= e devolve o foco ao campo", async () => {
+    navegacao.busca = "aba=todos&q=zzqx";
+    montar();
+    expect(await screen.findByText("Nenhuma Conversa com “zzqx” neste recorte.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
+    expect(trocarRota).toHaveBeenLastCalledWith("/crm/caixa-de-entrada?aba=todos", { scroll: false });
+    const campo = screen.getByLabelText("Buscar Conversa") as HTMLInputElement;
+    expect(campo.value).toBe("");
+    expect(document.activeElement).toBe(campo);
+  });
+});
+
+describe("InboxColumns: a busca com o roteador que confirma depois (U-102, revisão da segunda passada)", () => {
+  /** Os endereços pedidos, na ordem. O roteador de verdade só os confirma depois da ida ao servidor: o teste confirma quando quer. */
+  let pedidos: string[];
+
+  beforeEach(() => {
+    conversasDaApi = [conversaDoCrm("ana", { titulo: "Ana Souza", contatoNome: "Ana Souza" }), conversaDoCrm("beto", { titulo: "Beto Lima", contatoNome: "Beto Lima" })];
+    pedidos = [];
+    navegacao.replace = (url) => {
+      pedidos.push(url);
+    };
+    const base = rotaPadrao;
+    // A api falsa busca no título, como `GET /conversas?q=`.
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      const q = alvo.searchParams.get("q");
+      if (alvo.pathname === "/conversas" && q !== null) {
+        const itens = filtrar(alvo).filter((c) => c.titulo.toLowerCase().includes(q.toLowerCase()));
+        return resposta(200, { ok: true, itens: itens.slice(0, Number(alvo.searchParams.get("limite") ?? 50)), total: itens.length });
+      }
+      return base(url, init);
+    };
+  });
+
+  it("conferirEco: o eco tira da fila o pedido e os anteriores (o roteador descarta a navegação alcançada); o resto vem de fora", () => {
+    expect(conferirEco(["aba=todos&q=an"], "aba=todos&q=an")).toEqual({ eco: true, pedidos: [] });
+    expect(conferirEco(["a", "b", "c"], "b")).toEqual({ eco: true, pedidos: ["c"] });
+    // Com o mesmo endereço pedido duas vezes, só o mais novo chega a ser confirmado: a fila esvazia.
+    expect(conferirEco(["q=an", "q=a", "q=an"], "q=an")).toEqual({ eco: true, pedidos: [] });
+    expect(conferirEco(["a", "b"], "z")).toEqual({ eco: false, pedidos: [] });
+    expect(conferirEco([], "a")).toEqual({ eco: false, pedidos: [] });
+  });
+
+  it("o eco da própria gravação não apaga o que se digitou na espera; o que muda por fora (Voltar) reconduz o campo", async () => {
+    navegacao.busca = "aba=todos";
+    montar();
+    await itemApareceu("ana");
+    const campo = screen.getByLabelText("Buscar Conversa") as HTMLInputElement;
+
+    fireEvent.change(campo, { target: { value: "an" } });
+    await waitFor(() => expect(pedidos).toEqual(["/crm/caixa-de-entrada?aba=todos&q=an"]));
+    // Antes de o roteador confirmar, a pessoa digita mais uma letra.
+    fireEvent.change(campo, { target: { value: "ana" } });
+    // Chega o eco do "an": o campo continua com o que ela digitou depois.
+    irParaOEndereco("aba=todos&q=an");
+    expect(campo.value).toBe("ana");
+    // Ela segue digitando antes do segundo eco: nenhuma letra se perde.
+    fireEvent.change(campo, { target: { value: "anab" } });
+    await waitFor(() => expect(pedidos.at(-1)).toBe("/crm/caixa-de-entrada?aba=todos&q=anab"));
+    irParaOEndereco("aba=todos&q=anab");
+    expect(campo.value).toBe("anab");
+
+    // O endereço que muda por fora (Voltar, um link) reconduz o campo.
+    irParaOEndereco("aba=todos&q=beto");
+    expect(campo.value).toBe("beto");
+  });
+
+  it("a aba trocada na espera da busca não volta atrás, a busca vence a espera sobre a aba pedida e a Conversa aberta leva o recorte pedido", async () => {
+    navegacao.busca = "aba=todos";
+    montar();
+    await itemApareceu("ana");
+    const campo = screen.getByLabelText("Buscar Conversa") as HTMLInputElement;
+
+    fireEvent.change(campo, { target: { value: "an" } });
+    // Na espera da busca, a pessoa troca de aba: o roteador ainda não confirmou nada.
+    fireEvent.click(screen.getByRole("tab", { name: /^Marcados/ }));
+    expect(pedidos).toEqual(["/crm/caixa-de-entrada?aba=marcados"]);
+    // A busca vence a espera partindo da aba PEDIDA (antes partia da confirmada e desfazia a troca).
+    await waitFor(() => expect(pedidos.at(-1)).toBe("/crm/caixa-de-entrada?aba=marcados&q=an"));
+    // A Conversa aberta agora leva o recorte que a pessoa acabou de pedir, não o de antes.
+    expect(itemDe("ana").getAttribute("href")).toBe("/crm/caixa-de-entrada/ana?aba=marcados&q=an");
+    // E a aba trocada na espera do roteador parte da busca pedida.
+    fireEvent.click(screen.getByRole("tab", { name: /^Todos/ }));
+    expect(pedidos.at(-1)).toBe("/crm/caixa-de-entrada?aba=todos&q=an");
+
+    // O roteador confirma (ele descarta a navegação que uma mais nova alcançou): o campo fica como está.
+    irParaOEndereco("aba=todos&q=an");
+    expect(campo.value).toBe("an");
+    expect(pedidos).toHaveLength(3);
+  });
+
+  it("com a busca e o recorte ao mesmo tempo, o vazio e a linha do resumo oferecem Limpar busca e Limpar filtros", async () => {
+    navegacao.busca = "aba=todos&escopo=minhas&q=zzqx";
+    montar();
+    expect(await screen.findByText("Nenhuma Conversa com “zzqx” neste recorte.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Limpar busca" })).toBeTruthy();
+    // "Limpar filtros" tira só o recorte: a busca fica.
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect(pedidos.at(-1)).toBe("/crm/caixa-de-entrada?aba=todos&q=zzqx");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filtros" }));
+
+    cleanup();
+    navegacao.busca = "aba=todos&escopo=minhas&q=ana";
+    montar();
+    await itemApareceu("ana");
+    await waitFor(() => expect(document.querySelector("[data-resumo-da-lista]")).not.toBeNull());
+    const linha = document.querySelector<HTMLElement>("[data-resumo-da-lista]") as HTMLElement;
+    expect(within(linha).getByRole("button", { name: "Limpar busca" })).toBeTruthy();
+    expect(within(linha).getByRole("button", { name: "Limpar filtros" })).toBeTruthy();
   });
 });

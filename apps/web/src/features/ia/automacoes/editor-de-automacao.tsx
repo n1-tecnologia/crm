@@ -17,7 +17,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Plus, Workflow } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Workflow } from "lucide-react";
 import type { DataState } from "@n1/dominio/state";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
@@ -61,6 +61,7 @@ import {
   Abas,
   AcoesDoCabecalho,
   ActionMenu,
+  BotaoDeIcone,
   Button,
   CabecalhoDePainel,
   ConditionMarker,
@@ -75,7 +76,6 @@ import {
   RecordPanel,
   RecordRow,
   Select,
-  SetaDeOrdem,
   StateSeal,
   Toggle,
   type AcaoDoCabecalho,
@@ -86,6 +86,7 @@ import { CampoQueGrava } from "../campos";
 import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "../lista-de-problemas";
 import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useParametros } from "@/features/ferramentas/url";
+import { ReservaFixaDoRobo } from "@/features/crm/reserva-fixa-do-robo";
 import { inoperanteComFunis, useFunisDoEscopo } from "./funis-do-escopo";
 import { CLASSE_DE_EFEITO_TOM, EXECUTA_LABEL, LEGADO_LABEL, NAO_EXECUTA_LABEL, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
 import {
@@ -373,7 +374,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
                 <span style={{ color: "var(--texto)" }}>{nomeDoEscopo}</span>
               )}
             </span>
-            <span className="app-meta">· Proprietário: {proprietario?.displayName ?? "—"}</span>
+            <span className="app-meta">· Proprietário: {proprietario?.displayName ?? "não definido"}</span>
             {hibrida ? <span className="app-meta">· uma Condição pergunta a um Agente</span> : null}
             {vigente ? <span className="app-meta">· publicada a v{vigente.number}</span> : <span className="app-meta">· nunca publicada</span>}
             {motivoInoperante ? <ConditionMarker tone="warning">Com problema: {semCodigoDeRegra(motivoInoperante)}</ConditionMarker> : null}
@@ -427,6 +428,12 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
                 <PainelDePolitica automation={automation} versao={versao} editavel={editavel} motivoLeitura={motivoLeitura} report={report} />
                 <PainelDeAtributos automation={automation} recusaEditar={recusaEditar} rotuloDoEscopo={rotuloDoEscopo} nomeDoEscopo={nomeDoEscopo} hrefDoEscopo={hrefDoEscopo} report={report} />
               </div>
+              {/*
+                U-161 (segunda passada): a reserva do robô no fim da grade. O robô sai da frente de um controle, não de
+                texto (a regra do WP2), e cobria a data de criação no pé dos Atributos, o último cartão da grade. A
+                reserva fixa só vale quando a tela cabe sem rolar; quando rola, a do robô basta (as duas não se somam).
+              */}
+              <ReservaFixaDoRobo />
             </div>
           ) : aba === "execucoes" ? (
             <AbaExecucoes execucoes={execucoes} />
@@ -852,8 +859,19 @@ function PainelDeAcoes({
                             WP6a (U-130): com uma Ação só, as setas não têm para onde ir e saem. */}
                         {acoes.length > 1 ? (
                           <>
-                            <SetaDeOrdem direcao="subir" motivo={i === 0 ? "Já é a primeira." : undefined} onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "subir")), "Ação movida.")} />
-                            <SetaDeOrdem direcao="descer" motivo={i === acoes.length - 1 ? "Já é a última." : undefined} onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "descer")), "Ação movida.")} />
+                            {/* Os nomes dizem DE QUAL Ação são (U-185): eram vários "Subir" e "Descer" iguais pela lista de botões. */}
+                            <BotaoDeIcone
+                              rotulo={`Subir a Ação ${i + 1}`}
+                              icone={ArrowUp}
+                              onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "subir")), "Ação movida.")}
+                              {...(i === 0 ? { desligadoPor: "Já é a primeira." } : {})}
+                            />
+                            <BotaoDeIcone
+                              rotulo={`Descer a Ação ${i + 1}`}
+                              icone={ArrowDown}
+                              onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "descer")), "Ação movida.")}
+                              {...(i === acoes.length - 1 ? { desligadoPor: "Já é a última." } : {})}
+                            />
                           </>
                         ) : null}
                         <ActionMenu
@@ -1149,8 +1167,8 @@ function PainelDeAtributos({
   const fmt = useFormat();
   const editavel = recusaEditar === undefined;
   const gravar = (patch: Parameters<typeof editarAutomacao>[3], mensagem: string) => report(run((data, me) => editarAutomacao(data, me, automation.id, patch)), mensagem);
-  const proprietario = state.members.find((m) => m.id === automation.ownerMemberId)?.displayName ?? "—";
-  const criador = automation.createdBy.kind === "member" ? (state.members.find((m) => m.id === automation.createdBy.id)?.displayName ?? "—") : automation.createdBy.kind;
+  const proprietario = state.members.find((m) => m.id === automation.ownerMemberId)?.displayName ?? "não definido";
+  const criador = automation.createdBy.kind === "member" ? (state.members.find((m) => m.id === automation.createdBy.id)?.displayName ?? "Membro não encontrado") : automation.createdBy.kind;
   return (
     <RecordPanel title="Atributos">
       <div className="grid gap-3">
@@ -1309,7 +1327,7 @@ function AbaVersoes({
                 <td className="app-numero">
                   {v.conditions.length} / {v.actions.length}
                 </td>
-                <td>{publicador && v.publishedAt ? `${publicador} · ${fmt.instant(v.publishedAt)}` : "—"}</td>
+                <td>{publicador && v.publishedAt ? `${publicador} · ${fmt.instant(v.publishedAt)}` : "não publicada"}</td>
                 <td>
                   <ActionMenu
                     items={
@@ -1332,7 +1350,7 @@ function AbaVersoes({
                                 : rascunho
                                   ? { disabledReason: "A Automação já tem um rascunho." }
                                   : v !== base
-                                    ? { disabledReason: `O rascunho parte da v${base?.number ?? "—"} (a vigente).` }
+                                    ? { disabledReason: base ? `O rascunho parte da v${base.number} (a vigente).` : "O rascunho parte da Versão vigente." }
                                     : {}),
                             },
                           ]

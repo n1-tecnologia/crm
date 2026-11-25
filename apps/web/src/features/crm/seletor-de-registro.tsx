@@ -24,6 +24,9 @@
  *   homônimos na lista.
  *
  * Teclado, como o `Select` do sistema: setas navegam, Enter escolhe, Esc fecha.
+ * O Esc é em camadas (U-088): fecha a lista; com ela fechada, apaga o texto da
+ * busca; só com o campo vazio ele sobe ao diálogo (antes, com a lista aberta sem
+ * opções, ele fechava o Editar Empresa inteiro e levava o que fora digitado).
  * Tudo o que a api devolve é texto React; nada vira HTML (T-07-30).
  */
 
@@ -181,9 +184,18 @@ export function SeletorDeRegistro({
 
   const aoTeclar = (evento: React.KeyboardEvent<HTMLInputElement>) => {
     if (evento.key === "Escape") {
+      // O Esc em camadas (U-088): a lista aberta fecha primeiro; com ela fechada, sai o texto da busca. Só com o
+      // campo vazio o Esc chega ao diálogo, que pergunta antes de descartar o formulário. O `preventDefault` segura o
+      // "limpar" nativo do campo de busca (no Chrome, o primeiro Esc apagava o texto junto com a lista).
       if (listaAberta) {
+        evento.preventDefault();
         evento.stopPropagation();
         setAberto(false);
+      } else if (texto !== "") {
+        evento.preventDefault();
+        evento.stopPropagation();
+        setTexto("");
+        setBusca("");
       }
       return;
     }

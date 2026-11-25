@@ -23,6 +23,7 @@ import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import type { NegocioDetalhado } from "@n1/dominio/crm/negocios";
 import { StoreProvider } from "@/dados/store";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import type { Transporte } from "@/dados/transporte";
 import NegocioPage from "@/app/(shell)/crm/negocios/[negocio]/page";
 
@@ -357,7 +358,8 @@ describe("FichaDeNegocio — encerramento (d)", () => {
     expect(screen.queryByRole("button", { name: "Marcar como perdido" })).toBeNull();
     const reabrir = botao("Reabrir");
     expect(reabrir.getAttribute("aria-disabled")).toBe("true");
-    expect(reabrir.getAttribute("title")).toBe(FRASE_RN_NEG_10);
+    // A frase do Papel aparece sem o código da regra (segunda passada).
+    expect(reabrir.getAttribute("title")).toBe(semCodigoDeRegra(FRASE_RN_NEG_10));
   });
 
   it("(d) Administrador reabre o ganho pelo diálogo: POST /negocios/n1/reabrir e Toast", async () => {
@@ -507,5 +509,74 @@ describe("página /crm/negocios/[negocio] — não encontrado, sem recuo para a 
     await montarPagina("n1");
     await vi.waitFor(() => expect(texto()).toContain("Não foi possível abrir o Negócio."), { timeout: 3000 });
     expect(texto()).toContain("O banco não respondeu.");
+  });
+});
+
+describe("FichaDeNegocio — segunda passada (U-115)", () => {
+  it("a seção Atividades lê GET /atividades do Negócio e mostra a linha do tempo, sem o código de regra no detalhe", async () => {
+    rotas["GET /atividades?objetoTipo=deal&objetoId=n1&limite=50"] = () =>
+      resposta(200, {
+        ok: true,
+        itens: [
+          {
+            id: "a2",
+            at: "2026-10-03T12:00:00.000Z",
+            actor: { kind: "member", id: "mem_julia" },
+            action: "Negócio movido de Etapa",
+            objectType: "deal",
+            objectId: "n1",
+            objectName: "Contrato Ana",
+            result: "ok",
+            before: "Prospecção",
+            after: "Proposta",
+            detail: "O Negócio segue no Funil (RN-NEG-05).",
+          },
+          {
+            id: "a1",
+            at: "2026-10-01T12:00:00.000Z",
+            actor: { kind: "member", id: "mem_julia" },
+            action: "Negócio criado",
+            objectType: "deal",
+            objectId: "n1",
+            objectName: "Contrato Ana",
+            result: "ok",
+          },
+        ],
+      });
+    await abrirFicha();
+    const secao = (await screen.findByText("Negócio movido de Etapa")).closest("section") as HTMLElement;
+    expect(within(secao).getByText("Atividades")).toBeTruthy();
+    expect(secao.textContent).toContain("Prospecção → Proposta");
+    expect(secao.textContent).toContain("O Negócio segue no Funil.");
+    expect(secao.textContent).not.toContain("RN-NEG-05");
+    // A mais recente primeiro.
+    expect(secao.textContent?.indexOf("Negócio movido de Etapa")).toBeLessThan(secao.textContent?.indexOf("Negócio criado") ?? -1);
+  });
+
+  it("sem Atividade registrada, a seção diz isso", async () => {
+    rotas["GET /atividades?objetoTipo=deal&objetoId=n1&limite=50"] = () => resposta(200, { ok: true, itens: [] });
+    await abrirFicha();
+    expect(await screen.findByText("Nenhuma Atividade registrada neste Negócio.")).toBeTruthy();
+    expect(screen.queryByText(/Não foi possível carregar/)).toBeNull();
+  });
+
+  it("revisão: a leitura que falha sem nada à vista mostra SÓ o aviso, com Tentar de novo (nunca \"Nenhuma Atividade\" ao lado)", async () => {
+    let falhar = true;
+    rotas["GET /atividades?objetoTipo=deal&objetoId=n1&limite=50"] = () =>
+      falhar
+        ? resposta(500, { ok: false, error: "O banco não respondeu." })
+        : resposta(200, {
+            ok: true,
+            itens: [{ id: "a1", at: "2026-10-01T12:00:00.000Z", actor: { kind: "member", id: "mem_julia" }, action: "Negócio criado", objectType: "deal", objectId: "n1", objectName: "Contrato Ana", result: "ok" }],
+          });
+    await abrirFicha();
+    const aviso = await screen.findByText("Não foi possível carregar o histórico agora.");
+    const secao = aviso.closest("section") as HTMLElement;
+    expect(within(secao).queryByText("Nenhuma Atividade registrada neste Negócio.")).toBeNull();
+
+    falhar = false;
+    fireEvent.click(within(secao).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(secao).findByText("Negócio criado")).toBeTruthy();
+    expect(within(secao).queryByText(/Não foi possível carregar/)).toBeNull();
   });
 });

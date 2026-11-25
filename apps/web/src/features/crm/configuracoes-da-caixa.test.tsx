@@ -161,7 +161,8 @@ describe("15-12 — a página da Fila pelo CRM novo", () => {
     expect(await screen.findByText("Ana Souza")).toBeTruthy();
     expect(screen.getByText("Bruno Lima")).toBeTruthy();
     // O contador do cabeçalho e o rodapé da lista usam o total (37), nunca as 2 linhas da página: "2 de 37".
-    expect(screen.getByText(/37 Conversa\(s\) ativa\(s\)/)).toBeTruthy();
+    // Segunda passada: o número concorda com a palavra, sem o "Conversa(s) ativa(s)" de máquina.
+    expect(screen.getByText(/37 Conversas ativas/)).toBeTruthy();
     expect(screen.getByText(/Mostrando 2 de 37/)).toBeTruthy();
     // O Atribuído vem do store (Membro) e a ausência dele é dita.
     expect(screen.getByText("sem Atribuído")).toBeTruthy();
@@ -180,8 +181,8 @@ describe("15-12 — a página da Fila pelo CRM novo", () => {
     };
     await montar(<FilaPage params={Promise.resolve({ fila: "fila_com" })} />);
 
-    expect(await screen.findByText("5 de 15 Conversa(s)")).toBeTruthy();
-    expect(screen.getByText("0 de 15 Conversa(s)")).toBeTruthy();
+    expect(await screen.findByText("5 de 15 Conversas")).toBeTruthy();
+    expect(screen.getByText("0 de 15 Conversas")).toBeTruthy();
 
     const cargas = pedidos("/conversas").filter((u) => u.searchParams.get("atribuidoId") !== null);
     expect(cargas.map((u) => u.searchParams.get("atribuidoId")).sort()).toEqual(["mem_julia", "mem_rafael"]);
@@ -190,6 +191,15 @@ describe("15-12 — a página da Fila pelo CRM novo", () => {
       expect(url.searchParams.get("limite")).toBe("1");
       expect(url.searchParams.get("filaId")).toBe("fila_com");
     }
+  });
+
+  it("(2b) revisão da segunda passada: a carga do Membro que falha diz que falhou, nunca um \"carregando\" para sempre", async () => {
+    aoPedirConversas = (p) =>
+      p.get("situacao") === "aberta" ? resposta(500, { ok: false, error: "O banco não respondeu." }) : resposta(200, { ok: true, itens: [], total: 0 });
+    await montar(<FilaPage params={Promise.resolve({ fila: "fila_com" })} />);
+
+    await waitFor(() => expect(screen.getAllByText("Conversas indisponíveis agora").length).toBe(2));
+    expect(screen.queryByText("carregando as Conversas")).toBeNull();
   });
 
   it("(3) os Canais que entram aqui vêm de /canais e só os da Fila padrão aparecem", async () => {
@@ -214,11 +224,20 @@ describe("15-12 — as Configurações da Caixa pelo CRM novo", () => {
     aoPedirConversas = (p) => resposta(200, { ok: true, itens: [], total: p.get("filaId") === "fila_com" ? 12 : 3 });
     await montar(<ConfiguracoesDaCaixaPage />);
 
-    expect(await screen.findByText(/12 Conversa\(s\)/)).toBeTruthy();
-    expect(screen.getByText(/ 3 Conversa\(s\)/)).toBeTruthy();
+    // Segunda passada: o número concorda com a palavra ("12 Conversas"), sem o "Conversa(s)" de máquina.
+    expect(await screen.findByText(/12 Conversas/)).toBeTruthy();
+    expect(screen.getByText(/ 3 Conversas/)).toBeTruthy();
     const porFila = pedidos("/conversas");
     expect(porFila.map((u) => u.searchParams.get("filaId")).sort()).toEqual(["fila_com", "fila_sup"]);
     for (const url of porFila) expect(url.searchParams.get("limite")).toBe("1");
+  });
+
+  it("(5b) revisão da segunda passada: a contagem da Fila que falha diz que falhou, nunca um \"carregando\" para sempre", async () => {
+    aoPedirConversas = () => resposta(500, { ok: false, error: "O banco não respondeu." });
+    await montar(<ConfiguracoesDaCaixaPage />);
+
+    await waitFor(() => expect(screen.getAllByText(/Conversas indisponíveis agora/).length).toBe(2));
+    expect(screen.queryByText(/carregando as Conversas/)).toBeNull();
   });
 
   it("(6) os Canais vêm de GET /canais, ativos e arquivados, com a Fila padrão pelo filaPadraoId", async () => {
@@ -229,7 +248,14 @@ describe("15-12 — as Configurações da Caixa pelo CRM novo", () => {
     expect(await screen.findByText("Suporte do Zap")).toBeTruthy();
     expect(await screen.findByText("Zap antigo")).toBeTruthy();
     expect(screen.getByText(/fila Comercial/)).toBeTruthy();
-    expect(screen.getByText(/2 Canal\(is\)/)).toBeTruthy();
+    expect(screen.getByText(/2 Canais/)).toBeTruthy();
+    // U-108: o arquivado mora na seção recolhida do fim, não na grade dos ativos; nenhum cartão tem o selo "cadastrado"; o
+    // cartão diz a conta, no formato de exibição.
+    expect(screen.getByText("Zap antigo").closest("details")).not.toBeNull();
+    expect(screen.getByText("Suporte do Zap").closest("details")).toBeNull();
+    expect(screen.getByText("Canais arquivados (1)")).toBeTruthy();
+    expect(screen.queryByText("cadastrado")).toBeNull();
+    expect(screen.getAllByText("+55 11 97777-0001").length).toBe(2);
     const estados = pedidos("/canais").map((u) => u.searchParams.get("estado"));
     expect(estados).toContain("ativo");
     expect(estados).toContain("arquivado");

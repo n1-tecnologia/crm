@@ -22,6 +22,7 @@
  */
 
 import { useId, useRef, useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import {
   LIMITE_DE_ETAPAS_POR_FUNIL,
   validarNomeDeEtapa,
@@ -34,7 +35,7 @@ import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { criarFunil } from "@/dados/crm/funis";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { Button, ConfirmDialog, Field, SetaDeOrdem, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, Field, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 
 /** As cores de um Funil são tokens do sistema (a cor é dado do registro, mas nunca um hex escrito no TSX). */
 export const CORES_DE_FUNIL: ReadonlyArray<{ readonly value: string; readonly label: string; readonly color?: string }> = [
@@ -251,15 +252,18 @@ function ListaDeEtapas({
                 ) : null}
               </div>
               <span className="flex items-center gap-1">
-                <SetaDeOrdem
-                  direcao="subir"
-                  motivo={indice === 0 ? "Já é a primeira Etapa." : undefined}
+                {/* U-185: as setas e o Remover dizem de qual Etapa são, pela posição (como os campos da linha). */}
+                <BotaoDeIcone
+                  rotulo={`Subir a Etapa ${indice + 1}`}
+                  icone={ArrowUp}
                   onClick={() => mover(indice, -1)}
+                  {...(indice === 0 ? { desligadoPor: "Já é a primeira Etapa." } : {})}
                 />
-                <SetaDeOrdem
-                  direcao="descer"
-                  motivo={indice === etapas.length - 1 ? "Já é a última Etapa." : undefined}
+                <BotaoDeIcone
+                  rotulo={`Descer a Etapa ${indice + 1}`}
+                  icone={ArrowDown}
                   onClick={() => mover(indice, 1)}
+                  {...(indice === etapas.length - 1 ? { desligadoPor: "Já é a última Etapa." } : {})}
                 />
                 <Button
                   size="sm"
@@ -267,7 +271,8 @@ function ListaDeEtapas({
                   onClick={() => onChange(etapas.filter((outra) => outra.chave !== etapa.chave))}
                   {...(etapas.length <= 1 ? { disabled: true, disabledReason: "Um Funil precisa de ao menos uma Etapa." } : {})}
                 >
-                  Remover
+                  {"Remover "}
+                  <span className="sr-only">{`a Etapa ${indice + 1}`}</span>
                 </Button>
               </span>
             </li>

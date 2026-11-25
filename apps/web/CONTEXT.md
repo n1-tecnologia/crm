@@ -2043,3 +2043,173 @@ painel que flutua é sólido; o Esc fecha o painel também do "Filtros"; salvar 
 Tabela) perguntam antes, e o foco segue o cartão até a coluna nova; o compositor do Quadro devolve o foco ao "+"; a Linha do tempo e
 o Quadro das Solicitações falam nas palavras da Lista; o "+N" do Calendário se chama pelo que mostra; e a frase da Pasta arquivada
 concorda com ela ("a Pasta “Projetos” está arquivada", na faixa e no vazio).
+
+<!-- Segunda passada · G3 (R2-3): CRM (fichas, listas, quadro), Caixa de Entrada e Canais, IA (Personalizar e Automações). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Segunda passada · G3: CRM, Caixa de Entrada e Canais, IA (Personalizar e Automações)
+
+**Fechar com o que foi digitado pergunta antes (U-088).** `features/crm/descarte-confirmado.tsx` (`useDescarteConfirmado`)
+devolve o `pedirParaFechar` (o `onCancel` do diálogo: sem alteração fecha na hora, com alteração pergunta "Descartar as
+alterações?", com "Descartar alterações" e "Continuar editando") e o `dialogo` da pergunta, que a tela desenha como IRMÃO
+depois do diálogo do formulário, nunca dentro dele (o diálogo tem `transform` na entrada e rolagem no corpo: Lei 2). Sendo o
+último `aria-modal`, a pergunta recebe o Esc e o Tab. "Descartar" fecha a pergunta primeiro e o formulário no efeito
+seguinte, para cada um devolver o foco na ordem (o campo, depois o "Editar"). `ativo` (o `open` do diálogo que fica
+montado) leva a pergunta junto quando o formulário fecha por outro caminho. Usam: Editar Empresa, Nova Empresa, Editar
+Contato e Novo Contato. O Esc, o X, o clique fora e o Cancelar passam pelo mesmo `onCancel`, então o Cancelar também
+pergunta (o `ConfirmDialog` não distingue de onde veio; decisão para o dono vetar). O clique no véu manda o foco ao `<body>`
+antes de pedir (o véu não recebe foco): `pedirParaFechar` guarda quem tinha o foco e, fechada a pergunta por "Continuar
+editando", se o foco não está no formulário (o último `aria-modal` que resta), ele volta a esse elemento ou ao primeiro campo. O `SeletorDeRegistro` tem o Esc em
+camadas: fecha a lista; com ela fechada, apaga o texto da busca; só com o campo vazio o Esc sobe ao diálogo. O
+`preventDefault` segura o "limpar" nativo do `type="search"`.
+
+**O `?criar=` no caminho de agora (N-crm-01).** `useCreateRecordDialog` lê `window.location.pathname` na hora do gesto (abrir e
+fechar), como o `useCreateContainerDialog` do WP4: o caminho lido no render era o da página anterior logo depois de uma
+navegação suave, e o "Novo Contato" vindo de Empresas caía em `/crm/empresas?criar=contato`. O Novo Negócio da página de
+Negócios já ia pelo `usePathname` (`trocarParametros`), que acompanha a árvore desenhada. A leitura é `caminhoAgora()`
+(exportada de `create-record-dialog.tsx`), e os três ganchos irmãos também a usam: `useMoveConversationDialog` (o "Mover…"
+de uma Conversa aberta pela lista abria o diálogo sobre a Conversa ANTERIOR), `useRemoveStageDialog` e
+`useMigrateFunnelDialog` (na ficha do Funil aberta pela lista, levavam à lista dos Funis, sem diálogo).
+
+**Os formulários de Contato (U-111).** Idioma e Fuso horário são `Select` com busca (`features/crm/idiomas-e-fusos.ts`: os
+idiomas comuns com o código BCP 47 como valor, a Libras, `bzs`, entre eles, e depois todos os ISO 639-1 pelo nome em português
+do `Intl.DisplayNames`, em ordem alfabética, com o código no detalhe; os fusos IANA, os do Brasil primeiro, com a cidade e o
+UTC, e depois os do `Intl.supportedValuesOf`, ou uma reserva fixa); o valor gravado antes que não está na lista (o texto livre) continua
+escolhido, com "valor gravado antes" no detalhe, e a ficha mostra o nome (`rotuloDoIdioma`, `rotuloDoFuso`). A Data de
+nascimento é o mesmo campo de texto DD/MM/AAAA da data do Novo Negócio (`features/crm/data-digitada.ts`:
+`dataDigitadaParaCivil`, `civilParaDataDigitada`, `diaCivilExiste`, `MENSAGEM_DA_DATA`; o `formulario-de-negocio.tsx`
+reexporta os dois de antes): o formulário guarda o texto, a api recebe o dia civil, e um dia que não existe (31/02) fica no
+campo com a frase antes de qualquer ida ao servidor.
+
+**A ficha do Negócio tem Atividades (U-115).** A seção lê `useAtividades({ tipo: "deal", id })` (as duas fontes: o modelo antigo,
+com as mudanças de Etapa que ele registrou, e `GET /atividades`), a mais recente primeiro, de 10 em 10, com o detalhe sem o
+código da regra (`atividadesSemCodigo`). O modelo novo ainda não registra a troca de Etapa nem tem Notas de Negócio: é backend.
+A leitura que falha sem nada à vista mostra SÓ o aviso ("Não foi possível carregar o histórico agora.", com "Tentar de novo",
+o `tentarDeNovo` que `useAtividades` ganhou, aditivo); com parte do histórico à vista, o aviso diz que ele está incompleto.
+
+**Endereços e Campos adicionais (U-121).** `EditorDeEnderecos` aceita `tipoPadrao` ("comercial" na Empresa, "residencial" no
+Contato). Nos dois editores, "Adicionar" leva o foco ao primeiro campo de texto da linha nova; a linha nova diz "Novo, ainda
+não salvo" e sai por "Cancelar" (à vista; o nome completa com a linha, "Cancelar o endereço 3", "Cancelar o campo 2", por um
+`sr-only`); remover ou cancelar devolve o foco ao "Adicionar". A identidade das linhas
+(`useIdentidadesDasLinhas`, em `editor-de-enderecos.tsx`) dá a chave do React e o "nova"; uma lista que muda de tamanho por
+fora volta a ser a das salvas. A contagem da seção é a do que está SALVO (a ficha conta `empresa.enderecos`, não o rascunho).
+
+**As Empresas na ficha do Contato (U-257).** Cada Empresa vigente tem o ⋯ "Ações de {Empresa}" com "Editar cargo…" (o MESMO
+`DialogoDeCargo` da ficha da Empresa, agora exportado de `vinculos-da-empresa.tsx`, com `vinculoId`, `cargoAtual` e
+`titulo`) e, no fim, "Encerrar vínculo". A confirmação (`ConfirmacaoComRecusa`, que ganhou `impedimento`, aditivo) lê a
+Empresa quando o vínculo é de admin e confere a mesma `validarRetiradaDeAdmin`: o último admin trava o confirmar com a frase
+do domínio e leva à ficha da Empresa ("Trocar o admin em {Empresa}"). Encerrado, o foco vai ao "Vincular a uma Empresa".
+
+**O Funil lembrado (U-258).** Sem `?funil=`, o quadro de Negócios abre no último Funil que o Membro escolheu NESTE navegador
+(`localStorage`, chave `n1:crm:funil-do-quadro:<memberId>`, lida por `useSyncExternalStore` com o servidor em `null`, toda
+leitura e escrita em try/catch); um lembrado que saiu do ativo cai no padrão. A escolha continua indo ao endereço, que manda.
+
+**As listas do CRM (U-122, U-123).** `AbasDeEstado` aceita `contagens` (aditivo): Contatos, Empresas e Funis pedem o total de cada
+aba (`limite=1`), e a aba à vista sem busca conta pela própria lista. O cabeçalho diz o recorte (`contagemDoRecorte` em
+`ciclo-de-vida.tsx`: "1 Empresa", "3 arquivadas", "0 na Lixeira", "0 de 1 na busca"); antes dizia "0 Funis" na Lixeira. A
+Lixeira vazia das quatro listas tem uma frase só (`FRASE_DA_LIXEIRA_DO_CRM`). O `RecordList` ganhou `aoLimparBusca` (aditivo):
+a lista vazia por causa da busca mostra "Limpar busca", e a página limpa o campo e devolve o foco a ele. A aba vazia, sem nada
+digitado, não mostra a busca: o "Limpar busca" de uma aba vazia (a Lixeira, com o termo de outra aba no campo) leva o foco à
+aba ativa (`focarAbaAtiva`, em `ciclo-de-vida.tsx`), porque o campo some no mesmo gesto. O ícone das buscas de Contatos,
+Empresas e do catálogo de Personalizar centra por flex, sem `transform` em repouso. As buscas de Contatos e Empresas declaram `data-atalho-busca` e `aria-keyshortcuts="/"` (a regra
+do WP2). A célula sem valor das listas é `SemValorNaCelula` (vazia à vista, "não informado" ao leitor de tela) e a linha de
+ficha sem valor diz "não informado": o travessão saiu dos dois.
+
+**Os nomes com o item (U-185).** As setas das Etapas são `BotaoDeIcone` "Subir a Etapa X" e "Descer a Etapa X", com
+`desligadoPor` (na ficha pelo nome; no Novo Funil pela posição, como os campos da linha, e o Remover diz "a Etapa N" para o
+leitor). As das Ações do editor de Automação também: "Subir a Ação N" e "Descer a Ação N" (a posição que a lista mostra), no
+lugar da `SetaDeOrdem` sem nome. Os "Conectar" da página dos provedores dizem o provedor à vista ("Conectar WhatsApp
+oficial"), como o das Integrações.
+
+**Conectar Canal (U-110).** O botão final se chama "Criar Canal" (ele só cria o Canal, desconectado); a pílula do espaço reservado
+é "Próximo passo, na ficha do Canal", neutra; o passo do QR code fala da ficha; há "Cancelar" (volta aos provedores) e a
+trilha ganhou "Conectar Canal"; o número ou e-mail na forma errada diz o erro em texto sob o campo; o "Nenhum" do Setor tem o
+"a Conversa nasce sem Fila" como detalhe da opção, sem travessão. Os cartões dos provedores têm o "Conectar" secundário.
+
+**A ficha do Canal (U-092, U-118, U-119, U-128).** Desconectar e Arquivar moram no ⋯ "Ações de {Canal}" do cabeçalho (Arquivar no
+fim, em vermelho, com a confirmação de sempre); sem item para quem não pode, não há ⋯. A seção Conexão tem só o botão de
+conectar do provedor (e o "Simular conexão", onde o servidor deixa), com a frase do que ele abre ao lado e só quando ele
+existe. Sem botão, a frase segue a ordem do que vale: o arquivado diz que não se conecta (e que a conta pode ir para um Canal
+novo); o conectado diz "Canal conectado." ("Conectado por simulação." no simulado); "Quem administra o Espaço de Trabalho
+conecta este Canal." só para quem não pode conectar; a frase do Canal real (`FRASE_DO_CANAL_REAL`) só para o desconectado já
+ligado a um provedor sem botão (nenhum dos quatro de hoje). Antes ela aparecia no Canal real CONECTADO, falando de
+simulação. Os dados ocupam a coluna larga (`xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]`; eram 22rem que cortavam e-mails),
+as capacidades ficam ao lado e há a reserva do robô no pé (`ReservaFixaDoRobo`, abaixo). A conta aparece UMA vez, no formato
+de exibição (`features/crm/conta-do-canal.ts`: `contaDoCanal`, `numeroDeExibicao`; no oficial conectado, o número que a Meta
+devolve, passado pelo mesmo `numeroDeExibicao`, para não mudar de formato quando ela responde), e o identificador canônico e
+os IDs da Meta vão para "Detalhes técnicos", recolhidos; no e-mail com caixa guardada e no Instagram conectado a conta já
+está na linha deles, e o Canal chamado pelo próprio número (`nomeEhONumero`: os mesmos dígitos) não repete a linha da conta,
+nem na ficha nem no cartão das Configurações. Os selos saíram de dentro do `h1` (o `seal` do `PageHeader`) para a
+faixa `details`. A seção de modelos só existe no WhatsApp oficial; o aprovado que o CRM não envia leva "Não enviável pelo
+CRM" (aviso, o motivo no `title` e na linha), os enviáveis vêm primeiro e o topo diz "N de M enviáveis pelo CRM". Saíram
+"Configurar o Canal é rastreabilidade, não governança" e o "(D-02)"; o `SeloDeOrigem` ("cadastrado", com "(008)" na dica)
+saiu de `selo-do-provedor.tsx`, sem chamador.
+
+**As Configurações da Caixa (U-108).** O cartão do Canal (`CartaoDoCanal`) diz a conta, sem o selo "cadastrado"; "com erro" é
+vermelho e "desconectada" é aviso; os arquivados moram em "Canais arquivados (N)", recolhido, no fim da seção. Os números
+concordam ("1 Canal", "2 Filas", "N Membros e M Equipes elegíveis", "12 Conversas"), também na página da Fila ("37 Conversas
+ativas", "5 de 15 Conversas"). A contagem da Fila e a carga do Membro que FALHAM dizem "Conversas indisponíveis agora";
+"carregando as Conversas" é só enquanto a leitura espera (com a api fora, era um falso carregando para sempre).
+
+**A Caixa (U-095, U-102).** Os cartões da lista de Conversas, os atalhos do painel do Contato, o link da Empresa no painel e os
+cartões de Canal e de Fila das Configurações chamam `marcarSeMuda` no `onNavigate`: a barra de rota acende e o item diz que
+carrega. A lista ganhou a busca (`#busca-da-caixa`, sob a barra de 44 px): o termo vai ao endereço (`?q=`, 300 ms depois da
+última tecla) e à api como `q`, na lista e nos contadores das abas; o Grupo (que segue no estado antigo) é recortado pelo
+nome na tela. É a busca da tela do "/" (`data-atalho-busca`, `aria-keyshortcuts="/"`). O App Router só confirma o endereço
+(e só então `useSearchParams` muda) depois da ida ao servidor: a coluna guarda os endereços que ela pediu e ainda não voltaram
+(`pedidos`, `conferirEco`). O `?q=` que volta e está na fila é o ECO da própria gravação e não toca no campo (apagava a letra
+digitada na espera); o que muda por fora (Voltar, um link) reconduz o campo. Toda gravação (a busca, a aba, a ordem, os
+filtros) parte do ÚLTIMO endereço pedido, não do confirmado, e os links das Conversas levam esse recorte: a aba trocada na
+espera da busca não volta atrás. Sem resultado, "Nenhuma Conversa com “termo” neste recorte." com "Limpar busca"; com a busca
+e o recorte ao mesmo tempo, o vazio e a linha do resumo oferecem "Limpar busca" E "Limpar filtros". O ícone da busca centra
+por flex, sem `transform` em repouso.
+
+**IA (U-181, U-161).** Em Personalizar › Integrações, o cartão fora do ar tem "Conectar <nome>" (ou "Reconectar <nome>") à vista,
+o mesmo item de `useIntegracoesMenu`, que abre a confirmação de Configurações › Integrações; o item continua no ⋯ (ver as
+pendências). O editor de Automação termina a grade com a reserva do robô, `ReservaFixaDoRobo`
+(`features/crm/reserva-fixa-do-robo.tsx`, também no pé da ficha do Canal): marcador próprio, `data-reserva-fixa`, nunca o
+`data-reserva-do-robo` do robô (com ele, o `::after` do robô nascia dentro da reserva e a medida do robô a tomava pelo rolador
+e apagava o atributo). Ela só vale quando o conteúdo, sem reserva nenhuma, cabe no que rola (medido por `ResizeObserver`);
+quando ele rola sozinho, a reserva é a do robô e as duas não se somam. Sobra uma faixa estreita (o conteúdo que cabe por menos
+de uma reserva passa a rolar com ela, e o robô soma a dele), que só o robô resolveria. Na opção vazia dos campos de escolha
+opcionais da Automação, o rótulo diz o que o vazio quer dizer (`CampoSpec.rotuloDoVazio`): "Sem teto" na Autonomia máxima,
+"Automático" no Canal da Mensagem, "Ninguém" no Mencionar, "Nenhum Campo" nos Campos; sem rótulo próprio, "Não definido"
+(o Aprovador do Invocar Agente, que o motor ainda não lê).
+
+**Códigos de regra fora da tela (varredura).** O CRM passou a limpar na hora de mostrar, como a IA desde o WP6a: a frase da recusa
+da api (`ConteudoDaRecusa`, `semCodigoDeRegra`) e os motivos do Papel com código (Funil "(RN-FUN-17)", reabrir Negócio
+"(RN-NEG-10)", Canal "(B35)", e o motivo do `DialogoDeEncerramento`, `motivoSemCodigo`). Saíram também o "(RN-GRP-12)" e "a
+Participação é a fonte" da Conversa de Grupo, os plurais de máquina ("membro(s)", "Canal(is) · Fila(s)", "Conversa(s)
+ativa(s)") e os travessões das frases (Setor, Fila, o aviso de Canal desconectado do popup das Listas). O painel do Contato
+na Caixa (`coluna-do-contato.tsx`: o nome, o cargo, a Empresa, os Identificadores e o Proprietário) corta com o texto
+inteiro no `title` (`TextoTruncado`), não mais com o `truncate` mudo.
+
+**Decisões para o dono vetar:** o Cancelar dos formulários de Empresa e Contato também pergunta antes de descartar; a linha nova
+de Endereço e de Campo adicional sai por "Cancelar" (a salva continua "Remover"); o fuso guarda o identificador IANA e o idioma
+o código BCP 47; o Funil lembrado é por navegador (`localStorage`), não por conta; a célula sem valor fica vazia à vista; o
+Desconectar do Canal, agora no ⋯, continua sem confirmação (só o Arquivar confirma).
+
+**Pendências:** o ⋯ das Integrações de Personalizar ainda repete o "Conectar" (o teste `features/ia/wp6a-editores.test.tsx`,
+fora deste pacote, abre o Conectar pelo ⋯; tirá-lo é editar esse teste); as frases de validação do domínio do CRM que viram
+motivo de botão (`validarMovimento`, `validarReabertura`, "(RN-FUN-15)") ainda trazem o código quando não passam pelos pontos
+acima, e o certo é tirá-las no domínio; a ficha do Contato sem Conversas, Tarefas e Reuniões segue a D-04 (decisão do dono,
+U-112); Plugins, Ferramenta e o módulo Ferramentas do trilho (U-141) esperam o dono; a busca da Caixa por telefone e e-mail, as
+ações em lote nas Conversas (U-101), o histórico de Etapas e as Notas do Negócio do modelo novo (U-115), o formulário por
+parâmetro da Ação e o bloqueio de publicar (U-233) dependem do backend. Nenhuma tela foi aberta num navegador: o Esc em camadas
+no Chrome (o "limpar" nativo do campo de busca), a coluna larga da ficha do Canal a 1366 e 1920 px, a reserva do robô e o
+`onNavigate` dos cartões só foram provados no jsdom (o último com um dublê do `Link`).
+
+**Revisão da segunda passada (G3).** Os achados confirmados da revisão entraram nos lugares acima: o eco da busca da Caixa e a
+gravação a partir do último endereço pedido (U-102), "Limpar busca" e "Limpar filtros" juntos, o caminho do gesto nos três
+ganchos irmãos (N-crm-01), o rótulo do vazio dos campos opcionais da Automação, a `ReservaFixaDoRobo` (U-161, U-118), o foco
+do "Limpar busca" na aba vazia, a falha que não vira "carregando" nas Filas, a Etapa que só aparece com o nome nos Negócios
+do registro ("carregando a Etapa", "Etapa indisponível", "Etapa não encontrada"; nunca "Etapa: Etapa"), a frase da
+Conexão e o número num formato só na ficha do Canal (U-092, U-128), o nome do "Cancelar" das linhas novas, a falha das
+Atividades do Negócio (U-115), os idiomas ISO 639-1 (U-111), o foco depois do clique no véu (U-088) e as setas das Ações
+(U-185). Os testes que faltavam também: o `marcarSeMuda` dos cartões de Conversa e de Fila, do "Abrir ficha" e do link da
+Empresa no painel, e a pergunta de descarte no Editar Contato e na Nova Empresa (Esc, X, "Descartar alterações" e a volta do
+foco). **Decisões para o dono vetar:** a Libras (`bzs`) entre os idiomas comuns; o Aprovador vazio do Invocar Agente diz "Não
+definido" (o motor ainda não lê esse campo, e a tela não afirma o efeito); o Canal chamado pelo próprio número esconde a linha
+da conta. **Pendências:** a `ReservaFixaDoRobo` mora em `features/crm/` e o editor de Automação a importa de lá (a casca,
+onde ela caberia, é de outro pacote); a faixa estreita em que as duas reservas se somam só some com o robô reservando o
+espaço também na tela que não rola; a busca da Caixa e a reserva fixa só foram provadas no jsdom (o roteador que confirma
+depois é um dublê; o `ResizeObserver` e o `getComputedStyle` também).

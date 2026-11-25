@@ -542,3 +542,56 @@ describe("FichaDeEmpresa — revisão do WP5", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Contato" }));
   });
 });
+
+describe("FichaDeEmpresa — segunda passada (U-088)", () => {
+  /** O diálogo do formulário: o primeiro `alertdialog` (a pergunta de descarte, quando há, vem depois dele). */
+  const editar = () => screen.getAllByRole("alertdialog")[0] as HTMLElement;
+  const esc = (alvo: Element) => fireEvent.keyDown(alvo, { key: "Escape" });
+
+  it("o Esc na Empresa matriz fecha a lista, depois apaga a busca, e só então pergunta antes de descartar o que foi digitado", async () => {
+    await abrirFicha();
+    // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
+    screen.getByRole("button", { name: "Editar" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await screen.findByRole("alertdialog");
+    fireEvent.change(within(editar()).getByLabelText("Razão social"), { target: { value: "Rascunho de teste" } });
+    const matriz = within(editar()).getByLabelText("Empresa matriz") as HTMLInputElement;
+    matriz.focus();
+    fireEvent.change(matriz, { target: { value: "gr" } });
+    expect(await within(editar()).findByRole("listbox")).toBeTruthy();
+
+    // 1º Esc: só a lista fecha; o diálogo e o texto ficam.
+    esc(matriz);
+    expect(within(editar()).queryByRole("listbox")).toBeNull();
+    expect(matriz.value).toBe("gr");
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    // 2º Esc: sai o texto da busca; o diálogo continua.
+    esc(matriz);
+    expect(matriz.value).toBe("");
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    // 3º Esc: chega ao diálogo, que pergunta (a Razão social mudou).
+    esc(matriz);
+    const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(within(pergunta).getByRole("button", { name: "Continuar editando" })).toBeTruthy();
+
+    // Continuar editando volta ao formulário, com o que foi digitado.
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull());
+    expect((within(editar()).getByLabelText("Razão social") as HTMLInputElement).value).toBe("Rascunho de teste");
+
+    // O X também pergunta; Descartar fecha os dois e o foco volta ao Editar.
+    fireEvent.click(within(editar()).getByRole("button", { name: "Fechar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Editar" })));
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("sem nada mudado, o Esc fecha o Editar Empresa na hora, sem perguntar", async () => {
+    await abrirFicha();
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await screen.findByRole("alertdialog");
+    esc(within(editar()).getByLabelText("Nome fantasia"));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+});

@@ -55,7 +55,8 @@ function resposta(status: number, corpo: unknown): Response {
 }
 
 const ID_DO_CANAL = "9b2f6c1e-0808-4c3a-9f00-000000000001";
-const FRASE_B35 = "Só Administrador ou Proprietário conecta, configura, simula conexão, desconecta e arquiva Canais (B35).";
+// A frase do Papel aparece sem o código da regra (segunda passada: "(B35)" é vocabulário de quem escreveu a regra).
+const FRASE_B35 = "Só Administrador ou Proprietário conecta, configura, simula conexão, desconecta e arquiva Canais.";
 const DESTINO = "/crm/caixa-de-entrada/configuracoes";
 
 const CANAL_DA_LISTA = {
@@ -135,7 +136,8 @@ async function preencherEConectar(filaNome?: string) {
     fireEvent.click(screen.getByRole("combobox", { name: /Setor/ }));
     fireEvent.click(await screen.findByRole("option", { name: filaNome }));
   }
-  fireEvent.click(screen.getByRole("button", { name: "Conectar" }));
+  // U-110: o botão final só cria o Canal (desconectado): "Criar Canal", não "Conectar".
+  fireEvent.click(screen.getByRole("button", { name: "Criar Canal" }));
 }
 
 describe("08-08 — a tela dos quatro cartões (D-06)", () => {
@@ -148,14 +150,17 @@ describe("08-08 — a tela dos quatro cartões (D-06)", () => {
       expect(within(itens[indice]!).getByText(rotulo)).toBeTruthy();
       expect(within(itens[indice]!).getByText(ORIENTACAO_DO_PROVEDOR[PROVEDORES_DE_CANAL[indice]!].quandoUsar)).toBeTruthy();
     });
-    const links = screen.getAllByRole("link", { name: "Conectar" }).map((a) => a.getAttribute("href"));
-    expect(links).toEqual(PROVEDORES_DE_CANAL.map((p) => `${DESTINO}/canais/conectar/${p}`));
+    // U-185: cada "Conectar" se chama pelo provedor; U-110: é secundário (eram quatro botões sólidos iguais).
+    const links = screen.getAllByRole("link", { name: /^Conectar / });
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(PROVEDORES_DE_CANAL.map((p) => `${DESTINO}/canais/conectar/${p}`));
+    expect(links.map((a) => a.textContent)).toEqual(rotulos.map((rotulo) => `Conectar ${rotulo}`));
+    for (const link of links) expect(link.className).not.toContain("btn-solido");
   });
 
   it("Membro: os quatro Conectar ficam desabilitados com a frase de B35", () => {
     render(provedores(<ConectarCanalPage />, "mem_maryane"));
-    expect(screen.queryAllByRole("link", { name: "Conectar" })).toHaveLength(0);
-    const botoes = screen.getAllByRole("button", { name: "Conectar" });
+    expect(screen.queryAllByRole("link", { name: /^Conectar / })).toHaveLength(0);
+    const botoes = screen.getAllByRole("button", { name: /^Conectar / });
     expect(botoes).toHaveLength(4);
     for (const botao of botoes) {
       expect(botao.getAttribute("aria-disabled")).toBe("true");
@@ -187,9 +192,11 @@ describe("08-08 — a página de orientação do provedor (D-07, D-08)", () => {
     expect(orientacao.passos).toHaveLength(3);
     for (const passo of orientacao.passos) expect(screen.getByText(passo)).toBeTruthy();
     expect(screen.getByText("QR code da sessão")).toBeTruthy();
-    // Sessão 4: o WhatsApp não oficial já conecta de verdade pela ficha do Canal, como o Instagram.
-    expect(screen.getByText("na ficha do Canal, depois de criar")).toBeTruthy();
-    expect(screen.getByText("Depois de criar o Canal, o QR code aparece aqui.")).toBeTruthy();
+    // Sessão 4: o WhatsApp não oficial já conecta de verdade pela ficha do Canal, como o Instagram. U-110: a pílula é o
+    // próximo passo, neutra (era verde), e o passo do QR code fala da ficha do Canal (dizia "vai aparecer aqui").
+    expect(screen.getByText("Próximo passo, na ficha do Canal")).toBeTruthy();
+    expect(screen.getByText("Depois de criar o Canal, a ficha dele mostra o QR code e o renova até o celular ler.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("vai aparecer aqui");
     expect(screen.queryByText("disponível quando a integração chegar")).toBeNull();
 
     await preencherEConectar("Suporte");
@@ -217,7 +224,7 @@ describe("08-08 — a página de orientação do provedor (D-07, D-08)", () => {
     for (const passo of orientacao.passos) expect(screen.getByText(passo)).toBeTruthy();
     expect(screen.getByText("Token de acesso e número verificado")).toBeTruthy();
     expect(screen.getByText(orientacao.espacoReservado.texto)).toBeTruthy();
-    expect(screen.getByText("na ficha do Canal, depois de criar")).toBeTruthy();
+    expect(screen.getByText("Próximo passo, na ficha do Canal")).toBeTruthy();
     expect(screen.queryByText("disponível quando a integração chegar")).toBeNull();
 
     await preencherEConectar();
@@ -229,7 +236,7 @@ describe("08-08 — a página de orientação do provedor (D-07, D-08)", () => {
     const pagina = await ConectarProvedorPage({ params: Promise.resolve({ provedor: "email-imap-smtp" }) });
     render(provedores(pagina));
 
-    expect(screen.getByText("na ficha do Canal, depois de criar")).toBeTruthy();
+    expect(screen.getByText("Próximo passo, na ficha do Canal")).toBeTruthy();
     expect(screen.queryByText("disponível quando a integração chegar")).toBeNull();
     const orientacao = ORIENTACAO_DO_PROVEDOR["email-imap-smtp"];
     expect(screen.getByText(orientacao.espacoReservado.texto)).toBeTruthy();
@@ -239,7 +246,7 @@ describe("08-08 — a página de orientação do provedor (D-07, D-08)", () => {
 
     fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Suporte" } });
     fireEvent.change(screen.getByLabelText(/^Endereço de e-mail/), { target: { value: "suporte@exemplo.com.br" } });
-    fireEvent.click(screen.getByRole("button", { name: "Conectar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar Canal" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
     expect(router.push).toHaveBeenCalledWith(`${DESTINO}/canais/${ID_DO_CANAL}`);
   });

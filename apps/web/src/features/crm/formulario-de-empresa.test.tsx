@@ -233,6 +233,58 @@ function roteador() {
   });
 }
 
+/** A Nova Empresa aberta por um botão, como na lista: é a ele que o foco volta quando o diálogo fecha. */
+function NovaEmpresaPeloBotao({ onClose }: { readonly onClose: () => void }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setAberto(true)}>
+        Abrir a Nova Empresa
+      </button>
+      <DialogoNovaEmpresa
+        open={aberto}
+        onClose={() => {
+          setAberto(false);
+          onClose();
+        }}
+        onCriado={vi.fn()}
+      />
+    </>
+  );
+}
+
+describe("DialogoNovaEmpresa: o descarte pergunta (U-088, revisão da segunda passada)", () => {
+  it("com algo digitado, o Esc e o X perguntam; Continuar editando volta ao campo e Descartar fecha e devolve o foco a quem abriu", async () => {
+    const onClose = vi.fn();
+    montar(<NovaEmpresaPeloBotao onClose={onClose} />);
+    const abrir = screen.getByRole("button", { name: "Abrir a Nova Empresa" });
+    // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
+    abrir.focus();
+    fireEvent.click(abrir);
+    const formulario = await screen.findByRole("alertdialog");
+    const nome = within(formulario).getByLabelText("Nome fantasia") as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Alfa" } });
+    nome.focus();
+
+    // O Esc pergunta; "Continuar editando" volta ao campo, com o que foi digitado.
+    fireEvent.keyDown(nome, { key: "Escape" });
+    const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull());
+    expect(nome.value).toBe("Alfa");
+    await waitFor(() => expect(document.activeElement).toBe(nome));
+
+    // O X também pergunta; "Descartar alterações" fecha os dois e o foco volta a quem abriu, sem gravar nada.
+    fireEvent.click(within(formulario).getByRole("button", { name: "Fechar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(abrir));
+    expect((fetchMock.mock.calls as Array<[string, RequestInit | undefined]>).some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+});
+
 describe("DialogoNovaEmpresa — o Contato admin vai junto (D-08)", () => {
   it("(c) sem nome fantasia nem razão social, Criar fica desligado com o motivo", () => {
     montar(<DialogoNovaEmpresa open onClose={vi.fn()} onCriado={vi.fn()} />);

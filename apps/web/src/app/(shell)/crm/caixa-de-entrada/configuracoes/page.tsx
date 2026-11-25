@@ -11,6 +11,11 @@
  * Os Canais vêm de `plataforma.canais` (`useCanais`, ativos e arquivados) e a
  * quantidade de Conversas de cada Fila é o `total` de `GET /conversas?filaId=`.
  * A Caixa e as Filas em si são configuração do Espaço e seguem no store.
+ *
+ * Segunda passada (U-108): o cartão do Canal diz a conta (o número, o @ ou o e-mail, `contaDoCanal`), sem o selo
+ * "cadastrado" (todo Canal é cadastrado: não distinguia nada, e a dica citava a migração); os arquivados moram numa
+ * seção recolhida no fim, e não na grade dos ativos; "com erro" é vermelho e "desconectada" é aviso (o laranja servia a
+ * não oficial, erro, desconectada e arquivado ao mesmo tempo). Os números concordam ("1 Canal", "2 Filas").
  */
 
 import Link from "next/link";
@@ -21,9 +26,11 @@ import { useData } from "@/dados/store";
 import type { Canal } from "@n1/dominio/crm/canais";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
 import { PROVEDORES } from "@n1/dominio/provedores-de-canal";
-import { MarcaDeConexaoSimulada, SeloDeOrigem, SeloDoProvedor } from "@/features/crm/selo-do-provedor";
+import { contaDoCanal, nomeEhONumero } from "@/features/crm/conta-do-canal";
+import { marcarSeMuda } from "@/features/shell/navegacao";
+import { MarcaDeConexaoSimulada, SeloDoProvedor } from "@/features/crm/selo-do-provedor";
 import { CHANNEL_TYPE_LABEL } from "@/features/shell/format";
-import { Button, CorpoDeTela, EmptyState, PageHeader, Painel, Section, StateSeal } from "@/features/shell/ui";
+import { Button, CorpoDeTela, EmptyState, motivoSemCodigo, PageHeader, Painel, Section, StateSeal, TextoTruncado } from "@/features/shell/ui";
 
 const DISTRIBUTION_LABEL: Record<string, string> = {
   herdarDaCaixa: "herda da Caixa",
@@ -40,6 +47,12 @@ const CONNECTION_LABEL: Record<string, string> = {
 
 const WEEK_DAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
+/** A cor do estado da conexão no cartão: erro em vermelho, desconectada em aviso; conectada não pinta. */
+const COR_DA_CONEXAO: Record<string, string | undefined> = { conectada: undefined, desconectada: "var(--aviso)", com_erro: "var(--erro)" };
+
+/** "1 Canal", "3 Canais": o número e a palavra que concorda com ele. */
+const contagem = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
+
 export default function ConfiguracoesDaCaixaPage() {
   const state = useData((data) => data);
   const { inbox, queues } = state;
@@ -47,10 +60,12 @@ export default function ConfiguracoesDaCaixaPage() {
   const ativos = useCanais({ estado: "ativo", limite: 100 });
   const arquivados = useCanais({ estado: "arquivado", limite: 100 });
   const channels: readonly Canal[] = [...(ativos.data?.itens ?? []), ...(arquivados.data?.itens ?? [])];
+  const canaisAtivos = ativos.data?.itens ?? [];
+  const canaisArquivados = arquivados.data?.itens ?? [];
   const canaisProntos = ativos.data !== undefined && arquivados.data !== undefined;
   const falhaDosCanais = ativos.error ?? arquivados.error;
   const owner = state.members.find((m) => m.id === inbox.defaultContactOwnerMemberId);
-  const permissaoParaConectar = usePodeNoCrm("criar", "canal");
+  const permissaoParaConectar = motivoSemCodigo(usePodeNoCrm("criar", "canal"));
   const botaoConectar =
     permissaoParaConectar === undefined ? (
       <Link href="/crm/caixa-de-entrada/configuracoes/canais/conectar" className="btn btn-solido btn-sm alvo-toque">
@@ -71,7 +86,7 @@ export default function ConfiguracoesDaCaixaPage() {
           </Link>
         }
         title="Configurações da Caixa de Entrada"
-        meta={`${canaisProntos ? channels.length : "—"} Canal(is) · ${queues.length} Fila(s)`}
+        meta={`${canaisProntos ? `${contagem(channels.length, "Canal", "Canais")} · ` : ""}${contagem(queues.length, "Fila", "Filas")}`}
       />
 
       <CorpoDeTela>
@@ -79,8 +94,8 @@ export default function ConfiguracoesDaCaixaPage() {
           <Painel className="p-4">
             <dl className="grid gap-3 sm:grid-cols-2">
               <Row label="Prazo de reabertura">
-                {inbox.reopenWindowHours}h — uma Mensagem recebida dentro dela reabre a mesma Conversa; fora,
-                cria uma nova.
+                {inbox.reopenWindowHours}h: uma Mensagem recebida dentro dela reabre a mesma Conversa; fora, cria uma
+                nova.
               </Row>
               <Row label="Distribuição padrão">{DISTRIBUTION_LABEL[inbox.defaultDistribution]}</Row>
               <Row label="Proprietário padrão de Contato">{owner?.displayName ?? "não definido"}</Row>
@@ -107,46 +122,27 @@ export default function ConfiguracoesDaCaixaPage() {
               action={botaoConectar}
             />
           ) : (
-            <ul className="grade-solta sm:grid-cols-2">
-              {channels.map((channel) => {
-                const capabilities = capacidadesDoCanal({ channelType: channel.tipo, provider: channel.provedor });
-                const queue = queues.find((q) => q.id === channel.filaPadraoId);
-                return (
-                  <li key={channel.id}>
-                    <Link
-                      href={`/crm/caixa-de-entrada/configuracoes/canais/${channel.id}`}
-                      className="item-solto h-full"
-                      data-bloco="true"
-                    >
-                      <p className="flex items-start justify-between gap-2">
-                        <span className="app-md" style={{ color: "var(--texto)" }}>
-                          {channel.nome}
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1">
-                          <SeloDoProvedor canal={channel} />
-                          <SeloDeOrigem canal={channel} />
-                          <MarcaDeConexaoSimulada canal={channel} />
-                          <StateSeal state={channel.estado} />
-                        </span>
-                      </p>
-                      <p className="app-meta mt-1">
-                        {PROVEDORES[channel.provedor]?.rotulo ?? CHANNEL_TYPE_LABEL[channel.tipo] ?? channel.tipo} ·{" "}
-                        <span style={channel.conexao === "conectada" ? undefined : { color: "var(--aviso)" }}>
-                          {CONNECTION_LABEL[channel.conexao]}
-                        </span>
-                      </p>
-                      <p className="app-meta mt-2">
-                        janela de{" "}
-                        {capabilities.responseWindowHours === undefined
-                          ? "resposta: nenhuma"
-                          : `${capabilities.responseWindowHours}h`}{" "}
-                        · fila {queue?.name ?? "nenhuma"}
-                      </p>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              {canaisAtivos.length > 0 ? (
+                <ul className="grade-solta sm:grid-cols-2">
+                  {canaisAtivos.map((channel) => (
+                    <CartaoDoCanal key={channel.id} channel={channel} fila={queues.find((q) => q.id === channel.filaPadraoId)?.name} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="app-meta px-1">Nenhum Canal ativo: os Canais desta Caixa estão arquivados.</p>
+              )}
+              {canaisArquivados.length > 0 ? (
+                <details className="mt-3" data-canais-arquivados="true">
+                  <summary className="app-meta cursor-pointer">{`Canais arquivados (${canaisArquivados.length})`}</summary>
+                  <ul className="grade-solta mt-2 sm:grid-cols-2">
+                    {canaisArquivados.map((channel) => (
+                      <CartaoDoCanal key={channel.id} channel={channel} fila={queues.find((q) => q.id === channel.filaPadraoId)?.name} />
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
           )}
         </Section>
 
@@ -165,6 +161,7 @@ export default function ConfiguracoesDaCaixaPage() {
                   <li key={queue.id}>
                     <Link
                       href={`/crm/caixa-de-entrada/configuracoes/filas/${queue.id}`}
+                      onNavigate={() => marcarSeMuda(`/crm/caixa-de-entrada/configuracoes/filas/${queue.id}`)}
                       className="item-solto h-full"
                       data-bloco="true"
                     >
@@ -176,8 +173,8 @@ export default function ConfiguracoesDaCaixaPage() {
                       </p>
                       {queue.description ? <p className="app-meta mt-1">{queue.description}</p> : null}
                       <p className="app-meta mt-2">
-                        distribuição {DISTRIBUTION_LABEL[queue.distribution]} · {eligible} Membro(s) e {teams}{" "}
-                        Equipe(s) elegíveis · <CargaDaFila filaId={queue.id} /> Conversa(s)
+                        distribuição {DISTRIBUTION_LABEL[queue.distribution]} · {contagem(eligible, "Membro", "Membros")} e{" "}
+                        {contagem(teams, "Equipe", "Equipes")} elegíveis · <CargaDaFila filaId={queue.id} />
                       </p>
                     </Link>
                   </li>
@@ -191,10 +188,64 @@ export default function ConfiguracoesDaCaixaPage() {
   );
 }
 
-/** As Conversas ativas da Fila: o `total` da api (uma linha pedida basta), não o tamanho de uma página. */
+/** O lugar do número quando a leitura das Conversas falhou (a api fora, a rede caída). Não é exportado: `page.tsx` só exporta a página. */
+const CONVERSAS_INDISPONIVEIS = "Conversas indisponíveis agora";
+
+/**
+ * As Conversas ativas da Fila: o `total` da api (uma linha pedida basta), não o tamanho de uma página. A leitura que
+ * falhou diz que falhou: com a api fora, "carregando" ficava para sempre (um falso carregando).
+ */
 function CargaDaFila({ filaId }: { readonly filaId: string }) {
   const conversas = useConversas({ filaId, limite: 1 });
-  return <>{conversas.data?.total ?? "—"}</>;
+  const total = conversas.data?.total;
+  if (total !== undefined) return <>{contagem(total, "Conversa", "Conversas")}</>;
+  return <>{conversas.error ? CONVERSAS_INDISPONIVEIS : "carregando as Conversas"}</>;
+}
+
+/**
+ * O cartão de um Canal: o nome, a conta (U-108: três "Instagram ensaio" iguais ficavam indistinguíveis), o provedor e
+ * a conexão em cores distintas, a janela e a Fila. O nome e a conta cortam com o texto inteiro no `title`.
+ */
+function CartaoDoCanal({ channel, fila }: { readonly channel: Canal; readonly fila: string | undefined }) {
+  const capabilities = capacidadesDoCanal({ channelType: channel.tipo, provider: channel.provedor });
+  const conta = contaDoCanal(channel);
+  const cor = COR_DA_CONEXAO[channel.conexao];
+  return (
+    <li>
+      <Link
+        href={`/crm/caixa-de-entrada/configuracoes/canais/${channel.id}`}
+        // U-095: abrir o Canal marca a navegação (a barra de rota acende enquanto a ficha carrega).
+        onNavigate={() => marcarSeMuda(`/crm/caixa-de-entrada/configuracoes/canais/${channel.id}`)}
+        className="item-solto h-full"
+        data-bloco="true"
+      >
+        <p className="flex items-start justify-between gap-2">
+          <TextoTruncado className="app-md min-w-0" style={{ color: "var(--texto)" }}>
+            {channel.nome}
+          </TextoTruncado>
+          <span className="flex shrink-0 items-center gap-1">
+            <SeloDoProvedor canal={channel} />
+            <MarcaDeConexaoSimulada canal={channel} />
+            <StateSeal state={channel.estado} />
+          </span>
+        </p>
+        {/* O Canal chamado pelo próprio número já o diz no nome: a linha da conta não o repete (U-128). */}
+        {channel.tipo === "whatsapp" && nomeEhONumero(channel.nome, conta.valor) ? null : (
+          <TextoTruncado className="app-meta mt-1 block" titulo={`${conta.rotulo}: ${conta.valor}`}>
+            {conta.valor}
+          </TextoTruncado>
+        )}
+        <p className="app-meta mt-1">
+          {PROVEDORES[channel.provedor]?.rotulo ?? CHANNEL_TYPE_LABEL[channel.tipo] ?? channel.tipo} ·{" "}
+          <span style={cor ? { color: cor } : undefined}>{CONNECTION_LABEL[channel.conexao]}</span>
+        </p>
+        <p className="app-meta mt-2">
+          janela de {capabilities.responseWindowHours === undefined ? "resposta: nenhuma" : `${capabilities.responseWindowHours}h`} · fila{" "}
+          {fila ?? "nenhuma"}
+        </p>
+      </Link>
+    </li>
+  );
 }
 
 function Row({ label, children }: { readonly label: string; readonly children: React.ReactNode }) {

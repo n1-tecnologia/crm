@@ -44,6 +44,7 @@ export function RecordList<T extends { readonly id: string }>({
   emptyTitle,
   emptyHint,
   emptyAction,
+  aoLimparBusca,
 }: {
   readonly items: readonly T[];
   readonly columns: ReadonlyArray<Column<T>>;
@@ -51,6 +52,12 @@ export function RecordList<T extends { readonly id: string }>({
   readonly emptyTitle: string;
   readonly emptyHint?: string;
   readonly emptyAction?: ReactNode;
+  /**
+   * Segunda passada (U-123), aditiva: a lista vazia POR CAUSA DA BUSCA ganha o botão "Limpar busca" (o vazio dizia
+   * "limpe a busca" e só havia o X nativo do campo). Quem chama limpa o campo e devolve o foco a ele. Com
+   * `emptyAction`, vale o `emptyAction`; sem nenhum dos dois, o vazio é o de sempre.
+   */
+  readonly aoLimparBusca?: () => void;
 }) {
   const [shown, setShown] = useState(PAGE_SIZE);
   // Só a linha do último resultado acende (`data-recente`), por --dur-realce.
@@ -58,7 +65,14 @@ export function RecordList<T extends { readonly id: string }>({
   const [navegar] = useNavegar();
 
   if (items.length === 0) {
-    return <EmptyState title={emptyTitle} {...(emptyHint ? { hint: emptyHint } : {})} {...(emptyAction ? { action: emptyAction } : {})} />;
+    const acao =
+      emptyAction ??
+      (aoLimparBusca ? (
+        <Button variant="secondary" size="sm" onClick={aoLimparBusca}>
+          Limpar busca
+        </Button>
+      ) : undefined);
+    return <EmptyState title={emptyTitle} {...(emptyHint ? { hint: emptyHint } : {})} {...(acao ? { action: acao } : {})} />;
   }
 
   const visible = items.slice(0, shown);

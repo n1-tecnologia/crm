@@ -10,7 +10,7 @@
 
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { LIMITES_CRM, type Endereco } from "@n1/dominio/crm/comum";
@@ -227,5 +227,110 @@ describe("EditorDeCamposAdicionais", () => {
     const [campos, erro] = onChange.mock.calls.at(-1) as [Record<string, unknown>, string | undefined];
     expect(campos).toEqual({ filhos: 2 });
     expect(erro).toBeUndefined();
+  });
+});
+
+describe("DialogoNovoContato — segunda passada (U-111, U-088)", () => {
+  it("U-111: Idioma e Fuso horário são escolhas (os fusos do Brasil primeiro) e a data se digita como no Novo Negócio", async () => {
+    fetchMock.mockResolvedValue(resposta(201, CRIADO));
+    montar(<DialogoNovoContato open onClose={vi.fn()} onCriado={vi.fn()} />);
+
+    // A data é o mesmo campo de texto da data do Novo Negócio (DD/MM/AAAA), não o `type="date"` nativo.
+    const data = screen.getByLabelText("Data de nascimento") as HTMLInputElement;
+    expect(data.type).toBe("text");
+    expect(data.placeholder).toBe("DD/MM/AAAA");
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Idioma" }));
+    expect(screen.getAllByRole("option").map((opcao) => opcao.textContent ?? "").slice(0, 3)).toEqual([
+      "Sem idioma",
+      expect.stringContaining("Português (Brasil)"),
+      expect.stringContaining("Português (Portugal)"),
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: /Português \(Brasil\)/ }));
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Fuso horário" }));
+    const fusos = screen.getAllByRole("option").map((opcao) => opcao.textContent ?? "");
+    expect(fusos[0]).toBe("Sem fuso horário");
+    expect(fusos[1]).toContain("Brasília");
+    // Os do Brasil vêm antes dos de fora.
+    expect(fusos.findIndex((texto) => texto.includes("Fernando de Noronha"))).toBeLessThan(fusos.findIndex((texto) => texto.includes("Europe/Lisbon")));
+    fireEvent.click(screen.getByRole("option", { name: /Brasília/ }));
+
+    digitar("Nome", "Ana");
+    digitar("Data de nascimento", "15/03/1990");
+    fireEvent.click(screen.getByRole("button", { name: "Criar Contato" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ nome: "Ana", dataNascimento: "1990-03-15", idioma: "pt-BR", fusoHorario: "America/Sao_Paulo" });
+  });
+
+  it("U-111 (revisão): o Idioma tem busca e os idiomas de fora dos comuns (os ISO 639-1 pelo nome em português)", async () => {
+    fetchMock.mockResolvedValue(resposta(201, CRIADO));
+    montar(<DialogoNovoContato open onClose={vi.fn()} onCriado={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Idioma" }));
+    const nomes = screen.getAllByRole("option").map((opcao) => opcao.textContent ?? "");
+    // Os comuns continuam no alto; a Libras está entre eles (não tem código de duas letras).
+    expect(nomes[1]).toContain("Português (Brasil)");
+    expect(nomes.some((nome) => nome.includes("Libras"))).toBe(true);
+    // A lista fixa de 13 deixava de fora quem fala holandês, polonês, hebraico: agora eles estão lá.
+    expect(nomes.length).toBeGreaterThan(150);
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar opção" }), { target: { value: "holan" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Holandês/ }));
+
+    digitar("Nome", "Ana");
+    fireEvent.click(screen.getByRole("button", { name: "Criar Contato" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ nome: "Ana", idioma: "nl" });
+  });
+
+  it("U-111: uma data que não existe fica no campo com a frase, antes de qualquer ida ao servidor", () => {
+    montar(<DialogoNovoContato open onClose={vi.fn()} onCriado={vi.fn()} />);
+    digitar("Nome", "Ana");
+    digitar("Data de nascimento", "31/02/1990");
+    fireEvent.click(screen.getByRole("button", { name: "Criar Contato" }));
+    expect(screen.getByLabelText("Data de nascimento").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Use uma data válida (DD/MM/AAAA).")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("U-088: com algo digitado, o Esc pergunta antes de descartar; sem nada, o Cancelar fecha direto", async () => {
+    const onClose = vi.fn();
+    const { unmount } = montar(<DialogoNovoContato open onClose={onClose} onCriado={vi.fn()} />);
+    digitar("Nome", "Ana");
+    fireEvent.keyDown(screen.getByLabelText("Nome"), { key: "Escape" });
+    const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Descartar alterações" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    unmount();
+
+    const fechar = vi.fn();
+    montar(<DialogoNovoContato open onClose={fechar} onCriado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(fechar).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull();
+  });
+
+  it("U-088 (revisão): o clique no véu com algo digitado pergunta; Continuar editando devolve o foco ao formulário, nunca ao <body>", async () => {
+    const onClose = vi.fn();
+    montar(<DialogoNovoContato open onClose={onClose} onCriado={vi.fn()} />);
+    digitar("Nome", "Ana");
+    const formulario = screen.getByRole("alertdialog");
+    // O navegador manda o foco ao <body> no clique num elemento que não recebe foco (o véu), antes do clique chegar.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(formulario.previousElementSibling as HTMLElement);
+    const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull());
+    // O foco está no formulário (o primeiro campo), e o Tab segue preso nele; o que foi digitado ficou.
+    await waitFor(() => expect(formulario.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).toBe(screen.getByLabelText("Nome"));
+    expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("Ana");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

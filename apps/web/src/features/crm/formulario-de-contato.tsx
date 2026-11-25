@@ -30,6 +30,9 @@ import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { criarContato } from "@/dados/crm/contatos";
 import { useData } from "@/dados/store";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { dataDigitadaParaCivil, diaCivilExiste, MENSAGEM_DA_DATA } from "@/features/crm/data-digitada";
+import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
+import { opcoesDeFuso, opcoesDeIdioma } from "@/features/crm/idiomas-e-fusos";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
 
@@ -57,9 +60,11 @@ export interface ValoresDoContato {
   readonly telefone: string;
   readonly whatsapp: string;
   readonly instagram: string;
-  /** `AAAA-MM-DD`, o valor de `input type="date"`. */
+  /** Como se digita (DD/MM/AAAA), o mesmo campo da data do Novo Negócio (U-111); vai à api como `AAAA-MM-DD`. */
   readonly dataNascimento: string;
+  /** O código BCP 47 escolhido na lista (`pt-BR`), ou o texto livre que já estava gravado. */
   readonly idioma: string;
+  /** O identificador IANA escolhido na lista (`America/Sao_Paulo`), ou o texto livre que já estava gravado. */
   readonly fusoHorario: string;
   readonly descricao: string;
   readonly origem: string;
@@ -120,6 +125,16 @@ export type ResultadoDoFormulario<T> =
 
 const aparado = (texto: string): string => texto.trim();
 
+/**
+ * A Data de nascimento digitada (DD/MM/AAAA) → o dia civil da api. `""` é "sem data"; `undefined` é o que não
+ * vale como data (o formato, ou um dia que não existe, como 31/02), e o campo mostra `MENSAGEM_DA_DATA`.
+ */
+function dataDeNascimento(texto: string): string | undefined {
+  if (aparado(texto) === "") return "";
+  const civil = dataDigitadaParaCivil(texto);
+  return civil !== undefined && diaCivilExiste(civil) ? civil : undefined;
+}
+
 /** O corpo de `POST /contatos`: campos vazios ficam de fora; cada Identificador preenchido vira um item. */
 export function montarNovoContato(valores: ValoresDoContato): ResultadoDoFormulario<NovoContato> {
   const erros: Record<string, string> = {};
@@ -131,6 +146,8 @@ export function montarNovoContato(valores: ValoresDoContato): ResultadoDoFormula
     if (!validacao.ok) erros[campo] = validacao.error;
     else identificadores.push({ tipo, valor: digitado });
   }
+  const nascimento = dataDeNascimento(valores.dataNascimento);
+  if (nascimento === undefined) erros.dataNascimento = MENSAGEM_DA_DATA;
   if (Object.keys(erros).length > 0) return { ok: false, erros };
 
   // A mesma regra do endpoint (INV-CON-01), sem ida ao servidor.
@@ -141,7 +158,7 @@ export function montarNovoContato(valores: ValoresDoContato): ResultadoDoFormula
   const corpo: NovoContato = {
     ...texto("nome"),
     ...texto("sobrenome"),
-    ...texto("dataNascimento"),
+    ...(nascimento ? { dataNascimento: nascimento } : {}),
     ...texto("idioma"),
     ...texto("fusoHorario"),
     ...texto("descricao"),
@@ -162,14 +179,20 @@ export function montarEdicaoDeContato(
   valores: ValoresDoContato,
   identificadoresExistentes: number,
 ): ResultadoDoFormulario<EdicaoDeContato> {
+  const nascimento = dataDeNascimento(valores.dataNascimento);
   const contato = validarContato({ nome: valores.nome, identificadores: Array.from({ length: identificadoresExistentes }) });
-  if (!contato.ok) return { ok: false, erros: { nome: contato.error } };
+  if (nascimento === undefined || !contato.ok) {
+    return {
+      ok: false,
+      erros: { ...(contato.ok ? {} : { nome: contato.error }), ...(nascimento === undefined ? { dataNascimento: MENSAGEM_DA_DATA } : {}) },
+    };
+  }
   return {
     ok: true,
     corpo: {
       nome: aparado(valores.nome),
       sobrenome: aparado(valores.sobrenome),
-      dataNascimento: aparado(valores.dataNascimento),
+      dataNascimento: nascimento,
       idioma: aparado(valores.idioma),
       fusoHorario: aparado(valores.fusoHorario),
       descricao: aparado(valores.descricao),
@@ -249,19 +272,36 @@ export function FormularioDeContato({
           {campo("Instagram", "instagram")}
         </>
       ) : null}
+      {/* U-111: a data como se digita no Brasil, o mesmo campo da data do Novo Negócio (era o `type="date"` nativo). */}
       <Field label="Data de nascimento" {...(erros.dataNascimento ? { error: erros.dataNascimento } : {})}>
         {(id) => (
-          <input
+          <TextInput
             id={id}
-            type="date"
             value={valores.dataNascimento}
-            onChange={(evento) => onChange({ ...valores, dataNascimento: evento.target.value })}
-            className="campo alvo-toque"
+            onChange={(dataNascimento) => onChange({ ...valores, dataNascimento })}
+            invalid={erros.dataNascimento !== undefined}
+            placeholder="DD/MM/AAAA"
           />
         )}
       </Field>
-      {campo("Idioma", "idioma")}
-      {campo("Fuso horário", "fusoHorario")}
+      {/* U-111: Idioma e Fuso são escolhas (o texto livre dava cinco grafias para o mesmo idioma); o gravado antes fica.
+          O Idioma tem os comuns e, depois, todos os ISO 639-1 pelo nome em português, com busca (como o Fuso). */}
+      <Field label="Idioma">
+        {(id) => (
+          <Select id={id} searchable value={valores.idioma.trim()} options={opcoesDeIdioma(valores.idioma)} onChange={(idioma) => onChange({ ...valores, idioma })} />
+        )}
+      </Field>
+      <Field label="Fuso horário">
+        {(id) => (
+          <Select
+            id={id}
+            searchable
+            value={valores.fusoHorario.trim()}
+            options={opcoesDeFuso(valores.fusoHorario)}
+            onChange={(fusoHorario) => onChange({ ...valores, fusoHorario })}
+          />
+        )}
+      </Field>
       {campo("Origem", "origem")}
       <Field label="Qualificação">
         {(id) => (
@@ -327,6 +367,14 @@ export function DialogoNovoContato({
     onClose();
   };
 
+  // U-088: com algo digitado, o Esc, o X, o clique fora e o Cancelar perguntam antes de descartar.
+  const descarte = useDescarteConfirmado({
+    ativo: open,
+    sujo: JSON.stringify(valores) !== JSON.stringify(VALORES_VAZIOS),
+    fechar: cancelar,
+    oQueSePerde: "O Contato ainda não foi criado: o que você preencheu se perde ao fechar.",
+  });
+
   const enviar = async () => {
     const montado = montarNovoContato(valores);
     if (!montado.ok) {
@@ -359,27 +407,31 @@ export function DialogoNovoContato({
       : undefined;
 
   return (
-    <ConfirmDialog
-      open={open}
-      wide
-      title="Novo Contato"
-      description="Informe o Nome ou ao menos um Identificador: um dos dois basta."
-      confirmLabel="Criar Contato"
-      {...(motivo ? { confirmDisabledReason: motivo } : {})}
-      onConfirm={() => void enviar()}
-      onCancel={cancelar}
-    >
-      <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
-      <FormularioDeContato
-        valores={valores}
-        onChange={(proximo) => {
-          // O erro do campo que mudou some (escritor-C-02); o de outro campo inválido continua até o próximo envio.
-          setErros(errosSemOQueMudou(erros, valores, proximo));
-          setValores(proximo);
-        }}
-        erros={erros}
-        comIdentificadores
-      />
-    </ConfirmDialog>
+    <>
+      <ConfirmDialog
+        open={open}
+        wide
+        title="Novo Contato"
+        description="Informe o Nome ou ao menos um Identificador: um dos dois basta."
+        confirmLabel="Criar Contato"
+        {...(motivo ? { confirmDisabledReason: motivo } : {})}
+        onConfirm={() => void enviar()}
+        onCancel={descarte.pedirParaFechar}
+      >
+        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <FormularioDeContato
+          valores={valores}
+          onChange={(proximo) => {
+            // O erro do campo que mudou some (escritor-C-02); o de outro campo inválido continua até o próximo envio.
+            setErros(errosSemOQueMudou(erros, valores, proximo));
+            setValores(proximo);
+          }}
+          erros={erros}
+          comIdentificadores
+        />
+      </ConfirmDialog>
+      {/* A pergunta é irmã do diálogo, depois dele (nunca dentro: Lei 2), e é o último aria-modal: o Esc é dela. */}
+      {descarte.dialogo}
+    </>
   );
 }

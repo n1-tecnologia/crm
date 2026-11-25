@@ -156,11 +156,11 @@ describe("08-01 traçador — web", () => {
 
     expect(screen.queryByText(NOME)).toBeNull();
     expect(screen.getByRole("heading", { name: "Conectar WhatsApp não oficial" })).toBeTruthy();
-    expect(screen.getByText("O Canal nasce desconectado: a conexão com o provedor acontece depois.")).toBeTruthy();
+    expect(screen.getByText("Aqui você cria o Canal, que nasce desconectado. A conexão com o provedor vem depois, na ficha dele.")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: NOME } });
     fireEvent.change(screen.getByLabelText(/^Número/), { target: { value: "+55 11 97777-0001" } });
-    fireEvent.click(screen.getByRole("button", { name: "Conectar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar Canal" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
 
@@ -180,7 +180,9 @@ describe("08-01 traçador — web", () => {
 
     const itemNovo = (await screen.findByText(NOME)).closest("li")!;
     expect(within(itemNovo).getByText("não oficial")).toBeTruthy();
-    expect(within(itemNovo).getByText("cadastrado")).toBeTruthy();
+    // U-108: sem o selo "cadastrado" (todo Canal é cadastrado); o cartão diz a conta, no formato de exibição.
+    expect(within(itemNovo).queryByText("cadastrado")).toBeNull();
+    expect(within(itemNovo).getByText("+55 11 97777-0001")).toBeTruthy();
 
     // O Canal que já existia na api segue na lista, sem a marca de demonstração (todo Canal é da tabela).
     const itemAntigo = screen.getByText("Comercial SP").closest("li")!;
@@ -195,7 +197,7 @@ describe("08-01 traçador — web", () => {
   it("o botão fica desabilitado com o motivo até o nome e o número estarem certos", async () => {
     const pagina = await ConectarProvedorPage({ params: Promise.resolve({ provedor: "email-imap-smtp" }) });
     render(provedores(pagina));
-    const botao = screen.getByRole("button", { name: "Conectar" }) as HTMLButtonElement;
+    const botao = screen.getByRole("button", { name: "Criar Canal" }) as HTMLButtonElement;
     expect(botao.getAttribute("aria-disabled") === "true" || botao.disabled).toBe(true);
     fireEvent.click(botao);
     expect(fetchMock).not.toHaveBeenCalled();

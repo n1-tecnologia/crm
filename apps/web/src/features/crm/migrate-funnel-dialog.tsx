@@ -23,6 +23,7 @@ import { chaveDeNome, etapaInicial, validarMigracao, type MapeamentoDeEtapas } f
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { migrarNegociosDoFunil, useFunil, useFunis } from "@/dados/crm/funis";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { caminhoAgora } from "@/features/crm/create-record-dialog";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { CabecalhoDePainel, ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
 
@@ -35,18 +36,20 @@ export function useMigrateFunnelDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
+  // O caminho da hora do gesto (N-crm-01): lido no render, na ficha do Funil aberta pela lista, era o da lista, e o
+  // "Migrar Negócios" levava a `/crm/funis?migrar-negocios=`, sem diálogo.
   return {
     migrating: query.has(MIGRATE_DEALS_PARAM),
     openMigrate: () => {
       const next = new URLSearchParams(query.toString());
       next.set(MIGRATE_DEALS_PARAM, "");
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeMigrate: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(MIGRATE_DEALS_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
