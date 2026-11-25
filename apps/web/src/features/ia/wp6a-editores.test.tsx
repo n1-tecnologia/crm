@@ -386,13 +386,21 @@ describe("A Sessão do Chat: um aviso de prévia, e copiar sem empurrar o fio (U
     Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
     await montar(<SessaoPage params={Promise.resolve({ sessao: "cht_2" })} />);
     const [primeiro] = screen.getAllByRole("button", { name: "Copiar mensagem" });
-    await act(async () => {
-      fireEvent.click(primeiro as HTMLElement);
-    });
-    expect(escrever).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Mensagem copiada" })).toBeTruthy();
-    expect(document.querySelector(".aviso")).toBeNull();
-    Reflect.deleteProperty(navigator, "clipboard");
+    // O visto dura `--dur-realce`, que no jsdom (sem folha de estilo) é 0: o `setTimeout` que o
+    // desfaz corria com o fim do `act` assíncrono (que o React conclui por `setImmediate`) e às
+    // vezes ganhava (uma vez em seis, sozinho). Preso, o visto fica até a conferência.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        fireEvent.click(primeiro as HTMLElement);
+      });
+      expect(escrever).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Mensagem copiada" })).toBeTruthy();
+      expect(document.querySelector(".aviso")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 });
 
