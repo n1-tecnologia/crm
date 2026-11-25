@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DIFERENCA_VAZIA, type Diferenca } from "@n1/dominio";
 import type { OperationResult } from "@n1/dominio/state";
 import type { DataState } from "@n1/dominio/state";
-import { transporteEmMemoria, transporteHttp, type PedidoDeGravacao, type RespostaDeGravacao, type Transporte } from "./transporte";
+import { desfechoDaGravacao, transporteEmMemoria, transporteHttp, type PedidoDeGravacao, type RespostaDeGravacao, type Transporte } from "./transporte";
 
 function respostaFalsa(status: number, corpo: unknown): Response {
   return {
@@ -124,7 +124,7 @@ describe("transporteHttp — gravar", () => {
     expect(resposta.sessaoExpirada).toBe(true);
   });
 
-  it("(e) exceção de rede vira tipo: falha", async () => {
+  it("(e) exceção de rede depois de o pedido sair vira tipo: incerta (Fechamento · Frente A, U-226: o servidor pode ter gravado)", async () => {
     fetchMock.mockRejectedValueOnce(new Error("net down"));
     const transporte = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
 
@@ -135,7 +135,7 @@ describe("transporteHttp — gravar", () => {
       resultado: { ok: true, value: undefined },
     });
 
-    expect(resposta.tipo).toBe("falha");
+    expect(resposta.tipo).toBe("incerta");
   });
 
   it("(f) zero chamadas vira uma lista com a falha de hoje, sem chamar fetch", async () => {
@@ -256,23 +256,25 @@ describe("transporteHttp — prazo do pedido (WR-03)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("(b) o prazo estourar no POST vira falha `incerta` (o servidor pode ter gravado) com a frase do prazo", async () => {
+  it("(b) o prazo estourar no POST vira `incerta` (o servidor pode ter gravado) com a frase do prazo", async () => {
     fetchMock.mockRejectedValueOnce(new DOMException("The operation timed out.", "TimeoutError"));
     const transporte = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
 
     const resposta = await gravarPrimeira(transporte, pedido);
 
-    expect(resposta).toEqual({ tipo: "falha", erro: "O servidor demorou demais para responder.", incerta: true });
+    expect(resposta).toEqual({ tipo: "incerta", erro: "O servidor demorou demais para responder." });
   });
 
-  it("(c) uma falha de rede comum NÃO é `incerta`", async () => {
+  // Fechamento · Frente A (U-226): era "uma falha de rede comum NÃO é `incerta`". O `fetch` não diz se o pedido chegou
+  // à api antes de a rede cair; na auditoria, o proxy abortou em 30 s e as Tarefas nasceram mesmo assim.
+  it("(c) a rede que cai com o pedido a caminho também é `incerta`, com a frase da conexão (nunca 'não gravou')", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
     const transporte = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
 
-    expect(await gravarPrimeira(transporte, pedido)).toEqual({ tipo: "falha", erro: "Sem conexão com o servidor." });
+    expect(await gravarPrimeira(transporte, pedido)).toEqual({ tipo: "incerta", erro: "A conexão com o servidor caiu antes da resposta." });
   });
 
-  it("(d) o prazo estourar enquanto lê o corpo da resposta também vira falha `incerta`", async () => {
+  it("(d) o prazo estourar enquanto lê o corpo da resposta também vira `incerta`", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -282,7 +284,7 @@ describe("transporteHttp — prazo do pedido (WR-03)", () => {
     } as unknown as Response);
     const transporte = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
 
-    expect(await gravarPrimeira(transporte, pedido)).toEqual({ tipo: "falha", erro: "O servidor demorou demais para responder.", incerta: true });
+    expect(await gravarPrimeira(transporte, pedido)).toEqual({ tipo: "incerta", erro: "O servidor demorou demais para responder." });
   });
 
   it("(e) hidratar() com o prazo estourado devolve a falha em vez de pendurar", async () => {
@@ -300,11 +302,113 @@ describe("transporteHttp — prazo do pedido (WR-03)", () => {
       const gravando = gravarPrimeira(transporte, pedido);
       await vi.advanceTimersByTimeAsync(45_001);
 
+      // O pedido nem saiu: é recusa (nada foi gravado), não incerta.
       expect(await gravando).toEqual({ tipo: "falha", erro: "A sessão demorou demais para responder. Tente de novo." });
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/* ── Fechamento · Frente A (U-226): os três desfechos de uma gravação ─────────────────────────────────── */
+
+describe("transporteHttp — confirmada, recusada ou incerta (U-226)", () => {
+  const pedido: PedidoDeGravacao = {
+    chamadas: [{ nome: "createTask", args: [{ listId: "lst_x", title: "Tarefa 06" }] }],
+    revisao: 7,
+    copia: {} as DataState,
+    resultado: { ok: true, value: undefined },
+  };
+  const transporte = () => transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
+  const comCorpo = (status: number, corpo: unknown) => fetchMock.mockResolvedValueOnce(respostaFalsa(status, corpo));
+
+  it("CONFIRMADA: 200 com `ok: true`", async () => {
+    comCorpo(200, { ok: true, value: { id: "tsk_1" }, diferenca: DIFERENCA_VAZIA, revisao: 8, revisaoAnterior: 7 });
+    expect(desfechoDaGravacao(await gravarPrimeira(transporte(), pedido))).toBe("confirmada");
+  });
+
+  it("RECUSADA: o domínio (200 com `ok: false`), a validação (400), o acesso (403), o conflito (409), a sessão (401) e o 500 da api; nada foi gravado", async () => {
+    const casos: Array<[number, unknown]> = [
+      [200, { ok: false, error: "Esta Lista está arquivada e não recebe Tarefas novas.", diferenca: DIFERENCA_VAZIA, revisao: 7, revisaoAnterior: 7 }],
+      [400, { ok: false, error: 'Entrada inválida para "createTask".' }],
+      [403, { ok: false, error: "Seu acesso foi suspenso.", codigo: "SUSPENSO" }],
+      [409, { ok: false, conflito: true, error: "Outra alteração entrou antes desta." }],
+      [401, { ok: false, error: "Sessão inválida." }],
+      [500, { ok: false, error: "Erro interno." }],
+    ];
+    for (const [status, corpo] of casos) {
+      comCorpo(status, corpo);
+      const resposta = await gravarPrimeira(transporte(), pedido);
+      expect(desfechoDaGravacao(resposta), `status ${status}`).toBe("recusada");
+      expect(resposta.tipo, `status ${status}`).not.toBe("incerta");
+    }
+    // A recusa leva a frase de quem recusou.
+    comCorpo(403, { ok: false, error: "Seu acesso foi suspenso.", codigo: "SUSPENSO" });
+    expect(await gravarPrimeira(transporte(), pedido)).toEqual({ tipo: "falha", erro: "Seu acesso foi suspenso." });
+  });
+
+  it("INCERTA: 502, 503 e 504 do caminho (o proxy respondeu, a api pode ter gravado), sem ler o corpo deles", async () => {
+    for (const status of [502, 503, 504]) {
+      const json = vi.fn(async () => ({ error: "<html>Bad Gateway</html>" }));
+      fetchMock.mockResolvedValueOnce({ ok: false, status, json } as unknown as Response);
+      expect(await gravarPrimeira(transporte(), pedido), `status ${status}`).toEqual({ tipo: "incerta", erro: "O servidor ficou indisponível antes de responder." });
+      expect(json).not.toHaveBeenCalled();
+    }
+  });
+
+  it("INCERTA: o 200 cujo corpo não chega inteiro (a api rodou a operação, e só a resposta se perdeu)", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } } as unknown as Response);
+    const resposta = await gravarPrimeira(transporte(), pedido);
+    expect(resposta).toEqual({ tipo: "incerta", erro: "A resposta do servidor chegou incompleta." });
+    expect(desfechoDaGravacao(resposta)).toBe("incerta");
+  });
+
+  it("depois de uma incerta a chamada seguinte do mesmo gesto NÃO sai (como depois de uma recusa)", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    const lista = await gravarLista(transporte(), {
+      ...pedido,
+      chamadas: [
+        { nome: "createChatSession", args: [{ title: "Pergunta" }] },
+        { nome: "sendChatMessage", args: ["chat_1", "Pergunta"] },
+      ],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(lista.map((r) => r.tipo)).toEqual(["incerta"]);
+  });
+
+  it("um argumento que não serializa (a data inválida) nunca sai: recusa, não incerta", async () => {
+    const resposta = await gravarPrimeira(transporte(), { ...pedido, chamadas: [{ nome: "addTaskComment", args: ["tsk_x", new Date(Number.NaN)] }] });
+    expect(resposta.tipo).toBe("falha");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Revisão do fechamento: com o navegador sabidamente sem rede, o pedido nem sai. Só ANTES do envio; a rede que cai
+  // depois de o pedido sair continua incerta (o caso (c) do prazo).
+  it("o navegador sem rede (`navigator.onLine` falso): nada sai, nem o pedido do token, e é RECUSA com a frase própria", async () => {
+    const obterToken = vi.fn(async () => "tok");
+    try {
+      vi.stubGlobal("navigator", { onLine: false });
+      const resposta = await gravarPrimeira(transporteHttp({ apiUrl: "http://api", obterToken }), pedido);
+      expect(resposta).toEqual({ tipo: "falha", erro: "Sem conexão com a internet: nada foi enviado." });
+      expect(desfechoDaGravacao(resposta)).toBe("recusada");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(obterToken).not.toHaveBeenCalled();
+
+      // Com a rede de volta, o mesmo pedido sai como sempre.
+      vi.stubGlobal("navigator", { onLine: true });
+      comCorpo(200, { ok: true, value: { id: "tsk_1" }, diferenca: DIFERENCA_VAZIA, revisao: 8, revisaoAnterior: 7 });
+      expect(desfechoDaGravacao(await gravarPrimeira(transporteHttp({ apiUrl: "http://api", obterToken }), pedido))).toBe("confirmada");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("`desfechoDaGravacao` no transporte em memória: a cópia que vira o estado é confirmada", () => {
+    const estado = { data: {} as DataState, revisao: 2, ordens: {}, memberId: "" };
+    expect(desfechoDaGravacao({ tipo: "estado", resultado: { ok: true, value: undefined }, estado })).toBe("confirmada");
+    expect(desfechoDaGravacao({ tipo: "estado", resultado: { ok: false, error: "não" }, estado })).toBe("recusada");
   });
 });
 
@@ -339,6 +443,65 @@ describe("transporteHttp — revisaoAtual (checklist E2)", () => {
     expect(await transporte.revisaoAtual?.()).toBeUndefined();
     fetchMock.mockResolvedValueOnce(respostaFalsa(200, { revisao: "9" }));
     expect(await transporte.revisaoAtual?.()).toBeUndefined();
+  });
+});
+
+/*
+  Revisão do U-005 (segunda passada, G4): `lerRevisao` diz POR QUE não soube. O primeiro caso morava em
+  `features/shell/casca-wp2.test.ts`; veio para cá no Fechamento · Frente A, com o 403 e o token atrasado.
+*/
+describe("transporteHttp — lerRevisao e hidratar dizem o porquê (U-005)", () => {
+  it("o transporte de produção diz o porquê: sem token ou 401 é `semSessao`; 500, rede e corpo estranho são `falha`; `revisaoAtual` segue em `undefined`", async () => {
+    const semToken = transporteHttp({ apiUrl: "http://api", obterToken: async () => undefined });
+    expect(await semToken.lerRevisao?.()).toEqual({ tipo: "semSessao" });
+    expect(await semToken.revisaoAtual?.()).toBeUndefined();
+    expect(await semToken.hidratar()).toEqual({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const comToken = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(401, {}));
+    expect(await comToken.lerRevisao?.()).toEqual({ tipo: "semSessao" });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(500, {}));
+    expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
+    fetchMock.mockRejectedValueOnce(new Error("rede"));
+    expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(200, { revisao: "9" }));
+    expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(200, { revisao: 42 }));
+    expect(await comToken.lerRevisao?.()).toEqual({ tipo: "revisao", revisao: 42 });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(401, {}));
+    expect(await comToken.hidratar()).toEqual({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
+  });
+
+  it("Fechamento · Frente A: o 403 é perda de acesso, com a frase da api (na pergunta da revisão e em `GET /estado`); `revisaoAtual` segue em `undefined`", async () => {
+    const transporte = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(403, { ok: false, error: "Seu acesso foi suspenso.", codigo: "SUSPENSO" }));
+    expect(await transporte.lerRevisao?.()).toEqual({ tipo: "semAcesso", motivo: "Seu acesso foi suspenso." });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(403, { ok: false, error: "Sua participação neste Espaço de Trabalho foi encerrada.", codigo: "REMOVIDO" }));
+    expect(await transporte.hidratar()).toEqual({ tipo: "falha", erro: "Sua participação neste Espaço de Trabalho foi encerrada.", semAcesso: true });
+    // Sem frase no corpo, a reserva (nunca "Sem conexão").
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => { throw new SyntaxError("sem corpo"); } } as unknown as Response);
+    expect(await transporte.lerRevisao?.()).toEqual({ tipo: "semAcesso", motivo: "Você não tem mais acesso a este Espaço de Trabalho." });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(403, { ok: false, error: "Seu acesso foi suspenso." }));
+    expect(await transporte.revisaoAtual?.()).toBeUndefined();
+  });
+
+  it("Fechamento · Frente A: o token que não chega a tempo é da sessão (`sessaoLenta`), não queda do servidor, e nenhum pedido sai", async () => {
+    vi.useFakeTimers();
+    try {
+      const transporte = transporteHttp({ apiUrl: "http://api", obterToken: () => new Promise<string | undefined>(() => undefined) });
+
+      const lendo = transporte.lerRevisao?.();
+      await vi.advanceTimersByTimeAsync(45_001);
+      expect(await lendo).toEqual({ tipo: "sessaoLenta" });
+
+      const hidratando = transporte.hidratar();
+      await vi.advanceTimersByTimeAsync(45_001);
+      expect(await hidratando).toEqual({ tipo: "falha", erro: "A sessão demorou demais para responder. Tente de novo.", sessaoLenta: true });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

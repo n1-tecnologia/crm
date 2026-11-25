@@ -54,7 +54,8 @@ import {
   PanelRightOpen,
   type LucideIcon,
 } from "lucide-react";
-import { useIdsNaoConfirmados, useRun, useSession } from "@/dados/store";
+import { useIdsNaoConfirmados, useNaoConfirmadasPorId, useRun, useSession } from "@/dados/store";
+import { motivoDaLinhaNaoConfirmada, TituloAindaNaoGravado } from "@/features/estrutura/titulo-ainda-nao-gravado";
 import { useRecente } from "@/features/shell/recente";
 import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
 import {
@@ -366,6 +367,8 @@ export function TabelaDeTarefas({
   const router = useRouter();
   // D-15: a Tarefa que o servidor ainda não confirmou aparece, mas não abre.
   const naoConfirmados = useIdsNaoConfirmados();
+  // Fechamento · Frente A (U-226): a criação incerta diz "Não confirmada" ou "Não gravada" no lugar do "Salvando…".
+  const naoConfirmadasPorId = useNaoConfirmadasPorId();
   const { memberId } = useSession();
   const now = useMemo(() => new Date(), []);
   const [fechados, setFechados] = useState<ReadonlySet<string>>(new Set());
@@ -582,9 +585,11 @@ export function TabelaDeTarefas({
                   // Uma Tarefa ainda "Salvando…" tem o id que a cópia calculou, não o do servidor: um gesto que
                   // grava sobre ela (Status) poderia agir em outro registro se os ids divergirem.
                   const salvando = naoConfirmados.has(task.id);
+                  const criacaoNaoConfirmada = naoConfirmadasPorId.get(task.id);
+                  const motivoSalvando = motivoDaLinhaNaoConfirmada(criacaoNaoConfirmada?.situacao) ?? MOTIVO_SALVANDO;
                   const motivoDe = (statusId: string | undefined) =>
                     salvando
-                      ? MOTIVO_SALVANDO
+                      ? motivoSalvando
                       : statusId === undefined
                         ? "Este Conjunto de Status não tem um Status de conclusão."
                         : !escreve
@@ -594,7 +599,7 @@ export function TabelaDeTarefas({
                             : statusOptionRefusal(state, memberId, task, statusId);
                   const podeConcluir = motivoDe(terminal?.id);
                   const motivoDeMover = salvando
-                    ? MOTIVO_SALVANDO
+                    ? motivoSalvando
                     : !escreve
                       ? "Você não altera esta Tarefa."
                       : effectiveLifecycleOfTask(state, task.id) !== "ativo"
@@ -637,16 +642,12 @@ export function TabelaDeTarefas({
                         {/* O título não alarga a tabela: corta no espaço que as outras colunas deixam (U-246). */}
                         <span className="flex w-0 min-w-full items-center gap-2">
                           {salvando ? (
-                            // D-15: o título é só texto até o servidor devolver o id verdadeiro.
-                            <span
-                              aria-busy="true"
-                              title="Salvando…"
-                              className="app-md block min-w-0 truncate text-left"
-                              style={{ color: "var(--texto-4)" }}
-                            >
-                              {task.title}
-                              <span className="sr-only"> (Salvando…)</span>
-                            </span>
+                            // D-15: o título é só texto até o servidor devolver o id verdadeiro (U-226: ou a conferência achar a Tarefa).
+                            <TituloAindaNaoGravado
+                              titulo={task.title}
+                              situacao={criacaoNaoConfirmada?.situacao}
+                              {...(criacaoNaoConfirmada ? { causa: criacaoNaoConfirmada.causa } : {})}
+                            />
                           ) : (
                             <button
                               type="button"
@@ -761,7 +762,7 @@ export function TabelaDeTarefas({
                               rotulo={`Abrir detalhes de ${task.title}`}
                               icone={PanelRightOpen}
                               onClick={() => openTask(task.id)}
-                              {...(salvando ? { desligadoPor: MOTIVO_SALVANDO } : {})}
+                              {...(salvando ? { desligadoPor: motivoSalvando } : {})}
                             />
                             {terminal && task.statusId === terminal.id ? null : (
                               <BotaoDeIcone
@@ -782,11 +783,11 @@ export function TabelaDeTarefas({
                             label={`Mais opções de ${task.title}`}
                             menuClassName="w-72"
                             items={[
-                              { label: "Abrir detalhes", onSelect: () => openTask(task.id), ...(salvando ? { disabledReason: MOTIVO_SALVANDO } : {}) },
+                              { label: "Abrir detalhes", onSelect: () => openTask(task.id), ...(salvando ? { disabledReason: motivoSalvando } : {}) },
                               {
                                 label: "Abrir em página cheia",
                                 onSelect: () => router.push(`/estrutura/tarefas/${task.id}`),
-                                ...(salvando ? { disabledReason: MOTIVO_SALVANDO } : {}),
+                                ...(salvando ? { disabledReason: motivoSalvando } : {}),
                               },
                               {
                                 label: "Mover para outra Lista…",
@@ -797,7 +798,7 @@ export function TabelaDeTarefas({
                                 .filter((d) => d.id !== task.statusId)
                                 .sort((a, b) => a.order - b.order)
                                 .map((d, i) => {
-                                  const motivo = salvando ? MOTIVO_SALVANDO : escreve ? statusOptionRefusal(state, memberId, task, d.id) : "Você não altera esta Tarefa.";
+                                  const motivo = salvando ? motivoSalvando : escreve ? statusOptionRefusal(state, memberId, task, d.id) : "Você não altera esta Tarefa.";
                                   return {
                                     label: d.name,
                                     chave: `status-${d.id}`,

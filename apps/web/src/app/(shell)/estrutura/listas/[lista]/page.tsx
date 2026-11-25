@@ -27,7 +27,8 @@
 import Link from "next/link";
 import { BookOpen, FileStack, FolderInput, KeyRound, LayoutTemplate, Link2, Loader2, MessageSquare, Settings } from "lucide-react";
 import { use, useDeferredValue, useEffect, useId, useRef, useState } from "react";
-import { useData, useIdsNaoConfirmados, useLastResult, usePendentes, useRunConfirmado, useSession } from "@/dados/store";
+import { CRIACAO_DESCARTADA, useData, useIdsNaoConfirmados, useLastResult, usePendentes, useRunConfirmado, useSession, useSincronia } from "@/dados/store";
+import { PRAZO_DO_PEDIDO_MS } from "@/dados/transporte";
 import {
   containerAdminRefusal,
   effectiveLifecycleOfList,
@@ -107,6 +108,8 @@ import {
   type ItemDeMenu,
 } from "@/features/shell/ui";
 import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
+import { AvisosDeCriacaoNaoConfirmada } from "@/features/estrutura/avisos-de-criacao-incerta";
+import { comoContinuacao } from "@/features/estrutura/como-continuacao";
 import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
 import type { OperationResult } from "@n1/dominio";
 import type { Task, View, ViewFilters } from "@n1/dominio/types";
@@ -126,6 +129,15 @@ const PARAMETRO_DA_VISAO = "visao";
  */
 function agora(): number {
   return Date.now();
+}
+
+/**
+ * Fechamento · Frente A (U-226): o foco que estava no aviso de uma criação não confirmada, quando ele sai sem deixar
+ * botão (descartada, confirmada, mandada de novo), volta ao campo de criar (o `#nova-tarefa` da barra, quando ele
+ * está à vista): é onde a pessoa retoma.
+ */
+function focarCampoDeCriacao(): void {
+  document.getElementById("nova-tarefa")?.focus();
 }
 
 /**
@@ -274,10 +286,20 @@ export default function ListaPage({
   const [espera, setEspera] = useState<number | null>(null);
   const ultimoResultado = useLastResult();
   const pendentes = usePendentes();
-  const recusaDoServidor =
+  // Fechamento · Frente A (U-226): o sinal de sincronia do U-005 (G4). A hora da última leitura boa só anda quando uma
+  // queda acaba: a gravação INCERTA cuja releitura falhou deixa de ser aviso quando o servidor volta.
+  const { ultimaLeituraBoaEm } = useSincronia();
+  const recusaAEspera =
     espera !== null && ultimoResultado && !ultimoResultado.ok && ultimoResultado.doServidor !== undefined && ultimoResultado.at > espera
       ? ultimoResultado
       : undefined;
+  // A incerta que a sincronia já resolveu sai como quem a dispensa: leva o verde junto (ele afirmava o que não se sabe).
+  const incertaResolvida = recusaAEspera?.doServidor === "incerta" && ultimaLeituraBoaEm > recusaAEspera.at;
+  if (incertaResolvida) {
+    setEspera(null);
+    setNotice(null);
+  }
+  const recusaDoServidor = incertaResolvida ? undefined : recusaAEspera;
   // O servidor respondeu tudo sem recusar: o gesto desta tela terminou bem, e a espera acaba.
   if (espera !== null && pendentes === 0 && recusaDoServidor === undefined) setEspera(null);
   const mostrarErro = (mensagem: string) => {
@@ -315,6 +337,25 @@ export default function ListaPage({
     readonly nomeDoStatus: string;
   } | null>(null);
   const { openTaskId, openTask, closeTask } = useTaskPanel();
+  /*
+   * Fechamento · Frente A (revisão) — a confirmação de uma criação pode chegar muito depois do clique (a conferência
+   * da criação que ficou sem resposta, o "Tentar de novo"). Ela só pede o popup da conta nova; quem decide abrir é
+   * este efeito, que só corre com a página montada e lê o endereço de AGORA (o do clique desfaria a Visualização e o
+   * filtro escolhidos depois dele). Abre só como resposta ao clique: a confirmação dentro do prazo de um pedido e
+   * nenhum popup aberto. A que chega pela conferência, minutos depois, fica no aviso "… entrou na Lista." com o
+   * "Abrir": abrir sozinho arrastava de volta para a Lista quem já tinha saído dela, e trocava o popup de outra conta
+   * aberta no meio. O id é o do servidor, já confirmado: a guarda D-15 do `openTask` não se aplica.
+   */
+  const [contaParaAbrir, setContaParaAbrir] = useState<{ readonly id: string; readonly clicadoEm: number } | null>(null);
+  const contaJaDecidida = useRef<{ readonly id: string; readonly clicadoEm: number } | null>(null);
+  useEffect(() => {
+    if (contaParaAbrir === null || contaJaDecidida.current === contaParaAbrir) return;
+    contaJaDecidida.current = contaParaAbrir;
+    if (agora() - contaParaAbrir.clicadoEm > PRAZO_DO_PEDIDO_MS || query.has(TASK_PANEL_PARAM)) return;
+    const next = new URLSearchParams(query.toString());
+    next.set(TASK_PANEL_PARAM, contaParaAbrir.id);
+    router.replace(`${pathname}?${next}`, { scroll: false });
+  }, [contaParaAbrir, pathname, query, router]);
   // D-15: o `router.push` direto da Reunião no Quadro do Funil não passa pela guarda de âncoras.
   const naoConfirmados = useIdsNaoConfirmados();
   // O popup da Tarefa abre o diálogo de mover pela URL; a Lista só o hospeda.
@@ -522,9 +563,11 @@ export default function ListaPage({
 
   /* O aviso e o popup usam o id que o SERVIDOR deu (checklist E1): o da cópia
      local é de outro registro quando a ponte gravou no mesmo instante. */
-  const aoConfirmarCriacao = (confirmado: OperationResult<Task>) => {
+  const aoConfirmarCriacao = (clicadoEm: number) => (confirmado: OperationResult<Task>) => {
     // A resposta do servidor já chegou: o aviso daqui é ela, e o `lastResult` dela não se repete.
     if (!confirmado.ok) {
+      // U-226: a pessoa descartou a criação que não foi confirmada; não há erro a dizer.
+      if (confirmado.error === CRIACAO_DESCARTADA) return;
       mostrarErro(confirmado.error);
       return;
     }
@@ -533,11 +576,13 @@ export default function ListaPage({
       text: `${nomeDoTipo(confirmado.value.taskTypeId)} “${confirmado.value.title}” entrou na Lista.`,
       taskId: confirmado.value.id,
     });
-    if (financeira) openTask(confirmado.value.id);
+    // O popup só abre pelo efeito do topo (revisão do fechamento): aqui, só o pedido.
+    if (financeira) setContaParaAbrir({ id: confirmado.value.id, clicadoEm });
   };
 
   const create = () => {
     if (!newTitle.trim()) return;
+    const clicadoEm = agora();
     const { local: result, confirmado } = runConfirmado((data, memberId) =>
       createTask(data, memberId, {
         listId: list.id,
@@ -553,7 +598,7 @@ export default function ListaPage({
       // desenha Tarefas com data): o aviso nomeia e dá o caminho para abri-la.
       // Uma conta nasce só com o nome; Valor, Vencimento e Forma se editam no
       // popup (que é a Tarefa completa), sem sair da Lista.
-      void confirmado.then(aoConfirmarCriacao);
+      void confirmado.then(aoConfirmarCriacao(clicadoEm));
     } else {
       mostrarErro(result.error);
     }
@@ -594,6 +639,7 @@ export default function ListaPage({
   // O "+" de um grupo: a Tarefa nasce já naquele Status. A conta do Financeiro
   // nasce só com o nome e abre no popup, onde Valor, Vencimento e Forma se editam.
   const criarNoGrupo = (title: string, statusId?: string, taskTypeId?: string): boolean => {
+    const clicadoEm = agora();
     const { local: result, confirmado } = runConfirmado((data, memberId) =>
       createTask(data, memberId, {
         listId: list.id,
@@ -604,7 +650,7 @@ export default function ListaPage({
     );
     if (result.ok) {
       setError(null);
-      void confirmado.then(aoConfirmarCriacao);
+      void confirmado.then(aoConfirmarCriacao(clicadoEm));
       return true;
     }
     mostrarErro(result.error);
@@ -947,6 +993,12 @@ export default function ListaPage({
             DIRETA do corpo (o bloco de contenção do sticky é o pai: dentro de outro invólucro ela
             rolaria junto com a Lista). */}
         <AvisosFlutuantes>
+          {/* U-226: a Tarefa criada que ficou sem resposta, pelo título, com a ação de cada situação. */}
+          <AvisosDeCriacaoNaoConfirmada
+            listaId={list.id}
+            focarDepois={focarCampoDeCriacao}
+            {...(substantivoDaLista ? { substantivo: substantivoDaLista } : {})}
+          />
           {recusaDoServidor ? (
             <Toast
               tone="error"
@@ -957,7 +1009,10 @@ export default function ListaPage({
             >
               {recusaDoServidor.doServidor === "recusa"
                 ? `O servidor recusou a última alteração e ela foi desfeita: ${recusaDoServidor.error}`
-                : `A última alteração foi desfeita: ${recusaDoServidor.error}`}
+                : recusaDoServidor.doServidor === "incerta"
+                  ? // A frase do transporte depois dos dois-pontos, na mesma regra do aviso da criação (`comoContinuacao`).
+                    `Não deu para confirmar a última alteração: ${comoContinuacao(recusaDoServidor.error)}. Confira se ela entrou antes de refazer.`
+                  : `A última alteração foi desfeita: ${recusaDoServidor.error}`}
             </Toast>
           ) : notice ? (
             <Toast

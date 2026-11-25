@@ -466,3 +466,42 @@ describe("RelatorioDeLotePainel — o servidor tem a última palavra (k)", () =>
     expect(screen.getByText(/1 alterada/)).toBeTruthy();
   });
 });
+
+/* ── Fechamento · Frente A (revisão): a gravação do lote que ficou sem resposta ──────────────────────── */
+
+describe("RelatorioDeLotePainel — o lote sem resposta não é recusa do servidor (Fechamento · Frente A)", () => {
+  it("um lastResult de origem «incerta» diz que não deu para confirmar o lote, nunca que o servidor recusou", async () => {
+    const [conta] = gerarContas(state, 1, CP.status.paraPagar);
+    const relatorio = relatorioBase({ solicitadas: 1, alteradas: 1 });
+    // O pedido saiu e a resposta não veio; a releitura logo depois também falha (o padrão do transporte falso).
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: "A conexão com o servidor caiu antes da resposta." });
+
+    function Pagina() {
+      const run = useRun();
+      return (
+        <>
+          <button type="button" onClick={() => run((data, me) => alterarStatusEmLote(data, me, [conta!.id], CP.status.emAutorizacao))}>
+            disparar lote
+          </button>
+          <RelatorioDeLotePainel relatorio={relatorio} nomeDoStatus="em autorização bancária" onFechar={() => {}} />
+        </>
+      );
+    }
+
+    render(
+      <StoreProvider sessao={{ memberId: CP.financeiroId }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporte}>
+        <Pagina />
+      </StoreProvider>,
+    );
+    // O instante do painel vem antes do da resposta (os dois usam `Date.now()`).
+    await new Promise((resolver) => setTimeout(resolver, 2));
+    fireEvent.click(screen.getByRole("button", { name: "disparar lote" }));
+
+    const aviso = await screen.findByText(
+      "Não deu para confirmar a última alteração do lote: a conexão com o servidor caiu antes da resposta. Confira o estado das Tarefas antes de repetir.",
+    );
+    expect(aviso.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/O servidor recusou depois/)).toBeNull();
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+});

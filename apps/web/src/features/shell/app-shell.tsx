@@ -57,6 +57,7 @@ import {
   MessageSquare,
   Plus,
   Settings,
+  ShieldOff,
   SlidersHorizontal,
   Sparkles,
   Split,
@@ -542,22 +543,31 @@ function useFocoNaTelaNova(pathname: string): void {
  * carga inteira: o store e os caches da sessão de antes não atravessam o login.
  * E a tentativa manual que falhou é da queda em que aconteceu: quando a faixa sai,
  * ela sai junto (a queda seguinte, horas depois, ainda dizia a hora da anterior).
+ *
+ * Fechamento · Frente A (resto do U-005): o 403 da leitura de fundo (o Membro
+ * suspenso ou removido) não é queda: a faixa diz a frase da api e o que ela quer
+ * dizer, sem "Tentar de novo" nem "tentando de novo" (tentar não devolve o acesso).
+ * O token que não chega a tempo também não: é a sessão demorando, e a faixa diz
+ * isso, com "Tentar de novo" (a pergunta seguinte pede o token outra vez).
  */
 function FaixaDeSincronia() {
-  const { semConexao, ultimaLeituraBoaEm, tentarDeNovo, sessaoExpirada } = useSincronia();
+  const { semConexao, ultimaLeituraBoaEm, tentarDeNovo, sessaoExpirada, semAcesso, sessaoLenta } = useSincronia();
   const fuso = useData((data) => data.workspace.locale.timezone);
   const hidratado = useHidratado();
   const pathname = usePathname();
   const busca = useSearchParams();
   const [tentando, setTentando] = useState(false);
-  // A hora da tentativa manual que também falhou; vale enquanto a faixa da queda está de pé.
+  // A hora da tentativa manual que também falhou; vale enquanto a faixa da queda (ou da sessão lenta) está de pé.
   const [falhouAs, setFalhouAs] = useState<number | null>(null);
   const semSessao = hidratado && sessaoExpirada;
-  const queda = hidratado && semConexao && !sessaoExpirada;
-  const aVista = semSessao || queda;
+  const acessoPerdido = hidratado && !sessaoExpirada && semAcesso !== null;
+  const sessaoDemorando = hidratado && !sessaoExpirada && semAcesso === null && sessaoLenta;
+  const queda = hidratado && semConexao && !sessaoExpirada && semAcesso === null && !sessaoLenta;
+  const comTentativa = queda || sessaoDemorando;
+  const aVista = semSessao || acessoPerdido || comTentativa;
   // A faixa da queda saiu (o servidor voltou numa leitura de fundo, ou a sessão passou à frente): a tentativa
   // que falhou fica com ela. O ajuste é no render, sem efeito.
-  if (!queda && falhouAs !== null) setFalhouAs(null);
+  if (!comTentativa && falhouAs !== null) setFalhouAs(null);
   const tentar = () => {
     if (tentando) return;
     setTentando(true);
@@ -568,6 +578,8 @@ function FaixaDeSincronia() {
   };
   const hora = (instante: number) => relogio(new Date(instante), fuso).hora;
   const aqui = `${pathname}${busca.size > 0 ? `?${busca.toString()}` : ""}`;
+  // A frase da api (`Seu acesso foi suspenso.`) e o que ela quer dizer aqui; um ponto final, se ela vier sem.
+  const motivoDoAcesso = semAcesso === null ? "" : /[.!?]$/.test(semAcesso) ? semAcesso : `${semAcesso}.`;
   return (
     <div className="faixa-de-sincronia" data-vazio={aVista ? undefined : ""}>
       <p aria-live="polite" aria-atomic="true" role={aVista ? "status" : undefined} className="app-sm faixa-de-sincronia-texto">
@@ -576,11 +588,16 @@ function FaixaDeSincronia() {
             <Icone de={LogIn} tamanho="xs" className="shrink-0" />
             <span>Sua sessão expirou. Entre de novo.</span>
           </>
-        ) : queda ? (
+        ) : acessoPerdido ? (
           <>
-            <Icone de={CloudOff} tamanho="xs" className="shrink-0" />
+            <Icone de={ShieldOff} tamanho="xs" className="shrink-0" />
+            <span>{`${motivoDoAcesso} A tela parou de se atualizar e nada novo é gravado: fale com quem administra o Espaço de Trabalho.`}</span>
+          </>
+        ) : comTentativa ? (
+          <>
+            <Icone de={queda ? CloudOff : KeyRound} tamanho="xs" className="shrink-0" />
             <span>
-              {`Sem conexão com o servidor, tentando de novo · atualizado às ${hora(ultimaLeituraBoaEm)}`}
+              {`${queda ? "Sem conexão com o servidor" : "A sessão demorou demais para responder"}, tentando de novo · atualizado às ${hora(ultimaLeituraBoaEm)}`}
               {falhouAs !== null ? `. A tentativa das ${hora(falhouAs)} também falhou.` : ""}
             </span>
           </>
@@ -591,7 +608,7 @@ function FaixaDeSincronia() {
         <a href={`/entrar?para=${encodeURIComponent(aqui)}`} className="btn alvo-toque btn-sutil btn-sm">
           Entrar
         </a>
-      ) : queda ? (
+      ) : comTentativa ? (
         <Button size="sm" variant="ghost" onClick={tentar} disabled={tentando} disabledReason="Tentando agora…">
           {tentando ? "Tentando…" : "Tentar de novo"}
         </Button>
