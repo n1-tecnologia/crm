@@ -30,6 +30,8 @@ const fmt = makeFormatters(LOCALE_DA_PAGINA_PUBLICA);
 /** A projeção escreve "—" no valor que falta (o nome de quem não é mais Membro, o Campo sem valor): aqui é texto. */
 const ehVazio = (valor: string): boolean => valor.trim() === "" || valor.trim() === "—";
 const ouSemNome = (nome: string): string => (ehVazio(nome) ? "sem nome" : nome);
+/** O autor abre a linha do comentário: aí o vazio começa com maiúscula (U-064, "Sem X" no começo, "sem X" no meio). */
+const autorOuSemNome = (nome: string): string => (ehVazio(nome) ? "Sem nome" : nome);
 
 export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }) {
   return (
@@ -73,7 +75,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
 
         {tarefa.subtasks.length > 0 ? (
           <Painel>
-            <CabecalhoDePainel titulo="Subtarefas" contagem={tarefa.subtasks.length} />
+            <CabecalhoDePainel titulo="Subtarefas" contagem={fmt.number(tarefa.subtasks.length)} />
             <ul className="pilha-solta p-3">
               {tarefa.subtasks.map((t, i) => (
                 <li key={`${t.title}-${i}`} className="item-solto" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
@@ -95,7 +97,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
 
         {tarefa.checklists.length > 0 ? (
           <Painel>
-            <CabecalhoDePainel titulo="Checklists" contagem={tarefa.checklists.length} />
+            <CabecalhoDePainel titulo="Checklists" contagem={fmt.number(tarefa.checklists.length)} />
             <div className="grid gap-4 p-3">
               {tarefa.checklists.map((c, ci) => (
                 <section key={`${c.name}-${ci}`}>
@@ -120,7 +122,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
 
         {tarefa.attachments ? (
           <Painel>
-            <CabecalhoDePainel titulo="Anexos" contagem={tarefa.attachments.length} />
+            <CabecalhoDePainel titulo="Anexos" contagem={fmt.number(tarefa.attachments.length)} />
             {tarefa.attachments.length === 0 ? (
               <EmptyState compact title="Nenhum anexo." />
             ) : (
@@ -140,7 +142,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
 
         {tarefa.comments ? (
           <Painel>
-            <CabecalhoDePainel titulo="Comentários" contagem={tarefa.comments.length} />
+            <CabecalhoDePainel titulo="Comentários" contagem={fmt.number(tarefa.comments.length)} />
             {tarefa.comments.length === 0 ? (
               <EmptyState compact title="Nenhum comentário." />
             ) : (
@@ -149,7 +151,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
                   <li key={`${c.createdAt}-${i}`} className="item-solto" data-bloco="true" data-estatico="true">
                     {/* "há 4 minutos" é contado no servidor e de novo no navegador: um minuto que vira no meio não é erro. */}
                     <p className="app-meta" suppressHydrationWarning>
-                      {ouSemNome(c.author)} · {fmt.relative(c.createdAt)}
+                      {autorOuSemNome(c.author)} · {fmt.relative(c.createdAt)}
                     </p>
                     <p className="app-base mt-1 whitespace-pre-wrap" style={{ color: "var(--texto)" }}>
                       {c.content}

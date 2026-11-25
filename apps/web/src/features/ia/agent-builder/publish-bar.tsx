@@ -50,7 +50,7 @@ export function PublishBar({
 }) {
   const disabled = publishing || disabledReason !== undefined;
   const motivoId = useId();
-  const rotuloPrimario = modo === "novo" ? "Publicar e ativar" : `Publicar versão ${proximaVersao}`;
+  const rotuloPrimario = modo === "novo" ? "Publicar e ativar" : `Publicar Versão ${proximaVersao}`;
   const classeDesligado = "cursor-not-allowed opacity-60";
   return (
     <div
@@ -68,8 +68,8 @@ export function PublishBar({
               <span
                 tabIndex={0}
                 role="note"
-                title="O que você mudou só vale para o agente depois de publicar."
-                aria-label="O que você mudou só vale para o agente depois de publicar."
+                title="O que você mudou só vale para o Agente depois de publicar."
+                aria-label="O que você mudou só vale para o Agente depois de publicar."
                 className="grid size-5 place-items-center rounded-full text-[var(--ab-texto-3)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ab-roxo)]"
               >
                 <Info className="size-4" aria-hidden="true" />

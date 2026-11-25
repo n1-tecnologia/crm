@@ -74,6 +74,7 @@ import { EsqueletoDeTela } from "@/design/esqueletos";
 import { ASSUNTO_FINANCEIRO, vePastaFinanceiro } from "@/features/financeiro/navegacao-financeiro";
 import { moraNasConfiguracoes, RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
 import { aprovacoesPendentes, ehConvidado, plural, veAssuntoIa } from "@/features/shell/assuntos-do-trilho";
+import { formatarNumero } from "./contagem";
 import { tituloDaRota, type TelaDoTitulo } from "./titulo-da-aba";
 import { BotaoDeIcone, Button, Dica, TextoTruncado } from "./ui";
 import { lerDuracao } from "@/design/movimento";
@@ -802,8 +803,9 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
         {assuntosVisiveis.map((a) => {
           const ativo = a.chave === assunto.chave;
           const contador = a.chave === "ia" ? pendingApprovals : 0;
-          // WP2: o número do selo diz o que conta, na Dica e ao leitor de tela (era um "6" mudo).
-          const oQueConta = contador > 0 ? plural(contador, "aprovação pendente", "aprovações pendentes") : undefined;
+          // WP2: o número do selo diz o que conta, na Dica e ao leitor de tela (era um "6" mudo). Fechamento · Frente D5
+          // (U-064): "Aprovação" com maiúscula, como nas Notificações ("Aprovações para você decidir") e no robô.
+          const oQueConta = contador > 0 ? plural(contador, "Aprovação pendente", "Aprovações pendentes") : undefined;
           // O botão clicado pulsa (com a carência de 150ms) até a rota chegar.
           const pendenteAqui = !ativo && alvoCaminho !== null && chaveDoTrilho(alvoCaminho) === a.chave;
           return (
@@ -831,7 +833,7 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
                     className="app-xs app-numero absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1"
                     style={{ background: "var(--acento)", color: "var(--sobre-acento)" }}
                   >
-                    {contador}
+                    {formatarNumero(contador)}
                   </span>
                 ) : null}
               </button>
@@ -923,7 +925,8 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
                       className="app-xs app-numero surgir-rapido rounded-full px-1.5"
                       style={{ background: "var(--acento)", color: "var(--sobre-acento)" }}
                     >
-                      {contador}
+                      {/* Fechamento · Frente D5 (U-064): o número em pt-BR ("1.234"), como o nome do link. */}
+                      {formatarNumero(contador)}
                     </span>
                     <span className="sr-only">{`, ${oQueConta}`}</span>
                   </>

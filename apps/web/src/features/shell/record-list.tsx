@@ -22,6 +22,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Button, EmptyState } from "./ui";
+import { formatarNumero } from "./contagem";
 import { useNavegar } from "./navegacao";
 import { useRecente } from "./recente";
 
@@ -53,7 +54,7 @@ export function RecordList<T extends { readonly id: string }>({
   readonly emptyHint?: string;
   readonly emptyAction?: ReactNode;
   /**
-   * Segunda passada (U-123), aditiva: a lista vazia POR CAUSA DA BUSCA ganha o botão "Limpar busca" (o vazio dizia
+   * Segunda passada (U-123), aditiva: a lista vazia POR CAUSA DA BUSCA ganha o botão "Limpar a busca" (o vazio dizia
    * "limpe a busca" e só havia o X nativo do campo). Quem chama limpa o campo e devolve o foco a ele. Com
    * `emptyAction`, vale o `emptyAction`; sem nenhum dos dois, o vazio é o de sempre.
    */
@@ -69,7 +70,7 @@ export function RecordList<T extends { readonly id: string }>({
       emptyAction ??
       (aoLimparBusca ? (
         <Button variant="secondary" size="sm" onClick={aoLimparBusca}>
-          Limpar busca
+          Limpar a busca
         </Button>
       ) : undefined);
     return <EmptyState title={emptyTitle} {...(emptyHint ? { hint: emptyHint } : {})} {...(acao ? { action: acao } : {})} />;
@@ -137,9 +138,8 @@ export function RecordList<T extends { readonly id: string }>({
       </table>
 
       <div className="flex items-center justify-between gap-4 px-1 pt-2">
-        <span className="app-meta app-numero">
-          Mostrando {visible.length} de {items.length}
-        </span>
+        {/* Fechamento · Frente D5 (U-064): os números em pt-BR ("Mostrando 50 de 1.234"). */}
+        <span className="app-meta app-numero">{`Mostrando ${formatarNumero(visible.length)} de ${formatarNumero(items.length)}`}</span>
         {shown < items.length ? (
           <Button variant="ghost" size="sm" onClick={() => setShown((value) => value + PAGE_SIZE)}>
             Mostrar mais

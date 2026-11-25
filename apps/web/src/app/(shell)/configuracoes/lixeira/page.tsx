@@ -95,10 +95,13 @@ import {
   BarraDeFiltros,
   Button,
   ConfirmDialog,
+  concordar,
+  contagem,
   CorpoDeTela,
   Dica,
   EmptyState,
   Icone,
+  limparMotivoDoDominio,
   PageHeader,
   Pilula,
   Section,
@@ -146,7 +149,8 @@ const SEM_ELIMINACAO = "Não se elimina daqui: só a Tarefa, o Contato, a Empres
 
 const chaveDe = (row: TrashedRow) => `${row.family}-${row.id}`;
 
-const dias = (n: number) => (n === 1 ? "1 dia" : `${n} dias`);
+/** "1 dia", "30 dias": o número em pt-BR e o plural da contagem da casca (U-064). */
+const dias = (n: number) => contagem(n, "dia", "dias");
 
 const restaurado = (row: Pick<TrashedRow, "genero">) => (row.genero === "m" ? "Restaurado" : "Restaurada");
 
@@ -231,10 +235,11 @@ export default function LixeiraPage() {
     aoExcluir: aoExcluirDoCrm("m"),
   });
   const exclusoes = { contato: exclusaoDeContato, empresa: exclusaoDeEmpresa, negocio: exclusaoDeNegocio } as const;
+  // A recusa do Papel vem pronta do domínio (`podeNoCrm`): sai sem o código da regra (U-064).
   const semExcluir = {
-    contato: usePodeNoCrm("excluir_permanentemente", "contato"),
-    empresa: usePodeNoCrm("excluir_permanentemente", "empresa"),
-    negocio: usePodeNoCrm("excluir_permanentemente", "negocio"),
+    contato: limparMotivoDoDominio(usePodeNoCrm("excluir_permanentemente", "contato")),
+    empresa: limparMotivoDoDominio(usePodeNoCrm("excluir_permanentemente", "empresa")),
+    negocio: limparMotivoDoDominio(usePodeNoCrm("excluir_permanentemente", "negocio")),
   } as const;
 
   useEffect(() => {
@@ -581,7 +586,8 @@ export default function LixeiraPage() {
   /** U-264: o que some de vez com a Tarefa, o que fica e onde. */
   const fraseDaEliminacao = (alvo: TrashedRow): string => {
     const subtarefas = subtarefasDe(alvo.id);
-    const junto = subtarefas === 0 ? "" : subtarefas === 1 ? ", e 1 Subtarefa vai junto" : `, e ${subtarefas} Subtarefas vão junto`;
+    const junto =
+      subtarefas === 0 ? "" : `, e ${contagem(subtarefas, "Subtarefa", "Subtarefas")} ${concordar(subtarefas, "vai", "vão")} junto`;
     return (
       `Não tem volta: a Tarefa sai do Espaço de Trabalho com os comentários, os checklists e o tempo registrado${junto}. ` +
       "Os vínculos e as dependências com outras Tarefas são desfeitos. Os arquivos anexados continuam guardados no Espaço de Trabalho, " +
@@ -625,7 +631,7 @@ export default function LixeiraPage() {
           </Link>
         }
         title="Lixeira"
-        meta={`${rows.length} na lixeira · prazo de ${retentionDays} dias para Tarefas`}
+        meta={`${fmt.number(rows.length)} na lixeira · prazo de ${dias(retentionDays)} para Tarefas`}
       />
 
       {rows.length > 0 ? (
@@ -847,7 +853,7 @@ export default function LixeiraPage() {
           {filtradas.length > visiveis.length ? (
             <div className="flex items-center justify-between gap-4 px-1 pt-2">
               <span className="app-meta app-numero">
-                Mostrando {seguemNaLixeira(visiveis)} de {filtradasNaLixeira}
+                Mostrando {fmt.number(seguemNaLixeira(visiveis))} de {fmt.number(filtradasNaLixeira)}
               </span>
               <Button size="sm" variant="ghost" onClick={() => setMostradas((n) => n + POR_PAGINA)}>
                 Mostrar mais
@@ -856,7 +862,7 @@ export default function LixeiraPage() {
           ) : null}
           {foraDaPagina > 0 ? (
             <p className="app-meta mt-2">
-              {foraDaPagina === 1 ? "Há mais 1 registro" : `Há mais ${foraDaPagina} registros`} do CRM na lixeira além dos {LIMITES_CRM.paginaMaxima} mais
+              Há mais {fmt.contagem(foraDaPagina, "registro", "registros")} do CRM na lixeira além dos {fmt.number(LIMITES_CRM.paginaMaxima)} mais
               recentes de cada tipo; restaure alguns para ver o restante.
             </p>
           ) : null}

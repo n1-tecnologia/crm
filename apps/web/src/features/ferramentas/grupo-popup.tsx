@@ -55,12 +55,12 @@ import { cliquesContabilizados, linksDoGrupo, marcadoresDoGrupo, motivoDeInelegi
 import type { ConfiguracoesDoGrupo } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
 import { FotoDoGrupo } from "./aparencia-do-grupo";
-import { AsideDeAtividade, EditorDeNumero, EditorDeTexto, useNomeDoAtor } from "@/features/shell/ficha";
+import { AsideDeAtividade, EditorDeNumero, EditorDeTexto, rotuloPeloMapa, useNomeDoAtor } from "@/features/shell/ficha";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { Leitura } from "@/features/ia/leitura";
 import { atividadesSemCodigo, motivoSemCodigo } from "@/features/shell/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, concordar, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Icone, limparTextoDoDominio, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
@@ -81,6 +81,12 @@ import {
   estadoDoCanal,
   ocupacaoTexto,
 } from "./rotulos";
+
+/**
+ * O antes e o depois do Registro do Grupo em palavras (Fechamento · Frente D, portão): "Grupo sincronizado" grava a
+ * chave da Sincronização ("nuncaConferido → sincronizado"), e a linha a mostra como a pílula da ficha.
+ */
+const ROTULO_DO_REGISTRO_DO_GRUPO = rotuloPeloMapa(SINCRONIZACAO_LABEL);
 
 export function GrupoPopup({ grupoId, onClose }: { readonly grupoId: string | null; readonly onClose: () => void }) {
   if (grupoId === null) return null;
@@ -213,7 +219,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
         description={
           sairIrreversivel
             ? "O Canal é o único administrador, e sair não tem volta: a plataforma perde o controle e o provedor pode dissolver o grupo. Digite o nome do Grupo para confirmar."
-            : `Há ${outrosAdmins} outro${outrosAdmins > 1 ? "s" : ""} administrador${outrosAdmins > 1 ? "es" : ""}: o grupo continua com ${outrosAdmins > 1 ? "eles" : "ele"}. O Grupo fica inacessível aqui; arquivar é outro ato.`
+            : `Há ${fmt.contagem(outrosAdmins, "outro administrador", "outros administradores")}: o grupo continua com ${concordar(outrosAdmins, "ele", "eles")}. O Grupo fica inacessível aqui; arquivar é outro ato.`
         }
         confirmLabel="Sair do Grupo"
         destructive
@@ -381,7 +387,8 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                       <span className="flex flex-wrap items-center gap-1.5 px-1">
                         <Pilula tom={SINCRONIZACAO_TOM[grupo.sincronizacao.estado]}>{SINCRONIZACAO_LABEL[grupo.sincronizacao.estado]}</Pilula>
                         {grupo.sincronizacao.conferidoEm ? <span className="app-meta">{fmt.relative(grupo.sincronizacao.conferidoEm)}</span> : null}
-                        {grupo.sincronizacao.detalhe ? <span className="app-meta">· {grupo.sincronizacao.detalhe}</span> : null}
+                        {/* Fechamento · Frente D3 (U-064): o detalhe é frase que o domínio grava (a da restauração traz o código da regra); sai limpa na hora de mostrar. */}
+                        {grupo.sincronizacao.detalhe ? <span className="app-meta">· {limparTextoDoDominio(grupo.sincronizacao.detalhe)}</span> : null}
                       </span>
                     }
                     motivo="Muda por “Sincronizar”."
@@ -508,7 +515,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                             <TextoTruncado className="app-meta">
                               {(() => {
                                 const cliques = l.cliques.filter((c) => c.grupoId === grupo.id).length;
-                                return `/l/${l.slug} · ${cliques} ${cliques === 1 ? "clique" : "cliques"} para este Grupo`;
+                                return `/l/${l.slug} · ${fmt.contagem(cliques, "clique", "cliques")} para este Grupo`;
                               })()}
                             </TextoTruncado>
                           </span>
@@ -535,6 +542,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
             authorLabel={authorLabel}
             report={report}
             vazioDoRegistro="Nenhum Registro de Atividade neste Grupo."
+            rotuloDoValor={ROTULO_DO_REGISTRO_DO_GRUPO}
             vazioDica="O que você escrever aqui fica no Grupo, com autor e hora, e não vai para o grupo do WhatsApp."
           />
         </div>

@@ -30,6 +30,7 @@ import { contaDoCanal, nomeEhONumero } from "@/features/crm/conta-do-canal";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { MarcaDeConexaoSimulada, SeloDoProvedor } from "@/features/crm/selo-do-provedor";
 import { CHANNEL_TYPE_LABEL } from "@/features/shell/format";
+import { useFormat } from "@/features/shell/use-format";
 import { Button, CorpoDeTela, EmptyState, motivoSemCodigo, PageHeader, Painel, Section, StateSeal, TextoTruncado } from "@/features/shell/ui";
 
 const DISTRIBUTION_LABEL: Record<string, string> = {
@@ -50,11 +51,10 @@ const WEEK_DAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", 
 /** A cor do estado da conexão no cartão: erro em vermelho, desconectada em aviso; conectada não pinta. */
 const COR_DA_CONEXAO: Record<string, string | undefined> = { conectada: undefined, desconectada: "var(--aviso)", com_erro: "var(--erro)" };
 
-/** "1 Canal", "3 Canais": o número e a palavra que concorda com ele. */
-const contagem = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
-
 export default function ConfiguracoesDaCaixaPage() {
   const state = useData((data) => data);
+  // "1 Canal", "3 Canais", "1.234 Conversas": a contagem pt-BR da casca, presa ao Locale do Espaço (U-064).
+  const fmt = useFormat();
   const { inbox, queues } = state;
   // Ativos e arquivados: o arquivado continua visível (e abre a ficha) como no modelo antigo.
   const ativos = useCanais({ estado: "ativo", limite: 100 });
@@ -86,7 +86,7 @@ export default function ConfiguracoesDaCaixaPage() {
           </Link>
         }
         title="Configurações da Caixa de Entrada"
-        meta={`${canaisProntos ? `${contagem(channels.length, "Canal", "Canais")} · ` : ""}${contagem(queues.length, "Fila", "Filas")}`}
+        meta={`${canaisProntos ? `${fmt.contagem(channels.length, "Canal", "Canais")} · ` : ""}${fmt.contagem(queues.length, "Fila", "Filas")}`}
       />
 
       <CorpoDeTela>
@@ -94,7 +94,7 @@ export default function ConfiguracoesDaCaixaPage() {
           <Painel className="p-4">
             <dl className="grid gap-3 sm:grid-cols-2">
               <Row label="Prazo de reabertura">
-                {inbox.reopenWindowHours}h: uma Mensagem recebida dentro dela reabre a mesma Conversa; fora, cria uma
+                {inbox.reopenWindowHours} h: uma Mensagem recebida dentro dele reabre a mesma Conversa; fora, cria uma
                 nova.
               </Row>
               <Row label="Distribuição padrão">{DISTRIBUTION_LABEL[inbox.defaultDistribution]}</Row>
@@ -134,7 +134,7 @@ export default function ConfiguracoesDaCaixaPage() {
               )}
               {canaisArquivados.length > 0 ? (
                 <details className="mt-3" data-canais-arquivados="true">
-                  <summary className="app-meta cursor-pointer">{`Canais arquivados (${canaisArquivados.length})`}</summary>
+                  <summary className="app-meta cursor-pointer">{`Canais arquivados (${fmt.number(canaisArquivados.length)})`}</summary>
                   <ul className="grade-solta mt-2 sm:grid-cols-2">
                     {canaisArquivados.map((channel) => (
                       <CartaoDoCanal key={channel.id} channel={channel} fila={queues.find((q) => q.id === channel.filaPadraoId)?.name} />
@@ -173,8 +173,8 @@ export default function ConfiguracoesDaCaixaPage() {
                       </p>
                       {queue.description ? <p className="app-meta mt-1">{queue.description}</p> : null}
                       <p className="app-meta mt-2">
-                        distribuição {DISTRIBUTION_LABEL[queue.distribution]} · {contagem(eligible, "Membro", "Membros")} e{" "}
-                        {contagem(teams, "Equipe", "Equipes")} elegíveis · <CargaDaFila filaId={queue.id} />
+                        distribuição {DISTRIBUTION_LABEL[queue.distribution]} · {fmt.contagem(eligible, "Membro", "Membros")} e{" "}
+                        {fmt.contagem(teams, "Equipe", "Equipes")} elegíveis · <CargaDaFila filaId={queue.id} />
                       </p>
                     </Link>
                   </li>
@@ -196,9 +196,10 @@ const CONVERSAS_INDISPONIVEIS = "Conversas indisponíveis agora";
  * falhou diz que falhou: com a api fora, "carregando" ficava para sempre (um falso carregando).
  */
 function CargaDaFila({ filaId }: { readonly filaId: string }) {
+  const fmt = useFormat();
   const conversas = useConversas({ filaId, limite: 1 });
   const total = conversas.data?.total;
-  if (total !== undefined) return <>{contagem(total, "Conversa", "Conversas")}</>;
+  if (total !== undefined) return <>{fmt.contagem(total, "Conversa", "Conversas")}</>;
   return <>{conversas.error ? CONVERSAS_INDISPONIVEIS : "carregando as Conversas"}</>;
 }
 
@@ -240,8 +241,13 @@ function CartaoDoCanal({ channel, fila }: { readonly channel: Canal; readonly fi
           <span style={cor ? { color: cor } : undefined}>{CONNECTION_LABEL[channel.conexao]}</span>
         </p>
         <p className="app-meta mt-2">
-          janela de {capabilities.responseWindowHours === undefined ? "resposta: nenhuma" : `${capabilities.responseWindowHours}h`} · fila{" "}
-          {fila ?? "nenhuma"}
+          {/*
+            U-064: a Fila com maiúscula (o glossário); sem ela, "sem Fila", a frase da Caixa no meio da linha. Sem janela,
+            "sem janela de resposta", no molde da ficha do Canal e da Conversa de Grupo ("sem janela"), e sem dois-pontos
+            no meio de uma linha que o "·" separa.
+          */}
+          {capabilities.responseWindowHours === undefined ? "sem janela de resposta" : `janela de ${capabilities.responseWindowHours} h`} ·{" "}
+          {fila ? `Fila ${fila}` : "sem Fila"}
         </p>
       </Link>
     </li>

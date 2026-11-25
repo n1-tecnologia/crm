@@ -8,6 +8,7 @@
 import { memberSeesTask } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { ApprovalRequest, Id } from "@n1/dominio/types";
+import { contagem, formatarNumero } from "./contagem";
 
 /** Papel base `convidado` — a mesma leitura de `isGuest` em `app-shell.tsx`. */
 export function ehConvidado(estado: DataState, memberId: Id | null | undefined): boolean {
@@ -47,12 +48,12 @@ export function aprovacoesPendentes(estado: DataState, memberId: Id | null | und
   return estado.approvals.filter((aprovacao) => aprovacao.decision === undefined && alcancaAAprovacao(estado, memberId, aprovacao));
 }
 
-/** O número como se escreve em pt-BR ("1.234"): os totais chegam aos milhares. */
-const NUMERO = new Intl.NumberFormat("pt-BR");
-
-/** "1 aviso", "3 avisos", "1.234 avisos": o número e a palavra que concorda com ele. */
+/**
+ * "1 aviso", "3 avisos", "1.234 avisos": o número e a palavra que concorda com ele. Fechamento · Frente D5 (U-064):
+ * é a contagem da base (`contagem.ts`), com a mesma regra do singular em toda a interface; o nome fica pelos chamadores.
+ */
 export function plural(n: number, um: string, varios: string): string {
-  return `${NUMERO.format(n)} ${n === 1 ? um : varios}`;
+  return contagem(n, um, varios);
 }
 
 /**
@@ -62,7 +63,7 @@ export function plural(n: number, um: string, varios: string): string {
  * nunca só a cor do selo. Curto de propósito: a Dica cabe numa linha.
  */
 export function detalheDeMinhasTarefas(abertas: number, vencidas: number): string {
-  const n = (valor: number): string => NUMERO.format(valor);
+  const n = (valor: number): string => formatarNumero(valor);
   if (abertas === 0) return "Nenhuma Tarefa aberta atribuída a você.";
   if (abertas === 1) return vencidas > 0 ? "Sua única Tarefa aberta está vencida." : "Sua única Tarefa aberta está em dia.";
   if (vencidas === 0) return `${n(abertas)} Tarefas abertas, nenhuma vencida.`;

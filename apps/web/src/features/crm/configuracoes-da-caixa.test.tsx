@@ -164,8 +164,9 @@ describe("15-12 — a página da Fila pelo CRM novo", () => {
     // Segunda passada: o número concorda com a palavra, sem o "Conversa(s) ativa(s)" de máquina.
     expect(screen.getByText(/37 Conversas ativas/)).toBeTruthy();
     expect(screen.getByText(/Mostrando 2 de 37/)).toBeTruthy();
-    // O Atribuído vem do store (Membro) e a ausência dele é dita.
-    expect(screen.getByText("sem Atribuído")).toBeTruthy();
+    // O Atribuído vem do store (Membro) e a ausência dele é dita: "Ninguém atribuído" (U-064), nunca "sem Atribuído".
+    expect(screen.getByText("Ninguém atribuído")).toBeTruthy();
+    expect(screen.queryByText("sem Atribuído")).toBeNull();
 
     const daLista = pedidos("/conversas").filter((u) => u.searchParams.get("situacao") === null);
     expect(daLista.length).toBeGreaterThan(0);
@@ -247,7 +248,7 @@ describe("15-12 — as Configurações da Caixa pelo CRM novo", () => {
 
     expect(await screen.findByText("Suporte do Zap")).toBeTruthy();
     expect(await screen.findByText("Zap antigo")).toBeTruthy();
-    expect(screen.getByText(/fila Comercial/)).toBeTruthy();
+    expect(screen.getByText(/Fila Comercial/)).toBeTruthy();
     expect(screen.getByText(/2 Canais/)).toBeTruthy();
     // U-108: o arquivado mora na seção recolhida do fim, não na grade dos ativos; nenhum cartão tem o selo "cadastrado"; o
     // cartão diz a conta, no formato de exibição.
@@ -260,5 +261,61 @@ describe("15-12 — as Configurações da Caixa pelo CRM novo", () => {
     expect(estados).toContain("ativo");
     expect(estados).toContain("arquivado");
     await waitFor(() => expect(screen.getAllByRole("link", { name: /Suporte do Zap/ })[0]!.getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes/canais/c1"));
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): a redação da Fila e das Configurações da Caixa", () => {
+  it("(D2-1) a Fila conta no pt-BR: o milhar no cabeçalho, no rodapé da lista e na carga do Membro, e 'Ninguém atribuído'", async () => {
+    aoPedirConversas = (p) => {
+      if (p.get("situacao") === "aberta") return resposta(200, { ok: true, itens: [], total: p.get("atribuidoId") === "mem_julia" ? 1234 : 1 });
+      return resposta(200, { ok: true, itens: [conversa("v1", "Ana Souza", "mem_julia"), conversa("v2", "Bruno Lima", null)], total: 33835 });
+    };
+    await montar(<FilaPage params={Promise.resolve({ fila: "fila_com" })} />);
+
+    expect(await screen.findByText("33.835 Conversas ativas")).toBeTruthy();
+    expect(screen.getByText(/Mostrando 2 de 33\.835\./)).toBeTruthy();
+    expect(await screen.findByText("1.234 de 15 Conversas")).toBeTruthy();
+    expect(screen.getByText("Ninguém atribuído")).toBeTruthy();
+    expect(screen.getByText("Limite por Atendente")).toBeTruthy();
+    expect(screen.queryByText(/33835|1234 de/)).toBeNull();
+    expect(screen.queryByText(/sem Atribuído|Sem Atribuído/)).toBeNull();
+  });
+
+  it("(D2-2) o Atribuído que o estado não conhece é 'Membro não encontrado' ou 'Agente não encontrado', nunca 'Ninguém atribuído' nem 'indisponível'", async () => {
+    aoPedirConversas = (p) =>
+      p.get("situacao") === "aberta"
+        ? resposta(200, { ok: true, itens: [], total: 0 })
+        : resposta(200, {
+            ok: true,
+            itens: [conversa("v1", "Ana Souza", "mem_que_nao_existe"), { ...conversa("v2", "Bruno Lima", null), atribuido: { tipo: "agente", id: "agt_que_nao_existe" } }],
+            total: 2,
+          });
+    await montar(<FilaPage params={Promise.resolve({ fila: "fila_com" })} />);
+
+    // A frase do CRM inteiro; "indisponível" é a Disponibilidade de atendimento, que esta página mostra ao lado dos elegíveis.
+    const daAna = (await screen.findByText("Membro não encontrado")).closest("a") as HTMLElement;
+    expect(daAna.textContent).toContain("Ana Souza");
+    expect(daAna.textContent).not.toContain("indisponível");
+    const doBruno = screen.getByText("Agente não encontrado").closest("a") as HTMLElement;
+    expect(doBruno.textContent).toContain("Bruno Lima");
+    expect(doBruno.textContent).not.toContain("indisponível");
+    expect(screen.queryByText("Ninguém atribuído")).toBeNull();
+  });
+
+  it("(D2-3) as Configurações da Caixa contam cada Fila com o milhar e dizem 'sem Fila' no Canal sem Fila padrão", async () => {
+    aoPedirConversas = (p) => resposta(200, { ok: true, itens: [], total: p.get("filaId") === "fila_com" ? 33835 : 1 });
+    canaisAtivos = [
+      canal({ id: "c1", nome: "Suporte do Zap", filaPadraoId: null }),
+      canal({ id: "c2", nome: "Comercial oficial", provedor: "whatsapp-cloud", identificadorExterno: "+5511977770002", filaPadraoId: "fila_com" }),
+    ];
+    await montar(<ConfiguracoesDaCaixaPage />);
+
+    expect(await screen.findByText(/33\.835 Conversas/)).toBeTruthy();
+    expect(screen.getByText(/ 1 Conversa$/)).toBeTruthy();
+    expect(await screen.findByText(/· sem Fila/)).toBeTruthy();
+    // A janela no molde da ficha do Canal ("sem janela"), sem dois-pontos no meio da linha que o "·" separa.
+    expect(screen.getByText("sem janela de resposta · sem Fila")).toBeTruthy();
+    expect(screen.getByText("janela de 24 h · Fila Comercial")).toBeTruthy();
+    expect(screen.queryByText(/33835|fila nenhuma|resposta: nenhuma/)).toBeNull();
   });
 });

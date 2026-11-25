@@ -233,9 +233,9 @@ describe("Reunião — o lead vem do CRM novo (3.4.5, UCR-06)", () => {
     const container = await montar(estado);
     await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
 
-    fireEvent.change(screen.getByLabelText("Anotação da call"), { target: { value: "Quer fechar em novembro." } });
+    fireEvent.change(screen.getByLabelText("Nota da Reunião"), { target: { value: "Quer fechar em novembro." } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Registrar anotação" }));
+      fireEvent.click(screen.getByRole("button", { name: "Registrar nota" }));
     });
 
     await waitFor(() => {
@@ -245,7 +245,7 @@ describe("Reunião — o lead vem do CRM novo (3.4.5, UCR-06)", () => {
     });
     expect(gravar).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/operacoes"))).toBe(false);
-    await waitFor(() => expect((screen.getByLabelText("Anotação da call") as HTMLTextAreaElement).value).toBe(""));
+    await waitFor(() => expect((screen.getByLabelText("Nota da Reunião") as HTMLTextAreaElement).value).toBe(""));
   });
 
   it("a recusa da api aparece na tela e o texto digitado fica", async () => {
@@ -254,13 +254,13 @@ describe("Reunião — o lead vem do CRM novo (3.4.5, UCR-06)", () => {
     const container = await montar(estado);
     await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
 
-    fireEvent.change(screen.getByLabelText("Anotação da call"), { target: { value: "Texto que não pode sumir." } });
+    fireEvent.change(screen.getByLabelText("Nota da Reunião"), { target: { value: "Texto que não pode sumir." } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Registrar anotação" }));
+      fireEvent.click(screen.getByRole("button", { name: "Registrar nota" }));
     });
 
     await waitFor(() => expect(container.textContent).toContain("Seu Papel não permite escrever notas."));
-    expect((screen.getByLabelText("Anotação da call") as HTMLTextAreaElement).value).toBe("Texto que não pode sumir.");
+    expect((screen.getByLabelText("Nota da Reunião") as HTMLTextAreaElement).value).toBe("Texto que não pode sumir.");
   });
 });
 
@@ -324,9 +324,9 @@ describe("Reunião — Tudo que já aconteceu junta as duas fontes (D-15-09, UCR
     const container = await montar(estado);
     await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
 
-    fireEvent.change(screen.getByLabelText("Anotação da call"), { target: { value: "Fechar em novembro." } });
+    fireEvent.change(screen.getByLabelText("Nota da Reunião"), { target: { value: "Fechar em novembro." } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Registrar anotação" }));
+      fireEvent.click(screen.getByRole("button", { name: "Registrar nota" }));
     });
 
     await waitFor(() => expect(vi.mocked(invalidarCrm)).toHaveBeenCalledWith("/atividades"));
@@ -400,13 +400,57 @@ describe("Reunião — revisão do WP5", () => {
     rotas[`POST /contatos/${CONTATO_ID}/notas`] = () => resposta(403, { ok: false, error: "Seu Papel não permite escrever notas.", codigo: "SEM_PERMISSAO" });
     const container = await montar(espaco());
     await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
-    fireEvent.change(screen.getByLabelText("Anotação da call"), { target: { value: "Texto." } });
+    fireEvent.change(screen.getByLabelText("Nota da Reunião"), { target: { value: "Texto." } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Registrar anotação" }));
+      fireEvent.click(screen.getByRole("button", { name: "Registrar nota" }));
     });
     const erro = await screen.findByText("Seu Papel não permite escrever notas.");
     const camada = erro.closest(".avisos-flutuantes") as HTMLElement | null;
     expect(camada).not.toBeNull();
     expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): a redação da Reunião", () => {
+  it("(D2-1) o Registro da linha do tempo sai sem o código da regra e com o plural resolvido, e a tela diz Reunião, nunca 'call' nem 'lead'", async () => {
+    const estado = espaco();
+    rotas[`GET /atividades?objetoTipo=deal&objetoId=${NEGOCIO_ID}*`] = () =>
+      resposta(200, {
+        ok: true,
+        itens: [
+          {
+            ...atividade("44444444-dddd-4ddd-8ddd-444444444444", "deal", NEGOCIO_ID, "Negócio movido de Etapa (RN-NEG-16)", "2026-10-03T09:00:00.000Z"),
+            detail: "2 Tarefa(s) seguiram o Negócio (INV-NEG-05).",
+          },
+        ],
+      });
+    const container = await montar(estado);
+
+    await waitFor(() => expect(container.textContent).toContain("Negócio movido de Etapa"));
+    const texto = container.textContent ?? "";
+    expect(texto).toContain("2 Tarefas seguiram o Negócio.");
+    expect(texto).not.toMatch(/RN-NEG-16|INV-NEG-05|\(s\)/);
+    expect(screen.getByText("Detalhes da Reunião")).toBeTruthy();
+    expect(screen.getByLabelText("Nota da Reunião").getAttribute("placeholder")).toBe("O que apareceu nesta Reunião…");
+    expect(texto).not.toMatch(/\bcall\b|\blead\b/);
+  });
+
+  it("(D2-2) a nota da Reunião é a nota do Contato, com as frases da ficha dele: 'Notas e Atividades', 'Registrar nota' e 'Nota registrada no Contato.'; nunca 'anotação'", async () => {
+    rotas[`POST /contatos/${CONTATO_ID}/notas`] = () =>
+      resposta(201, { ok: true, dados: { id: "n1", contatoId: CONTATO_ID, autorId: "mem_julia", conteudo: "Fechar em novembro.", criadoEm: INSTANTE } });
+    const container = await montar(espaco());
+    await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
+
+    expect(screen.getByText("Notas e Atividades")).toBeTruthy();
+    // Sem texto, o botão diz por quê com a frase da seção Notas do Contato.
+    expect(screen.getByRole("button", { name: "Registrar nota" }).getAttribute("title")).toBe("Escreva a nota antes de salvar.");
+
+    fireEvent.change(screen.getByLabelText("Nota da Reunião"), { target: { value: "Fechar em novembro." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Registrar nota" }));
+    });
+
+    expect(await screen.findByText("Nota registrada no Contato.")).toBeTruthy();
+    expect(container.textContent ?? "").not.toMatch(/[Aa]notaç/);
   });
 });

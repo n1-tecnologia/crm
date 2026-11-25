@@ -35,7 +35,7 @@ import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { criarFunil } from "@/dados/crm/funis";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { BotaoDeIcone, Button, ConfirmDialog, Field, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, Field, Select, TextArea, TextInput, Toggle, limparTextoDoDominio } from "@/features/shell/ui";
 
 /** As cores de um Funil são tokens do sistema (a cor é dado do registro, mas nunca um hex escrito no TSX). */
 export const CORES_DE_FUNIL: ReadonlyArray<{ readonly value: string; readonly label: string; readonly color?: string }> = [
@@ -124,11 +124,11 @@ export function errosDasEtapas(etapas: readonly EtapaDoFormulario[]): ErrosDasEt
   for (const etapa of etapas) {
     const daLinha: { nome?: string; probabilidade?: string } = {};
     const nome = validarNomeDeEtapa(etapa.nome, vistos);
-    if (!nome.ok) daLinha.nome = nome.error;
+    if (!nome.ok) daLinha.nome = limparTextoDoDominio(nome.error);
     vistos.push(etapa.nome);
     const texto = etapa.probabilidade.trim();
     const probabilidade = validarProbabilidadeDeEtapa(texto === "" ? undefined : Number(texto));
-    if (!probabilidade.ok) daLinha.probabilidade = probabilidade.error;
+    if (!probabilidade.ok) daLinha.probabilidade = limparTextoDoDominio(probabilidade.error);
     if (daLinha.nome || daLinha.probabilidade) erros[etapa.chave] = daLinha;
   }
   return erros;
@@ -179,7 +179,8 @@ export function montarNovoFunil(valores: ValoresDoFunil): ResultadoDoFormularioD
   };
   const validacao = validarNovoFunil(corpo);
   if (!validacao.ok) {
-    return { ok: false, erros: validacao.field === "nome" ? { nome: validacao.error } : { etapas: validacao.error } };
+    const frase = limparTextoDoDominio(validacao.error);
+    return { ok: false, erros: validacao.field === "nome" ? { nome: frase } : { etapas: frase } };
   }
   return { ok: true, corpo };
 }

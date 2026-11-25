@@ -88,7 +88,7 @@ export default function EquipesPage() {
           </Link>
         }
         title="Equipes"
-        meta={`${teams.length} ${teams.length === 1 ? "Equipe" : "Equipes"}`}
+        meta={fmt.contagem(teams.length, "Equipe", "Equipes")}
         actions={
           <Button variant="primary" onClick={() => abrir("nova")} disabled={!mayGovern} disabledReason={naoGoverna}>
             Nova Equipe
@@ -240,9 +240,7 @@ export default function EquipesPage() {
                         <p>
                           {grants.length === 0
                             ? "Nenhuma Concessão direta a esta Equipe."
-                            : grants.length === 1
-                              ? "1 Concessão direta de acesso."
-                              : `${grants.length} Concessões diretas de acesso.`}
+                            : `${fmt.contagem(grants.length, "Concessão direta", "Concessões diretas")} de acesso.`}
                         </p>
                         <p>
                           {queues.length === 0

@@ -58,7 +58,7 @@ describe("Campos herdados — usar aqui (checklist 1.1)", () => {
     const { gravar } = montar(estado, julia);
     const secao = screen.getByRole("region", { name: "Campos herdados" });
     const linha = within(secao).getByText("Centro de custo").closest("li") as HTMLElement;
-    const chave = within(linha).getByRole("switch", { name: "usar aqui" }) as HTMLButtonElement;
+    const chave = within(linha).getByRole("switch", { name: "Usar aqui" }) as HTMLButtonElement;
     expect(chave.disabled).toBe(true);
     expect(document.getElementById(chave.getAttribute("aria-describedby") ?? "")?.textContent).toBe(motivo);
     expect(chave.parentElement?.getAttribute("title")).toBe(motivo);

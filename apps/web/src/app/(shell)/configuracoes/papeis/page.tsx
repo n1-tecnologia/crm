@@ -26,9 +26,11 @@ import type { Role } from "@n1/dominio";
 import { MODULOS, ROTULO_DO_MODULO, modulosDoPapel } from "@n1/dominio/derive-modulos";
 import { useData, useSession } from "@/dados/store";
 import { DeleteRoleDialog, useDeleteRoleDialog } from "@/features/configuracoes/delete-role-dialog";
+import { nomeDaBase, tetoDoPapel } from "@/features/configuracoes/nome-da-base";
 import { PapelDialog } from "@/features/configuracoes/papel-dialog";
 import { RESOURCE_TYPE_LABEL } from "@/features/shell/format";
 import { useRecente } from "@/features/shell/recente";
+import { useFormat } from "@/features/shell/use-format";
 import { ActionMenu, Button, CorpoDeTela, EmptyState, PageHeader, Painel, Pilula, Section, Toast } from "@/features/shell/ui";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -54,13 +56,6 @@ const BASE_DESCRIPTION: Record<string, string> = {
   administrador: "Governa o Espaço de Trabalho: Membros, Papéis, Integrações e a lixeira.",
   membro: "Trabalha no que lhe é dado ver, cria dentro do que lhe é permitido.",
   convidado: "Acesso restrito ao que foi compartilhado com ele; não pode ser Proprietário de nada.",
-};
-
-const NOME_DA_BASE: Record<string, string> = {
-  proprietario: "Proprietário",
-  administrador: "Administrador",
-  membro: "Membro",
-  convidado: "Convidado",
 };
 
 const NAO_GOVERNA_EDITAR = "Só um Administrador ou o Proprietário edita um Papel.";
@@ -93,6 +88,7 @@ function ModulosDoPapel({ role }: { readonly role: Role }) {
 
 export default function PapeisPage() {
   const state = useData((data) => data);
+  const fmt = useFormat();
   const { deletingRoleId, openDeleteRole, closeDeleteRole } = useDeleteRoleDialog();
   const [notice, setNotice] = useState<string | null>(null);
   /** O Papel em edição; `"novo"` abre o diálogo vazio. `aberturas` remonta o diálogo a cada abertura. */
@@ -132,18 +128,16 @@ export default function PapeisPage() {
             <div className="min-w-0">
               <h3 className="app-md flex flex-wrap items-center gap-2" style={{ color: "var(--texto)" }}>
                 {role.name}
-                {role.system ? <Pilula tom="neutro">sistema</Pilula> : <Pilula tom="info">teto {NOME_DA_BASE[role.base] ?? role.base}</Pilula>}
+                {role.system ? <Pilula tom="neutro">sistema</Pilula> : <Pilula tom="info">{tetoDoPapel(role.base)}</Pilula>}
               </h3>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {role.system
                   ? (BASE_DESCRIPTION[role.base] ?? "")
-                  : `Nunca pode mais do que o Papel ${NOME_DA_BASE[role.base] ?? role.base}, que é a base dele.`}
+                  : `Nunca pode mais do que o Papel ${nomeDaBase(role.base)}, que é a base dele.`}
               </p>
             </div>
             <span className="flex shrink-0 items-center gap-3">
-              <span className="app-meta app-numero">
-                {titulares} {titulares === 1 ? "Membro com este Papel" : "Membros com este Papel"}
-              </span>
+              <span className="app-meta app-numero">{`${fmt.contagem(titulares, "Membro", "Membros")} com este Papel`}</span>
               {!role.system ? (
                 <ActionMenu
                   label={`Ações do Papel ${role.name}`}
@@ -202,7 +196,7 @@ export default function PapeisPage() {
           </Link>
         }
         title="Papéis"
-        meta={`${system.length} de sistema · ${custom.length} ${custom.length === 1 ? "personalizado" : "personalizados"}`}
+        meta={`${fmt.number(system.length)} de sistema · ${fmt.contagem(custom.length, "personalizado", "personalizados")}`}
         actions={
           <Button variant="primary" onClick={() => abrir("novo")} disabled={!mayGovern} disabledReason="Só um Administrador ou o Proprietário cria um Papel.">
             Novo Papel

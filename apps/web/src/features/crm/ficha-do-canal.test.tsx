@@ -54,7 +54,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => parametros.atual,
 }));
 
-const AVISO_DA_SIMULACAO = "Conexão simulada: o Canal aparece conectado para testar o chat, mas nenhuma Mensagem sai da plataforma.";
+const AVISO_DA_SIMULACAO = "Conexão simulada: o Canal aparece conectado para testar as Conversas, mas nenhuma Mensagem sai da plataforma.";
 
 function resposta(status: number, corpo: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => corpo } as Response;
@@ -348,7 +348,8 @@ describe("Sessão 8 — a ficha do Canal do Instagram conecta de verdade", () =>
     expect(await screen.findByRole("heading", { name: /Instagram da loja/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Simular conexão" })).toBeNull();
     expect(screen.getByText(/entre com a conta @loja\.n1/)).toBeTruthy();
-    expect(screen.getByText("só o Contato reabre a conversa")).toBeTruthy();
+    // U-064: Conversa com maiúscula, como no glossário.
+    expect(screen.getByText("só o Contato reabre a Conversa")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Conectar com o Instagram" }));
 
@@ -902,5 +903,48 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     await montar("uuid-1", canalRelacional());
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
     expect(chamadasRest().some(([url]) => String(url).includes("/email/"))).toBe(false);
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): a redação da ficha do Canal", () => {
+  const oficial = (sobre: Partial<CanalNaFicha> = {}) =>
+    canalRelacional({ provedor: "whatsapp-cloud", simulacaoPermitida: false, conexao: "conectada", ligadoAoProvedor: true, ...sobre });
+  const umModelo = {
+    id: "m1",
+    canalId: "uuid-1",
+    idNoProvedor: "meta_m1",
+    nome: "pedido_saiu",
+    idioma: "pt_BR",
+    categoria: "utilidade",
+    estado: "aprovado",
+    motivoDeRejeicao: null,
+    componentes: [{ type: "BODY", text: "Olá {{1}}" }],
+    quantidadeDeVariaveis: 1,
+    sincronizadoEm: "2026-11-13T12:00:00.000Z",
+    enviavel: true,
+    motivoDeNaoEnviavel: null,
+  };
+
+  it("(D2-1) o cabeçalho conta as Conversas com o milhar, e quem configurou sem estar no estado é 'Membro não encontrado'", async () => {
+    await montar("uuid-1", canalRelacional({ configuradoPor: "mem_que_nao_existe" }), "mem_rafael", 1234);
+
+    expect(await screen.findByText(/1\.234 Conversas/)).toBeTruthy();
+    // A frase do CRM inteiro (a das Integrações, "Configurada por"): nem o "não encontrado" solto de antes, nem "indisponível".
+    expect(screen.getByText("Membro não encontrado")).toBeTruthy();
+    expect(screen.queryByText("não encontrado")).toBeNull();
+    expect(screen.queryByText(/\b1234\b|indisponível/)).toBeNull();
+  });
+
+  it("(D2-2) a sincronização dos modelos põe o milhar e concorda o verbo com o número ('1 … ficou de fora')", async () => {
+    rotas["GET /canais/uuid-1/modelos"] = () => resposta(200, { ok: true, itens: [umModelo], total: 1 });
+    rotas["POST /canais/uuid-1/modelos/sincronizar"] = () => resposta(200, { ok: true, dados: { criados: 1234, atualizados: 1, removidos: 0, ignorados: 1 } });
+    await montar("uuid-1", oficial());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sincronizar com a Meta" }));
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Modelos sincronizados com a Meta: 1.234 novos, 1 atualizado, 0 removidos."));
+    expect(screen.getByRole("status").textContent).toContain("1 de um tipo que o CRM ainda não conhece ficou de fora.");
+    expect(screen.getByText("1 de 1 enviável pelo CRM.")).toBeTruthy();
+    expect(within(document.querySelector("[data-modelo=\"pedido_saiu\"]") as HTMLElement).getByText(/1 variável$/)).toBeTruthy();
   });
 });

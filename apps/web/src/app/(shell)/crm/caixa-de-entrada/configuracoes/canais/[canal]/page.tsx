@@ -82,7 +82,7 @@ import {
 } from "@/dados/crm/canais";
 import { useConversas } from "@/dados/crm/conversas";
 import { PROVEDOR_COM_MODELOS, sincronizarModelosDoCanal, useModelosDoCanal } from "@/dados/crm/modelos";
-import { usePodeNoCrm } from "@/dados/crm/sessao";
+import { MEMBRO_NAO_ENCONTRADO, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useData, useRehidratar } from "@/dados/store";
 import { FRASE_DO_CANAL_REAL, podeConectarPorQrCode, podeSimularConexao, type CanalNaFicha } from "@n1/dominio/crm/canais";
 import { capacidadesDoCanal, type ForaDaJanela } from "@n1/dominio/crm/capacidades";
@@ -115,6 +115,7 @@ import {
   StateSeal,
   TextoTruncado,
   Toast,
+  concordar,
 } from "@/features/shell/ui";
 
 /** O que acontece depois da janela de resposta, como a ficha diz. */
@@ -125,13 +126,14 @@ const FORA_DA_JANELA: Readonly<Record<ForaDaJanela, { readonly linha: string; re
     modelos: "Sem um modelo aprovado, não é possível escrever fora da janela de resposta.",
   },
   bloqueado: {
-    linha: "só o Contato reabre a conversa",
-    modelos: "O Instagram não tem Mensagem de modelo: depois da janela, só o Contato reabre a conversa escrevendo de novo.",
+    linha: "só o Contato reabre a Conversa",
+    modelos: "O Instagram não tem Mensagem de modelo: depois da janela, só o Contato reabre a Conversa escrevendo de novo.",
   },
 };
 
+// U-064: "chat" não é palavra do CRM (o glossário a tira da Conversa; "Chat" é a Sessão de Chat da IA).
 const AVISO_DA_SIMULACAO =
-  "Conexão simulada: o Canal aparece conectado para testar o chat, mas nenhuma Mensagem sai da plataforma.";
+  "Conexão simulada: o Canal aparece conectado para testar as Conversas, mas nenhuma Mensagem sai da plataforma.";
 
 export default function CanalPage({ params }: { params: Promise<{ canal: string }> }) {
   const { canal: id } = use(params);
@@ -170,6 +172,7 @@ export default function CanalPage({ params }: { params: Promise<{ canal: string 
 
 function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
   const state = useData((data) => data);
+  const fmt = useFormat();
   const rehidratar = useRehidratar();
   const [aviso, setAviso] = useState<{ readonly texto: string; readonly erro: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -283,8 +286,8 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
     (ehEmail && (contaDoEmail.data?.conta ?? null) !== null) ||
     (ehInstagram && conectadoDeVerdade) ||
     (channel.tipo === "whatsapp" && nomeEhONumero(channel.nome, valorDaConta));
-  const totalDeConversasNoTexto =
-    totalDeConversas === undefined ? undefined : `${totalDeConversas} ${totalDeConversas === 1 ? "Conversa" : "Conversas"}`;
+  // "1 Conversa", "37 Conversas", "1.234 Conversas": a contagem pt-BR (U-064).
+  const totalDeConversasNoTexto = totalDeConversas === undefined ? undefined : fmt.contagem(totalDeConversas, "Conversa", "Conversas");
 
   /*
    * U-092: o botão de conectar desta ficha e, junto dele (e só com ele), a frase do que ele abre. Antes a frase
@@ -341,7 +344,7 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
           ? "Conectado por simulação."
           : "Canal conectado."
         : simula
-          ? "Sem um provedor real, a conexão é simulada e marcada como tal: serve para testar o chat."
+          ? "Sem um provedor real, a conexão é simulada e marcada como tal: serve para testar as Conversas."
           : recusaDeConectar !== undefined
             ? "Quem administra o Espaço de Trabalho conecta este Canal."
             : channel.ligadoAoProvedor
@@ -446,7 +449,7 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
                     <ContaConectadaDoInstagram canalId={channel.id} usuarioDoCanal={channel.identificadorExterno} />
                   </RecordRow>
                 ) : null}
-                <RecordRow label="Configurado por">{configuredBy?.displayName ?? "não encontrado"}</RecordRow>
+                <RecordRow label="Configurado por">{configuredBy?.displayName ?? MEMBRO_NAO_ENCONTRADO}</RecordRow>
                 <RecordRow label="Setor (Fila padrão)">
                   <span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                     <span className="block w-44">
@@ -475,7 +478,7 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
                     <Select
                       size="sm"
                       value={channel.origemPadraoId ?? ""}
-                      onChange={(v) => void configurar({ origem: v || null }, v ? "Origem do Canal alterada." : "O Canal ficou sem origem.")}
+                      onChange={(v) => void configurar({ origem: v || null }, v ? "Origem do Canal alterada." : "O Canal ficou sem Origem.")}
                       placeholder={origin?.name ?? "Nenhuma"}
                       {...(recusaDeConfigurar ? { disabled: true, disabledReason: recusaDeConfigurar } : {})}
                       options={[
@@ -554,10 +557,10 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
                 <RecordRow label="Janela de resposta">
                   {capabilities.responseWindowHours === undefined
                     ? "sem janela"
-                    : `${capabilities.responseWindowHours}h`}
+                    : `${capabilities.responseWindowHours} h`}
                 </RecordRow>
                 <RecordRow label="Fora da janela">{FORA_DA_JANELA[capabilities.foraDaJanela].linha}</RecordRow>
-                <RecordRow label="Resolve identificadores">{resolvedIdentifiers}</RecordRow>
+                <RecordRow label="Resolve Identificadores">{resolvedIdentifiers}</RecordRow>
                 <RecordRow label="Assunto e cópias">{capabilities.hasSubjectAndCopies ? "sim" : "não"}</RecordRow>
                 <RecordRow label="Status de entrega reportados">{deliveryStatuses}</RecordRow>
                 <RecordRow label="Remetente externo edita">{capabilities.externalSenderMayEdit ? "sim" : "não"}</RecordRow>
@@ -687,9 +690,10 @@ function ModelosDoCanal({
     setResultado(null);
     try {
       const r = await sincronizarModelosDoCanal(canalId);
-      const partes = [`${r.criados} ${r.criados === 1 ? "novo" : "novos"}`, `${r.atualizados} ${r.atualizados === 1 ? "atualizado" : "atualizados"}`, `${r.removidos} ${r.removidos === 1 ? "removido" : "removidos"}`];
+      // U-064: a contagem pt-BR (o milhar, e o verbo que concorda: "1 … ficou de fora").
+      const partes = [fmt.contagem(r.criados, "novo", "novos"), fmt.contagem(r.atualizados, "atualizado", "atualizados"), fmt.contagem(r.removidos, "removido", "removidos")];
       setResultado({
-        texto: `Modelos sincronizados com a Meta: ${partes.join(", ")}.${r.ignorados > 0 ? ` ${r.ignorados} de um tipo que o CRM ainda não conhece ficaram de fora.` : ""}`,
+        texto: `Modelos sincronizados com a Meta: ${partes.join(", ")}.${r.ignorados > 0 ? ` ${fmt.number(r.ignorados)} de um tipo que o CRM ainda não conhece ${concordar(r.ignorados, "ficou", "ficaram")} de fora.` : ""}`,
         erro: false,
       });
     } catch (falha) {
@@ -730,14 +734,14 @@ function ModelosDoCanal({
           title="Nenhuma Mensagem de modelo sincronizada."
           hint={
             conectadoDeVerdade
-              ? "Crie o modelo no Gerenciador do WhatsApp, na Meta, e use “Sincronizar com a Meta”. Sem um modelo aprovado não é possível começar a conversa nem escrever fora da janela de resposta."
+              ? "Crie o modelo no Gerenciador do WhatsApp, na Meta, e use “Sincronizar com a Meta”. Sem um modelo aprovado não é possível começar a Conversa nem escrever fora da janela de resposta."
               : "Conecte o número para trazer os modelos da conta."
           }
         />
       ) : (
         <>
           <p className="app-meta mb-2" data-enviaveis="true">
-            {`${enviaveis} de ${itens.length} ${itens.length === 1 ? "enviável" : "enviáveis"} pelo CRM.`}
+            {`${fmt.number(enviaveis)} de ${fmt.contagem(itens.length, "enviável", "enviáveis")} pelo CRM.`}
           </p>
           <ul className="grid gap-2" data-modelos-do-canal="true">
             {itens.map((m) => {
@@ -758,7 +762,7 @@ function ModelosDoCanal({
                     )}
                     <span className="app-meta">
                       {m.idioma} · {ROTULO_DA_CATEGORIA[m.categoria]}
-                      {m.quantidadeDeVariaveis > 0 ? ` · ${m.quantidadeDeVariaveis} ${m.quantidadeDeVariaveis === 1 ? "variável" : "variáveis"}` : ""}
+                      {m.quantidadeDeVariaveis > 0 ? ` · ${fmt.contagem(m.quantidadeDeVariaveis, "variável", "variáveis")}` : ""}
                     </span>
                   </span>
                   {m.estado === "rejeitado" ? (

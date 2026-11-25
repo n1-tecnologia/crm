@@ -14,12 +14,35 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { criarAutomacao, eventoDoCatalogo, eventosDoEscopo, recusaDeConvidado } from "@n1/dominio/operations";
 import type { AutomationScopeType, AutomationTrigger, Id, TriggerKind } from "@n1/dominio/types";
 import { OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
-import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { EXECUTA_LABEL, NAO_EXECUTA_LABEL } from "../rotulos";
 import { useFunisDoEscopo, type FunisParaOEscopo } from "./funis-do-escopo";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ESCOPOS: readonly AutomationScopeType[] = ["workspace", "space", "folder", "list", "funnel", "inbox", "queue", "grupo", "comunidade", "flow"];
+
+/**
+ * Fechamento · Frente D3 (U-064): o artigo de cada escopo. A frase dizia "a" para todos ("Escolha a Espaço do escopo.",
+ * "Escolher Funil"): o Espaço, o Funil, o Grupo e o Flow são masculinos.
+ */
+const ARTIGO_DO_ESCOPO: Record<AutomationScopeType, "o" | "a"> = {
+  workspace: "o",
+  space: "o",
+  folder: "a",
+  list: "a",
+  funnel: "o",
+  inbox: "a",
+  queue: "a",
+  grupo: "o",
+  comunidade: "a",
+  flow: "o",
+};
+
+/** "a Lista", "o Funil"; sem rótulo, "o registro". */
+const oEscopo = (tipo: AutomationScopeType): string => {
+  const rotulo = OBJECT_TYPE_LABEL[tipo];
+  return rotulo ? `${ARTIGO_DO_ESCOPO[tipo]} ${rotulo}` : "o registro";
+};
 
 const TIPOS_DE_GATILHO: readonly TriggerKind[] = ["evento", "agendamento", "manual", "condicaoTemporal"];
 
@@ -49,7 +72,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
   const [eventType, setEventType] = useState("");
   const [erro, setErro] = useState<string | null>(null);
 
-  const convidado = recusaDeConvidado(state, memberId, "cria Automação");
+  const convidado = limparMotivoDoDominio(recusaDeConvidado(state, memberId, "cria Automação"));
   // Os Funis vêm do CRM novo (GET /funis), só quando o escopo é Funil (15-39, 15-21).
   const funis = useFunisDoEscopo({ pausado: scopeType !== "funnel" });
   const registros = registrosDoEscopo(state, scopeType, funis);
@@ -63,7 +86,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
     (!nome.trim()
       ? "Dê um nome à Automação."
       : !registroId
-        ? `Escolha ${OBJECT_TYPE_LABEL[scopeType] ? `a ${OBJECT_TYPE_LABEL[scopeType]}` : "o registro"} do escopo.`
+        ? `Escolha ${oEscopo(scopeType)} do escopo.`
         : tipoDoGatilho === "evento" && eventType !== "" && !eventoValido
           ? "O Evento escolhido não ocorre neste escopo."
           : undefined);
@@ -121,7 +144,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
                 id={id}
                 value={registroId}
                 onChange={setScopeId}
-                placeholder={`Escolher ${OBJECT_TYPE_LABEL[scopeType] ?? "o registro"}`}
+                placeholder={`Escolher ${oEscopo(scopeType)}`}
                 searchable={registros.length > 6}
                 options={registros}
                 disabled={escopoFixo}

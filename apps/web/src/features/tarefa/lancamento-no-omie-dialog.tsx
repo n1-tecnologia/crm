@@ -64,6 +64,8 @@ export function DialogoLancamentoNoOmie({
     categoria.trim() === "" ? "a Categoria" : null,
     codigo.trim() === "" ? "o Código" : null,
   ].filter((x): x is string => x !== null);
+  // "a Conta de pagamento, a Categoria e o Código": a enumeração do português, com o "e" antes do último (U-064).
+  const oQueFalta = faltando.length > 1 ? `${faltando.slice(0, -1).join(", ")} e ${faltando.at(-1) ?? ""}` : (faltando[0] ?? "");
 
   const confirmar = () => {
     if (faltando.length > 0) return;
@@ -97,7 +99,7 @@ export function DialogoLancamentoNoOmie({
       {...(enviando
         ? { confirmDisabledReason: "Registrando…" }
         : faltando.length > 0
-          ? { confirmDisabledReason: `Preencha ${faltando.join(", ")}.` }
+          ? { confirmDisabledReason: `Preencha ${oQueFalta}.` }
           : {})}
       onConfirm={confirmar}
       onCancel={enviando ? () => {} : onClose}

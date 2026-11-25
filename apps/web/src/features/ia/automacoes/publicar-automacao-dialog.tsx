@@ -17,11 +17,10 @@ import { publishAutomation, type ProblemaDeAutomacao } from "@n1/dominio/operati
 import type { Automation, AutomationVersion } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { ConfirmDialog } from "@/features/shell/ui";
+import { useFormat } from "@/features/shell/use-format";
 import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "../lista-de-problemas";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { resumoDoGatilho } from "./automacao-spec";
-
-const contagem = (n: number, singular: string, plural: string): string => `${n} ${n === 1 ? singular : plural}`;
 
 export function PublicarAutomacaoDialog({
   automation,
@@ -41,6 +40,7 @@ export function PublicarAutomacaoDialog({
   readonly report: Report;
 }) {
   const run = useRun();
+  const fmt = useFormat();
   const [erro, setErro] = useState<string | null>(null);
   const motivo =
     problemas.length === 0
@@ -78,7 +78,7 @@ export function PublicarAutomacaoDialog({
     >
       <div className="grid gap-3">
         <p className="app-base" style={{ color: "var(--texto)" }}>
-          Gatilho {resumoDoGatilho(rascunho.trigger)} · {contagem(rascunho.conditions.length, "Condição", "Condições")} · {contagem(rascunho.actions.length, "Ação", "Ações")}
+          Gatilho {resumoDoGatilho(rascunho.trigger)} · {fmt.contagem(rascunho.conditions.length, "Condição", "Condições")} · {fmt.contagem(rascunho.actions.length, "Ação", "Ações")}
         </p>
         <ListaDeProblemas itens={itens} semProblema="Nenhum problema: a Versão pode ser publicada." />
         {erro ? (

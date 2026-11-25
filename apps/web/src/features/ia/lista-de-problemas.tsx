@@ -10,7 +10,7 @@
  */
 
 import { CircleAlert, TriangleAlert } from "lucide-react";
-import { Button, Icone } from "@/features/shell/ui";
+import { Button, contagem, Icone } from "@/features/shell/ui";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export interface ItemDaValidacao {
@@ -57,5 +57,5 @@ export function ListaDeProblemas({ itens, semProblema }: { readonly itens: reado
   );
 }
 
-/** "2 problemas" para a recusa e a dica do contador: nunca "2" solto. */
-export const contarProblemas = (n: number): string => `${n} ${n === 1 ? "problema" : "problemas"}`;
+/** "2 problemas" para a recusa e a dica do contador: nunca "2" solto (Frente D3: o número em pt-BR, pela contagem da Base). */
+export const contarProblemas = (n: number): string => contagem(n, "problema", "problemas");

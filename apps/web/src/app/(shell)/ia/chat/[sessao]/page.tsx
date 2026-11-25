@@ -209,7 +209,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
       tamanho={tamanho}
       valor={draft}
       aoMudar={setDraft}
-      placeholder={tamanho === "palco" ? "O que você quer criar ou resolver?" : "Escreva a próxima mensagem"}
+      placeholder={tamanho === "palco" ? "O que você quer criar ou resolver?" : "Escreva a próxima Mensagem"}
       aoEnviar={send}
       rotuloDoEnvio="Enviar"
       {...(bloqueio ? { bloqueio } : {})}
@@ -396,7 +396,9 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
                               <li key={`${reference.documentId}-${index}`}>
                                 Conhecimento consultado:{" "}
                                 <Link href={`/ia/conhecimento/documentos/${reference.documentId}`} className="hover:underline">
-                                  {state.documents.find((d) => d.id === reference.documentId)?.title ?? reference.documentId}
+                                  {/* Fechamento · Frente D3 (U-064): o Documento que saiu do estado aparece pelo título que a
+                                      Referência guardou, nunca pelo id. */}
+                                  {state.documents.find((d) => d.id === reference.documentId)?.title ?? reference.documentTitle}
                                 </Link>
                               </li>
                             ))}
@@ -424,7 +426,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
                         {copiadaId === message.id ? (
                           <BotaoDeIcone rotulo="Mensagem copiada" icone={Check} tamanho="xs" onClick={() => copiar(message.id, message.content)} />
                         ) : (
-                          <BotaoDeIcone rotulo="Copiar mensagem" icone={Copy} tamanho="xs" onClick={() => copiar(message.id, message.content)} />
+                          <BotaoDeIcone rotulo="Copiar Mensagem" icone={Copy} tamanho="xs" onClick={() => copiar(message.id, message.content)} />
                         )}
                       </span>
                     </li>

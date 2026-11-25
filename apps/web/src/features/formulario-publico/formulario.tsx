@@ -22,7 +22,7 @@ import { ehGatilho, invalidadasPor, perguntasVisiveis, secoesDoFormulario, temRe
 import { Confirmacao } from "./confirmacao";
 import { textosDoFormulario } from "./textos";
 import { COPY_AGUARDE_UPLOAD, UploadDeArquivos, type ArquivoDeUpload } from "./upload-de-arquivos";
-import { Button, ConfirmDialog, Field, MultiSelect, Painel, RecordRow, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { Button, ConfirmDialog, Field, formatarNumero, MultiSelect, Painel, RecordRow, Select, TextArea, TextInput } from "@/features/shell/ui";
 
 /** A máscara de apresentação — vem do Campo, pelo DTO (`mask`), nunca do rótulo (checklist 1.3). */
 type TipoDeMascara = NonNullable<PerguntaPublica["mask"]>;
@@ -276,7 +276,7 @@ export function FormularioPublico({
       const novosErros: Record<string, string> = {};
       for (const p of invalidos) novosErros[p.id] = `Responda “${p.label}”.`;
       setErros(novosErros);
-      setErroGeral(invalidos.length === 1 ? "Responda o campo obrigatório antes de enviar." : `Responda os ${invalidos.length} campos obrigatórios antes de enviar.`);
+      setErroGeral(invalidos.length === 1 ? "Responda o campo obrigatório antes de enviar." : `Responda os ${formatarNumero(invalidos.length)} campos obrigatórios antes de enviar.`);
       return;
     }
 
@@ -418,7 +418,8 @@ export function FormularioPublico({
   // na confirmação (a pessoa sabe a que respondeu), sem a introdução, que é instrução de preenchimento.
   const cabecalho = (
     <header className="grid gap-1">
-      <p className="ed-eyebrow">CRM N1</p>
+      {/* U-064: o produto se chama como em toda a interface (a entrada, o título da aba, as páginas legais). */}
+      <p className="ed-eyebrow">N1 Digital</p>
       <h1 ref={headingRef} tabIndex={-1} className="ed-titulo">
         {formulario.title}
       </h1>

@@ -15,7 +15,7 @@
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { criarHabilidade, recusaDeConvidado } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, TextArea, TextInput } from "@/features/shell/ui";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function NovaHabilidadeDialog({
@@ -46,7 +46,7 @@ export function NovaHabilidadeDialog({
     : undefined;
 
   // A mesma frase que a operação usaria: quem não pode criar sabe antes do clique.
-  const convidado = recusaDeConvidado(state, memberId, "cria Habilidade");
+  const convidado = limparMotivoDoDominio(recusaDeConvidado(state, memberId, "cria Habilidade"));
   const motivo = convidado ? semCodigoDeRegra(convidado) : !nome.trim() ? "Dê um nome à Habilidade." : nomeRepetido;
 
   const reset = () => {

@@ -19,7 +19,17 @@
  * devolvendo o texto corrido (o que a voz diz e o que fica guardado). Os
  * exemplos citados dizem que são exemplos ("86 vencidas, entre elas: …"), e as
  * frases não têm travessão.
+ *
+ * Fechamento · Frente D5 (U-064): o robô fala com as palavras da tela. Os
+ * substantivos do domínio vão com maiúscula, como no resto da interface
+ * ("3 Tarefas abertas", "Há 2 Negócios abertos", "Nenhuma Conversa aberta na
+ * Caixa de Entrada"), inclusive nas perguntas que ele sugere; "notificações",
+ * "menções" e "itens" seguem comuns, como na tela de Notificações. A contagem é
+ * a da base (`contagem`): o número em pt-BR ("1.234 Tarefas abertas") e a
+ * palavra que concorda com ele.
  */
+
+import { contagem } from "@/features/shell/contagem";
 
 /** Uma Tarefa citada pelo robô: o título e, quando se sabe, onde ela abre (o popup na Lista dela). */
 export type TarefaCitada = { readonly titulo: string; readonly href?: string };
@@ -67,24 +77,24 @@ export type Panorama = {
  */
 export const ROTEIRO_SIMULADO: readonly string[] = [
   "Oi, robô! Quem é você?",
-  "Quantas tarefas vencidas eu tenho?",
+  "Quantas Tarefas vencidas eu tenho?",
   "E as notificações, o que espera por mim?",
-  "Como está o funil de vendas?",
-  "Quais são os contatos mais recentes?",
-  "Tem conversa aberta na caixa de entrada?",
+  "Como está o Funil de vendas?",
+  "Quais são os Contatos mais recentes?",
+  "Tem Conversa aberta na Caixa de Entrada?",
 ];
 
 /** A resposta a uma fala pelo microfone: o robô não entende fala, só reage ao som. */
 export const FALA_OUVIDA = "Ouvi você, mas ainda não entendo fala: só reajo ao som. Escreva a pergunta que eu respondo em texto.";
 
 /** O que o robô sabe fazer, dito quando ele não reconhece a pergunta. */
-const O_QUE_SEI = "tarefas, notificações, negócios, contatos e conversas";
+const O_QUE_SEI = "Tarefas, notificações, Negócios, Contatos e Conversas";
 
 /** As perguntas que o robô sugere (os botões do balão): uma por assunto que ele sabe ler. */
 export const PERGUNTAS_SUGERIDAS: readonly string[] = [
-  "Quantas tarefas vencidas eu tenho?",
+  "Quantas Tarefas vencidas eu tenho?",
   "O que espera por mim?",
-  "Tem conversa aberta na caixa de entrada?",
+  "Tem Conversa aberta na Caixa de Entrada?",
 ];
 
 /** Onde as telas nomeadas nas respostas abrem. */
@@ -123,9 +133,9 @@ export function normalizar(texto: string): string {
     .trim();
 }
 
-/** "1 tarefa aberta" / "3 tarefas abertas". */
+/** "1 Tarefa aberta" / "3 Tarefas abertas" / "1.234 Tarefas abertas": a contagem da base, em pt-BR. */
 function contar(quantidade: number, singular: string, plural: string): string {
-  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
+  return contagem(quantidade, singular, plural);
 }
 
 /** "a, b e c". */
@@ -160,7 +170,7 @@ const INTENCOES: readonly { readonly nome: string; readonly termos: readonly str
     nome: "tarefas",
     termos: ["\\btarefa", "\\bpendencia", "\\bpendente", "\\bvencid", "\\batrasad", "\\bprazo", "\\ba fazer\\b", "\\bto-?do\\b"],
     responder: ({ tarefas }) => {
-      if (tarefas.abertas === 0) return resposta(["Você não tem nenhuma tarefa aberta atribuída a você. Nada pendente por enquanto."]);
+      if (tarefas.abertas === 0) return resposta(["Você não tem nenhuma Tarefa aberta atribuída a você. Nada pendente por enquanto."]);
       const citadas = tarefas.urgentes.map(parteDaTarefa);
       // Os títulos citados são exemplos quando há mais vencidas do que eles (U-047: pareciam a lista inteira).
       const vencidas: ParteDaResposta[] =
@@ -171,7 +181,7 @@ const INTENCOES: readonly { readonly nome: string; readonly termos: readonly str
               ...(citadas.length === 0 ? [] : [{ texto: citadas.length < tarefas.vencidas ? ", entre elas: " : ": " }, ...listarPartes(citadas)]),
             ];
       return resposta([
-        `Você tem ${contar(tarefas.abertas, "tarefa aberta", "tarefas abertas")}, `,
+        `Você tem ${contar(tarefas.abertas, "Tarefa aberta", "Tarefas abertas")}, `,
         ...vencidas,
         ". Está tudo em ",
         { texto: "Minhas Tarefas", href: tarefas.vencidas > 0 ? TELAS_DO_ROBO.vencidas : TELAS_DO_ROBO.abertas },
@@ -183,12 +193,12 @@ const INTENCOES: readonly { readonly nome: string; readonly termos: readonly str
     nome: "notificacoes",
     termos: ["\\bnotifica", "\\baviso", "\\bmenc(ao|oes)\\b", "\\baprovac", "\\bespera por mim\\b", "\\bsino\\b", "\\bo que (eu )?tenho\\b"],
     responder: ({ notificacoes }) => {
-      if (notificacoes.total === 0) return resposta(["Nada espera por você agora: sem menções, aprovações, conversas ou tarefas vencidas."]);
+      if (notificacoes.total === 0) return resposta(["Nada espera por você agora: sem menções, Aprovações, Conversas ou Tarefas vencidas."]);
       const partes = [
-        notificacoes.vencidas ? contar(notificacoes.vencidas, "tarefa vencida", "tarefas vencidas") : "",
+        notificacoes.vencidas ? contar(notificacoes.vencidas, "Tarefa vencida", "Tarefas vencidas") : "",
         notificacoes.mencoes ? contar(notificacoes.mencoes, "menção", "menções") : "",
-        notificacoes.aprovacoes ? contar(notificacoes.aprovacoes, "aprovação", "aprovações") : "",
-        notificacoes.conversas ? contar(notificacoes.conversas, "conversa com você", "conversas com você") : "",
+        notificacoes.aprovacoes ? contar(notificacoes.aprovacoes, "Aprovação", "Aprovações") : "",
+        notificacoes.conversas ? contar(notificacoes.conversas, "Conversa com você", "Conversas com você") : "",
       ].filter(Boolean);
       const resto = notificacoes.total - notificacoes.vencidas - notificacoes.mencoes - notificacoes.aprovacoes - notificacoes.conversas;
       if (resto > 0) partes.push(contar(resto, "outro item", "outros itens"));
@@ -204,9 +214,9 @@ const INTENCOES: readonly { readonly nome: string; readonly termos: readonly str
     termos: ["\\bnegocio", "\\bdeal", "\\bfunil", "\\bvenda", "\\bpipeline\\b", "\\bproposta", "\\bfechamento"],
     responder: ({ negocios }) => {
       const emNegocios: readonly ParteDaResposta[] = [{ texto: "Negócios", href: TELAS_DO_ROBO.negocios }, { texto: "." }];
-      if (negocios.abertos === 0) return resposta(["Não há negócio aberto no momento. Os funis estão em ", ...emNegocios]);
+      if (negocios.abertos === 0) return resposta(["Não há Negócio aberto no momento. Os Funis estão em ", ...emNegocios]);
       const valor = negocios.valorPonderado ? `, somando ${negocios.valorPonderado} em valor ponderado` : "";
-      return resposta([`Há ${contar(negocios.abertos, "negócio aberto", "negócios abertos")}${valor}. Os funis estão em `, ...emNegocios]);
+      return resposta([`Há ${contar(negocios.abertos, "Negócio aberto", "Negócios abertos")}${valor}. Os Funis estão em `, ...emNegocios]);
     },
   },
   {
@@ -215,10 +225,10 @@ const INTENCOES: readonly { readonly nome: string; readonly termos: readonly str
     responder: ({ contatos }) => {
       const emContatos: ParteDaResposta = { texto: "Contatos", href: TELAS_DO_ROBO.contatos };
       if (contatos.total === 0) {
-        return resposta(["Ainda não há contato cadastrado. Eles nascem na ", { texto: "Caixa de Entrada", href: TELAS_DO_ROBO.caixa }, " ou em ", emContatos, "."]);
+        return resposta(["Ainda não há Contato cadastrado. Eles nascem na ", { texto: "Caixa de Entrada", href: TELAS_DO_ROBO.caixa }, " ou em ", emContatos, "."]);
       }
       const recentes = contatos.recentes.length ? `; os mais recentes: ${listar(contatos.recentes)}` : "";
-      return resposta([`São ${contar(contatos.total, "contato", "contatos")} no Espaço de Trabalho${recentes}. Está tudo em `, emContatos, "."]);
+      return resposta([`São ${contar(contatos.total, "Contato", "Contatos")} no Espaço de Trabalho${recentes}. Está tudo em `, emContatos, "."]);
     },
   },
   {
@@ -226,16 +236,16 @@ const INTENCOES: readonly { readonly nome: string; readonly termos: readonly str
     termos: ["\\bconversa", "\\bcaixa de entrada\\b", "\\bmensage", "\\bwhatsapp\\b", "\\batendimento", "\\bchat\\b"],
     responder: ({ conversas }) => {
       const caixa: ParteDaResposta = { texto: "Caixa de Entrada", href: TELAS_DO_ROBO.caixa };
-      if (conversas.abertas === 0) return resposta(["Nenhuma conversa aberta na ", caixa, ": está tudo resolvido."]);
+      if (conversas.abertas === 0) return resposta(["Nenhuma Conversa aberta na ", caixa, ": está tudo resolvido."]);
       const minhas = conversas.minhas ? `, ${contar(conversas.minhas, "delas com você", "delas com você")}` : "";
-      return resposta([`Há ${contar(conversas.abertas, "conversa aberta", "conversas abertas")} na `, caixa, `${minhas}.`]);
+      return resposta([`Há ${contar(conversas.abertas, "Conversa aberta", "Conversas abertas")} na `, caixa, `${minhas}.`]);
     },
   },
   {
     nome: "ajuda",
     termos: ["\\bquem (e|eh) voce\\b", "\\bo que voce (faz|sabe)\\b", "\\bajuda", "\\bhelp\\b", "\\bcomo funciona\\b", "\\bo que (eu )?posso\\b"],
     responder: () =>
-      resposta([`Sou o robô da N1. Sei contar o que espera por você no app: ${O_QUE_SEI}. Pergunte, por exemplo: quantas tarefas vencidas eu tenho?`], PERGUNTAS_SUGERIDAS),
+      resposta([`Sou o robô da N1. Sei contar o que espera por você no app: ${O_QUE_SEI}. Pergunte, por exemplo: quantas Tarefas vencidas eu tenho?`], PERGUNTAS_SUGERIDAS),
   },
   {
     nome: "saudacao",
@@ -260,7 +270,7 @@ export function responderComLigacoes(pergunta: string | null, panorama: Panorama
   const intencao = INTENCOES.find((i) => i.nome === nome);
   if (intencao) return intencao.responder(panorama);
   return resposta(
-    [`Ainda não sei responder isso. Por enquanto só conto o que está no app: ${O_QUE_SEI}. Tente: quantas tarefas vencidas eu tenho?`],
+    [`Ainda não sei responder isso. Por enquanto só conto o que está no app: ${O_QUE_SEI}. Tente: quantas Tarefas vencidas eu tenho?`],
     PERGUNTAS_SUGERIDAS,
   );
 }

@@ -70,17 +70,19 @@ import {
   Select,
   TextoTruncado,
   cn,
+  contagem,
   type ItemDeMenu,
 } from "@/features/shell/ui";
 import type { Canal } from "@n1/dominio/crm/canais";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import type { ConversaNaLista, SituacaoDaConversa } from "@n1/dominio/crm/conversas";
 import type { ConversaDeGrupo } from "@n1/dominio/types";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 
 const SCOPES = [
   { value: "todas", label: "Todas" },
   { value: "minhas", label: "Minhas" },
-  { value: "semAtribuido", label: "Sem Atribuído" },
+  { value: "semAtribuido", label: NINGUEM_ATRIBUIDO },
   { value: "semFila", label: "Sem Fila" },
   { value: "adiadas", label: "Adiadas" },
 ] as const;
@@ -142,10 +144,12 @@ const CHAVES_DO_FILTRO = [
 ] as const satisfies readonly (readonly [string, keyof FiltrosDaCaixa])[];
 
 /**
- * O motivo de "Maior atraso do Prazo" ficar desligado (§10): sem Prazo de resposta não há atraso a ordenar. O Prazo (o SLA)
+ * O motivo de "Maior atraso do prazo" ficar desligado (§10): sem prazo de resposta não há atraso a ordenar. O prazo (o SLA)
  * ainda não existe em lugar nenhum, nem nas Configurações da Caixa: a frase não manda a pessoa procurar um ajuste.
+ * U-064: "prazo" em minúscula, como o "fora do prazo" que o pente fino pediu; não é um termo do glossário (o da janela
+ * de 24 h é Janela de resposta).
  */
-export const MOTIVO_SEM_PRAZO = "Esta Caixa ainda não tem Prazo de resposta.";
+export const MOTIVO_SEM_PRAZO = "Esta Caixa ainda não tem prazo de resposta.";
 
 /** A espera entre a última tecla e a busca ir ao endereço (e à api): uma ida por pausa, não por letra. */
 export const ESPERA_DA_BUSCA_DA_CAIXA_MS = 300;
@@ -260,7 +264,7 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
       gravarBuscaAoVencer.current();
     }, ESPERA_DA_BUSCA_DA_CAIXA_MS);
   };
-  /** "Limpar busca" (no vazio e na linha do resumo): esvazia o campo e o endereço, e o foco volta ao campo. */
+  /** "Limpar a busca" (no vazio e na linha do resumo): esvazia o campo e o endereço, e o foco volta ao campo. */
   const limparBusca = () => {
     if (esperaDaBusca.current) clearTimeout(esperaDaBusca.current);
     esperaDaBusca.current = null;
@@ -309,7 +313,7 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
       onSelect: () => setFilter("ordem", opcao.value, "recentes"),
     })),
     // §10 — a opção que não dá para escolher diz por quê, em vez de sumir.
-    { chave: "prazo", label: "Maior atraso do Prazo", selecionado: false, disabledReason: MOTIVO_SEM_PRAZO, onSelect: () => undefined },
+    { chave: "prazo", label: "Maior atraso do prazo", selecionado: false, disabledReason: MOTIVO_SEM_PRAZO, onSelect: () => undefined },
   ];
 
   return (
@@ -592,9 +596,9 @@ export function explicacaoDaJanela(canal: Pick<Canal, "tipo" | "provedor">): str
     capacidades.foraDaJanela === "soModelo"
       ? "só sai Mensagem de modelo aprovada"
       : capacidades.foraDaJanela === "bloqueado"
-        ? "só o Contato reabre a conversa, escrevendo de novo"
+        ? "só o Contato reabre a Conversa, escrevendo de novo"
         : "a resposta continua livre";
-  return `Passaram ${horas} h desde a última mensagem do Contato: ${regra}.`;
+  return `Passaram ${horas} h desde a última Mensagem do Contato: ${regra}.`;
 }
 
 /** A Conversa de Grupo (F14-D-05) só existe no estado antigo: não tem linha em `plataforma.conversas`. */
@@ -684,13 +688,13 @@ function grupoNoRecorte(
   );
 }
 
-/** "1 Conversa", "18 Conversas": o plural pelo número, nunca "Conversa(s)". */
+/** "1 Conversa", "18 Conversas", "1.234 Conversas", "0 Conversas": o plural e o milhar da contagem pt-BR, nunca "Conversa(s)". */
 export function contagemDeConversas(n: number): string {
-  return `${n} ${n === 1 ? "Conversa" : "Conversas"}`;
+  return contagem(n, "Conversa", "Conversas");
 }
 
 /**
- * "Limpar busca" e "Limpar filtros", cada um só quando vale, e os DOIS quando valem os dois (com a busca e o recorte
+ * "Limpar a busca" e "Limpar filtros", cada um só quando vale, e os DOIS quando valem os dois (com a busca e o recorte
  * ao mesmo tempo, o vazio e a linha do resumo ofereciam só a busca, e tirar o recorte voltava a ser um caminho longo).
  */
 function SaidasDoRecorte({
@@ -713,7 +717,7 @@ function SaidasDoRecorte({
     <span className={cn("flex flex-wrap items-center", variante === "link" ? "gap-3" : "justify-center gap-2")}>
       {busca !== "" ? (
         <Button {...estilo} size="sm" onClick={aoLimparBusca}>
-          Limpar busca
+          Limpar a busca
         </Button>
       ) : null}
       {temFiltro ? (
@@ -725,7 +729,7 @@ function SaidasDoRecorte({
   );
 }
 
-/** O vazio diz o que é e o próximo passo (§14): com busca, "Limpar busca"; com filtro, "Limpar filtros"; sem, o porquê de cada aba. */
+/** O vazio diz o que é e o próximo passo (§14): com busca, "Limpar a busca"; com filtro, "Limpar filtros"; sem, o porquê de cada aba. */
 function VazioDaCaixa({
   aba,
   busca,
@@ -891,7 +895,7 @@ function ListaDaCaixa({
   const totalDaLinha = aba === "naoLidos" ? (contagemDaAba("naoLidos") ?? total) : total;
   const naLinha = aba === "naoLidos" ? itens.filter((item) => item.naoLidas > 0).length : itens.length;
   const ordemNoResumo = ORDEM_NO_RESUMO[ordem];
-  const resumo = `${naLinha < totalDaLinha ? `Mostrando ${naLinha} de ${totalDaLinha}` : contagemDeConversas(totalDaLinha)}${
+  const resumo = `${naLinha < totalDaLinha ? `Mostrando ${fmt.number(naLinha)} de ${fmt.number(totalDaLinha)}` : contagemDeConversas(totalDaLinha)}${
     ordemNoResumo ? ` · ${ordemNoResumo}` : ""
   }`;
 
@@ -1035,7 +1039,7 @@ function ListaDaCaixa({
                         </span>
                         {porLer > 0 ? (
                           <Pilula tom="acento" className="app-numero shrink-0">
-                            {porLer}
+                            {fmt.number(porLer)}
                           </Pilula>
                         ) : null}
                       </span>
@@ -1112,10 +1116,10 @@ function ListaDaCaixa({
 /** O título da coluna diz o recorte: quem chega pelo atalho "Caixa de entrada" do Comercial vê "Minhas Conversas". */
 export function scopeTitle(scope: string): string {
   if (scope === "minhas") return "Minhas Conversas";
-  if (scope === "semAtribuido") return "Conversas sem Atribuído";
+  if (scope === "semAtribuido") return "Conversas sem ninguém atribuído";
   if (scope === "semFila") return "Conversas sem Fila";
   if (scope === "adiadas") return "Conversas adiadas";
-  return "Caixa de entrada da equipe";
+  return "Caixa de Entrada da equipe";
 }
 
 export function matchesScope(conversation: ConversaDeGrupo, scope: string, memberId: string): boolean {

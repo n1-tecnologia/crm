@@ -125,7 +125,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   if (!record) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Agente não encontrado" />
         <CorpoDeTela>
           <EmptyState title="Agente não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
         </CorpoDeTela>
@@ -181,8 +181,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   const versoes = [...record.versions].sort((a, b) => b.number - a.number);
   const activity = atividadesSemCodigo(state.activity.filter((a) => a.objectId === record.id));
   const tarefasAtribuidas = state.tasks.filter((t) => t.assignees.some((a) => a.kind === "agent" && a.id === record.id)).length;
-  const contar = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
-  const liberacao = `${contar(tarefasAtribuidas, "Tarefa", "Tarefas")} e ${conversasAtribuidas === undefined ? "as Conversas" : contar(conversasAtribuidas, "Conversa", "Conversas")} ficam sem este Responsável no ato`;
+  const liberacao = `${fmt.contagem(tarefasAtribuidas, "Tarefa", "Tarefas")} e ${conversasAtribuidas === undefined ? "as Conversas" : fmt.contagem(conversasAtribuidas, "Conversa", "Conversas")} ficam sem este Responsável no ato`;
 
   const fechar = () => setDialogo(null);
   const ativar = () => report(run((data, me) => ativarAgente(data, me, record.id)), `${record.name} ativado.`);
@@ -385,7 +384,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                             </span>
                             {!colecao ? <span className="app-meta block">Nenhuma Coleção ativa com este nome.</span> : null}
                           </span>
-                          <ConditionMarker tone="warning" title="Declarar a base no Construtor não dá acesso: é preciso dar acesso à Coleção.">
+                          <ConditionMarker tone="warning" title="Declarar a Coleção no Construtor não dá acesso: é preciso dar acesso a ela.">
                             declarada no Construtor, sem acesso
                           </ConditionMarker>
                           <Button
@@ -409,7 +408,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
               <CabecalhoDePainel titulo="Execuções" contagem={execucoes.length} />
               <div className="p-3">
                 {execucoes.length === 0 ? (
-                  <EmptyState compact title="Nenhuma Execução ainda." hint="Faça um ensaio para testar sem produzir efeitos." />
+                  <EmptyState compact title="Nenhuma Execução ainda." hint="Faça um Ensaio para testar sem produzir efeitos." />
                 ) : (
                   <ul className="pilha-solta cascata">
                     {execucoes.map((execution) => {
@@ -425,7 +424,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                               {execution.input || "(sem pedido)"}
                             </TextoTruncado>
                             <TextoTruncado className="app-meta">
-                              {`${EXECUTION_STATE_LABEL[execution.state] ?? execution.state} · origem: ${EXECUTION_ORIGIN_LABEL[execution.origin] ?? execution.origin} · v${execution.agentVersion} · ${contar(execution.steps.length, "passo", "passos")}`}
+                              {`${EXECUTION_STATE_LABEL[execution.state] ?? execution.state} · origem: ${EXECUTION_ORIGIN_LABEL[execution.origin] ?? execution.origin} · v${execution.agentVersion} · ${fmt.contagem(execution.steps.length, "Passo", "Passos")}`}
                             </TextoTruncado>
                           </Link>
                           <span className="flex shrink-0 items-center gap-1.5">
@@ -459,7 +458,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
               <CabecalhoDePainel titulo="Memória do Agente" contagem={record.memory.length} />
               <div className="p-3">
                 {record.memory.length === 0 ? (
-                  <EmptyState compact title="Nenhum fato memorizado." hint="Um ensaio nunca grava Memória." />
+                  <EmptyState compact title="Nenhum Item de Memória." hint="Um Ensaio nunca grava Memória." />
                 ) : (
                   <ul className="pilha-solta cascata">
                     {record.memory.map((item) => (
@@ -474,7 +473,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                           </span>
                         </span>
                         <ActionMenu
-                          label="Ações do item de Memória"
+                          label="Ações do Item de Memória"
                           items={[{ label: "Apagar", destructive: true, onSelect: () => setDialogo({ tipo: "apagarMemoria", itemId: item.id }), ...(recusaConfig ? { disabledReason: recusaConfig } : {}) }]}
                         />
                       </li>
@@ -489,17 +488,21 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
           <div className="grid min-w-0 content-start gap-3">
             <RecordPanel title="Configuração">
               <dl>
-                <RecordRow label="Proprietário">{state.members.find((m) => m.id === record.ownerMemberId)?.displayName ?? "—"}</RecordRow>
-                <RecordRow label="Papel">{state.roles.find((r) => r.id === record.roleId)?.name ?? "—"}</RecordRow>
+                {/* Fechamento · Frente D3 (U-064): o vazio é palavra, como o do Modelo logo abaixo ("não definido"). O
+                    Proprietário é obrigatório: sem ele no estado, é o Membro que não se acha, e a frase é a única do id
+                    que não se resolve ("Membro não encontrado", Frente D, portão). */}
+                <RecordRow label="Proprietário">{state.members.find((m) => m.id === record.ownerMemberId)?.displayName ?? "Membro não encontrado"}</RecordRow>
+                <RecordRow label="Papel">{state.roles.find((r) => r.id === record.roleId)?.name ?? "não definido"}</RecordRow>
                 <RecordRow label="Estado">{LIFECYCLE_LABEL[record.lifecycle] ?? record.lifecycle}</RecordRow>
                 <RecordRow label="Versão corrente">{corrente?.number ?? 1}</RecordRow>
-                <RecordRow label="Nível de autonomia">{corrente ? (AUTONOMY_LABEL[corrente.autonomy] ?? corrente.autonomy) : "—"}</RecordRow>
+                <RecordRow label="Nível de autonomia">{corrente ? (AUTONOMY_LABEL[corrente.autonomy] ?? corrente.autonomy) : "não definido"}</RecordRow>
                 <RecordRow label="Modelo">
                   {(() => {
                     const modelId = corrente?.modelId;
                     if (!modelId) return "não definido";
                     if (modelId === "padraoDaPlataforma") return "o padrão da plataforma";
-                    return state.models.find((model) => model.id === modelId)?.name ?? modelId;
+                    // Fechamento · Frente D3 (U-064): o Modelo que saiu do catálogo não aparece pelo id cru; a frase é a do domínio.
+                    return state.models.find((model) => model.id === modelId)?.name ?? "não existe mais";
                   })()}
                 </RecordRow>
                 <RecordRow label="Política de aprovação">{corrente?.approvalPolicy.timeoutHours} h</RecordRow>
@@ -695,7 +698,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
       />
       <ConfirmDialog
         open={dialogo?.tipo === "apagarMemoria"}
-        title="Apagar este fato da Memória?"
+        title="Apagar este Item de Memória?"
         description={`${memoriaEmDialogo ? `“${memoriaEmDialogo.content}” ` : ""}A Memória é do Agente, não do Membro que a originou; apagar não é desfeito e não cria Versão.`}
         confirmLabel="Apagar"
         destructive
@@ -748,21 +751,21 @@ function LinhaDeHabilidade({
         <ActionMenu
           label={`Ações da Concessão de ${skill?.name ?? "Habilidade"}`}
           items={[
-            { label: "Fixar versão…", onSelect: onFixar, ...(recusa ? { disabledReason: recusa } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar." } : {}) },
+            { label: "Fixar Versão…", onSelect: onFixar, ...(recusa ? { disabledReason: recusa } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar." } : {}) },
             { label: "Seguir a corrente", onSelect: onSeguir, ...(recusa ? { disabledReason: recusa } : grant.pinnedVersion === undefined ? { disabledReason: "Já segue a corrente." } : {}) },
             { label: "Revogar", destructive: true, onSelect: onRevogar, ...(recusa ? { disabledReason: recusa } : {}) },
           ]}
         />
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
+        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `Versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
         <Pilula tom={DISPONIBILIDADE_TOM[disponibilidade.disponivel ? "disponivel" : "indisponivel"]}>{disponibilidade.disponivel ? "disponível" : "indisponível"}</Pilula>
       </div>
       {!disponibilidade.disponivel ? (
         <ul className="mt-1 grid gap-0.5">
           {disponibilidade.motivos.map((motivo) => (
             <li key={motivo} className="app-meta">
-              · {motivo}
+              · {semCodigoDeRegra(motivo)}
             </li>
           ))}
         </ul>

@@ -46,17 +46,17 @@ export function AgentIdentity({
         />
         <label
           htmlFor={fileId}
-          title="Escolher a imagem do agente (prévia local; não é publicada)"
+          title="Escolher a imagem do Agente (prévia local; não é publicada)"
           className="grid size-[104px] cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-[var(--ab-borda-campo)] bg-[var(--ab-fundo)] text-[var(--ab-texto-3)] transition-colors hover:border-[var(--ab-roxo)] hover:text-[var(--ab-texto-2)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ab-roxo)]"
         >
           {avatarUrl ? (
             // Prévia local de um arquivo escolhido agora: não há URL remota nem otimização a fazer.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={avatarUrl} alt="Imagem do agente" className="size-full object-cover" />
+            <img src={avatarUrl} alt="Imagem do Agente" className="size-full object-cover" />
           ) : (
             <ImageIcon className="size-8" aria-hidden="true" />
           )}
-          <span className="sr-only">Escolher a imagem do agente</span>
+          <span className="sr-only">Escolher a imagem do Agente</span>
         </label>
         <label
           htmlFor={fileId}
@@ -80,7 +80,7 @@ export function AgentIdentity({
           label="Descrição"
           value={description}
           onChange={(value) => onChange({ description: value })}
-          placeholder="Uma breve descrição do seu agente"
+          placeholder="Uma breve descrição do seu Agente"
         />
       </div>
     </div>

@@ -651,3 +651,21 @@ describe("FichaDeEmpresa — o Editar Empresa (U-124)", () => {
     expect(corpoDaGravacao("PATCH /empresas/e1")).toMatchObject({ origem: "Indicação", razaoSocial: "Alfa Comércio Ltda" });
   });
 });
+
+/* ── Fechamento · Frente D2 (U-064): o estado do Contato no vínculo, com a palavra do selo ─────────────────────── */
+
+describe("FichaDeEmpresa — Fechamento · Frente D2 (U-064)", () => {
+  it("(D2-1) o Contato fora do ativo leva a pílula com a palavra do selo: 'na lixeira' em minúscula, como 'está na lixeira' em toda a interface", async () => {
+    await abrirFicha(
+      detalhado({}, [
+        vinculo({ id: "v1", contatoId: "c1", contatoNome: "Ana Souza", cargo: "Diretora", admin: true }),
+        vinculo({ id: "v2", contatoId: "c2", contatoNome: "Beto Lima", contatoEstado: "na_lixeira" }),
+        vinculo({ id: "v4", contatoId: "c4", contatoNome: "Dora Reis", contatoEstado: "arquivado" }),
+      ]),
+    );
+    expect(within(linhaDoContato("Beto Lima")).getByText("na lixeira")).toBeTruthy();
+    expect(within(linhaDoContato("Dora Reis")).getByText("arquivado")).toBeTruthy();
+    expect(within(linhaDoContato("Ana Souza")).queryByText(/arquivado|na lixeira/)).toBeNull();
+    expect(screen.queryByText("na Lixeira")).toBeNull();
+  });
+});

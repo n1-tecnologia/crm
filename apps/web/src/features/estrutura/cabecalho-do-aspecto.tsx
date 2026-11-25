@@ -35,6 +35,7 @@ import { ASPECTOS_QUE_SUBSTITUEM, blockedAbove } from "@n1/dominio/operations/co
 import { CHAVES_DAS_FUNCIONALIDADES, ReadOnlyNote, nesteNivel } from "@/features/estrutura/configuration-editors";
 import { Icone, Pilula, TextoTruncado, Toast, Toggle } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
+import { useFormat } from "@/features/shell/use-format";
 import type { ConfigurableAspect, Id } from "@n1/dominio/types";
 
 type TipoDeConteiner = "space" | "folder" | "list";
@@ -104,6 +105,7 @@ export function InterruptorDeBloqueio({
 }) {
   const state = useData((data) => data);
   const { memberId } = useSession();
+  const fmt = useFormat();
   const runConfirmado = useRunConfirmado();
   const rotuloId = useId();
   const motivoId = useId();
@@ -204,7 +206,7 @@ export function InterruptorDeBloqueio({
             <span>
               {/* Botão cru: o `Button` do sistema não repassa `aria-expanded`, e o "Ver mais" é um disclosure. */}
               <button type="button" className="btn alvo-toque btn-sutil btn-sm" onClick={() => setTodosAbaixo((v) => !v)} aria-expanded={todosAbaixo}>
-                {todosAbaixo ? "Mostrar menos" : `Ver mais ${abaixo.length - PRIMEIROS_ABAIXO}`}
+                {todosAbaixo ? "Mostrar menos" : `Ver mais ${fmt.number(abaixo.length - PRIMEIROS_ABAIXO)}`}
               </button>
             </span>
           ) : null}
@@ -292,6 +294,7 @@ export function CabecalhoDoAspecto({
   readonly direita?: ReactNode;
 }) {
   const state = useData((data) => data);
+  const fmt = useFormat();
   const bloqueio = bloqueioAcima(state, tipo, id, aspecto);
   const frase = bloqueio ? blockedAbove(state, tipo, id, aspecto) : undefined;
 
@@ -318,7 +321,7 @@ export function CabecalhoDoAspecto({
     if (lida.aqui === lida.total) origem = selo(`Definidas ${nivel}`, "info");
     else if (lida.aqui === 0) origem = lida.de.length === 0 ? selo("Padrão da plataforma", "neutro") : selo(`Herdadas ${outras}`, "neutro");
     else {
-      const frase = `${lida.aqui} de ${lida.total} ${lida.aqui === 1 ? "definida" : "definidas"} ${nivel}`;
+      const frase = `${fmt.number(lida.aqui)} de ${fmt.number(lida.total)} ${lida.aqui === 1 ? "definida" : "definidas"} ${nivel}`;
       origem = (
         <>
           {selo(frase, "info")}
@@ -341,8 +344,8 @@ export function CabecalhoDoAspecto({
   } else if (aspecto === "fieldDefinitions" || aspecto === "taskTypes") {
     const { aqui, herdados } = aspecto === "taskTypes" ? contagemDosTipos(state, tipo, id) : contagemAcumulada(state, tipo, id, aspecto);
     const partes = [
-      aqui > 0 ? `${aqui} ${aqui === 1 ? "definido" : "definidos"} ${nivel}` : "",
-      herdados > 0 ? `${herdados} ${herdados === 1 ? "herdado" : "herdados"}` : "",
+      aqui > 0 ? `${fmt.contagem(aqui, "definido", "definidos")} ${nivel}` : "",
+      herdados > 0 ? fmt.contagem(herdados, "herdado", "herdados") : "",
     ].filter(Boolean);
     origem = partes.length > 0 ? selo(partes.join(" · "), aqui > 0 ? "info" : "neutro") : null;
     defineAqui = true; // a contagem é informação própria, não uma "origem" que o bloqueio substitui

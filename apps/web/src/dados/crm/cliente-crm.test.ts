@@ -121,6 +121,29 @@ describe("chamarCrm — falhas", () => {
     expect(erro.status).toBe(502);
     expect(erro.message).toBe("O servidor não respondeu.");
   });
+
+  it("Frente D (U-064): a frase da api chega à tela sem o código de regra, e o `codigo` e o `campo` chegam como vieram", async () => {
+    // A frase do domínio que a api devolve no 409 da matriz (`packages/dominio/src/crm/empresas.ts:184`).
+    fetchMock.mockResolvedValueOnce(
+      respostaFalsa(409, {
+        ok: false,
+        error: "Esta matriz já é filial desta Empresa; a hierarquia não pode fazer um ciclo (INV-EMP-05).",
+        codigo: "MATRIZ_INVALIDA",
+        campo: "matrizId",
+      }),
+    );
+    const erro = (await chamarCrm("/empresas/e1", { method: "PATCH", corpo: { matrizId: "e2" } }).catch((e: unknown) => e)) as ErroDeApi;
+    expect(erro).toBeInstanceOf(ErroDeApi);
+    expect(erro.message).toBe("Esta matriz já é filial desta Empresa; a hierarquia não pode fazer um ciclo.");
+    expect(erro.codigo).toBe("MATRIZ_INVALIDA");
+    expect(erro.campo).toBe("matrizId");
+
+    // A frase que a tela embrulha num ErroDeApi (a conferência da exclusão, o último admin) passa pela mesma regra.
+    expect(new ErroDeApi(409, "Um Funil arquivado ou na lixeira não recebe Negócios (RN-FUN-14).", { codigo: "FUNIL_INATIVO" }).message).toBe(
+      "Um Funil arquivado ou na lixeira não recebe Negócios.",
+    );
+    expect(new ErroDeApi(409, "2 Tarefa(s) são deste Tipo.").message).toBe("2 Tarefas são deste Tipo.");
+  });
 });
 
 /** A função que o `mutate` recebeu: o filtro de chaves que decide o que revalida. */

@@ -71,7 +71,7 @@ function Formulario({ onClose, onCreated, aoCriarDepoisDeFechar }: { readonly on
       modo="formulario"
       open
       title="Novo Flow"
-      description="Um formulário que o Contato preenche dentro da conversa. Nasce em rascunho, com uma Tela; você monta o resto no construtor e publica pelo Canal."
+      description="Um formulário que o Contato preenche dentro da Conversa. Nasce em rascunho, com uma Tela; você monta o resto no construtor e publica pelo Canal."
       confirmLabel="Criar e abrir o construtor"
       {...(criando ? { confirmDisabledReason: "Criando…", confirmCarregando: true } : nome.trim() ? {} : { confirmDisabledReason: "Dê um nome ao Flow." })}
       onConfirm={() => {

@@ -113,6 +113,8 @@ import { useContato } from "@/dados/crm/contatos";
 import { useFunis } from "@/dados/crm/funis";
 import { useNegocios, valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
+import { AGENTE_NAO_ENCONTRADO, MEMBRO_NAO_ENCONTRADO } from "@/dados/crm/sessao";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { useData, useIdsNaoConfirmados, useRehidratar, useRun, useSession } from "@/dados/store";
 import {
@@ -170,15 +172,19 @@ import type { Formatters } from "@/features/shell/format";
 import {
   ActionMenu,
   ActorAvatar,
+  atividadesSemCodigo,
   BotaoDeIcone,
   Button,
   CabecalhoDePainel,
   ConditionMarker,
   ConfirmDialog,
+  contagem,
   CorpoDeTela,
   EmptyState,
   Field,
+  formatarNumero,
   Icone,
+  limparMotivoDoDominio,
   MultiSelect,
   PageHeader,
   Pilula,
@@ -533,7 +539,7 @@ export function TarefaCompleta({
       (d) => d.id !== task.statusId,
     );
     const razao = outra
-      ? statusOptionRefusal(state, memberId, task, outra.id)
+      ? limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, outra.id))
       : undefined;
     return razao?.startsWith("Para sair") ? razao : undefined;
   })();
@@ -593,9 +599,11 @@ export function TarefaCompleta({
     }
   };
 
-  const activity = state.activity.filter(
+  // U-064: o Registro traz o texto do domínio como foi gravado ("3 Subtarefa(s) eliminada(s)", o código de regra): a ação e
+  // o detalhe saem limpos para o Feed (o antes e o depois ficam crus, são valor do usuário).
+  const activity = atividadesSemCodigo(state.activity.filter(
     (record) => record.objectId === task.id,
-  );
+  ));
   // A contagem do cabeçalho "Atividade" — e do botão que a abre na ficha empilhada.
   const contagemDaAtividade = task.comments.filter((c) => !c.deletedAt).length + activity.length;
 
@@ -1057,7 +1065,7 @@ export function TarefaCompleta({
           {...(trocandoCanal
             ? { confirmDisabledReason: "Trocando…" }
             : conversaDoCanalNovo.conversa === undefined && conversaDoCanalNovo.erro === undefined
-              ? { confirmDisabledReason: "Conferindo a conversa deste Contato neste Canal…" }
+              ? { confirmDisabledReason: "Conferindo a Conversa deste Contato neste Canal…" }
               : pedeMensagemDoCanal && modeloDoCanal.oficial
                 ? modeloDoCanal.motivo !== undefined
                   ? { confirmDisabledReason: modeloDoCanal.motivo }
@@ -1123,7 +1131,7 @@ export function TarefaCompleta({
               <Field
                 label="Primeira Mensagem"
                 required
-                hint="Este Contato não tem conversa aberta neste Canal: a conversa nasce com esta Mensagem."
+                hint="Este Contato não tem Conversa aberta neste Canal: a Conversa nasce com esta Mensagem."
                 {...(erroDoCanal?.campo === "mensagem" ? { error: erroDoCanal.texto } : {})}
               >
                 {(id) => <TextArea id={id} value={mensagemDoCanal} onChange={setMensagemDoCanal} rows={3} required placeholder="O que você quer dizer ao Contato" />}
@@ -1140,7 +1148,7 @@ export function TarefaCompleta({
       <ConfirmDialog
         open={confirmingTrash}
         title={`Enviar “${task.title}” à lixeira?`}
-        description={`A Tarefa sai das Visualizações e pode ser restaurada por ${state.workspace.trashPolicy.retentionDays} dias, voltando ao estado que tinha antes. As Subtarefas vão junto.`}
+        description={`A Tarefa sai das Visualizações e pode ser restaurada por ${contagem(state.workspace.trashPolicy.retentionDays, "dia", "dias")}, voltando ao estado que tinha antes. As Subtarefas vão junto.`}
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={confirmTrash}
@@ -1177,7 +1185,7 @@ export function TarefaCompleta({
               item
                 ? `Não há lixeira de Item: a remoção é definitiva, e o texto fica só no Registro de Atividade.${item.converted ? " A Subtarefa que nasceu dele continua existindo." : ""}`
                 : `Não há lixeira de Checklist: a remoção é definitiva, e o conteúdo fica só no Registro de Atividade.${
-                    itensDoGrupo > 0 ? ` ${itensDoGrupo === 1 ? "O Item vai" : `Os ${itensDoGrupo} Itens vão`} junto.` : ""
+                    itensDoGrupo > 0 ? ` ${itensDoGrupo === 1 ? "O Item vai" : `Os ${formatarNumero(itensDoGrupo)} Itens vão`} junto.` : ""
                   }`
             }
             confirmLabel="Remover"
@@ -1278,7 +1286,7 @@ export function TarefaCompleta({
             {task.attachments.length > 0 ? (
               <span className="app-meta flex items-center gap-1">
                 <Icone de={Paperclip} tamanho="xs" />
-                {task.attachments.length}
+                {fmt.number(task.attachments.length)}
               </span>
             ) : null}
             {modo === "popup" ? (
@@ -1394,7 +1402,7 @@ export function TarefaCompleta({
                           else changeStatus(statusId);
                         }}
                         {...(blockReason ? { terminalBlockReason: blockReason } : {})}
-                        optionBlockReason={(optionId) => statusOptionRefusal(state, memberId, task, optionId)}
+                        optionBlockReason={(optionId) => limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, optionId))}
                         readOnly={!editavel}
                         readOnlyReason={
                           effective !== "ativo"
@@ -1420,7 +1428,8 @@ export function TarefaCompleta({
                       // parecia uma data. U-188 — as duas pontas quebram dentro da coluna, sem passar por cima da vizinha.
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                         <span className="min-w-0" style={task.startDate ? undefined : { color: "var(--texto-4)" }}>
-                          {task.startDate ? fmt.taskDate(task.startDate) : "sem início"}
+                          {/* U-064: a ponta que abre a linha começa com maiúscula ("Sem início → 05/12/2026"). */}
+                          {task.startDate ? fmt.taskDate(task.startDate) : "Sem início"}
                         </span>
                         <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
                         <span
@@ -1457,7 +1466,7 @@ export function TarefaCompleta({
                       key="estimativa"
                       icone={Hourglass}
                       rotulo="Estimativa de tempo"
-                      valor={task.estimate !== undefined ? `${task.estimate} min` : "Vazio"}
+                      valor={task.estimate !== undefined ? `${fmt.number(task.estimate)} min` : "Vazio"}
                       vazio={task.estimate === undefined}
                       editavel={editavel}
                       motivo={somenteLeitura}
@@ -1528,7 +1537,7 @@ export function TarefaCompleta({
                       id="responsaveis-da-tarefa"
                       values={task.assignees.map((assignee) => assignee.id)}
                       onChange={assign}
-                      placeholder="sem Responsável"
+                      placeholder="Sem Responsável"
                       options={[
                         ...state.members
                           .filter((member) => member.state === "ativo")
@@ -1626,13 +1635,16 @@ export function TarefaCompleta({
                       key="progresso"
                       icone={ListChecks}
                       rotulo="Progresso"
-                      // Sem travessão: o que não existe se diz com palavra ("sem Checklist"), como nas outras linhas.
-                      valor={[
-                        config.features.checklists ? (checklist ? `Checklists ${checklist.done} de ${checklist.total}` : "sem Checklist") : null,
-                        config.features.subtarefas ? (subtasks ? `Subtarefas ${subtasks.done} de ${subtasks.total}` : "sem Subtarefa") : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      // Sem travessão: o que não existe se diz com palavra ("sem Checklist"), como nas outras linhas. U-064: a
+                      // linha começa com maiúscula ("Sem Checklist · sem Subtarefa"), como o cartão do Quadro diz "Sem Checklist".
+                      valor={comMaiuscula(
+                        [
+                          config.features.checklists ? (checklist ? `Checklists ${fmt.number(checklist.done)} de ${fmt.number(checklist.total)}` : "sem Checklist") : null,
+                          config.features.subtarefas ? (subtasks ? `Subtarefas ${fmt.number(subtasks.done)} de ${fmt.number(subtasks.total)}` : "sem Subtarefa") : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · "),
+                      )}
                       vazio={!checklist && !subtasks}
                       linhas={2}
                     />,
@@ -1787,7 +1799,7 @@ export function TarefaCompleta({
                               );
                             })(),
                           }
-                        : { valor: "sem Conversa", vazio: true })}
+                        : { valor: "Sem Conversa", vazio: true })}
                     />,
                   ],
                   conversaDoResumo
@@ -1804,7 +1816,15 @@ export function TarefaCompleta({
                           key="atribuido"
                           icone={UserRound}
                           rotulo="Atribuído"
-                          valor={conversaDoResumo.atribuido === null ? "Ninguém atribuído" : (nomeDoAtribuidoDaConversa ?? "Atribuído indisponível")}
+                          valor={
+                            // A frase única do CRM (Frente D, portão): sem Atribuído, "Ninguém atribuído"; com um que o
+                            // estado não conhece, "Membro não encontrado" ou "Agente não encontrado", como a lista da
+                            // Fila e o cabeçalho da Conversa ("indisponível" é a Disponibilidade, no glossário).
+                            conversaDoResumo.atribuido === null
+                              ? NINGUEM_ATRIBUIDO
+                              : (nomeDoAtribuidoDaConversa ??
+                                (conversaDoResumo.atribuido.tipo === "agente" ? AGENTE_NAO_ENCONTRADO : MEMBRO_NAO_ENCONTRADO))
+                          }
                           vazio={conversaDoResumo.atribuido === null}
                         />,
                       ]
@@ -1998,7 +2018,7 @@ export function TarefaCompleta({
                       href={`/estrutura/listas/${task.listId}/configuracoes`}
                       className="underline"
                     >
-                      Ver a exigência nas configurações da Lista
+                      Ver a exigência nas Configurações da Lista
                     </Link>
                     .
                   </p>
@@ -2017,14 +2037,14 @@ export function TarefaCompleta({
               <span className="app-md" style={{ color: "var(--texto)" }}>
                 Campos
               </span>
-              <span className="app-meta app-numero">{config.fieldDefinitionIds.length}</span>
+              <span className="app-meta app-numero">{fmt.number(config.fieldDefinitionIds.length)}</span>
             </summary>
             <div className="mt-2 min-w-0 pl-6">
               <p className="app-meta mb-1">
                 Campos de <span className="app-sm" style={{ color: "var(--texto-1)" }}>{tipoDaTarefa?.name ?? "Tarefa"}</span> e desta Lista
               </p>
               {config.fieldDefinitionIds.length === 0 ? (
-                <p className="app-meta px-2 py-1">Nenhum campo personalizado se aplica a esta Lista.</p>
+                <p className="app-meta px-2 py-1">Nenhum Campo personalizado se aplica a esta Lista.</p>
               ) : (
                 (() => {
                   const definicoes = config.fieldDefinitionIds.flatMap((definitionId) => {
@@ -2088,8 +2108,8 @@ export function TarefaCompleta({
                             aria-controls={idDosCamposVazios}
                           >
                             {mostrarCamposVazios
-                              ? "Esconder os campos vazios"
-                              : `Mostrar ${recolhidos.size === 1 ? "1 campo vazio" : `${recolhidos.size} campos vazios`}`}
+                              ? "Esconder os Campos vazios"
+                              : `Mostrar ${contagem(recolhidos.size, "Campo vazio", "Campos vazios")}`}
                           </Button>
                         </span>
                       ) : null}
@@ -2101,7 +2121,7 @@ export function TarefaCompleta({
                 <details className="painel mt-3 px-3 py-2">
                   {/* Segunda passada — sem linguagem de especificação ("caminho", "Definição"): o que a pessoa vê. */}
                   <summary className="app-meta cursor-pointer">
-                    {camposArquivados.length === 1 ? "1 Campo que não vale nesta Lista" : `${camposArquivados.length} Campos que não valem nesta Lista`}
+                    {camposArquivados.length === 1 ? "1 Campo que não vale nesta Lista" : `${formatarNumero(camposArquivados.length)} Campos que não valem nesta Lista`}
                   </summary>
                   <dl className="mt-2">
                     {camposArquivados.map((value) => (
@@ -2166,8 +2186,8 @@ export function TarefaCompleta({
                                   <span className="flex shrink-0 items-center gap-2">
                                     <span className="app-meta app-numero">
                                       {countable.length === 0
-                                        ? "sem item contável"
-                                        : `${done} de ${countable.length}`}
+                                        ? "Sem Item contável"
+                                        : `${fmt.number(done)} de ${fmt.number(countable.length)}`}
                                     </span>
                                     {editavel ? (
                                       <span className={ACOES_DO_ITEM}>
@@ -2209,7 +2229,7 @@ export function TarefaCompleta({
                                           className="app-sm underline"
                                           style={{ color: "var(--texto)" }}
                                         >
-                                          abrir Subtarefa
+                                          Abrir Subtarefa
                                         </Link>
                                         {editavel ? (
                                           <span className={cn("ml-auto", ACOES_DO_ITEM)}>
@@ -2469,7 +2489,7 @@ export function TarefaCompleta({
                   )}
                   {level >= state.workspace.maxSubtaskDepth ? (
                     <p className="app-meta mt-2">
-                      Limite de {state.workspace.maxSubtaskDepth} níveis de
+                      Limite de {contagem(state.workspace.maxSubtaskDepth, "nível", "níveis")} de
                       Subtarefa, definido no Espaço de Trabalho.
                     </p>
                   ) : (
@@ -2719,7 +2739,7 @@ export function TarefaCompleta({
                   style={{ color: "var(--texto-2)" }}
                 >
                   Atividade
-                  <span className="app-meta app-numero">{contagemDaAtividade}</span>
+                  <span className="app-meta app-numero">{fmt.number(contagemDaAtividade)}</span>
                   <Icone de={atividadeAberta ? ChevronUp : ChevronDown} tamanho="xs" />
                 </button>
               }
@@ -2880,6 +2900,11 @@ export function camposDaContaAPagar(
     else vazios.push(definicao);
   }
   return { visiveis, vazios, naoSeAplicam };
+}
+
+/** A primeira letra em maiúscula: a frase que abre o valor de uma linha ("Sem Checklist · sem Subtarefa"). */
+function comMaiuscula(texto: string): string {
+  return texto.charAt(0).toLocaleUpperCase("pt-BR") + texto.slice(1);
 }
 
 /** O ícone de cada tipo de Campo, na lista compacta. */

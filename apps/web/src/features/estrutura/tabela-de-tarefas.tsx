@@ -83,6 +83,7 @@ import {
   Dica,
   EmptyState,
   Icone,
+  limparMotivoDoDominio,
   Pilula,
   StateSeal,
   TextoTruncado,
@@ -511,7 +512,7 @@ export function TabelaDeTarefas({
                         <Pilula cor={definition.color}>{definition.name}</Pilula>
                       </button>
                     </Dica>
-                    <span className="app-meta app-numero">{itens.length}</span>
+                    <span className="app-meta app-numero">{fmt.number(itens.length)}</span>
                     <BotaoDeMais
                       rotulo={definition.name}
                       oQue={palavras.nova}
@@ -529,7 +530,7 @@ export function TabelaDeTarefas({
                           className="accent-[var(--acento)]"
                           style={{ width: "var(--caixa-tam)", height: "var(--caixa-tam)" }}
                         />
-                        todas do grupo
+                        Todas do grupo
                       </label>
                     ) : null}
                     <ActionMenu
@@ -596,7 +597,7 @@ export function TabelaDeTarefas({
                           ? "Você não altera esta Tarefa."
                           : task.statusId === statusId
                             ? "Já está neste Status."
-                            : statusOptionRefusal(state, memberId, task, statusId);
+                            : limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, statusId));
                   const podeConcluir = motivoDe(terminal?.id);
                   const motivoDeMover = salvando
                     ? motivoSalvando
@@ -798,7 +799,7 @@ export function TabelaDeTarefas({
                                 .filter((d) => d.id !== task.statusId)
                                 .sort((a, b) => a.order - b.order)
                                 .map((d, i) => {
-                                  const motivo = salvando ? motivoSalvando : escreve ? statusOptionRefusal(state, memberId, task, d.id) : "Você não altera esta Tarefa.";
+                                  const motivo = salvando ? motivoSalvando : escreve ? limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, d.id)) : "Você não altera esta Tarefa.";
                                   return {
                                     label: d.name,
                                     chave: `status-${d.id}`,

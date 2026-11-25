@@ -321,6 +321,16 @@ describe("Início › Estatísticas (15-23)", () => {
       expect(botao.textContent).not.toMatch(/\d/);
     }
     expect(screen.getByRole("button", { name: /Tarefas concluídas/ }).textContent).toMatch(/\d/);
+    // Fechamento · Frente D5 (U-064): o gráfico da métrica que não leu diz qual, com o artigo e o substantivo do domínio
+    // em maiúscula (era "Não consegui ler negócios ganhos agora.", o rótulo todo em minúscula).
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Negócios ganhos/ }));
+    });
+    expect(screen.getByText("Não consegui ler os Negócios ganhos agora.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Mensagens enviadas/ }));
+    });
+    expect(screen.getByText("Não consegui ler as Mensagens enviadas agora.")).toBeTruthy();
 
     recusar = false;
     const antes = chamadas("/crm/inicio/estatisticas").length;
@@ -522,10 +532,10 @@ describe("Início › Panorama do robô (15-23)", () => {
     );
     const { result } = renderHook(() => useRespostaDoRobo(), { wrapper: Envoltorio });
     // U-047: a resposta vem com as partes ligadas; o texto corrido é o que a voz diz.
-    await waitFor(() => expect(result.current("quantos negócios abertos?").texto).toContain("3 negócios abertos"));
-    expect(result.current("quantos contatos?").texto).toContain("42 contatos");
+    await waitFor(() => expect(result.current("quantos negócios abertos?").texto).toContain("3 Negócios abertos"));
+    expect(result.current("quantos contatos?").texto).toContain("42 Contatos");
     expect(result.current("quantos contatos?").texto).toContain("Ana do CRM");
-    expect(result.current("tem conversa aberta?").texto).toContain("7 conversas abertas");
+    expect(result.current("tem conversa aberta?").texto).toContain("7 Conversas abertas");
     expect(chamadas("/crm/inicio/panorama").length).toBeGreaterThan(0);
   });
 });

@@ -173,7 +173,7 @@ describe("o balão do robô e o leitor de tela (revisão do U-047)", () => {
         .filter((no) => !foraDaLeitura(no.parentNode))
         .map(textoLido)
         .join("\n");
-      const trecho = "Você tem 136 tarefas abertas";
+      const trecho = "Você tem 136 Tarefas abertas";
       expect(lido.split(trecho).length - 1).toBe(1);
       // Dita, a resposta é a de sempre: os links voltam ao Tab.
       for (const link of within(log).getAllByRole("link")) expect(link.hasAttribute("tabindex")).toBe(false);

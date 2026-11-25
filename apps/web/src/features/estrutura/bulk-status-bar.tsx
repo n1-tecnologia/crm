@@ -33,7 +33,7 @@
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { alterarStatusEmLote, LIMITE_DO_LOTE, statusOptionRefusal } from "@n1/dominio/operations";
-import { Button, ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
+import { Button, ConfirmDialog, contagem, Field, formatarNumero, limparMotivoDoDominio, Painel, Select } from "@/features/shell/ui";
 import type { StatusDefinition, Task } from "@n1/dominio/types";
 // Tipo só — nunca a operação crua. `import type` não tem efeito em tempo de
 // execução, então não escapa da instrumentação do barril acima (T-3-60).
@@ -48,13 +48,13 @@ export function resumoDoLote(
 ): string {
   const partes: string[] = [];
   if (relatorio.alteradas > 0) {
-    partes.push(`${relatorio.alteradas === 1 ? "1 Tarefa foi" : `${relatorio.alteradas} Tarefas foram`} para “${nomeDoStatus}”.`);
+    partes.push(`${relatorio.alteradas === 1 ? "1 Tarefa foi" : `${formatarNumero(relatorio.alteradas)} Tarefas foram`} para “${nomeDoStatus}”.`);
   }
-  if (relatorio.jaEstavam > 0) partes.push(`${relatorio.jaEstavam === 1 ? "1 já estava" : `${relatorio.jaEstavam} já estavam`} lá.`);
-  if (relatorio.recusadas > 0) partes.push(`${relatorio.recusadas === 1 ? "1 recusada" : `${relatorio.recusadas} recusadas`}.`);
-  if (relatorio.parciais > 0) partes.push(`${relatorio.parciais === 1 ? "1 parcial" : `${relatorio.parciais} parciais`}.`);
+  if (relatorio.jaEstavam > 0) partes.push(`${relatorio.jaEstavam === 1 ? "1 já estava" : `${formatarNumero(relatorio.jaEstavam)} já estavam`} lá.`);
+  if (relatorio.recusadas > 0) partes.push(`${contagem(relatorio.recusadas, "recusada", "recusadas")}.`);
+  if (relatorio.parciais > 0) partes.push(`${contagem(relatorio.parciais, "parcial", "parciais")}.`);
   if (relatorio.ocorrenciasCriadas > 0) {
-    partes.push(`${relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada" : `${relatorio.ocorrenciasCriadas} ocorrências do mês seguinte criadas`}.`);
+    partes.push(`${relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada" : `${formatarNumero(relatorio.ocorrenciasCriadas)} ocorrências do mês seguinte criadas`}.`);
   }
   return partes.length > 0 ? partes.join(" ") : "Nada mudou.";
 }
@@ -97,7 +97,8 @@ export function BulkStatusBar({
         .map((t) => statusOptionRefusal(state, memberId, t, alvo.id))
         .filter((motivo): motivo is string => motivo !== undefined)
     : [];
-  const primeiroMotivo = motivosPrevistos[0];
+  // A recusa vem pronta do domínio (`statusOptionRefusal`, lida direto aqui): sem o código de regra nem o plural de máquina.
+  const primeiroMotivo = limparMotivoDoDominio(motivosPrevistos[0]);
   /*
    * "Aplicar" só desabilita quando TODAS as selecionadas seriam recusadas.
    * Recusa parcial é resultado legítimo — 03-06 cria contas com "Lacuna de
@@ -113,7 +114,7 @@ export function BulkStatusBar({
   // um lote em que o operador acredita ter fechado 300 contas e fechou 200
   // (T-3-57). A tela recusa antes do clique; o domínio recusa de novo se
   // alguém contornar.
-  const razaoDoTeto = `Um lote fecha no máximo ${LIMITE_DO_LOTE} Tarefas por vez; ${selected.size} foram selecionadas. Use os filtros para recortar a seleção.`;
+  const razaoDoTeto = `Um lote fecha no máximo ${formatarNumero(LIMITE_DO_LOTE)} Tarefas por vez; ${formatarNumero(selected.size)} foram selecionadas. Use os filtros para recortar a seleção.`;
   const disabledReason =
     selected.size === 0
       ? "Selecione ao menos uma Tarefa."
@@ -129,7 +130,7 @@ export function BulkStatusBar({
     <Painel className="flex flex-wrap items-center gap-2 px-3 py-2">
       <ConfirmDialog
         open={confirmando}
-        title={`Mover ${selected.size === 1 ? "1 Tarefa" : `${selected.size} Tarefas`} para “${alvo?.name ?? ""}”?`}
+        title={`Mover ${contagem(selected.size, "Tarefa", "Tarefas")} para “${alvo?.name ?? ""}”?`}
         description="Cada uma passa pelas mesmas regras de uma mudança feita à mão. As que uma regra da Lista recusar ficam onde estão e aparecem listadas depois."
         confirmLabel="Mover todas"
         onConfirm={() => {
@@ -168,7 +169,7 @@ export function BulkStatusBar({
           onChange={(event) => onSelect(event.target.checked ? new Set(tasks.map((t) => t.id)) : new Set())}
           className="size-4 accent-[var(--acento)]"
         />
-        {selected.size === 0 ? "Selecionar todas as visíveis" : selected.size === 1 ? "1 selecionada" : `${selected.size} selecionadas`}
+        {selected.size === 0 ? "Selecionar todas as visíveis" : contagem(selected.size, "selecionada", "selecionadas")}
       </label>
       <span className="min-w-56">
         <Field label="Mover para">
@@ -177,7 +178,7 @@ export function BulkStatusBar({
       </span>
       {alvo && motivosPrevistos.length > 0 ? (
         <p className="app-meta" style={{ color: "var(--aviso)" }}>
-          {motivosPrevistos.length} de {selecionadas.length} {motivosPrevistos.length === 1 ? "seria recusada" : "seriam recusadas"}{primeiroMotivo ? `: ${primeiroMotivo}` : "."}
+          {formatarNumero(motivosPrevistos.length)} de {formatarNumero(selecionadas.length)} {motivosPrevistos.length === 1 ? "seria recusada" : "seriam recusadas"}{primeiroMotivo ? `: ${primeiroMotivo}` : "."}
         </p>
       ) : null}
       <Button variant="primary" onClick={() => setConfirmando(true)} disabled={desabilitado} disabledReason={disabledReason}>

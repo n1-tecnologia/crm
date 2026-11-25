@@ -49,7 +49,7 @@ export function EstadoPublico({
               ? {
                   action: (
                     <a href={tentarDeNovoEm} className="btn alvo-toque">
-                      Tentar novamente
+                      Tentar de novo
                     </a>
                   ),
                 }

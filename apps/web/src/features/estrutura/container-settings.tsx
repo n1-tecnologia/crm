@@ -53,7 +53,7 @@ const ABAS: ReadonlyArray<{ readonly chave: ChaveDaAba; readonly rotulo: string;
   { chave: "tipos-de-tarefa", rotulo: "Tipos de Tarefa" },
   { chave: "visualizacoes", rotulo: "Visualizações" },
   { chave: "formularios", rotulo: "Formulários", soLista: true },
-  { chave: "modelo-e-canais", rotulo: "Modelo e canais", soLista: true },
+  { chave: "modelo-e-canais", rotulo: "Modelo e Canais", soLista: true },
 ];
 
 /** O par `id` da aba / `id` do painel que `Abas` e o painel desta tela combinam (A13). */
@@ -283,7 +283,7 @@ export function ContainerSettings({
                   {
                     chave: "conversacional",
                     titulo: "Tarefas conversacionais",
-                    dica: "Cada Tarefa nasce de um Contato e traz a conversa dele; a Lista tem acesso ao CRM. Desligado: Tarefa operacional, a padrão.",
+                    dica: "Cada Tarefa nasce de um Contato e traz a Conversa dele; a Lista tem acesso ao CRM. Desligado: Tarefa operacional, a padrão.",
                     icone: MessageSquare,
                     ligado: lista.modeloDeTarefa === "conversacional",
                     onChange: (ligado) =>

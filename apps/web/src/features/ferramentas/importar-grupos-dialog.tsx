@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { GRUPOS_NO_PROVEDOR, importarGruposDoCanal, recusaDoCanal } from "@n1/dominio/operations";
 import type { Report } from "@/features/shell/ficha";
-import { ConfirmDialog, Field, Select, TextoTruncado } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, formatarNumero, limparMotivoDoDominio, Select, TextoTruncado } from "@/features/shell/ui";
 import { crmParaSimular, montarCrmDasFerramentas, useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
@@ -31,7 +31,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
   const [erro, setErro] = useState<string | null>(null);
   const canal = canais.find((c) => c.id === canalId);
   const crm = montarCrmDasFerramentas(canaisDoCrm);
-  const recusa = recusaDoCanal(state, canalId || undefined, "gruposAdministraveis", crm);
+  const recusa = limparMotivoDoDominio(recusaDoCanal(state, canalId || undefined, "gruposAdministraveis", crm));
   const noProvedor = canal ? (GRUPOS_NO_PROVEDOR[canal.identificadorExterno] ?? []) : [];
   const existentes = new Set(state.grupos.map((g) => g.identificadorExterno));
   const novos = noProvedor.filter((g) => !existentes.has(g.jid));
@@ -44,7 +44,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
       setErro(semCodigoDeRegra(r.error));
       return;
     }
-    report(r, `${r.value.importados.length} Grupo${r.value.importados.length === 1 ? "" : "s"} importado${r.value.importados.length === 1 ? "" : "s"}; ${r.value.jaExistiam} já existia${r.value.jaExistiam === 1 ? "" : "m"}. Captação inativa até você ativá-la.`);
+    report(r, `${contagem(r.value.importados.length, "Grupo importado", "Grupos importados")}; ${contagem(r.value.jaExistiam, "já existia", "já existiam")}. Captação inativa até você ativá-la.`);
     onClose();
   };
 
@@ -54,7 +54,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
       open
       title="Importar Grupos do Canal"
       description="O Canal lê os grupos de que participa. Os que já existem aqui não são duplicados; os novos entram com Participações importadas e Captação inativa."
-      confirmLabel={novos.length === 0 ? "Nada a importar" : `Importar ${novos.length}`}
+      confirmLabel={novos.length === 0 ? "Nada a importar" : `Importar ${formatarNumero(novos.length)}`}
       {...(recusa ? { confirmDisabledReason: recusa } : novos.length === 0 ? { confirmDisabledReason: "Todos os grupos deste Canal já estão na plataforma." } : {})}
       onConfirm={confirmar}
       onCancel={onClose}
@@ -68,8 +68,8 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
               onChange={setCanalEscolhido}
               placeholder="Escolher o Canal"
               options={canais.map((c) => {
-                const r = recusaDoCanal(state, c.id, "gruposAdministraveis", crm);
-                return { value: c.id, label: c.nome, detail: `${(GRUPOS_NO_PROVEDOR[c.identificadorExterno] ?? []).length} no provedor`, ...(r ? { disabledReason: r } : {}) };
+                const r = limparMotivoDoDominio(recusaDoCanal(state, c.id, "gruposAdministraveis", crm));
+                return { value: c.id, label: c.nome, detail: `${formatarNumero((GRUPOS_NO_PROVEDOR[c.identificadorExterno] ?? []).length)} no provedor`, ...(r ? { disabledReason: r } : {}) };
               })}
             />
           )}
@@ -82,7 +82,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
                   <TextoTruncado className="app-md" style={{ color: "var(--texto)" }}>
                     {g.nome}
                   </TextoTruncado>
-                  <TextoTruncado className="app-meta">{`${g.participantes.length + 1} participantes · Canal ${g.papelDoCanal}`}</TextoTruncado>
+                  <TextoTruncado className="app-meta">{`${contagem(g.participantes.length + 1, "participante", "participantes")} · Canal ${g.papelDoCanal}`}</TextoTruncado>
                 </span>
                 <span className="app-meta">{existentes.has(g.jid) ? "já existe" : "novo"}</span>
               </li>

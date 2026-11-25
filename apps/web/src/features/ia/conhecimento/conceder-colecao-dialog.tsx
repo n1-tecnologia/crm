@@ -83,7 +83,7 @@ export function ConcederColecaoDialog({
           : jaTem
             ? "Este Agente já tem acesso a esta Coleção: revogue e conceda de novo para mudar as ações."
             : !acoes.includes("ver")
-              ? "Toda concessão a Agente inclui ver."
+              ? "Toda Concessão a Agente inclui ver."
               : undefined));
 
   const reset = () => {
@@ -128,7 +128,7 @@ export function ConcederColecaoDialog({
         {colecaoFixa !== undefined ? (
           <LadoFixo
             rotulo="Coleção"
-            valor={colecao?.name ?? "Coleção indisponível"}
+            valor={colecao?.name ?? "Coleção não encontrada"}
             {...(colecao ? { detalhe: colecao.isPrivate ? "privada" : estadoDaColecao(colecao.lifecycle) } : {})}
           />
         ) : (
@@ -155,7 +155,7 @@ export function ConcederColecaoDialog({
           </Field>
         )}
         {agenteFixo !== undefined ? (
-          <LadoFixo rotulo="Agente" valor={agente?.name ?? "Agente indisponível"} {...(agente ? { detalhe: LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle } : {})} />
+          <LadoFixo rotulo="Agente" valor={agente?.name ?? "Agente não encontrado"} {...(agente ? { detalhe: LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle } : {})} />
         ) : (
           <Field label="Agente" required>
             {(id) => (

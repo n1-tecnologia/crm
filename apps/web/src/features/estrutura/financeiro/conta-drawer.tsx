@@ -24,7 +24,7 @@ import { CP } from "@n1/dominio/operations/financeiro";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
-import { BotaoLink, Button, ConfirmDialog, Dica, EmptyState, SidePanel } from "@/features/shell/ui";
+import { BotaoLink, Button, ConfirmDialog, Dica, EmptyState, limparMotivoDoDominio, SidePanel } from "@/features/shell/ui";
 import { TarefaCompleta } from "@/features/estrutura/tarefa-completa";
 import {
   financeProfileOf,
@@ -115,8 +115,7 @@ export function ResumoDaConta({
   const valor = valorInformado(task);
   const contraparte = (() => {
     if (profile.kind === "receber") {
-      const texto = profile.counterpart(state, task, nomes);
-      return { valor: texto === "—" ? "" : texto };
+      return { valor: profile.counterpart(state, task, nomes) };
     }
     const { nome, documento, tipoDoDocumento } = fornecedorDaConta(state, task);
     return {
@@ -188,12 +187,13 @@ export function AcaoPrincipalDaConta({ task, report }: { readonly task: Task; re
   const [acao1, acao2] = profile.quickActions;
   const escolhida = acao1.notApplicable(task) === undefined ? acao1 : acao2;
   const estado = effectiveLifecycleOfTask(state, task.id);
+  // As recusas de `taskWriteRefusal` e `statusOptionRefusal` vêm prontas do domínio: saem sem o código da regra (U-064).
   const motivo =
     estado === "naLixeira"
       ? MOTIVO_DA_CONTA_NA_LIXEIRA
       : estado === "arquivado"
         ? MOTIVO_DA_CONTA_ARQUIVADA
-        : (escritaRecusada ?? escolhida.notApplicable(task) ?? statusOptionRefusal(state, memberId, task, escolhida.statusId));
+        : limparMotivoDoDominio(escritaRecusada ?? escolhida.notApplicable(task) ?? statusOptionRefusal(state, memberId, task, escolhida.statusId));
 
   return (
     <>

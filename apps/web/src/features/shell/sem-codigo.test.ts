@@ -59,6 +59,21 @@ describe("semCodigoDeRegra", () => {
     expect(motivoSemCodigo(undefined)).toBeUndefined();
     expect(motivoSemCodigo("Na lixeira (RN-FLW-03).")).toBe("Na lixeira.");
   });
+
+  it("Frente D (U-064): é o sanitizador inteiro, então o plural de máquina com número também sai e as aspas curvas ficam", () => {
+    // `packages/dominio/src/operations/planning.ts:179`; e a frase de `operations/ia/agentes.ts:202` com um nome entre
+    // aspas no lugar de "padrão" (sintético: prova que o nome do usuário não perde o "(B12)").
+    expect(atividadesSemCodigo([{ id: "a", detail: "3 Tarefa(s) movida(s) para Sprint 2" }])).toEqual([{ id: "a", detail: "3 Tarefas movidas para Sprint 2" }]);
+    expect(semCodigoDeRegra("O Assistente “Ana (B12)” nunca é pausado (INV-AGE-11).")).toBe("O Assistente “Ana (B12)” nunca é pausado.");
+  });
+
+  it("Frente D: a `action` do Registro também sai limpa; `before` e `after` (o valor do usuário) ficam; o registro limpo é o mesmo objeto", () => {
+    // `packages/dominio/src/operations/ia/agentes.ts:145` (a ação) e um título com "(7.5)" no antes e depois.
+    const registro = { id: "a", action: "Agente “Lançador” liberado (RN-AGE-20)", before: "Atualizar o SDK (7.5)", after: "Atualizar o SDK (7.6)" };
+    expect(atividadesSemCodigo([registro])).toEqual([{ id: "a", action: "Agente “Lançador” liberado", before: "Atualizar o SDK (7.5)", after: "Atualizar o SDK (7.6)" }]);
+    const limpo = { id: "b", action: "Grupo editado", detail: "O grupo no provedor não muda." };
+    expect(atividadesSemCodigo([limpo])[0]).toBe(limpo);
+  });
 });
 
 // ── A varredura do texto escrito pelas telas ───────────────────────────────────────────────────

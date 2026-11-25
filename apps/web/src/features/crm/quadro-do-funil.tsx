@@ -189,7 +189,7 @@ export function QuadroDoFunil({
   const abertos = negocios.filter((negocio) => negocio.situacao === "aberto");
   const encerrados = negocios.filter((negocio) => negocio.situacao !== "aberto");
   // UI-SPEC §9: até 200 por Funil; acima disso cada coluna avisa no rodapé.
-  const rodapeDaColuna = pagina.total > pagina.itens.length ? `Mostrando ${pagina.itens.length} de ${pagina.total}` : undefined;
+  const rodapeDaColuna = pagina.total > pagina.itens.length ? `Mostrando ${fmt.number(pagina.itens.length)} de ${fmt.number(pagina.total)}` : undefined;
 
   /**
    * D-05: o cartão vai para a Etapa nova na hora e `POST …/mover` sai em

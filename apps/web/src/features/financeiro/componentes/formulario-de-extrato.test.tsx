@@ -183,7 +183,7 @@ describe("FormularioDeExtrato", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/Confira na conciliação antes de enviar de novo/);
     expect(screen.queryByText(/Envio cancelado/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Enviar extrato" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Tentar novamente" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
   });
 
   it("a recusa diz a frase do servidor", async () => {
@@ -195,7 +195,7 @@ describe("FormularioDeExtrato", () => {
       XhrFalso.ultimo?.responder(400, JSON.stringify({ error: "Arquivo vazio." }));
     });
     expect(screen.getByRole("alert").textContent).toBe("Não foi possível enviar este extrato. Arquivo vazio.");
-    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
   });
 
   it("sem sessão, o envio nem sai e a tela diz por quê", async () => {

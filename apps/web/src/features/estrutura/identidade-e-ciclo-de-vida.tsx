@@ -22,7 +22,7 @@ import type { TipoDeConteiner } from "@n1/dominio/operations/structure";
 import type { Folder, List, Space } from "@n1/dominio/types";
 import { SPACE_COLORS } from "@/features/estrutura/create-container-dialog";
 import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
-import { Button, CabecalhoDePainel, Field, Icone, Painel, TextArea, TextInput, Toggle } from "@/features/shell/ui";
+import { Button, CabecalhoDePainel, contagem, Field, Icone, Painel, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 
@@ -261,7 +261,7 @@ export function CicloDeVidaDoConteiner({
             restaurar, e o prazo é o das Tarefas que foram junto. */}
         <p className="app-meta">
           Arquivar tira da operação e dá para desarquivar. A lixeira leva junto o que está dentro e guarda até alguém restaurar; só as Tarefas
-          têm prazo: são eliminadas depois de {retencao} {retencao === 1 ? "dia" : "dias"} na lixeira. Restaurar devolve o que ainda estiver lá como
+          têm prazo: são eliminadas depois de {contagem(retencao, "dia", "dias")} na lixeira. Restaurar devolve o que ainda estiver lá como
           estava, e o que estava arquivado volta arquivado.
         </p>
         <div className="flex flex-wrap items-center gap-2">

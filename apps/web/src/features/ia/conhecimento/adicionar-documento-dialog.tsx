@@ -12,12 +12,12 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { adicionarDocumento, recusaNaColecao, type EntradaDeConteudo } from "@n1/dominio/operations";
 import type { Attachment } from "@n1/dominio/types";
-import { Abas, ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { Abas, ConfirmDialog, contagem, Field, limparMotivoDoDominio, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, tamanhoDoArquivo } from "./rotulos";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { CampoDeArquivo } from "../campos";
 
-const contarDocumentos = (n: number): string => `${n} ${n === 1 ? "Documento" : "Documentos"}`;
+const contarDocumentos = (n: number): string => contagem(n, "Documento", "Documentos");
 
 type Entrada = "texto" | "url" | "arquivo";
 
@@ -61,7 +61,7 @@ export function AdicionarDocumentoDialog({
 
   // A recusa por Coleção vale por opção (cada uma diz por que não) e pelo botão.
   const recusaDaColecao = (c: (typeof colecoes)[number]): string | undefined =>
-    recusaNaColecao(state, memberId, c, "criar") ?? (c.lifecycle !== "ativo" ? "Restaure a Coleção antes." : undefined);
+    limparMotivoDoDominio(recusaNaColecao(state, memberId, c, "criar")) ?? (c.lifecycle !== "ativo" ? "Restaure a Coleção antes." : undefined);
 
   const conteudo = (): EntradaDeConteudo | undefined => {
     if (entrada === "texto") return texto.trim() ? { kind: "texto", text: texto } : undefined;
@@ -104,7 +104,7 @@ export function AdicionarDocumentoDialog({
     }
     const fragmentos = result.value.versions[0]?.fragments.length ?? 0;
     reset();
-    onDone(`Documento “${result.value.title}” adicionado com ${fragmentos} ${fragmentos === 1 ? "Fragmento" : "Fragmentos"}.`, result.value.id);
+    onDone(`Documento “${result.value.title}” adicionado com ${contagem(fragmentos, "Fragmento", "Fragmentos")}.`, result.value.id);
   };
 
   return (

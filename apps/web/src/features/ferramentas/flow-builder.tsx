@@ -58,6 +58,7 @@ import {
   EmptyState,
   Field,
   Icone,
+  limparMotivoDoDominio,
   PageHeader,
   Painel,
   Pilula,
@@ -144,7 +145,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
   const telaSelecionada = telas.find((t) => t.id === get("tela")) ?? telas[0];
   const problemas = validarVersao(flow, versao, state.files);
   const canal = canaisDoCrm.canalPorId(flow.canalId);
-  const adm = recusaDeAdministracao(state, memberId);
+  const adm = limparMotivoDoDominio(recusaDeAdministracao(state, memberId));
   const recusaPublicar = !rascunho
     ? "Não há rascunho para publicar."
     : (recusaSePronta(canaisDoCrm, () => recusaDePublicacao(state, flow, crm)) ?? adm ?? (problemas.length > 0 ? `Corrija antes de publicar: ${contarProblemas(problemas.length)}.` : undefined));
@@ -221,7 +222,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
           <>
             <span className="app-meta">Canal publicador: {canal ? `${canal.nome} (${estadoDoCanal(canal.conexao)})` : canaisDoCrm.pronto || flow.canalId === undefined ? "nenhum" : "…"}</span>
             {publicada ? <span className="app-meta">· publicada a v{publicada.numero}</span> : <span className="app-meta">· nunca publicado</span>}
-            <span className="app-meta">· {telas.length} Tela{telas.length === 1 ? "" : "s"}</span>
+            <span className="app-meta">· {fmt.contagem(telas.length, "Tela", "Telas")}</span>
           </>
         }
       />
@@ -240,7 +241,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
           <Painel className="min-w-0">
             <div className="flex items-center justify-between gap-2 px-3 py-2" style={{ borderBottom: "1px solid var(--linha)" }}>
               <span className="app-md" style={{ color: "var(--texto)" }}>
-                Telas <span className="app-meta app-numero">{telas.length}</span>
+                Telas <span className="app-meta app-numero">{fmt.number(telas.length)}</span>
               </span>
               <Button size="sm" variant="ghost" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => setDialogo("tela")} disabled={!editavel} {...(motivoLeitura ? { disabledReason: motivoLeitura } : {})}>
                 Tela
@@ -761,7 +762,7 @@ function PublicarDialog({ crm, flow, rascunho, publicada, onClose, report }: { r
       onCancel={onClose}
     >
       <div className="grid gap-3">
-        <Field label="Notas da versão" hint="Opcional. O que mudou.">
+        <Field label="Notas da Versão" hint="Opcional. O que mudou.">
           {(id) => <TextInput id={id} value={notas} onChange={setNotas} placeholder="Por exemplo: pergunta o WhatsApp da clínica" />}
         </Field>
         {erro ? (

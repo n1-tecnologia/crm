@@ -256,9 +256,13 @@ describe("sessão — Membros e permissão (D-11, D-14)", () => {
     expect(typeof convidado.result.current).toBe("string");
     const membro = renderHook(() => usePodeNoCrm("criar", "contato"), { wrapper: comStore("mem_julia") });
     expect(membro.result.current).toBeUndefined();
+    // U-064: a frase chega à tela sem o código da regra que o domínio grava nela ("(RN-FUN-17)").
+    const doFunil = renderHook(() => usePodeNoCrm("editar", "funil"), { wrapper: comStore("mem_julia") });
+    expect(podeNoCrm("membro", "ativo", "editar", "funil")).toContain("(RN-FUN-17)");
+    expect(doFunil.result.current).toBe("Só Administrador ou Proprietário configura Funis e Etapas.");
   });
 
-  it("(c) useMembrosAtivos só lista Membros ativos e useNomeDoMembro cai em travessão", () => {
+  it("(c) useMembrosAtivos só lista Membros ativos e useNomeDoMembro diz o que faltou, nunca o travessão (U-064)", () => {
     const { result } = renderHook(() => ({ membros: useMembrosAtivos(), nome: useNomeDoMembro() }), {
       wrapper: comStore("mem_julia"),
     });
@@ -266,7 +270,9 @@ describe("sessão — Membros e permissão (D-11, D-14)", () => {
     expect(ids).toContain("mem_julia");
     expect(ids).not.toContain("mem_tiago");
     expect(result.current.nome("mem_julia")).toBe("Júlia Prado");
-    expect(result.current.nome("desconhecido")).toBe("—");
-    expect(result.current.nome(null)).toBe("—");
+    // A frase do CRM inteiro para o Membro que o estado não conhece; "indisponível" é a Disponibilidade de atendimento.
+    expect(result.current.nome("desconhecido")).toBe("Membro não encontrado");
+    expect(result.current.nome(null)).toBe("Ninguém");
+    expect(result.current.nome(undefined)).toBe("Ninguém");
   });
 });

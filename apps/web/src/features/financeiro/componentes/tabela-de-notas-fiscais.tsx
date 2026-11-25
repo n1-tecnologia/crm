@@ -69,6 +69,11 @@ function opcoesDistintas(linhas: readonly NotaFiscal[], campo: "statusPedido" | 
   return [...vistos].sort((a, b) => a.localeCompare(b, "pt-BR")).map((valor) => ({ value: valor, label: valor }));
 }
 
+/** A célula vazia (U-064): nada à vista, o travessão era ruído em toda linha, e a frase para o leitor de tela. */
+function Vazio({ texto }: { readonly texto: string }) {
+  return <span className="sr-only">{texto}</span>;
+}
+
 function EmissaoIcone({ ligado, titulo }: { readonly ligado: boolean; readonly titulo: string }) {
   // `Icone` não repassa `title` (a assinatura de `LucideIcon` não o expõe) —
   // o `title` do navegador precisa de um ancestral que o aceite.
@@ -118,33 +123,48 @@ export function TabelaDeNotasFiscais({ notas, lidoEm }: { readonly notas: readon
     }
   }
 
+  // U-064: a célula vazia não escreve travessão em nenhuma coluna. Fica vazia para os olhos e diz o que falta ao
+  // leitor de tela (`Vazio`, o padrão da tabela das Listas). O cabeçalho do plural é "Produtos", sem o "(s)".
   const colunas: ReadonlyArray<Column<NotaFiscal>> = [
-    { key: "pedido", label: "Pedido", render: (nota) => <span className="app-base app-numero">{nota.idPedido ?? "—"}</span> },
-    { key: "cliente", label: "Cliente", render: (nota) => <span className="app-base">{nota.cliente ?? "—"}</span> },
+    {
+      key: "pedido",
+      label: "Pedido",
+      render: (nota) => (nota.idPedido ? <span className="app-base app-numero">{nota.idPedido}</span> : <Vazio texto="Sem pedido" />),
+    },
+    { key: "cliente", label: "Cliente", render: (nota) => (nota.cliente ? <span className="app-base">{nota.cliente}</span> : <Vazio texto="Sem cliente" />) },
     {
       key: "produtos",
-      label: "Produto(s)",
-      render: (nota) => (
-        <span className="app-base block max-w-[220px] truncate" title={nota.produtos ?? undefined}>
-          {nota.produtos ?? "—"}
-        </span>
-      ),
+      label: "Produtos",
+      render: (nota) =>
+        nota.produtos ? (
+          <span className="app-base block max-w-[220px] truncate" title={nota.produtos}>
+            {nota.produtos}
+          </span>
+        ) : (
+          <Vazio texto="Sem produtos" />
+        ),
     },
     {
       key: "valor",
       label: "Valor",
       className: "text-right",
-      render: (nota) => (
-        <span className="app-base app-numero">
-          {nota.valorTotal !== null ? fmt.money({ amount: nota.valorTotal, currency: "BRL" }) : "—"}
-        </span>
-      ),
+      render: (nota) =>
+        nota.valorTotal !== null ? (
+          <span className="app-base app-numero">{fmt.money({ amount: nota.valorTotal, currency: "BRL" })}</span>
+        ) : (
+          <Vazio texto="Valor não informado" />
+        ),
     },
-    { key: "pagamento", label: "Pagamento", render: (nota) => <span className="app-base">{nota.formaPagamento ?? "—"}</span> },
+    {
+      key: "pagamento",
+      label: "Pagamento",
+      render: (nota) => (nota.formaPagamento ? <span className="app-base">{nota.formaPagamento}</span> : <Vazio texto="Sem forma de pagamento" />),
+    },
     {
       key: "status",
       label: "Status",
-      render: (nota) => <Pilula tom={tomDoStatus(nota.statusPedido)}>{nota.statusPedido ?? "—"}</Pilula>,
+      render: (nota) =>
+        nota.statusPedido ? <Pilula tom={tomDoStatus(nota.statusPedido)}>{nota.statusPedido}</Pilula> : <Vazio texto="Sem status" />,
     },
     {
       key: "emissao",
@@ -165,7 +185,8 @@ export function TabelaDeNotasFiscais({ notas, lidoEm }: { readonly notas: readon
     {
       key: "aprovadoEm",
       label: "Aprovado em",
-      render: (nota) => <span className="app-meta">{nota.aprovadoEm ? fmt.instant(nota.aprovadoEm) : "—"}</span>,
+      // A data vazia não prova que o pedido não foi aprovado (o status pode dizer "aprovado"): o vazio diz o que falta.
+      render: (nota) => (nota.aprovadoEm ? <span className="app-meta">{fmt.instant(nota.aprovadoEm)}</span> : <Vazio texto="Sem data de aprovação" />),
     },
   ];
 
@@ -173,7 +194,8 @@ export function TabelaDeNotasFiscais({ notas, lidoEm }: { readonly notas: readon
     <>
       <PageHeader
         title="Notas fiscais"
-        meta={`${filtradas.length} de ${notas.length}`}
+        // "23 de 1.987 notas" (U-064): as ~2 mil notas saíam sem o ponto do milhar.
+        meta={`${fmt.number(filtradas.length)} de ${fmt.contagem(notas.length, "nota", "notas")}`}
         actions={
           <span className="flex items-center gap-2">
             <Button variant="primary" size="sm" onClick={() => setConfirmandoMarcar(true)}>

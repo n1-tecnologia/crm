@@ -5,7 +5,8 @@
  * esquerda — não conversa fiada.
  */
 
-import type { BuilderDraft } from "./state";
+import { formatarNumero } from "@/features/shell/contagem";
+import { INSTRUCTIONS_MAX, type BuilderDraft } from "./state";
 
 export type BuildStep = "nome" | "descricao" | "instrucoes" | "quebraGelos" | "pronto";
 
@@ -26,7 +27,7 @@ export const isSkip = (answer: string): boolean => /^(n[aã]o|pular|skip)[.!]?$/
 export function questionFor(step: BuildStep): string {
   switch (step) {
     case "nome":
-      return "Vamos começar pelo básico: como o seu agente vai se chamar?";
+      return "Vamos começar pelo básico: como o seu Agente vai se chamar?";
     case "descricao":
       return "Em uma frase, o que ele faz e para quem?";
     case "instrucoes":
@@ -65,7 +66,7 @@ export function acknowledgement(step: BuildStep, draft: BuilderDraft): string {
     case "descricao":
       return "Descrição gravada.";
     case "instrucoes":
-      return `Instruções gravadas (${draft.instructions.length}/4000).`;
+      return `Instruções gravadas (${formatarNumero(draft.instructions.length)}/${formatarNumero(INSTRUCTIONS_MAX)}).`;
     case "quebraGelos":
       return draft.icebreakers.length > 0 ? "Quebra-gelo adicionado." : "Sem quebra-gelo por enquanto.";
     case "pronto":

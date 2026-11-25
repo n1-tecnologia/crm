@@ -17,13 +17,14 @@
  * isso.
  *
  * O rótulo de cada item é `item.titulo ?? item.readableId ?? "Conta sem
- * acesso"`; o `motivo` é exibido LITERALMENTE, sem prefixo, sem reescrita —
- * já vem em pt-BR do domínio nomeando Campo e Membro, nunca valor.
+ * acesso"`; o `motivo` é exibido sem prefixo e sem reescrita — já vem em pt-BR
+ * do domínio nomeando Campo e Membro, nunca valor. A única mudança é a do
+ * sanitizador da base (U-064): sai o código de regra e o plural de máquina.
  */
 
 import { useState } from "react";
 import { useLastResult } from "@/dados/store";
-import { Button, CabecalhoDePainel, Painel, Pilula } from "@/features/shell/ui";
+import { Button, CabecalhoDePainel, contagem, formatarNumero, limparMotivoDoDominio, Painel, Pilula } from "@/features/shell/ui";
 import { comoContinuacao } from "@/features/estrutura/como-continuacao";
 import type { ItemDeLote, RelatorioDeLote } from "@n1/dominio/operations/lote";
 
@@ -62,7 +63,7 @@ export function RelatorioDeLotePainel({
 
   return (
     <Painel>
-      <CabecalhoDePainel titulo="Resultado do lote" contagem={relatorio.solicitadas === 1 ? "1 solicitada" : `${relatorio.solicitadas} solicitadas`} />
+      <CabecalhoDePainel titulo="Resultado do lote" contagem={contagem(relatorio.solicitadas, "solicitada", "solicitadas")} />
       <div className="p-3 grid gap-3">
         {erroDoServidor === undefined ? null : semConfirmacao ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
@@ -79,35 +80,35 @@ export function RelatorioDeLotePainel({
         <div className="flex flex-wrap items-center gap-2">
           {relatorio.alteradas > 0 ? (
             <Pilula tom="sucesso" comPonto>
-              {relatorio.alteradas === 1 ? "1 alterada" : `${relatorio.alteradas} alteradas`}
+              {contagem(relatorio.alteradas, "alterada", "alteradas")}
             </Pilula>
           ) : null}
           {relatorio.jaEstavam > 0 ? (
             <Pilula cor="var(--texto-4)" comPonto>
-              {relatorio.jaEstavam === 1 ? "1 já estava" : `${relatorio.jaEstavam} já estavam`}
+              {relatorio.jaEstavam === 1 ? "1 já estava" : `${formatarNumero(relatorio.jaEstavam)} já estavam`}
             </Pilula>
           ) : null}
           {relatorio.recusadas > 0 ? (
             <Pilula tom="erro" comPonto>
-              {relatorio.recusadas === 1 ? "1 recusada" : `${relatorio.recusadas} recusadas`}
+              {contagem(relatorio.recusadas, "recusada", "recusadas")}
             </Pilula>
           ) : null}
           {relatorio.parciais > 0 ? (
             <Pilula tom="aviso" comPonto>
-              {relatorio.parciais === 1 ? "1 parcial" : `${relatorio.parciais} parciais`}
+              {contagem(relatorio.parciais, "parcial", "parciais")}
             </Pilula>
           ) : null}
         </div>
 
         {relatorio.alteradas > 0 && relatorio.ocorrenciasCriadas > 0 ? (
           <p className="app-base" style={{ color: "var(--texto-2)" }}>
-            {relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada." : `${relatorio.ocorrenciasCriadas} ocorrências do mês seguinte criadas.`}
+            {relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada." : `${formatarNumero(relatorio.ocorrenciasCriadas)} ocorrências do mês seguinte criadas.`}
           </p>
         ) : null}
 
         {relatorio.jaEstavam > 0 ? (
           <p className="app-base" style={{ color: "var(--texto-3)" }}>
-            {relatorio.jaEstavam === 1 ? "1 já estava" : `${relatorio.jaEstavam} já estavam`} em “{nomeDoStatus}”: nada foi alterado nelas, e o
+            {relatorio.jaEstavam === 1 ? "1 já estava" : `${formatarNumero(relatorio.jaEstavam)} já estavam`} em “{nomeDoStatus}”: nada foi alterado nelas, e o
             Registro e as Automações de entrada não foram regravados.
           </p>
         ) : null}
@@ -122,7 +123,8 @@ export function RelatorioDeLotePainel({
               {parciais.map((item) => (
                 <li key={item.taskId} className="app-base flex flex-wrap items-baseline gap-2" style={{ color: "var(--texto)" }}>
                   <span style={{ color: "var(--texto-2)" }}>{rotuloDoItem(item)}</span>
-                  <span>{item.motivo}</span>
+                  {/* O motivo é o `error` do domínio no `value` do lote (o centro só limpa o `error` do gesto): sai limpo aqui. */}
+                  <span>{limparMotivoDoDominio(item.motivo)}</span>
                   {onAbrirConta ? (
                     <Button size="sm" variant="ghost" onClick={() => onAbrirConta(item.taskId)}>
                       Abrir conta
@@ -143,7 +145,7 @@ export function RelatorioDeLotePainel({
               {recusadas.map((item) => (
                 <li key={item.taskId} className="app-base flex flex-wrap items-baseline gap-2" style={{ color: "var(--texto)" }}>
                   <span style={{ color: "var(--texto-2)" }}>{rotuloDoItem(item)}</span>
-                  <span>{item.motivo}</span>
+                  <span>{limparMotivoDoDominio(item.motivo)}</span>
                 </li>
               ))}
             </ul>

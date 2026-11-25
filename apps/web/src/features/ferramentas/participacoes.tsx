@@ -16,7 +16,7 @@ import { participacoesVigentes } from "@n1/dominio/derive-ferramentas";
 import type { Grupo, ParticipacaoDeGrupo } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, ActorAvatar, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilula, ReguaDeSecao, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, ActorAvatar, Button, ConfirmDialog, contagem, EmptyState, Field, formatarNumero, MultiSelect, Pilula, ReguaDeSecao, TextInput, Toggle } from "@/features/shell/ui";
 import { nomeDe as nomeNoLote, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas, useSeletorDeContatos, montarCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CAUSA_DA_SAIDA_LABEL, ORIGEM_DA_PARTICIPACAO_LABEL, PAPEL_NA_PARTICIPACAO_LABEL } from "./rotulos";
@@ -58,7 +58,7 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
           <span className="flex items-center gap-3">
             <label className="app-sm flex items-center gap-2" style={{ color: "var(--texto-3)" }}>
               <input type="checkbox" className="accent-[var(--acento)]" checked={encerradas} onChange={(e) => setEncerradas(e.target.checked)} />
-              Mostrar encerradas ({grupo.participacoes.length - vigentes.length})
+              Mostrar encerradas ({fmt.number(grupo.participacoes.length - vigentes.length)})
             </label>
             <Button size="sm" onClick={() => setAdicionando(true)} disabled={motivoAdicionar !== undefined} {...(motivoAdicionar ? { disabledReason: motivoAdicionar } : {})}>
               Adicionar participante
@@ -174,7 +174,7 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
       open
       title={`Adicionar participante a ${grupo.nome}`}
       description="Ferramenta externa: o provedor adiciona; a plataforma abre a Participação com origem “adicionado” e por quem."
-      confirmLabel={ids.length > 1 ? `Adicionar ${ids.length}` : "Adicionar"}
+      confirmLabel={ids.length > 1 ? `Adicionar ${formatarNumero(ids.length)}` : "Adicionar"}
       {...(ids.length === 0 ? { confirmDisabledReason: "Escolha ao menos um Contato." } : {})}
       onConfirm={() => {
         const r = run((data, me) => adicionarParticipantes(data, me, grupo.id, { contactIds: ids, comoAdministrador: admin }, crm));
@@ -182,7 +182,7 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
           setErro(semCodigoDeRegra(r.error));
           return;
         }
-        report(r, `${r.value.adicionados.length} adicionado${r.value.adicionados.length === 1 ? "" : "s"}${r.value.jaEstavam > 0 ? `; ${r.value.jaEstavam} já estava${r.value.jaEstavam === 1 ? "" : "m"}` : ""}.`);
+        report(r, `${contagem(r.value.adicionados.length, "adicionado", "adicionados")}${r.value.jaEstavam > 0 ? `; ${contagem(r.value.jaEstavam, "já estava", "já estavam")}` : ""}.`);
         onClose();
       }}
       onCancel={onClose}

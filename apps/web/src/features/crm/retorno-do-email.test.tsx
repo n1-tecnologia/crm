@@ -172,7 +172,7 @@ describe("Fase 17 — a volta do login do e-mail", () => {
 
     expect(await screen.findByText("O endereço de retorno está incompleto. Comece de novo pela ficha do Canal.")).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: "Voltar às configurações" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Voltar às Configurações" }).getAttribute("href")).toBe(
       "/crm/caixa-de-entrada/configuracoes",
     );
   });
@@ -189,7 +189,7 @@ describe("Fase 17 — a volta do login do e-mail", () => {
     await montar(`code=c&state=${encodeURIComponent(estado)}`);
 
     await waitFor(() => expect(screen.getByText("O pedido de conexão expirou ou não é válido.")).toBeTruthy());
-    expect(screen.getByRole("link", { name: "Voltar às configurações" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Voltar às Configurações" }).getAttribute("href")).toBe(
       "/crm/caixa-de-entrada/configuracoes",
     );
   });

@@ -55,7 +55,7 @@ import { useAvisosSemCodigo } from "../avisos";
 import { inoperanteComFunis, useFunisDoEscopo } from "../automacoes/funis-do-escopo";
 import { useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
-import { Button, ConfirmDialog, Icone } from "@/features/shell/ui";
+import { Button, ConfirmDialog, contagem, Icone } from "@/features/shell/ui";
 import { PermitirFerramentaDialog } from "@/features/ia/agentes/permitir-ferramenta-dialog";
 import { NovaAutomacaoDialog } from "@/features/ia/automacoes/nova-automacao-dialog";
 import { AdicionarDocumentoDialog } from "@/features/ia/conhecimento/adicionar-documento-dialog";
@@ -138,10 +138,10 @@ const itemDeMenu = (label: string, onSelect: () => void, recusa: string | undefi
   ...(recusa ? { disabledReason: semCodigoDeRegra(recusa) } : {}),
 });
 
-/** "13 Automações": a contagem da barra com o substantivo. */
-const contador = (singular: string, varios: string) => (n: number): string => (n === 1 ? `1 ${singular}` : `${n} ${varios}`);
+/** "13 Automações": a contagem da barra com o substantivo (Frente D3: pela contagem da Base, "1.234 Automações", "0 Agentes"). */
+const contador = (singular: string, varios: string) => (n: number): string => contagem(n, singular, varios);
 
-const plural = (n: number, singular: string, varios: string): string => (n === 1 ? `1 ${singular}` : `${n} ${varios}`);
+const plural = (n: number, singular: string, varios: string): string => contagem(n, singular, varios);
 
 function estado(lifecycle: string): CatalogFact {
   switch (lifecycle) {
@@ -191,7 +191,7 @@ export function AgentesCatalogo() {
       const disponibilidade = disponibilidadeDoAgente(state, agent);
       const condicoes: CatalogCondition[] = disponibilidade.disponivel
         ? []
-        : disponibilidade.motivos.filter((m) => !m.startsWith("Agente ")).map((m) => ({ label: m, tone: "warning" as const, title: "Indisponível" }));
+        : disponibilidade.motivos.filter((m) => !m.startsWith("Agente ")).map((m) => ({ label: semCodigoDeRegra(m), tone: "warning" as const, title: "Indisponível" }));
 
       const editar = recusaDeGovernarAgente(state, memberId, agent, "editar");
       const administrar = recusaDeGovernarAgente(state, memberId, agent, "administrar");
@@ -360,7 +360,7 @@ export function HabilidadesCatalogo() {
             ? estado(skill.lifecycle)
             : corrente
               ? { label: `v${corrente.number}`, tone: "acento" as const }
-              : { label: rascunho ? "em rascunho" : "sem versão publicada", tone: "atencao" as const },
+              : { label: rascunho ? "em rascunho" : "sem Versão publicada", tone: "atencao" as const },
         facts: [
           ...(skill.ownership === "plataforma" ? [{ label: "da plataforma" }] : []),
           ...(efeito && efeito !== "nenhum" ? [{ label: EFEITO_LABEL[efeito], tone: EFEITO_TOM[efeito] }] : []),
@@ -496,7 +496,7 @@ export function AutomacoesCatalogo() {
         // WP6a (U-140): o gatilho e as execuções; escopo, modo, "executa no protótipo" e a dona moram no editor.
         facts: [
           ...(gatilho ? [{ label: TRIGGER_KIND_LABEL[gatilho] ?? gatilho, tone: "acento" as const }] : []),
-          ...(execucoes > 0 ? [{ label: plural(execucoes, "execução", "execuções") }] : []),
+          ...(execucoes > 0 ? [{ label: plural(execucoes, "Execução", "Execuções") }] : []),
         ],
         menu,
         recente: automacao.id === recente,
@@ -592,7 +592,7 @@ export function ConhecimentoCatalogo() {
         // WP6a (U-140): um selo (o estado fora de uso, ou "privada") e dois fatos; sem a dona e sem contagem zerada.
         ...(colecao.lifecycle !== "ativo" ? { badge: estado(colecao.lifecycle) } : colecao.isPrivate ? { badge: { label: "privada", tone: "atencao" as const } } : {}),
         facts: [
-          { label: plural(documentos, "documento", "documentos"), tone: documentos > 0 ? ("ok" as const) : ("neutro" as const) },
+          { label: plural(documentos, "Documento", "Documentos"), tone: documentos > 0 ? ("ok" as const) : ("neutro" as const) },
           ...(agentes > 0 ? [{ label: plural(agentes, "Agente com acesso", "Agentes com acesso"), tone: "ok" as const }] : []),
         ],
         menu,
@@ -614,7 +614,7 @@ export function ConhecimentoCatalogo() {
           </Button>
         }
         emptyTitle="Nenhuma Coleção."
-        emptyHint="Crie uma Coleção e adicione documentos, URLs ou uma Integração como fonte."
+        emptyHint="Crie uma Coleção e adicione Documentos, URLs ou uma Integração como Fonte."
       />
       {avisos}
       {dialogo}

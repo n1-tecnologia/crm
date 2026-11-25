@@ -30,7 +30,7 @@ import { blockedAbove } from "@n1/dominio/operations/configuration";
 import { containerAdminRefusal, containerPath, effectiveContainerConfig, effectiveListConfig } from "@n1/dominio/derive";
 import { FIELD_TYPE_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { RequisitosDoStatusDialog } from "@/features/estrutura/requisitos-do-status-dialog";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Segmentos, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, contagem, EmptyState, Field, formatarNumero, Icone, MultiSelect, Segmentos, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import type { DataState, OperationResult } from "@n1/dominio/state";
 import type { EnabledFeatures, FieldDefinition, FieldRequirement, FieldType, StatusCategory, StatusSet } from "@n1/dominio/types";
 
@@ -234,7 +234,7 @@ export function StatusSetEditor({
         title={`Remover o Status “${aRemover?.name ?? ""}”?`}
         description={
           emUso > 0
-            ? `${emUso === 1 ? "1 Tarefa está nele e precisa" : `${emUso} Tarefas estão nele e precisam`} de um destino. Cada uma ganha um Registro de Atividade.`
+            ? `${emUso === 1 ? "1 Tarefa está nele e precisa" : `${formatarNumero(emUso)} Tarefas estão nele e precisam`} de um destino. Cada uma ganha um Registro de Atividade.`
             : "Nenhuma Tarefa está neste Status."
         }
         confirmLabel="Remover"
@@ -385,7 +385,7 @@ export function StatusSetEditor({
                   </span>
                   <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
                     {STATUS_CATEGORY_LABEL[definition.category] ?? definition.category}
-                    {tarefasEm[definition.id] ? ` · ${tarefasEm[definition.id]} ${tarefasEm[definition.id] === 1 ? "Tarefa" : "Tarefas"}` : ""}
+                    {tarefasEm[definition.id] ? ` · ${contagem(tarefasEm[definition.id] ?? 0, "Tarefa", "Tarefas")}` : ""}
                   </span>
                   <label className="sr-only" htmlFor={`${ids}-cor-${definition.id}`}>
                     Cor de {definition.name}
@@ -587,7 +587,7 @@ export function FieldDefinitionsEditor({
       <ConfirmDialog
         open={arquivando !== null}
         title={`Arquivar o Campo “${aArquivar?.name ?? ""}”?`}
-        description={`Ele some das Listas deste caminho; ${valoresDe(arquivando ?? "") === 1 ? "1 Tarefa preserva" : `${valoresDe(arquivando ?? "")} Tarefas preservam`} o valor gravado, só leitura. Dá para restaurá-lo depois em Configurações › Campos.`}
+        description={`Ele some das Listas deste caminho; ${valoresDe(arquivando ?? "") === 1 ? "1 Tarefa preserva" : `${formatarNumero(valoresDe(arquivando ?? ""))} Tarefas preservam`} o valor gravado, só leitura. Dá para restaurá-lo depois em Configurações › Campos.`}
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
@@ -840,7 +840,7 @@ function CamposHerdados({ containerType, containerId, report }: { readonly conta
                   />
                 </span>
                 <span id={rotulo} className="app-meta">
-                  usar aqui
+                  Usar aqui
                 </span>
                 {motivoDoUso ? (
                   <span id={`${rotulo}-motivo`} hidden>
@@ -917,7 +917,7 @@ export function TaskTypesEditor({
             const naoRemove = taskType.isPlatformDefault
               ? "O Tipo padrão da plataforma não pode ser removido."
               : usos > 0
-                ? `${usos === 1 ? "1 Tarefa é" : `${usos} Tarefas são`} deste Tipo. Troque o Tipo ${usos === 1 ? "dela" : "delas"} antes.`
+                ? `${usos === 1 ? "1 Tarefa é" : `${formatarNumero(usos)} Tarefas são`} deste Tipo. Troque o Tipo ${usos === 1 ? "dela" : "delas"} antes.`
                 : undefined;
             return (
               <li key={taskType.id} className="item-solto flex-wrap" data-estatico="true" data-menu-do-item={taskType.id} style={{ paddingBlock: "var(--e-2)" }}>
@@ -950,7 +950,7 @@ export function TaskTypesEditor({
                       {taskType.name}
                     </TextoTruncado>
                     <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
-                      {taskType.isPlatformDefault ? "padrão da plataforma" : `${usos} ${usos === 1 ? "Tarefa" : "Tarefas"}`}
+                      {taskType.isPlatformDefault ? "padrão da plataforma" : contagem(usos, "Tarefa", "Tarefas")}
                     </span>
                     <ActionMenu
                       label={`Ações de ${taskType.name}`}
@@ -1141,7 +1141,7 @@ export function FeaturesEditor({
       <ConfirmDialog
         open={desligandoTempo !== null}
         title="Desligar Rastrear tempo?"
-        description={`${desligandoTempo === 1 ? "1 Tarefa tem" : `${desligandoTempo ?? 0} Tarefas têm`} tempo lançado ${nivel}. Os lançamentos ficam guardados, mas somem das Tarefas até “Rastrear tempo” voltar a ser ligada.`}
+        description={`${desligandoTempo === 1 ? "1 Tarefa tem" : `${formatarNumero(desligandoTempo ?? 0)} Tarefas têm`} tempo lançado ${nivel}. Os lançamentos ficam guardados, mas somem das Tarefas até “Rastrear tempo” voltar a ser ligada.`}
         confirmLabel="Desligar"
         onConfirm={() => {
           setDesligandoTempo(null);
@@ -1173,7 +1173,7 @@ export function FeaturesEditor({
               <span id={`${ids}-${feature}`} className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
                 {FEATURE_LABEL[feature]}
                 {/* U-048: a origem é dita uma vez, na linha do topo; aqui só a marca de quem foi definida neste nível. */}
-                {definidaAqui ? <span className="app-meta block">definida {nivel}</span> : null}
+                {definidaAqui ? <span className="app-meta block">Definida {nivel}</span> : null}
               </span>
               {definidaAqui && !desligado ? (
                 <Button size="sm" onClick={() => pedirVoltaAHerdar(feature)}>

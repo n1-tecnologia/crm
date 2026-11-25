@@ -27,6 +27,7 @@ import {
   CorpoDeTela,
   EmptyState,
   Field,
+  limparTextoDoDominio,
   PageHeader,
   Painel,
   RecordPanel,
@@ -36,6 +37,7 @@ import {
   TextInput,
   Toast,
 } from "@/features/shell/ui";
+import { tetoDoPapel } from "@/features/configuracoes/nome-da-base";
 
 
 const OWNED_LABEL: Record<string, string> = {
@@ -126,7 +128,11 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
     (record) => record.actor.kind === "member" && record.actor.id === member.id,
   );
   const successor = state.members.find((m) => m.id === member.successorId);
-  const convidadoPor = state.members.find((m) => m.id === member.invitedBy)?.displayName;
+  // Sem quem convidou, a linha some (U-202); com um id que o estado não conhece, ela fica e diz quem não se achou, a
+  // frase única do id que não se resolve (Frente D, portão), como na Minha conta.
+  const convidadoPor = member.invitedBy
+    ? (state.members.find((m) => m.id === member.invitedBy)?.displayName ?? "Membro não encontrado")
+    : undefined;
 
   const noCrm = sucessaoNoCrm.data;
   // O que mora em `registros` vem do estado; o do CRM, das tabelas (nada é contado em dobro).
@@ -161,7 +167,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
     if (nextRole.base === "convidado" && registrosDePropriedade > 0) {
       setNotice(null);
       setError(
-        `Rebaixar para um Papel de base Convidado exige transferir ${registrosDePropriedade === 1 ? "1 registro" : `${registrosDePropriedade} registros`} de propriedade no mesmo ato. Encerre a participação com Sucessor ou transfira a propriedade antes.`,
+        `Rebaixar para um Papel de base Convidado exige transferir ${fmt.contagem(registrosDePropriedade, "registro", "registros")} de propriedade no mesmo ato. Encerre a participação com Sucessor ou transfira a propriedade antes.`,
       );
       return;
     }
@@ -217,7 +223,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
         }
         title={member.displayName}
         seal={<StateSeal state={member.state} genero="masculino" />}
-        meta={`${fmt.number(activity.length)} ${activity.length === 1 ? "Registro de Atividade" : "Registros de Atividade"}`}
+        meta={fmt.contagem(activity.length, "Registro de Atividade", "Registros de Atividade")}
       />
 
       {removed ? (
@@ -262,7 +268,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                         disabledReason={roleNote}
                         options={state.roles.map((option) => ({
                           value: option.id,
-                          label: option.system ? `${option.name} (sistema)` : `${option.name} (teto ${option.base})`,
+                          label: option.system ? `${option.name} (sistema)` : `${option.name} (${tetoDoPapel(option.base)})`,
                         }))}
                       />
                     )}
@@ -290,7 +296,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             ) : null}
 
             <Painel>
-              <CabecalhoDePainel titulo="O que este Membro possui" contagem={totalPossuido} />
+              <CabecalhoDePainel titulo="O que este Membro possui" contagem={fmt.number(totalPossuido)} />
               <div className="p-3">
                 {totalPossuido === 0 && (crmContado || removed) ? (
                   <EmptyState compact title="Este Membro não é Proprietário de nada." />
@@ -308,7 +314,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                           {OWNED_LABEL[type] ?? type}
                         </span>
                         <span className="app-md app-numero shrink-0" style={{ color: "var(--texto)" }}>
-                          {count}
+                          {fmt.number(count)}
                         </span>
                       </li>
                     ))}
@@ -331,7 +337,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                         ? "Encerrar a participação não passa propriedade a ninguém"
                         : "Encerrar a participação passa ao Sucessor o que este Membro possui"}
                     {soltasDoEstado.length > 0
-                      ? ` e deixa ${fmt.number(soltasDoEstado.length)} ${soltasDoEstado.length === 1 ? "atribuição" : "atribuições"} sem Responsável (Tarefas e itens de Checklist)`
+                      ? ` e deixa ${fmt.contagem(soltasDoEstado.length, "atribuição", "atribuições")} sem Responsável (Tarefas e itens de Checklist)`
                       : ""}
                     ; as Conversas que ele atende passam ao Sucessor como Atribuído.{" "}
                     <Link href="/configuracoes/membros" className="underline">
@@ -344,7 +350,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             </Painel>
 
             <Painel>
-              <CabecalhoDePainel titulo="Atividade recente" contagem={activity.length} />
+              <CabecalhoDePainel titulo="Atividade recente" contagem={fmt.number(activity.length)} />
               <div className="p-3">
                 {activity.length === 0 ? (
                   <EmptyState compact title="Nenhum Registro de Atividade deste Membro." />
@@ -354,7 +360,8 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                       <li key={record.id} className="item-solto" data-estatico="true">
                         <span className="app-meta app-numero shrink-0">{fmt.instant(record.at)}</span>
                         <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto-1)" }}>
-                          {record.action}
+                          {/* A ação vem pronta do domínio, às vezes com o código da regra: sai limpa, como na Auditoria (U-064). */}
+                          {limparTextoDoDominio(record.action)}
                           {record.objectName ? ` · ${record.objectName}` : ""}
                         </span>
                       </li>
@@ -363,7 +370,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                 )}
                 {activity.length > 15 ? (
                   <p className="app-meta app-numero mt-2 px-1">
-                    Mostrando 15 de {activity.length}.{" "}
+                    Mostrando 15 de {fmt.number(activity.length)}.{" "}
                     <Link href="/configuracoes/auditoria" className="underline">
                       Ver tudo na Auditoria
                     </Link>
@@ -391,8 +398,9 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                   {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
                 </RecordRow>
                 <RecordRow label="Estado">{member.state}</RecordRow>
-                <RecordRow label="Entrou em">{member.joinedAt ? fmt.instant(member.joinedAt) : "—"}</RecordRow>
-                {/* Linha vazia não aparece (U-202): quem convidou, o convite, a remoção e o Sucessor, só quando há. */}
+                {/* Linha vazia não aparece (U-202): quando entrou, quem convidou, o convite, a remoção e o Sucessor, só
+                    quando há. "Entrou em" escrevia um travessão para quem ainda não aceitou o convite (U-064). */}
+                {member.joinedAt ? <RecordRow label="Entrou em">{fmt.instant(member.joinedAt)}</RecordRow> : null}
                 {convidadoPor ? <RecordRow label="Convidado por">{convidadoPor}</RecordRow> : null}
                 {member.invitedIdentity || podeAlterarEmail ? (
                 <RecordRow label="Identidade do convite">
@@ -416,12 +424,12 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                           Cancelar
                         </Button>
                       </span>
-                      <span className="app-meta">Só altera o e-mail guardado — nenhum convite é enviado.</span>
+                      <span className="app-meta">Só altera o e-mail guardado: nenhum convite é enviado.</span>
                     </form>
                   ) : (
                     <span className="flex flex-wrap items-center gap-2">
                       {/* O e-mail quebra em qualquer ponto em vez de sair cortado (U-176). */}
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{member.invitedIdentity?.value ?? "—"}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{member.invitedIdentity?.value ?? "não informado"}</span>
                       {podeAlterarEmail ? (
                         <Button size="sm" variant="ghost" onClick={() => setNovoEmail(member.invitedIdentity?.value ?? "")}>
                           Alterar e-mail
@@ -491,13 +499,10 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
               )}
             </RecordPanel>
 
-            <RecordPanel title="Memória de Usuário">
+            <RecordPanel title="Memória do Usuário">
               <p className="app-base" style={{ color: "var(--texto-3)" }}>
                 {member.userMemory.enabled ? "Ativa" : "Desativada"} ·{" "}
-                {(() => {
-                  const ativos = member.userMemory.items.filter((item) => item.state === "ativo").length;
-                  return `${ativos} ${ativos === 1 ? "item ativo" : "itens ativos"}.`;
-                })()}
+                {`${fmt.contagem(member.userMemory.items.filter((item) => item.state === "ativo").length, "item ativo", "itens ativos")}.`}
               </p>
               <p className="app-meta mt-1">
                 É interna ao Membro e só ele a lê. Não aparece aqui em conteúdo.

@@ -11,7 +11,7 @@ import { Layers, UserPlus } from "lucide-react";
 import { useData, useRun } from "@/dados/store";
 import { CONFIGURACOES_PADRAO_DA_COMUNIDADE, criarComunidade, recusaDoCanal } from "@n1/dominio/operations";
 import type { ConfiguracoesDaComunidade } from "@n1/dominio/types";
-import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
 import { useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CONFIGURACAO_DA_COMUNIDADE_LABEL, estadoDoCanal } from "./rotulos";
@@ -38,7 +38,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
   const setCanalId = setCanalEscolhido;
   const [configuracoes, setConfiguracoes] = useState<ConfiguracoesDaComunidade>(CONFIGURACOES_PADRAO_DA_COMUNIDADE);
   const [erro, setErro] = useState<string | null>(null);
-  const recusaCanal = recusaDoCanal(state, canalId || undefined, "comunidades", crm);
+  const recusaCanal = limparMotivoDoDominio(recusaDoCanal(state, canalId || undefined, "comunidades", crm));
   const motivo = !nome.trim() ? "Dê um nome à Comunidade." : recusaCanal;
 
   return (
@@ -73,7 +73,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
                 onChange={setCanalId}
                 placeholder="Escolher o Canal"
                 options={canais.map((c) => {
-                  const r = recusaDoCanal(state, c.id, "comunidades", crm);
+                  const r = limparMotivoDoDominio(recusaDoCanal(state, c.id, "comunidades", crm));
                   return { value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao), ...(r ? { disabledReason: semCodigoDeRegra(r) } : {}) };
                 })}
               />

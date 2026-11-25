@@ -70,7 +70,7 @@ export function TransferirAgenteDialog({
       modo="formulario"
       open={open}
       title="Transferir propriedade"
-      description={`O Proprietário administra o Agente e responde por ele. Mudar o Proprietário não cria Versão nova do Agente. Hoje é ${donoAtual?.displayName ?? "—"}.`}
+      description={`O Proprietário administra o Agente e responde por ele. Mudar o Proprietário não cria Versão nova do Agente.${donoAtual ? ` Hoje é ${donoAtual.displayName}.` : ""}`}
       confirmLabel="Transferir"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -96,7 +96,7 @@ export function TransferirAgenteDialog({
                   return {
                     value: m.id,
                     label: m.displayName,
-                    detail: `${papel ?? "sem Papel"} · ${LIFECYCLE_LABEL[m.state] ?? m.state}`,
+                    detail: `${papel ?? "Sem Papel"} · ${LIFECYCLE_LABEL[m.state] ?? m.state}`,
                     ...(recusa ? { disabledReason: recusa } : {}),
                   };
                 })}

@@ -15,7 +15,7 @@ import type { Canal } from "@n1/dominio/crm/canais";
 import type { DataState } from "@n1/dominio/state";
 import { CONTROLES, FERRAMENTAS_QUE_EXECUTAM, escopoExecutaNoPrototipo, eventoDoCatalogo, eventosDoEscopo, type ControleDeAcao } from "@n1/dominio/operations";
 import type { AutomationAction, AutomationCondition, AutomationScopeType, AutomationTrigger, AutonomyLevel, FieldDefinition, Id, TriggerKind } from "@n1/dominio/types";
-import { AUTONOMY_LABEL, EFFECT_CLASS_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
+import { AUTONOMY_LABEL, contagem, EFFECT_CLASS_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { EXECUTA_LABEL, NAO_EXECUTA_LABEL } from "../rotulos";
 
 /** O valor plano que o formulário edita; a spec diz como ele vira o tipo real. */
@@ -122,6 +122,9 @@ const rotuloDoEvento = (executa: boolean): string => (executa ? EXECUTA_LABEL : 
 type Frequencia = NonNullable<AutomationTrigger["schedule"]>["frequency"];
 
 const FREQUENCIAS: readonly Frequencia[] = ["minutos", "horas", "dias", "semanas", "meses"];
+
+/** Fechamento · Frente D3 (U-064): a unidade no singular, para "a cada 1 dia" (era "a cada 1 dias"). */
+const FREQUENCIA_NO_SINGULAR: Record<Frequencia, string> = { minutos: "minuto", horas: "hora", dias: "dia", semanas: "semana", meses: "mês" };
 
 const NIVEIS_DE_AUTONOMIA: readonly AutonomyLevel[] = ["assistido", "supervisionado", "autonomo"];
 
@@ -277,7 +280,8 @@ export function resumoDoGatilho(trigger: AutomationTrigger | undefined): string 
     case "agendamento": {
       if (!trigger.schedule) return "agendamento a definir";
       const dias = trigger.schedule.weekDays?.length ? ` · ${trigger.schedule.weekDays.map((d) => DIAS_DA_SEMANA.find((o) => o.value === String(d))?.label ?? d).join(", ")}` : "";
-      return `a cada ${trigger.schedule.interval} ${trigger.schedule.frequency}${trigger.schedule.time ? ` às ${trigger.schedule.time}` : ""}${dias}`;
+      const { interval, frequency } = trigger.schedule;
+      return `a cada ${contagem(interval, FREQUENCIA_NO_SINGULAR[frequency] ?? frequency, frequency)}${trigger.schedule.time ? ` às ${trigger.schedule.time}` : ""}${dias}`;
     }
     case "manual":
       return "acionado à mão por um Membro";
@@ -285,7 +289,7 @@ export function resumoDoGatilho(trigger: AutomationTrigger | undefined): string 
       const dias = numero(jsonOuNada(trigger.temporalPredicate)?.dueDateOffsetDays);
       if (dias === undefined) return "condição de tempo a definir";
       if (dias === 0) return "no dia do vencimento";
-      return dias < 0 ? `${-dias} dia${dias === -1 ? "" : "s"} antes do vencimento` : `${dias} dia${dias === 1 ? "" : "s"} depois do vencimento`;
+      return dias < 0 ? `${contagem(-dias, "dia", "dias")} antes do vencimento` : `${contagem(dias, "dia", "dias")} depois do vencimento`;
     }
   }
 }
@@ -452,7 +456,7 @@ const SPEC_DA_FERRAMENTA: Record<string, readonly CampoSpec[]> = {
     { chave: "template", rotulo: "Texto do Comentário", controle: "textoLongo", obrigatorio: true, ajuda: TEMPLATE_DA_TAREFA, placeholder: "Bem-vindo, {{titulo}}" },
     { chave: "mentionMemberId", rotulo: "Mencionar", controle: "membro", rotuloDoVazio: "Ninguém" },
     { chave: "mentionFieldDefinitionId", rotulo: "Mencionar quem estiver no Campo", controle: "campo", alvo: "task", rotuloDoVazio: "Nenhum Campo" },
-    { chave: "mentionClientOwner", rotulo: "Mencionar o dono do cliente no CRM", controle: "booleano" },
+    { chave: "mentionClientOwner", rotulo: "Mencionar o Proprietário do cliente no CRM", controle: "booleano" },
   ],
   "tarefa.definirCampo": [
     { chave: "definitionId", rotulo: "Campo", controle: "campo", alvo: "task", obrigatorio: true },

@@ -24,6 +24,7 @@ import { concederAcesso, revogarAcesso } from "@n1/dominio/operations";
 import { useData, useRun, useSession } from "@/dados/store";
 import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Pilula, Segmentos, Select, SidePanel, TextoTruncado, Toast } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
+import { useFormat } from "@/features/shell/use-format";
 
 const ROTULO_DO_TIPO: Readonly<Record<PathNode["type"], string>> = { space: "Espaço", folder: "Pasta", list: "Lista" };
 const NESTE: Readonly<Record<PathNode["type"], string>> = { space: "neste Espaço", folder: "nesta Pasta", list: "nesta Lista" };
@@ -82,6 +83,7 @@ export function AcessosDoConteinerDialog({
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
+  const fmt = useFormat();
   const [sujeito, setSujeito] = useState<SujeitoDeAcesso>("member");
   const [quem, setQuem] = useState("");
   const [acao, setAcao] = useState<AcaoDeAcesso>("ver");
@@ -139,7 +141,7 @@ export function AcessosDoConteinerDialog({
 
         <section>
           <h3 className="rotulo">
-            Quem vê {ESTE[type]} · {quemVe.length}
+            Quem vê {ESTE[type]} · {fmt.number(quemVe.length)}
           </h3>
           {quemVe.length === 0 ? (
             <p className="app-meta mt-2">Nenhum Membro ativo vê {ESTE[type]} agora.</p>
@@ -151,7 +153,7 @@ export function AcessosDoConteinerDialog({
                     {membro.displayName}
                   </span>
                   {temAcessoDireto(membro.id) ? <Pilula tom="acento">acesso direto</Pilula> : null}
-                  <span className="app-meta shrink-0">{papelDe(membro.roleId) ?? "sem Papel"}</span>
+                  <span className="app-meta shrink-0">{papelDe(membro.roleId) ?? "Sem Papel"}</span>
                 </li>
               ))}
             </ul>
@@ -206,7 +208,7 @@ export function AcessosDoConteinerDialog({
                 onChange={setQuem}
                 options={opcoes}
                 searchable
-                placeholder={`Escolher ${ROTULO_DO_SUJEITO[sujeito].toLowerCase()}`}
+                placeholder={`Escolher ${ROTULO_DO_SUJEITO[sujeito]}`}
                 disabled={Boolean(recusa)}
                 {...(recusa ? { disabledReason: recusa } : {})}
               />

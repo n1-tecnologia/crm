@@ -73,7 +73,7 @@ const SERVICO = "mem_thiago";
 const PARAGRAFO_DO_FIO = 'Confira pelo botão ou responda "ok" no fio do Resumo; qualquer outra resposta no fio pede ajuste.';
 const PARAGRAFO_SEM_OK = "Confira pelo botão; uma resposta no fio do Resumo pede ajuste.";
 const AVISO_DA_DOCA = 'Para conferir o Resumo pelo tópico, use "Responder" no Comentário do Resumo; um comentário novo aqui não confere.';
-const AVISO_DA_DOCA_SEM_OK = 'Para pedir ajuste no Resumo pelo tópico, use "Responder" no Comentário do Resumo; conferir é pelo botão do card.';
+const AVISO_DA_DOCA_SEM_OK = 'Para pedir ajuste no Resumo pelo tópico, use "Responder" no Comentário do Resumo; conferir é pelo botão do cartão.';
 
 let state: DataState;
 let transporte: Transporte;

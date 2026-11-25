@@ -27,7 +27,7 @@ import type { AlvoDoCrm } from "@n1/dominio/crm/nomes";
 import type { DataState } from "@n1/dominio/state";
 import type { ChatAnchor, NomesDasAncoras } from "@n1/dominio/types";
 import { memberSeesTask } from "@n1/dominio/derive";
-import { ConfirmDialog, Field, Select, TextInput, type Option } from "@/features/shell/ui";
+import { ConfirmDialog, Field, formatarNumero, Select, TextInput, type Option } from "@/features/shell/ui";
 
 /** B83 — as famílias que o Chat oferece para ancorar uma Sessão. */
 export const TIPOS_DE_ANCORA = [
@@ -229,7 +229,7 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
               noCrm
                 ? "A busca vai à lista do CRM; escolha em seguida."
                 : total !== undefined && total > daLista.length
-                  ? `Mostrando ${daLista.length} de ${total}: busque para achar outro.`
+                  ? `Mostrando ${formatarNumero(daLista.length)} de ${formatarNumero(total)}: busque para achar outro.`
                   : "Parte do nome; escolha em seguida."
             }
           >

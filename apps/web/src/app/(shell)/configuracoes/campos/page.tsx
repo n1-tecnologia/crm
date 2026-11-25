@@ -31,6 +31,7 @@ import {
   CorpoDeTela,
   EmptyState,
   Field,
+  limparMotivoDoDominio,
   PageHeader,
   Section,
   Select,
@@ -81,7 +82,7 @@ export default function CamposPage() {
   // A Família escolhida decide o que a tela mostra (U-208): Tarefa sem o CRM, CRM sem a parte de Tarefa.
   const mostraTarefa = target === "todos" || target === "task";
   const mostraCrm = target !== "task";
-  const campos = (n: number) => `${fmt.number(n)} ${n === 1 ? "Campo" : "Campos"}`;
+  const campos = (n: number) => fmt.contagem(n, "Campo", "Campos");
 
   const containerName = (definition: FieldDefinition): string => {
     if (definition.definedAtType === "space") {
@@ -100,11 +101,14 @@ export default function CamposPage() {
     return `/estrutura/listas/${definition.definedAtId}/configuracoes`;
   };
 
-  /** Restaurar é ação de quem administra o contêiner que define o Campo. */
+  /**
+   * Restaurar é ação de quem administra o contêiner que define o Campo. A recusa do domínio chega sem o código da
+   * regra (U-064), e a frase da tela não fala em "contêiner" (WP4): diz o Espaço, a Pasta ou a Lista.
+   */
   const restauroRecusado = (definition: FieldDefinition): string | undefined =>
     definition.definedAtType && definition.definedAtId
-      ? containerAdminRefusal(state, memberId, definition.definedAtType, definition.definedAtId)
-      : "Este Campo não é definido em um contêiner.";
+      ? limparMotivoDoDominio(containerAdminRefusal(state, memberId, definition.definedAtType, definition.definedAtId))
+      : "Este Campo não é definido num Espaço, numa Pasta nem numa Lista.";
 
   /**
    * Quantos registros preencheram a Definição. Tarefa vem do estado; Contato, Empresa, Negócio e
@@ -171,12 +175,10 @@ export default function CamposPage() {
                   <span className="app-meta">O uso no CRM não aparece aqui.</span>
                 ) : (
                   <>
-                    <span className="app-numero">
-                      {fmt.number(usage.filled)} {usage.filled === 1 ? "registro" : "registros"}
-                    </span>
+                    <span className="app-numero">{fmt.contagem(usage.filled, "registro", "registros")}</span>
                     {usage.archived > 0 ? (
                       <span className="app-meta app-numero block" style={{ color: "var(--aviso)" }}>
-                        {fmt.number(usage.archived)} {usage.archived === 1 ? "valor arquivado" : "valores arquivados"} fora do alcance
+                        {fmt.contagem(usage.archived, "valor arquivado", "valores arquivados")} fora do alcance
                       </span>
                     ) : null}
                   </>

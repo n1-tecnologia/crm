@@ -13,7 +13,7 @@
  *  - o Documento: Esc no Metadado não grava, e o Enter não tira o foco;
  *  - Personalizar com um h1 só e as seções como links;
  *  - o Chat: um aviso de prévia à vista, a região viva fora da lista, e o
- *    "Copiar mensagem" que responde no próprio botão;
+ *    "Copiar Mensagem" que responde no próprio botão;
  *  - a Execução: a faixa só com motivo, e "Quem pediu" com o link;
  *  - a Âncora: "Mostrando N de M" e "Carregando…" em vez de um vazio falso;
  *  - o compositor do Chat: o nome do Agente uma vez só.
@@ -408,11 +408,11 @@ describe("A Sessão do Chat: um aviso de prévia, e copiar sem empurrar o fio (U
     expect(screen.getAllByRole("status", { hidden: true }).some((s) => !lista.contains(s))).toBe(true);
   });
 
-  it("“Copiar mensagem” responde no próprio botão, e nenhum Toast entra acima do fio", async () => {
+  it("“Copiar Mensagem” responde no próprio botão, e nenhum Toast entra acima do fio", async () => {
     const escrever = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
     await montar(<SessaoPage params={Promise.resolve({ sessao: "cht_2" })} />);
-    const [primeiro] = screen.getAllByRole("button", { name: "Copiar mensagem" });
+    const [primeiro] = screen.getAllByRole("button", { name: "Copiar Mensagem" });
     // O visto dura `--dur-realce`, que no jsdom (sem folha de estilo) é 0: o `setTimeout` que o
     // desfaz corria com o fim do `act` assíncrono (que o React conclui por `setImmediate`) e às
     // vezes ganhava (uma vez em seis, sozinho). Preso, o visto fica até a conferência.

@@ -115,7 +115,7 @@ export function PermitirFerramentaDialog({
           aos que se escolhem: ninguém tentava abrir, e o Tab nem passava por ele.
         */}
         {agenteFixo !== undefined ? (
-          <LadoFixo rotulo="Agente" valor={agente?.name ?? "Agente indisponível"} {...(agente ? { detalhe: LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle } : {})} />
+          <LadoFixo rotulo="Agente" valor={agente?.name ?? "Agente não encontrado"} {...(agente ? { detalhe: LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle } : {})} />
         ) : (
           <Field label="Agente" required>
             {(id) => (
@@ -138,7 +138,7 @@ export function PermitirFerramentaDialog({
         {ferramentaFixa !== undefined ? (
           <LadoFixo
             rotulo="Ferramenta"
-            valor={ferramenta?.name ?? "Ferramenta indisponível"}
+            valor={ferramenta?.name ?? "Ferramenta não encontrada"}
             {...(ferramenta
               ? { detalhe: `${EFFECT_CLASS_LABEL[ferramenta.effectClass] ?? ferramenta.effectClass} · ${ferramenta.origin === "integracao" ? "de Integração" : "da plataforma"}` }
               : {})}

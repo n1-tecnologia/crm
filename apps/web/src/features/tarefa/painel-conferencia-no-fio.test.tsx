@@ -222,7 +222,7 @@ describe("(e) a fila /ia/aprovacoes", () => {
   it("Conferência sem código, vigente e pendente: sem \"Conferir\", com \"Pedir ajuste\" e o texto", () => {
     publicarResumoSemCodigo();
     comStore(CP.financeiroId, <AprovacoesPage />);
-    expect(screen.getByText("Conferir Resumo de pagamento — CP-111")).toBeTruthy();
+    expect(screen.getByText("Conferir Resumo de pagamento: CP-111")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conferir" })).toBeNull();
     expect(screen.getByRole("button", { name: "Pedir ajuste" })).toBeTruthy();
     expect(screen.getByText(SEM_CODIGO_NA_FILA)).toBeTruthy();

@@ -37,6 +37,7 @@ import {
 } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
+import { formatarNumero } from "./contagem";
 import { TextoTruncado } from "./ui";
 
 /**
@@ -115,7 +116,8 @@ export function TarefasCompartilhadas() {
           href="/estrutura/tarefas?recorte=todas"
           className="app-meta block truncate rounded-[var(--r-controle)] px-3 py-1 text-[var(--texto-3)] transition-colors hover:bg-[var(--superficie-hover)]"
         >
-          + {restantes} em Todas que eu vejo
+          {/* Fechamento · Frente D5 (U-064): o número em pt-BR ("+ 1.234"). */}
+          {`+ ${formatarNumero(restantes)} em Todas que eu vejo`}
         </Link>
       ) : null}
     </div>

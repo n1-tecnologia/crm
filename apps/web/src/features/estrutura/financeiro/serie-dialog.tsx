@@ -24,7 +24,7 @@ import { useContato } from "@/dados/crm/contatos";
 import { valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { useData, useRun } from "@/dados/store";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { ConfirmDialog, Field, RecordRow, Select, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, RecordRow, Select, TextInput } from "@/features/shell/ui";
 import type { Task } from "@n1/dominio/types";
 
 const fmtMoeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -217,10 +217,10 @@ export function SerieDeParcelasDialog({
       open={open}
       title="Nova série de parcelas"
       description="Cria de uma vez a Entrada (se houver) e cada parcela como contas “para receber”, com Vínculo ao cliente e o Financeiro como Responsável. Uma série sobre outra do mesmo cliente é recusada."
-      // U-214: o plural certo ("Criar 1 parcela", "Criar 3 parcelas").
+      // U-214: o plural certo ("Criar 1 parcela", "Criar 3 parcelas"), pela contagem da casca (U-064: "1.200 parcelas").
       confirmLabel={
         Number.isInteger(parcelas) && parcelas >= 1
-          ? `Criar ${temEntrada ? "entrada + " : ""}${parcelas} ${parcelas === 1 ? "parcela" : "parcelas"}`
+          ? `Criar ${temEntrada ? "entrada + " : ""}${contagem(parcelas, "parcela", "parcelas")}`
           : "Criar série"
       }
       {...(faltando ? { confirmDisabledReason: faltando } : {})}

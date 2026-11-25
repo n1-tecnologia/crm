@@ -74,6 +74,13 @@ describe("enviarArquivoDaTarefa", () => {
     expect(fetchFalso).toHaveBeenCalledTimes(1);
   });
 
+  it("Fechamento · Frente D (portão): a frase da api e a recusa do domínio chegam sem o código de regra nem o plural de máquina", async () => {
+    const recusaNoTicket = deps([resposta(409, { ok: false, error: "Esta Tarefa já tem 10 Anexo(s): o limite (RN-TSK-30)." })]);
+    expect(await enviarArquivoDaTarefa("tsk_1", pdf(), {}, recusaNoTicket.deps)).toEqual({ ok: false, erro: "Esta Tarefa já tem 10 Anexos: o limite." });
+    const recusaNaConfirmacao = deps([resposta(200, TICKET_OK), resposta(200, { ok: false, error: "A Tarefa está na lixeira (RN-TSK-12)." })]);
+    expect(await enviarArquivoDaTarefa("tsk_1", pdf(), {}, recusaNaConfirmacao.deps)).toEqual({ ok: false, erro: "A Tarefa está na lixeira." });
+  });
+
   it("a confirmação recusada pelo servidor (422) volta com a frase dele", async () => {
     const { deps: d } = deps([resposta(200, TICKET_OK), resposta(422, { ok: false, error: "O conteúdo do arquivo não confere com o tipo dele." })]);
     expect(await enviarArquivoDaTarefa("tsk_1", pdf(), {}, d)).toEqual({ ok: false, erro: "O conteúdo do arquivo não confere com o tipo dele." });

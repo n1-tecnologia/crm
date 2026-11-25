@@ -35,6 +35,7 @@ import {
   Type,
 } from "lucide-react";
 import type { DataViewType, PanelAnchor } from "@n1/dominio/types";
+import { contagem } from "@/features/shell/contagem";
 
 export const ICONE_DE_VISTA: Record<DataViewType, LucideIcon> = {
   numero: Hash,
@@ -283,7 +284,7 @@ export function Rosca({
   return (
     <div className="flex items-center gap-5">
       <div className="relative shrink-0" style={{ width: "var(--rosca-tam)", height: "var(--rosca-tam)" }}>
-        <svg viewBox="0 0 42 42" className="size-full" role="img" aria-label={`Rosca com ${rows.length} fatias`}>
+        <svg viewBox="0 0 42 42" className="size-full" role="img" aria-label={`Rosca com ${contagem(rows.length, "fatia", "fatias")}`}>
           <circle cx="21" cy="21" r="15.915" fill="none" strokeWidth="5" style={{ stroke: "var(--superficie-3)" }} />
           {rows.map((row, i) => {
             const { fatia, deslocamento } = fatias[i] ?? { fatia: 0, deslocamento: 25 };

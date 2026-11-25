@@ -121,7 +121,7 @@ export default function TarefasPage() {
   const doRecorteTotal = doRecorte.length;
   const meta =
     termo === ""
-      ? `${fmt.number(doRecorteTotal)} ${doRecorteTotal === 1 ? "Tarefa" : "Tarefas"}`
+      ? fmt.contagem(doRecorteTotal, "Tarefa", "Tarefas")
       : `${fmt.number(ordenadas.length)} de ${fmt.number(doRecorteTotal)} neste recorte`;
 
   return (
@@ -225,7 +225,7 @@ export default function TarefasPage() {
                     {isOverdue(state, task, now) ? <ConditionMarker tone="danger">Vencida</ConditionMarker> : null}
                   </span>
                 ) : (
-                  <span className="app-meta">sem vencimento</span>
+                  <span className="app-meta">Sem vencimento</span>
                 ),
             },
           ]}

@@ -38,6 +38,7 @@ import {
   EmptyState,
   Field,
   Icone,
+  limparMotivoDoDominio,
   PageHeader,
   Painel,
   Pilula,
@@ -50,7 +51,7 @@ import { MoverDocumentoDialog } from "./mover-documento-dialog";
 import { NovaVersaoDialog } from "./nova-versao-dialog";
 import { CampoQueGrava } from "../campos";
 import { Leitura } from "../leitura";
-import { CONTENT_TYPE_LABEL, MEDIA_TYPE_LABEL, PROCESSING_TOM, VERSION_ORIGIN_LABEL, tamanhoDoArquivo } from "./rotulos";
+import { CONTENT_TYPE_LABEL, MEDIA_TYPE_LABEL, PROCESSING_TOM, REPRESENTACAO_LABEL, VERSION_ORIGIN_LABEL, tamanhoDoArquivo } from "./rotulos";
 import { atividadesSemCodigo } from "@/features/shell/sem-codigo";
 
 type Dialogo = "versao" | "mover" | "restaurar" | "lixeira" | null;
@@ -84,7 +85,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
   if (!documento) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Documento não encontrado" />
         <CorpoDeTela>
           <EmptyState title="Documento não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
         </CorpoDeTela>
@@ -107,27 +108,27 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
   const estadoEfetivoAtivo = documento.lifecycle === "ativo" && colecao?.lifecycle === "ativo";
 
   // As mesmas frases de `permissoes-ia` e das operações: o controle desligado diz o que a operação diria.
-  const recusaEditar = recusaNoDocumento(state, memberId, documento, "editar") ?? (naLixeira ? "Restaure o Documento antes de editar." : undefined);
-  const recusaVersao = recusaNoDocumento(state, memberId, documento, "editar") ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
+  const recusaEditar = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (naLixeira ? "Restaure o Documento antes de editar." : undefined);
+  const recusaVersao = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
   const recusaMover =
-    recusaNoDocumento(state, memberId, documento, "excluir") ??
+    limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "excluir")) ??
     (documento.lifecycle === "naLixeira"
       ? "Restaure o Documento da lixeira antes de mover."
       : fonte?.kind !== "envioManual"
         ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
         : undefined);
-  const recusaArquivar = recusaNoDocumento(state, memberId, documento, "editar") ?? (documento.lifecycle !== "ativo" ? "Só um Documento ativo é arquivado." : colecao?.lifecycle !== "ativo" ? "Restaure a Coleção antes." : undefined);
+  const recusaArquivar = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (documento.lifecycle !== "ativo" ? "Só um Documento ativo é arquivado." : colecao?.lifecycle !== "ativo" ? "Restaure a Coleção antes." : undefined);
   const recusaRestaurar =
-    recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar") ?? (colecao?.lifecycle === "naLixeira" ? "Restaure a Coleção antes." : undefined);
-  const recusaLixeira = recusaNoDocumento(state, memberId, documento, "excluir") ?? (documento.lifecycle === "naLixeira" ? "O Documento já está na lixeira." : undefined);
-  const recusaComentar = recusaNoDocumento(state, memberId, documento, "comentar") ?? (naLixeira ? "Um Documento na lixeira não recebe Comentários." : undefined);
+    limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar")) ?? (colecao?.lifecycle === "naLixeira" ? "Restaure a Coleção antes." : undefined);
+  const recusaLixeira = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "excluir")) ?? (documento.lifecycle === "naLixeira" ? "O Documento já está na lixeira." : undefined);
+  const recusaComentar = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "comentar")) ?? (naLixeira ? "Um Documento na lixeira não recebe Comentários." : undefined);
   const restauraveis = versoes.filter((v) => v.number !== documento.currentVersion && (v.content.text !== undefined || v.content.fileId !== undefined));
   const recusaRestaurarVersao = recusaVersao ?? (restauraveis.length === 0 ? "Não há outra Versão para restaurar." : undefined);
   const somenteLeitura = naLixeira
     ? "Este Documento está na lixeira: nada aqui é editável até restaurá-lo."
     : !estadoEfetivoAtivo
       ? "Documento arquivado: a Versão corrente não entra em Contexto até restaurar."
-      : recusaNoDocumento(state, memberId, documento, "comentar");
+      : limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "comentar"));
 
   const gravar = (patch: Parameters<typeof editarDocumento>[3], mensagem: string) => report(run((data, me) => editarDocumento(data, me, documento.id, patch)), mensagem);
 
@@ -216,7 +217,8 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
                 rotulo="Coleção"
                 controle={
                   <Link href={hrefDaColecao} onNavigate={() => marcarSeMuda(hrefDaColecao)} className="app-base min-w-0 truncate px-1 hover:underline" style={{ color: "var(--texto)" }}>
-                    {colecao?.name ?? "—"}
+                    {/* A frase única do id que não se resolve diz quem se procurou (Frente D, portão). */}
+                    {colecao?.name ?? "Coleção não encontrada"}
                   </Link>
                 }
               />
@@ -245,7 +247,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
                   <ul className="mt-3 grid gap-2">
                     {corrente.derivedRepresentations.map((rep, i) => (
                       <li key={i} className="app-sm" style={{ color: "var(--texto-2)" }}>
-                        <span className="app-meta">{rep.kind} · {authorLabel(rep.by)} · {fmt.relative(rep.at)}</span>
+                        <span className="app-meta">{REPRESENTACAO_LABEL[rep.kind] ?? rep.kind} · {authorLabel(rep.by)} · {fmt.relative(rep.at)}</span>
                         <span className="block whitespace-pre-wrap">{rep.text}</span>
                       </li>
                     ))}
@@ -314,7 +316,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
                           </td>
                           <td className="py-2">
                             <Pilula tom={PROCESSING_TOM[versao.processing]}>{PROCESSING_LABEL[versao.processing] ?? versao.processing}</Pilula>
-                            <span className="app-meta app-numero block">{versao.fragments.length} {versao.fragments.length === 1 ? "Fragmento" : "Fragmentos"}</span>
+                            <span className="app-meta app-numero block">{fmt.contagem(versao.fragments.length, "Fragmento", "Fragmentos")}</span>
                           </td>
                           <td className="w-12 text-right">
                             <ActionMenu
@@ -452,7 +454,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
               options={restauraveis.map((v) => ({
                 value: String(v.number),
                 label: `v${v.number}`,
-                detail: `${VERSION_ORIGIN_LABEL[v.origin.kind]} · ${fmt.relative(v.createdAt)} · ${v.fragments.length} ${v.fragments.length === 1 ? "Fragmento" : "Fragmentos"}`,
+                detail: `${VERSION_ORIGIN_LABEL[v.origin.kind]} · ${fmt.relative(v.createdAt)} · ${fmt.contagem(v.fragments.length, "Fragmento", "Fragmentos")}`,
               }))}
             />
           )}

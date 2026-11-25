@@ -125,6 +125,8 @@ import {
   TextInput,
   Toast,
   Toggle,
+  formatarNumero,
+  limparTextoDoDominio,
   type ItemDeMenu,
 } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
@@ -294,7 +296,7 @@ function SecaoDeIdentificadores({
   const adicionar = async () => {
     const validacao = validarIdentificadorDeContato({ tipo, valor: valor.trim() });
     if (!validacao.ok) {
-      setErro(validacao.error);
+      setErro(limparTextoDoDominio(validacao.error));
       return;
     }
     setErro(undefined);
@@ -310,7 +312,7 @@ function SecaoDeIdentificadores({
    */
   const motivoDeTirar = (identificador: IdentificadorDeContato): string | undefined => {
     const regra = validarContato({ nome: contato.nome, identificadores: identificadores.filter((outro) => outro.id !== identificador.id) });
-    return regra.ok ? undefined : regra.error;
+    return regra.ok ? undefined : limparTextoDoDominio(regra.error);
   };
 
   const acoesDe = (identificador: IdentificadorDeContato): ItemDeMenu[] => {
@@ -410,7 +412,7 @@ function SecaoDeIdentificadores({
         // A recusa (404 do que outra aba já removeu, 403, rede) fica DENTRO do diálogo, não no aviso atrás do véu.
         <ConfirmacaoComRecusa
           titulo={`Remover ${valorDoIdentificador(removendo)}?`}
-          descricao={`As próximas mensagens que chegarem por ele não vão mais para ${nome}. As Conversas já trocadas continuam com este Contato.`}
+          descricao={`As próximas Mensagens que chegarem por ele não vão mais para ${nome}. As Conversas já trocadas continuam com este Contato.`}
           rotuloDoConfirmar="Remover Identificador"
           rotuloEmEspera="Removendo…"
           destrutiva
@@ -651,10 +653,10 @@ function EncerrarVinculoDoContato({
         : { frase: "Conferindo os admins da Empresa…", corpo: null }
       : retirada && !retirada.ok
         ? {
-            frase: retirada.error,
+            frase: limparTextoDoDominio(retirada.error),
             corpo: (
               <p role="note" className="app-base">
-                {retirada.error}{" "}
+                {limparTextoDoDominio(retirada.error)}{" "}
                 <Link href={`/crm/empresas/${vinculo.empresaId}`} className="underline" style={{ color: "var(--texto)" }}>
                   {`Trocar o admin em ${vinculo.empresaNome}`}
                 </Link>
@@ -761,7 +763,7 @@ function SecaoDeEmpresas({
           <ul>{vigentes.map(linha)}</ul>
           {encerrados.length > 0 ? (
             <details className="py-2">
-              <summary className="app-meta cursor-pointer">{`Vínculos encerrados (${encerrados.length})`}</summary>
+              <summary className="app-meta cursor-pointer">{`Vínculos encerrados (${formatarNumero(encerrados.length)})`}</summary>
               <ul>{encerrados.map(linha)}</ul>
             </details>
           ) : null}
@@ -886,7 +888,7 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
 
   // Só se mescla Contato ativo ou arquivado (RN-CON-14): a frase é a da MESMA regra que a api aplica.
   const doEstado = validarMesclagem({ id: contatoId, estado: contato.estado }, { id: "outro", estado: "ativo" });
-  const motivoDeMesclar = motivoDeEscrita ?? (doEstado.ok ? undefined : doEstado.error);
+  const motivoDeMesclar = motivoDeEscrita ?? (doEstado.ok ? undefined : limparTextoDoDominio(doEstado.error));
 
   return (
     <div className="flex h-full flex-col">

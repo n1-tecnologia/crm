@@ -14,7 +14,15 @@ import { useContatos } from "@/dados/crm/contatos";
 import { useFunis } from "@/dados/crm/funis";
 import { useFormat } from "@/features/shell/use-format";
 import { RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
+import { rotuloDoFuso, rotuloDoIdioma } from "@/features/crm/idiomas-e-fusos";
 import { CorpoDeTela, PageHeader, RecordPanel, RecordRow, Section, StateSeal } from "@/features/shell/ui";
+
+/**
+ * U-064: o valor de uma linha que vem da api enquanto a resposta não chega, ou quando ela falha (o travessão de antes
+ * não dizia qual dos dois). Em minúscula, como os outros valores do painel ("desativado"); o termo do glossário guarda
+ * a maiúscula ("Membro não encontrado", "Agente não encontrado").
+ */
+const leituraPendente = (erro: unknown): string => (erro ? "não foi possível ler agora" : "carregando…");
 
 export default function ConfiguracoesPage() {
   const state = useData((data) => data);
@@ -44,7 +52,7 @@ export default function ConfiguracoesPage() {
           style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}
         >
           <p className="font-medium">
-            Espaço de Trabalho suspenso por {workspace.suspensions.length} origem(ns).
+            Espaço de Trabalho suspenso por {fmt.contagem(workspace.suspensions.length, "origem", "origens")}.
           </p>
           <ul className="mt-1 space-y-0.5">
             {workspace.suspensions.map((suspension) => (
@@ -81,14 +89,19 @@ export default function ConfiguracoesPage() {
         <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
           <RecordPanel title="Configuração da organização">
             <dl>
-              <RecordRow label="Proprietário">{owner?.displayName ?? "não encontrado"}</RecordRow>
+              {/* Fechamento · Frente D (portão): o id que não se resolve diz quem se procurou ("Membro não encontrado"), a
+                  frase do CRM, das Integrações e da Minha conta; o fuso e o idioma vão em palavras, como na Minha conta
+                  ("Brasília (UTC-3)", "Português (Brasil)"), e a Moeda fica na sigla. */}
+              <RecordRow label="Proprietário">{owner?.displayName ?? "Membro não encontrado"}</RecordRow>
               <RecordRow label="Criado em">{fmt.instant(workspace.createdAt)}</RecordRow>
-              <RecordRow label="Fuso horário">{workspace.locale.timezone}</RecordRow>
+              <RecordRow label="Fuso horário">{rotuloDoFuso(workspace.locale.timezone)}</RecordRow>
               <RecordRow label="Moeda">{workspace.locale.currency}</RecordRow>
-              <RecordRow label="Idioma">{workspace.locale.language}</RecordRow>
-              <RecordRow label="Retenção na lixeira">{workspace.trashPolicy.retentionDays} dias</RecordRow>
+              <RecordRow label="Idioma">{rotuloDoIdioma(workspace.locale.language)}</RecordRow>
+              {/* Só as Tarefas têm prazo na lixeira (só `purgeExpiredTasks` elimina): o resto fica até alguém restaurar.
+                  A mesma frase do cabeçalho da Lixeira ("prazo de 30 dias para Tarefas"), para o prazo não parecer de tudo. */}
+              <RecordRow label="Retenção na lixeira">{`${fmt.contagem(workspace.trashPolicy.retentionDays, "dia", "dias")} para Tarefas`}</RecordRow>
               <RecordRow label="Profundidade de Subtarefas">
-                {workspace.maxSubtaskDepth} de no máximo {workspace.limits.subtaskDepthCeiling}
+                {fmt.number(workspace.maxSubtaskDepth)} de no máximo {fmt.number(workspace.limits.subtaskDepthCeiling)}
               </RecordRow>
               <RecordRow label="Identificador de Tarefa">
                 {workspace.taskReadableId.enabled
@@ -108,11 +121,15 @@ export default function ConfiguracoesPage() {
                     Crie seu primeiro Funil
                   </Link>
                 ) : (
-                  "—"
+                  // U-064: o vazio diz o que acontece, como os vizinhos ("não encontrado", "desativado"), sem travessão.
+                  leituraPendente(funis.error)
                 )}
               </RecordRow>
               <RecordRow label="Agente padrão">
-                {state.agents.find((a) => a.id === workspace.defaultAgentId)?.name ?? "—"}
+                {/* Todo Espaço de Trabalho tem Agente padrão (B33): sem ele em `state.agents`, quem olha não o vê (o
+                    Convidado recebe a lista de Agentes vazia). "Agente não encontrado", como o Proprietário acima, não
+                    afirma que ele não existe. */}
+                {state.agents.find((a) => a.id === workspace.defaultAgentId)?.name ?? "Agente não encontrado"}
               </RecordRow>
             </dl>
           </RecordPanel>
@@ -130,7 +147,9 @@ export default function ConfiguracoesPage() {
                 {fmt.number(workspace.limits.spaces)}
               </RecordRow>
               <RecordRow label="Contatos">
-                {contatos.data ? fmt.number(contatos.data.total) : "—"} de {fmt.number(workspace.limits.contacts)}
+                {contatos.data
+                  ? `${fmt.number(contatos.data.total)} de ${fmt.number(workspace.limits.contacts)}`
+                  : leituraPendente(contatos.error)}
               </RecordRow>
               <RecordRow label="Agentes">
                 {fmt.number(state.agents.filter((a) => a.lifecycle === "ativo").length)} de{" "}
@@ -138,16 +157,16 @@ export default function ConfiguracoesPage() {
               </RecordRow>
               <RecordRow label="Tarefas por Lista">{fmt.number(workspace.limits.tasksPerList)}</RecordRow>
               <RecordRow label="Profundidade de cadeia de Execução">
-                {workspace.limits.executionChainDepth}
+                {fmt.number(workspace.limits.executionChainDepth)}
               </RecordRow>
-              <RecordRow label="Profundidade Agente a Agente">{workspace.limits.agentToAgentDepth}</RecordRow>
+              <RecordRow label="Profundidade Agente a Agente">{fmt.number(workspace.limits.agentToAgentDepth)}</RecordRow>
               <RecordRow label="Operações por Execução">
                 {fmt.number(workspace.limits.operationsPerExecution)}
               </RecordRow>
               <RecordRow label="Teto de prazo de aprovação">
-                {workspace.limits.approvalTimeoutHoursCeiling}h
+                {fmt.contagem(workspace.limits.approvalTimeoutHoursCeiling, "hora", "horas")}
               </RecordRow>
-              <RecordRow label="Widgets por Painel">{workspace.limits.widgetsPerPanel}</RecordRow>
+              <RecordRow label="Widgets por Painel">{fmt.number(workspace.limits.widgetsPerPanel)}</RecordRow>
             </dl>
           </RecordPanel>
         </div>

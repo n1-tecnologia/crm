@@ -19,10 +19,12 @@ import Link from "next/link";
 import { use } from "react";
 import { useCanais } from "@/dados/crm/canais";
 import { useConversas } from "@/dados/crm/conversas";
+import { AGENTE_NAO_ENCONTRADO, MEMBRO_NAO_ENCONTRADO } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
 import type { Queue } from "@n1/dominio/types";
 import { AVAILABILITY_LABEL, CHANNEL_TYPE_LABEL, CONVERSATION_STATE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import {
   CabecalhoDePainel,
   CorpoDeTela,
@@ -32,6 +34,7 @@ import {
   RecordPanel,
   RecordRow,
   StateSeal,
+  concordar,
 } from "@/features/shell/ui";
 
 const DISTRIBUTION_LABEL: Record<string, string> = {
@@ -99,8 +102,8 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
         }
         title={queue.name}
         seal={<StateSeal state={queue.lifecycle} genero="feminino" />}
-        // O número concorda com a palavra (era "Conversa(s) ativa(s)"); enquanto a contagem não chega, nada.
-        {...(totalDeConversas !== undefined ? { meta: `${totalDeConversas} ${totalDeConversas === 1 ? "Conversa ativa" : "Conversas ativas"}` } : {})}
+        // O número concorda com a palavra (era "Conversa(s) ativa(s)") e leva o milhar (U-064); enquanto a contagem não chega, nada.
+        {...(totalDeConversas !== undefined ? { meta: fmt.contagem(totalDeConversas, "Conversa ativa", "Conversas ativas") } : {})}
       />
 
       <CorpoDeTela>
@@ -122,7 +125,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                   <EmptyState
                     compact
                     title="Nenhum Membro elegível."
-                    hint="Sem elegíveis, esta Fila não distribui: as Conversas ficam sem Atribuído."
+                    hint="Sem elegíveis, esta Fila não distribui: as Conversas ficam sem ninguém atribuído."
                   />
                 ) : (
                   <ul className="pilha-solta">
@@ -178,12 +181,15 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                 ) : (
                   <ul className="pilha-solta">
                     {conversations.map((conversation) => {
+                      // U-064: sem Atribuído, "Ninguém atribuído" (a frase da Caixa e da Tarefa); com um que o estado não conhece,
+                      // "Membro não encontrado" ou "Agente não encontrado", a frase do CRM inteiro, nunca "ninguém" nem
+                      // "indisponível" (aqui, o valor da Disponibilidade de atendimento dos elegíveis, logo acima).
                       const assignee =
-                        conversation.atribuido?.tipo === "membro"
-                          ? state.members.find((m) => m.id === conversation.atribuido?.id)?.displayName
-                          : conversation.atribuido?.tipo === "agente"
-                            ? state.agents.find((a) => a.id === conversation.atribuido?.id)?.name
-                            : undefined;
+                        conversation.atribuido === null
+                          ? NINGUEM_ATRIBUIDO
+                          : conversation.atribuido.tipo === "membro"
+                            ? (state.members.find((m) => m.id === conversation.atribuido?.id)?.displayName ?? MEMBRO_NAO_ENCONTRADO)
+                            : (state.agents.find((a) => a.id === conversation.atribuido?.id)?.name ?? AGENTE_NAO_ENCONTRADO);
                       return (
                         <li key={conversation.id}>
                           <Link
@@ -199,7 +205,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                             </span>
                             <span className="app-meta shrink-0 text-right">
                               <span className="block">{CONVERSATION_STATE_LABEL[conversation.situacao]}</span>
-                              <span className="block">{assignee ?? "sem Atribuído"}</span>
+                              <span className="block">{assignee}</span>
                               <span className="app-numero block">{fmt.relative(conversation.atualizadoEm)}</span>
                             </span>
                           </Link>
@@ -210,7 +216,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                 )}
                 {totalDeConversas !== undefined && totalDeConversas > conversations.length ? (
                   <p className="app-meta app-numero px-1 pt-2">
-                    Mostrando {conversations.length} de {totalDeConversas}. Use os filtros da Caixa de Entrada para ver todas.
+                    Mostrando {fmt.number(conversations.length)} de {fmt.number(totalDeConversas)}. Use os filtros da Caixa de Entrada para ver todas.
                   </p>
                 ) : null}
               </div>
@@ -221,8 +227,8 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
             <RecordPanel title="Configuração">
               <dl>
                 <RecordRow label="Distribuição">{DISTRIBUTION_LABEL[queue.distribution]}</RecordRow>
-                <RecordRow label="Limite por atendente">
-                  {queue.maxConversationsPerAttendant ?? "sem limite"}
+                <RecordRow label="Limite por Atendente">
+                  {queue.maxConversationsPerAttendant === undefined ? "sem limite" : fmt.number(queue.maxConversationsPerAttendant)}
                 </RecordRow>
                 <RecordRow label="Proprietário padrão de Contato">{owner?.displayName ?? "não definido"}</RecordRow>
                 <RecordRow label="Horário de atendimento">
@@ -260,11 +266,13 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
 
 /** Quantas Conversas abertas o Membro tem nesta Fila: o `total` de uma consulta de uma linha. */
 function CargaDoMembro({ filaId, membroId, maximo }: { readonly filaId: string; readonly membroId: string; readonly maximo: number | undefined }) {
+  const fmt = useFormat();
   const carga = useConversas({ filaId, atribuidoId: membroId, situacao: "aberta", limite: 1 });
   const total = carga.data?.total;
   // A leitura que falhou diz que falhou (com a api fora, "carregando" ficava para sempre).
   if (total === undefined) return <>{carga.error ? "Conversas indisponíveis agora" : "carregando as Conversas"}</>;
-  // "5 de 15 Conversas", "1 Conversa": a palavra concorda com o último número (era "Conversa(s)").
+  // "5 de 15 Conversas", "1 Conversa", "1.234 Conversas": a palavra concorda com o último número (era "Conversa(s)"), e
+  // os números levam o milhar (U-064).
   const ultimo = maximo ?? total;
-  return <>{`${total}${maximo !== undefined ? ` de ${maximo}` : ""} ${ultimo === 1 ? "Conversa" : "Conversas"}`}</>;
+  return <>{`${fmt.number(total)}${maximo !== undefined ? ` de ${fmt.number(maximo)}` : ""} ${concordar(ultimo, "Conversa", "Conversas")}`}</>;
 }

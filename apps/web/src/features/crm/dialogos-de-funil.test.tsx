@@ -332,3 +332,33 @@ describe("MigrateFunnelDialog — migrar Negócios pela api", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("Fechamento · Frente D2 (U-064): as contagens dos diálogos do Funil", () => {
+  it("(D2-1) remover a Etapa: o milhar nas contagens, o zero no plural e o verbo que concorda com 1 ('precisa')", async () => {
+    FICHAS.f7 = funil("f7", "Grande", [etapa("f7", "k1", 1, "Novo", 10, { abertos: 1234, naLixeira: 1 }), etapa("f7", "k2", 2, "Proposta", 50)]);
+    rotear(() => resposta(200, { ok: true, dados: FICHAS.f7 }));
+    const onDone = vi.fn();
+    montar(<RemoveStageDialog funilId="f7" etapaId="k1" onClose={vi.fn()} onDone={onDone} />);
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1.234 abertos · 0 ganhos · 0 perdidos"));
+    expect(document.body.textContent).toContain("1 na Lixeira, que também precisa de destino");
+    expect(document.body.textContent).toContain("1.235 Negócios estão nela.");
+    expect(document.body.textContent).not.toMatch(/\b1234\b|\b1235\b/);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Etapa de destino" }));
+    fireEvent.click(screen.getByRole("option", { name: /Proposta/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remapear e remover" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("1.235 Negócios remapeados para “Proposta” e a Etapa foi removida."));
+    delete FICHAS.f7;
+  });
+
+  it("(D2-2) migrar Negócios: o aviso de sucesso leva o milhar", async () => {
+    rotear(() => resposta(200, { ok: true, dados: { migrados: 1234 } }));
+    const onDone = vi.fn();
+    montar(<MigrateFunnelDialog funilId="f1" open onClose={vi.fn()} onDone={onDone} />);
+    await escolher("Funil de destino", /Pós-venda/);
+    await screen.findByRole("combobox", { name: /Novo · 4 Negócios/ });
+    fireEvent.click(screen.getByRole("button", { name: "Migrar Negócios" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("1.234 Negócios migrados para “Pós-venda”."));
+  });
+});

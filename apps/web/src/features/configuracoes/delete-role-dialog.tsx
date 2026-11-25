@@ -15,7 +15,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { deleteRole, roleHolders } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, formatarNumero, Painel, Select } from "@/features/shell/ui";
+import { tetoDoPapel } from "./nome-da-base";
 
 export const DELETE_ROLE_PARAM = "excluir-papel";
 
@@ -70,8 +71,8 @@ export function DeleteRoleDialog({
     (option) => option.base !== "proprietario" && option.base !== "administrador",
   );
 
-  const membros = (n: number) => `${n} ${n === 1 ? "Membro" : "Membros"}`;
-  const naoHumanos = (n: number) => `${n} ${n === 1 ? "Agente ou Automação" : "Agentes ou Automações"}`;
+  const membros = (n: number) => contagem(n, "Membro", "Membros");
+  const naoHumanos = (n: number) => contagem(n, "Agente ou Automação", "Agentes ou Automações");
   const blockedReason = role.system
     ? "Um Papel de sistema não pode ser excluído."
     : holders.members.length > 0 && memberRoleId === ""
@@ -139,7 +140,7 @@ export function DeleteRoleDialog({
           <>
             <Painel className="px-3 py-2">
               <p className="app-coluna">
-                Membros com este Papel ({holders.members.length})
+                Membros com este Papel ({formatarNumero(holders.members.length)})
               </p>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {holders.members.map((holder) => holder.name).join(", ")}
@@ -156,7 +157,7 @@ export function DeleteRoleDialog({
                   options={memberTargets.map((option) => ({
                     value: option.id,
                     label: option.name,
-                    detail: option.system ? "sistema" : `teto ${option.base}`,
+                    detail: option.system ? "sistema" : tetoDoPapel(option.base),
                   }))}
                 />
               )}
@@ -168,7 +169,7 @@ export function DeleteRoleDialog({
           <>
             <Painel className="px-3 py-2">
               <p className="app-coluna">
-                Agentes e Automações com este Papel ({nonHuman.length})
+                Agentes e Automações com este Papel ({formatarNumero(nonHuman.length)})
               </p>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {nonHuman.map((holder) => holder.name).join(", ")}
@@ -188,7 +189,7 @@ export function DeleteRoleDialog({
                   options={agentTargets.map((option) => ({
                     value: option.id,
                     label: option.name,
-                    detail: option.system ? "sistema" : `teto ${option.base}`,
+                    detail: option.system ? "sistema" : tetoDoPapel(option.base),
                   }))}
                 />
               )}

@@ -17,6 +17,7 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { transferWorkspaceOwnership } from "@n1/dominio/operations";
 import { ConfirmDialog, Field, Select, TextInput } from "@/features/shell/ui";
+import { tetoDoPapel } from "./nome-da-base";
 
 export const TRANSFER_OWNERSHIP_PARAM = "transferir-propriedade";
 
@@ -157,7 +158,7 @@ export function TransferOwnershipDialog({
               options={keepableRoles.map((role) => ({
                 value: role.id,
                 label: role.name,
-                detail: role.system ? "sistema" : `teto ${role.base}`,
+                detail: role.system ? "sistema" : tetoDoPapel(role.base),
               }))}
             />
           )}

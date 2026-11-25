@@ -164,7 +164,7 @@ export function ConcederHabilidadeDialog({
         {agenteFixo !== undefined ? (
           <LadoFixo
             rotulo="Agente"
-            valor={agente?.name ?? "Agente indisponível"}
+            valor={agente?.name ?? "Agente não encontrado"}
             {...(agente
               ? { detalhe: `${LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle}${versaoDoAgente ? ` · ${AUTONOMY_LABEL[versaoDoAgente.autonomy] ?? versaoDoAgente.autonomy}` : ""}` }
               : {})}
@@ -194,7 +194,7 @@ export function ConcederHabilidadeDialog({
         {habilidadeFixa !== undefined ? (
           <LadoFixo
             rotulo="Habilidade"
-            valor={skill?.name ?? "Habilidade indisponível"}
+            valor={skill?.name ?? "Habilidade não encontrada"}
             {...(skill
               ? {
                   detalhe: corrente

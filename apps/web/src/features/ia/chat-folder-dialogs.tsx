@@ -9,7 +9,8 @@
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { createChatFolder, deleteChatFolder, renameChatFolder } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, TextInput } from "@/features/shell/ui";
+import { concordar, ConfirmDialog, Field, TextInput } from "@/features/shell/ui";
+import { useFormat } from "@/features/shell/use-format";
 import type { ChatFolder } from "@n1/dominio/types";
 
 type Editing = { readonly id?: string; readonly name: string };
@@ -22,6 +23,7 @@ type Editing = { readonly id?: string; readonly name: string };
  */
 export function useChatFolderDialogs(onDone: (message: string, criadaId?: string) => void) {
   const run = useRun();
+  const fmt = useFormat();
   const sessions = useData((data) => data.chatSessions);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,9 @@ export function useChatFolderDialogs(onDone: (message: string, criadaId?: string
       setError(result.error);
     }
   };
+
+  // Frente D3 (U-064): "1 Sessão volta a ficar solta", "3 Sessões voltam a ficar soltas" (era "Sessão(ões)").
+  const soltas = sessions.filter((s) => s.folderId === deleting?.id).length;
 
   const dialogs = (
     <>
@@ -78,7 +83,7 @@ export function useChatFolderDialogs(onDone: (message: string, criadaId?: string
       <ConfirmDialog
         open={deleting !== null}
         title={`Excluir a pasta “${deleting?.name ?? ""}”?`}
-        description={`${sessions.filter((s) => s.folderId === deleting?.id).length} Sessão(ões) voltam a ficar soltas. Nenhuma é apagada.`}
+        description={`${fmt.contagem(soltas, "Sessão", "Sessões")} ${concordar(soltas, "volta a ficar solta", "voltam a ficar soltas")}. Nenhuma é apagada.`}
         confirmLabel="Excluir pasta"
         destructive
         onConfirm={() => {

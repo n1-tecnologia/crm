@@ -12,6 +12,7 @@ import { LISTA_SOLICITACOES_DE_PAGAMENTO_ID } from "@n1/dominio/estruturas-fixas
 import { CAMPOS_SOLICITACAO_DE_PAGAMENTO } from "@n1/dominio/solicitacao-de-pagamento";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
+import { contagem } from "@/features/shell/contagem";
 
 /** `id do cliente → nome` (Contato ou Empresa do CRM novo), como `useNomesDosClientes` o entrega. */
 export type NomesDosClientes = ReadonlyMap<string, string>;
@@ -70,9 +71,9 @@ export const PAGINA_DE_CONTAS = 50;
  */
 export const MOTIVO_DA_CONTA_ARQUIVADA = "Esta conta está arquivada e é somente leitura: o Status não muda enquanto ela estiver arquivada.";
 
-/** "1 conta", "2.902 contas": o número em pt-BR, com o plural certo. */
+/** "1 conta", "2.902 contas": o número em pt-BR, com o plural certo (a contagem da casca, U-064). */
 export function contasPorExtenso(quantas: number): string {
-  return `${quantas.toLocaleString("pt-BR")} ${quantas === 1 ? "conta" : "contas"}`;
+  return contagem(quantas, "conta", "contas");
 }
 
 /** Uma ação rápida da linha/drawer: leva a conta a um Status, com confirmação. */
@@ -102,7 +103,10 @@ export interface FinanceProfile {
   /**
    * Quem é a outra ponta da conta. `nomes` é `id do cliente → nome` (`useNomesDosClientes`, que lê
    * `POST /crm/nomes`): o Vínculo "cliente" só guarda a referência, e o nome vem da api. Sem nome no
-   * mapa (ainda carregando, ou o Papel não lê Contato) a lente mostra "Cliente", nunca o id.
+   * mapa (ainda carregando, ou o Papel não lê Contato) a lente mostra "Cliente", nunca o id. Sem outra ponta (a conta
+   * a receber solta, sem cliente nem saque; a conta a pagar sem fornecedor), o texto VAZIO: cada tela diz o vazio do
+   * jeito dela (a célula com "Sem cliente" para o leitor de tela, o cartão com o identificador e o Tipo, a linha do
+   * celular só com a data). Era um travessão, a marca interna que as telas comparavam (Fechamento · Frente D, portão).
    */
   readonly counterpart: (state: DataState, task: Task, nomes: NomesDosClientes) => string;
   readonly labels: {
@@ -192,10 +196,11 @@ export const PAGAR_PROFILE: FinanceProfile = {
     const campo = (id: Id) => textoDoCampo(task, id);
     const forma = campo(CP.fields.forma);
     const dado = campo(CP.fields.chavePix) || campo(CP.fields.codigoBarras) || campo(CP.fields.pixCopiaECola);
+    // U-064: o vazio diz "não informado", como o resumo da conta (`ResumoDaConta`), e não um travessão.
     return [
-      { rotulo: "Categoria", valor: campo(CP.fields.categoria) || "—" },
-      { rotulo: "Forma de pagamento", valor: forma ? `${forma}${dado ? ` · ${dado}` : ""}` : "—" },
-      { rotulo: "Data de emissão", valor: "—", ...(campo(CP.fields.dataEmissao) ? { data: campo(CP.fields.dataEmissao) } : {}) },
+      { rotulo: "Categoria", valor: campo(CP.fields.categoria) || "não informada" },
+      { rotulo: "Forma de pagamento", valor: forma ? `${forma}${dado ? ` · ${dado}` : ""}` : "não informada" },
+      { rotulo: "Data de emissão", valor: "não informada", ...(campo(CP.fields.dataEmissao) ? { data: campo(CP.fields.dataEmissao) } : {}) },
     ];
   },
 };
@@ -228,7 +233,7 @@ export const RECEBER_PROFILE: FinanceProfile = {
   counterpart: (state, task, nomes) => {
     const cliente = clienteDe(state, task);
     if (cliente) return nomes.get(cliente.id) ?? "Cliente";
-    return textoDoCampo(task, CR.fields.tipo) === CR.tipos.saque ? "Plataforma" : "—";
+    return textoDoCampo(task, CR.fields.tipo) === CR.tipos.saque ? "Plataforma" : "";
   },
   labels: {
     description: "Acompanhe vencimentos, recebimentos e cobranças",
@@ -244,13 +249,14 @@ export const RECEBER_PROFILE: FinanceProfile = {
     const campo = (id: Id) => textoDoCampo(task, id);
     const numero = campo(CR.fields.numeroParcela);
     const total = campo(CR.fields.totalParcelas);
+    // U-064: o vazio diz "não informado" ou "não informada", no gênero do rótulo, como o resumo da conta, e não um travessão.
     return [
-      { rotulo: "Tipo", valor: `${campo(CR.fields.tipo) || "—"}${numero ? ` ${numero}/${total || "?"}` : ""}` },
-      { rotulo: "Situação de cobrança", valor: campo(CR.fields.situacao) || "—" },
-      { rotulo: "Forma de recebimento", valor: campo(CR.fields.forma) || "—" },
-      { rotulo: "Data de pagamento", valor: "—", ...(campo(CR.fields.dataPagamento) ? { data: campo(CR.fields.dataPagamento) } : {}) },
-      { rotulo: "Produto", valor: campo(CR.fields.produto) || "—" },
-      { rotulo: "Conta de recebimento", valor: campo(CR.fields.contaRecebimento) || "—" },
+      { rotulo: "Tipo", valor: `${campo(CR.fields.tipo) || "não informado"}${numero ? ` ${numero}/${total || "?"}` : ""}` },
+      { rotulo: "Situação de cobrança", valor: campo(CR.fields.situacao) || "não informada" },
+      { rotulo: "Forma de recebimento", valor: campo(CR.fields.forma) || "não informada" },
+      { rotulo: "Data de pagamento", valor: "não informada", ...(campo(CR.fields.dataPagamento) ? { data: campo(CR.fields.dataPagamento) } : {}) },
+      { rotulo: "Produto", valor: campo(CR.fields.produto) || "não informado" },
+      { rotulo: "Conta de recebimento", valor: campo(CR.fields.contaRecebimento) || "não informada" },
     ];
   },
 };
@@ -358,7 +364,10 @@ export const textoDoCampo = (task: Task, definitionId: string): string => {
       : String(v);
 };
 
-/** O fornecedor que aparece na tabela: Pessoa (Membro), Nome do fornecedor, ou CNPJ/CPF. */
+/**
+ * O fornecedor que aparece na tabela: Pessoa (Membro), Nome do fornecedor, ou CNPJ/CPF. Sem nenhum, o texto vazio
+ * (Fechamento · Frente D, portão: era um travessão, marca interna que cada tela trocava pelo vazio dela).
+ */
 export function fornecedorDe(state: DataState, task: Task): string {
   const pessoa = textoDoCampo(task, CP.fields.pessoa);
   if (pessoa)
@@ -367,7 +376,7 @@ export function fornecedorDe(state: DataState, task: Task): string {
     textoDoCampo(task, CP.fields.nomeFornecedor) ||
     textoDoCampo(task, CP.fields.cnpj) ||
     textoDoCampo(task, CP.fields.cpf) ||
-    "—"
+    ""
   );
 }
 
@@ -657,9 +666,9 @@ export function ehListaDeSolicitacoes(listId: Id): boolean {
   return listId === LISTA_SOLICITACOES_DE_PAGAMENTO_ID;
 }
 
-/** "1 solicitação", "19 solicitações": o número em pt-BR, com o plural certo. */
+/** "1 solicitação", "19 solicitações": o número em pt-BR, com o plural certo (a contagem da casca, U-064). */
 export function solicitacoesPorExtenso(quantas: number): string {
-  return `${quantas.toLocaleString("pt-BR")} ${quantas === 1 ? "solicitação" : "solicitações"}`;
+  return contagem(quantas, "solicitação", "solicitações");
 }
 
 /**

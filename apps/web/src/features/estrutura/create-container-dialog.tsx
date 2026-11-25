@@ -117,13 +117,13 @@ const MODELOS: ReadonlyArray<{
   {
     valor: "operacional",
     titulo: "Operacional",
-    descricao: "A Tarefa de gestão: título, Status, Responsável e datas, sem Contato nem conversa.",
+    descricao: "A Tarefa de gestão: título, Status, Responsável e datas, sem Contato nem Conversa.",
     icone: SquareCheck,
   },
   {
     valor: "conversacional",
     titulo: "Conversacional",
-    descricao: "Cada Tarefa nasce de um Contato e traz a conversa dele; a Lista tem acesso ao CRM.",
+    descricao: "Cada Tarefa nasce de um Contato e traz a Conversa dele; a Lista tem acesso ao CRM.",
     icone: MessageSquare,
   },
 ];
@@ -230,7 +230,7 @@ export function CreateContainerDialog({
       : kind !== "espaco" && !parent
         ? "Escolha onde ela vai ficar."
         : conversacional && canais.length === 0
-          ? "Ative ao menos um canal de atendimento."
+          ? "Ative ao menos um Canal de atendimento."
           : undefined;
 
   // Voltar a operacional apaga a escolha: a operacional não tem canais.
@@ -485,8 +485,8 @@ export function CreateContainerDialog({
           </div>
           <p className="ajuda">
             {kind === "espaco"
-              ? "Um Espaço sempre define o próprio Conjunto de Status, porque é dele que todo o resto herda. Ele se ajusta depois, nas configurações do Espaço."
-              : `A herança é por aspecto e se ajusta depois, nas configurações da ${label}.`}
+              ? "Um Espaço sempre define o próprio Conjunto de Status, porque é dele que todo o resto herda. Ele se ajusta depois, nas Configurações do Espaço."
+              : `A herança é por aspecto e se ajusta depois, nas Configurações da ${label}.`}
           </p>
         </div>
 
@@ -599,7 +599,11 @@ function locationOptions(
   return [...spaces, ...folders];
 }
 
-/** B25 — de onde o Conjunto de Status vem, dito por extenso. */
+/**
+ * B25 — de onde o Conjunto de Status vem, dito por extenso. A frase é a linha inteira sob "Status": começa com
+ * maiúscula em todo caso (U-064; só "Conjunto próprio…" começava assim, e as outras, em minúscula), e a origem se diz
+ * como no selo das Configurações ("Herdado de Espaço X", "Herdado de Pasta Y"; era "herdado do Espaço X").
+ */
 function statusOrigin(
   state: DataState,
   kind: ContainerKind,
@@ -607,25 +611,26 @@ function statusOrigin(
   parentId: string | undefined,
 ): string {
   if (kind === "espaco") return "Conjunto próprio, criado com o Espaço";
-  if (!parentType || !parentId) return "depende da localização";
+  if (!parentType || !parentId) return "Depende da localização";
 
   if (parentType === "folder") {
     const folder = state.folders.find((f) => f.id === parentId);
-    if (!folder) return "depende da localização";
+    if (!folder) return "Depende da localização";
+    const pasta = `${folder.parentType === "folder" ? "Subpasta" : "Pasta"} ${folder.name}`;
     if (folder.modes["statusSet"] === "sobrescrito") {
-      return `herdado de ${folder.name}, que sobrescreve o do Espaço`;
+      return `Herdado de ${pasta}, que sobrescreve o do Espaço`;
     }
     if (folder.blocks["statusSet"] === true) {
-      return `herdado de ${folder.name}, que bloqueia a sobrescrita abaixo dela`;
+      return `Herdado de ${pasta}, que bloqueia a sobrescrita abaixo dela`;
     }
     const rootId =
       folder.parentType === "space"
         ? folder.parentId
         : state.folders.find((f) => f.id === folder.parentId)?.parentId;
     const space = state.spaces.find((s) => s.id === rootId);
-    return space ? `herdado do Espaço ${space.name}` : "depende da localização";
+    return space ? `Herdado de Espaço ${space.name}` : "Depende da localização";
   }
 
   const space = state.spaces.find((s) => s.id === parentId);
-  return space ? `herdado do Espaço ${space.name}` : "depende da localização";
+  return space ? `Herdado de Espaço ${space.name}` : "Depende da localização";
 }

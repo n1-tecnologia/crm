@@ -18,7 +18,8 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { effectiveListConfig, listPath, memberReachesContainer } from "@n1/dominio/derive";
 import { moveTask, type StatusMapping } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { concordar, ConfirmDialog, contagem, Field, formatarNumero, Select } from "@/features/shell/ui";
+import { categoriaPorExtenso } from "@/features/estrutura/mover-conteiner-dialog";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 
@@ -112,7 +113,7 @@ export function MoveTaskDialog({
     targetListId === ""
       ? "Escolha a Lista de destino."
       : unmapped.length > 0
-        ? `${unmapped.length} Status de origem ainda sem destino.`
+        ? `${formatarNumero(unmapped.length)} Status de origem ainda sem destino.`
         : undefined;
 
   const confirm = () => {
@@ -138,7 +139,7 @@ export function MoveTaskDialog({
       title={`Mover “${task.title}”`}
       description={
         tree.length > 1
-          ? `A Tarefa e ${tree.length - 1 === 1 ? "a Subtarefa dela mudam" : `as ${tree.length - 1} Subtarefas dela mudam`} de Lista juntas.`
+          ? `A Tarefa e ${tree.length - 1 === 1 ? "a Subtarefa dela mudam" : `as ${formatarNumero(tree.length - 1)} Subtarefas dela mudam`} de Lista juntas.`
           : "A Tarefa muda de Lista."
       }
       confirmLabel="Mover"
@@ -185,15 +186,17 @@ export function MoveTaskDialog({
                 return (
                   <Field
                     key={statusId}
-                    label={`${origin?.name ?? statusId} · ${count === 1 ? "1 Tarefa" : `${count} Tarefas`} → destino`}
+                    label={`${origin?.name ?? statusId} · ${contagem(count, "Tarefa", "Tarefas")} → destino`}
                     {...(categoryChanges
                       ? {
-                          hint: `${count === 1 ? "1 Tarefa passa" : `${count} Tarefas passam`} de ${origin?.category} para ${chosen.category}${
-                            chosen.category === "concluido" ? " e geram o evento de conclusão" : ""
+                          // A categoria por extenso, como no mover Pasta e Lista (U-064: saía a chave, "naoIniciado"), e os
+                          // dois verbos concordam com o número: "1 Tarefa passa … e gera", "3 Tarefas passam … e geram".
+                          hint: `${contagem(count, "Tarefa", "Tarefas")} ${concordar(count, "passa", "passam")} de ${categoriaPorExtenso(origin?.category ?? "")} para ${categoriaPorExtenso(chosen.category)}${
+                            chosen.category === "concluido" ? ` e ${concordar(count, "gera", "geram")} o evento de conclusão` : ""
                           }.`,
                         }
                       : origin
-                        ? { hint: `categoria de origem: ${origin.category}` }
+                        ? { hint: `Categoria de origem: ${categoriaPorExtenso(origin.category)}` }
                         : {})}
                   >
                     {(id) => (
@@ -206,7 +209,7 @@ export function MoveTaskDialog({
                           .map((definition) => ({
                             value: definition.id,
                             label: definition.name,
-                            detail: definition.category,
+                            detail: categoriaPorExtenso(definition.category),
                             color: definition.color,
                           }))}
                         placeholder="Escolher Status"
@@ -221,7 +224,7 @@ export function MoveTaskDialog({
 
         {affectedValues > 0 ? (
           <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            {affectedValues === 1 ? "1 valor de Campo será arquivado" : `${affectedValues} valores de Campo serão arquivados`} dentro dos registros: os
+            {affectedValues === 1 ? "1 valor de Campo será arquivado" : `${formatarNumero(affectedValues)} valores de Campo serão arquivados`} dentro dos registros: os
             Campos não existem na Lista de destino. Nada é descartado: voltam a valer se a Tarefa retornar.
           </p>
         ) : null}

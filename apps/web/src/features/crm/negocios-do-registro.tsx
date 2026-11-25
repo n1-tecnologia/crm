@@ -31,7 +31,7 @@ import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoNegocio } from "@/features/crm/formulario-de-negocio";
 import type { RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { Button, EmptyState, EsqueletoDeLinhas, Painel, Pilula, Section } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Painel, Pilula, Section, formatarNumero } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A seção carrega até 50 Negócios do registro; acima disso diz "Mostrando 50 de N". */
@@ -130,7 +130,7 @@ export function NegociosDoRegistro({
             <LinhaDeNegocio key={negocio.id} negocio={negocio} />
           ))}
         </ul>
-        {total > itens.length ? <p className="app-meta py-2">{`Mostrando ${itens.length} de ${total}.`}</p> : null}
+        {total > itens.length ? <p className="app-meta py-2">{`Mostrando ${formatarNumero(itens.length)} de ${formatarNumero(total)}.`}</p> : null}
       </Painel>
     );
   };

@@ -25,7 +25,7 @@ import {
   type ValorDeCampoAdicional,
 } from "@n1/dominio/crm/comum";
 import { useIdentidadesDasLinhas } from "@/features/crm/editor-de-enderecos";
-import { Button, Field, Pilula, TextInput } from "@/features/shell/ui";
+import { Button, Field, Pilula, TextInput, limparTextoDoDominio } from "@/features/shell/ui";
 
 interface Linha {
   readonly chave: string;
@@ -59,7 +59,7 @@ export function camposDasLinhas(
   }
   if (erro === undefined) {
     const validacao = validarCamposAdicionais(campos);
-    if (!validacao.ok) erro = validacao.error;
+    if (!validacao.ok) erro = limparTextoDoDominio(validacao.error);
   }
   return { campos, erro };
 }

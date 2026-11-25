@@ -39,6 +39,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronUp, MessageSquare } from "lucide-react";
 import { Icone } from "@/design/icone";
+import { formatarNumero } from "@/features/shell/contagem";
 import { useHidratado } from "@/features/shell/hidratado";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import type { AssistenteDoRobo, RespostaDoRobo } from "./use-assistente-do-robo";
@@ -162,8 +163,8 @@ export function BalaoDoRobo({
         className="balao-do-robo-alternar"
         aria-expanded={expandido}
         aria-controls={idDaLista}
-        aria-label={expandido ? "Recolher as respostas do robô" : `Mostrar as respostas do robô (${respostas.length})`}
-        title={expandido ? undefined : `Respostas do robô (${respostas.length})`}
+        aria-label={expandido ? "Recolher as respostas do robô" : `Mostrar as respostas do robô (${formatarNumero(respostas.length)})`}
+        title={expandido ? undefined : `Respostas do robô (${formatarNumero(respostas.length)})`}
         onClick={() => setRecolhidoEm(expandido ? respostas.length : null)}
       >
         {expandido ? (
@@ -175,7 +176,7 @@ export function BalaoDoRobo({
           <>
             <Icone de={MessageSquare} tamanho="sm" />
             <span className="app-xs app-numero balao-do-robo-contagem" aria-hidden="true">
-              {respostas.length}
+              {formatarNumero(respostas.length)}
             </span>
           </>
         )}

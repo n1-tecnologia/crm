@@ -103,7 +103,7 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
                   </span>
                   {/* Segunda passada · G5: o resumo que corta leva o texto inteiro no title. */}
                   <TextoTruncado className="app-meta">
-                    {`${CRITERIO_LABEL[link.criterio]} · ${elegiveis.length} de ${link.gruposElegiveisIds.length} Grupo${link.gruposElegiveisIds.length === 1 ? "" : "s"} elegíve${link.gruposElegiveisIds.length === 1 ? "l" : "is"} · ${fmt.number(link.cliques.length)} clique${link.cliques.length === 1 ? "" : "s"}${proximo ? ` · próximo: ${proximo.nome}` : ""}`}
+                    {`${CRITERIO_LABEL[link.criterio]} · ${fmt.number(elegiveis.length)} de ${fmt.contagem(link.gruposElegiveisIds.length, "Grupo elegível", "Grupos elegíveis")} · ${fmt.contagem(link.cliques.length, "clique", "cliques")}${proximo ? ` · próximo: ${proximo.nome}` : ""}`}
                   </TextoTruncado>
                 </span>
                 <Button size="sm" onClick={() => clicar(link)} disabled={motivoSemDestino !== undefined} {...(motivoSemDestino ? { disabledReason: motivoSemDestino } : {})}>

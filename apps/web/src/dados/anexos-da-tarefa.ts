@@ -7,6 +7,7 @@
  */
 
 import { clienteDoNavegador } from "@/autenticacao/cliente-navegador";
+import { limparTextoDoDominio } from "@/features/shell/texto-do-dominio";
 import { enviarBytesAoBucket, recusaDoArquivoNoNavegador } from "./envio-ao-bucket";
 
 export interface DependenciasDoAnexo {
@@ -39,7 +40,9 @@ async function postar(deps: DependenciasDoAnexo, url: string, token: string, cor
     const json: unknown = await resposta.json().catch(() => ({}));
     if (!resposta.ok) {
       const erro = (json as { readonly error?: unknown }).error;
-      return { ok: false, erro: typeof erro === "string" && erro ? erro : `O servidor respondeu ${resposta.status}.` };
+      // Fechamento · Frente D (portão, U-064): a frase da api e a recusa do domínio que a confirmação devolve vão à tela
+      // do anexo sem o código de regra nem o plural de máquina, como as do `ErroDeApi` e do store.
+      return { ok: false, erro: typeof erro === "string" && erro ? limparTextoDoDominio(erro) : `O servidor respondeu ${resposta.status}.` };
     }
     return { ok: true, corpo: json };
   } catch {
@@ -79,7 +82,7 @@ export async function enviarArquivoDaTarefa(
   if (!confirmacao.ok) return { ok: false, erro: confirmacao.erro };
   // A confirmação devolve o resultado da operação: uma recusa do domínio vem com 200 e `ok: false`.
   const resultado = confirmacao.corpo as { readonly ok?: boolean; readonly value?: { readonly fileId?: string }; readonly error?: string };
-  if (resultado.ok !== true || !resultado.value?.fileId) return { ok: false, erro: resultado.error ?? "Não foi possível anexar o arquivo." };
+  if (resultado.ok !== true || !resultado.value?.fileId) return { ok: false, erro: resultado.error ? limparTextoDoDominio(resultado.error) : "Não foi possível anexar o arquivo." };
   return { ok: true, fileId: resultado.value.fileId };
 }
 

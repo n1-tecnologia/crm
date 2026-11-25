@@ -26,7 +26,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { updateTask } from "@n1/dominio/operations";
 import { civilPlusDays, isTerminalCategory, statusCategory, statusDefinition, taskWriteRefusal } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
-import { BotaoDeIcone, Button, ConfirmDialog, EmptyState, ReguaDeSecao, Segmentos, TextoTruncado } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, contagem, EmptyState, ReguaDeSecao, Segmentos, TextoTruncado } from "@/features/shell/ui";
 import { financeProfileOf } from "@/features/estrutura/financeiro/lens";
 import { cruzaOPeriodo, diasDoPeriodo, hojeNoFuso, inicioDoPeriodo, periodoVizinho, trechoDaTarefa, type EscalaDaLinha } from "./calendario";
 import type { DataState } from "@n1/dominio/state";
@@ -45,7 +45,7 @@ export const LINHAS_POR_PAGINA = 50;
 /** Quantas Tarefas sem data a faixa de baixo desenha por vez. */
 const PAGINA_SEM_DATA = 30;
 
-const dias = (n: number) => (n === 1 ? "1 dia" : `${n} dias`);
+const dias = (n: number) => contagem(n, "dia", "dias");
 
 const daysBetween = (a: string, b: string): number => {
   const [ay, am, ad] = a.split("-").map(Number);

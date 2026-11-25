@@ -42,6 +42,7 @@ import {
   BarraDeFiltros,
   Button,
   ConfirmDialog,
+  contagem,
   CorpoDeTela,
   Dica,
   EmptyState,
@@ -59,8 +60,8 @@ const OPCOES_DE_TIPO = [
   { value: "receber", label: "Receber" },
 ] as const;
 
-/** "1 linha", "12 linhas". */
-const linhasPorExtenso = (n: number): string => `${n.toLocaleString("pt-BR")} ${n === 1 ? "linha" : "linhas"}`;
+/** "1 linha", "1.200 linhas": a contagem da casca (U-064), com o milhar e o zero no plural. */
+const linhasPorExtenso = (n: number): string => contagem(n, "linha", "linhas");
 
 /** O par (Tipo) do filtro — vive aqui, não em arquivo próprio, porque só esta tela tem essa dimensão. */
 function SelectDeTipo({ id }: { readonly id?: string }) {
@@ -178,7 +179,7 @@ export function TabelaDoPlanoDeContas({
     if (resultado.ok) {
       setToast({
         tone: "success",
-        texto: `${linhasPorExtenso(linhasParaImportar.length)} ${linhasParaImportar.length === 1 ? "importada" : "importadas"}.`,
+        texto: `${contagem(linhasParaImportar.length, "linha importada", "linhas importadas")}.`,
       });
       fecharImportacao();
     } else {
@@ -200,7 +201,9 @@ export function TabelaDoPlanoDeContas({
   }
 
   const colunas: ReadonlyArray<Column<LinhaDoPlanoDeContas>> = [
-    { key: "id", label: "id", render: (linha) => <span className="app-meta">{linha.id}</span> },
+    // "ID" é sigla, em caixa alta como no CRM ("ID do número", "ID da conta" na ficha do Canal) e nas Aprovações
+    // pendentes e nos Problemas (U-064).
+    { key: "id", label: "ID", render: (linha) => <span className="app-meta">{linha.id}</span> },
     {
       key: "conteudo",
       label: "Conteúdo",

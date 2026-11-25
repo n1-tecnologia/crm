@@ -256,3 +256,22 @@ export { rotuloDoSelo, type GeneroDoSelo, type ModoDoDialogo } from "@/design/co
 // A reserva fixa do robô no fim de uma tela que não rola (U-118, U-161): nasceu em `features/crm/` e veio para a
 // casca, que é dona do robô. A ficha do Canal e o editor de Automação a importam daqui.
 export { ReservaFixaDoRobo } from "./reserva-fixa-do-robo";
+
+// ── Fechamento · Frente D (base) ─────────────────────────────────────────────
+// U-064, a varredura final de redação. A contagem em pt-BR: o número no formato do idioma e a palavra que concorda
+// com ele ("1 Tarefa", "19 Conversas", "33.835 registros", "0 Equipes"; só 1 e -1 são singulares, e o zero vai no
+// plural, ao contrário do `Intl.PluralRules`). Dentro de componente, `useFormat().contagem` (de `./use-format`) dá o
+// mesmo preso ao Locale do Espaço de Trabalho. E o texto que chega pronto do domínio e da api, sem o código de regra
+// nem o plural de máquina ("(RN-NEG-16)", "2 Tarefa(s)"). Os dois módulos não importam nada (este barril chega às
+// páginas públicas); fora de componente (um `.ts` puro, um Server Component: este barril é "use client"), importe
+// de `@/features/shell/contagem` (ou `format`) e de `@/features/shell/texto-do-dominio`. `limparPluralDoDominio`
+// resolve só o plural de máquina, sem tirar código, para o texto do domínio que carrega valor do usuário sem aspas (o
+// before/after do Registro de Equipe, o body do Template).
+export { concordar, contagem, ehSingular, formatarNumero } from "./contagem";
+export { limparMotivoDoDominio, limparPluralDoDominio, limparTextoDoDominio, recusaParaATela } from "./texto-do-dominio";
+
+// ── Fechamento · Frente D (portão) ───────────────────────────────────────────
+// O lado sem valor de um Registro de Atividade ("antes → depois"): ausente, vazio ou o travessão que o domínio grava
+// no lugar do nada dizem "vazio" (`design/lado-do-registro.ts`, sem imports). A Auditoria o usa como o Registro
+// recolhido das fichas e o `ActivityTimeline`.
+export { LADO_VAZIO, ladoSemValor, textoDoLado } from "@/design/lado-do-registro";

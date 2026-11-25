@@ -178,6 +178,19 @@ describe("a ficha mostra Empresa, qualificação, estado e Atribuído do resumo 
     expect(screen.queryByText("Sem Atribuído")).toBeNull();
   });
 
+  it("(h2) Fechamento · Frente D (portão): o Atribuído que o estado não conhece diz «Membro não encontrado» ou «Agente não encontrado», a frase da Fila e da Conversa", () => {
+    resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: { tipo: "membro", id: "mem_que_nao_existe" } } };
+    montar();
+    expect(screen.getByText("Membro não encontrado")).toBeTruthy();
+    expect(screen.queryByText(/indisponível/)).toBeNull();
+    cleanup();
+
+    resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: { tipo: "agente", id: "ag_que_nao_existe" } } };
+    montar();
+    expect(screen.getByText("Agente não encontrado")).toBeTruthy();
+    expect(screen.queryByText(/indisponível/)).toBeNull();
+  });
+
   it("(i) D-15-06: a temperatura do Contato não aparece na ficha", () => {
     resumo.atual = { ...RESUMO, empresa: { id: "emp_77", nome: "Acme do Resumo" }, conversa: CONVERSA };
     montar();

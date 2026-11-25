@@ -46,7 +46,7 @@ export const ORIENTACAO_DO_PROVEDOR: Readonly<Record<ProvedorDeCanal, Orientacao
     },
   },
   "instagram-graph": {
-    quandoUsar: "Para responder o Direct de uma conta profissional do Instagram, no mesmo lugar das outras conversas.",
+    quandoUsar: "Para responder o Direct de uma conta profissional do Instagram, no mesmo lugar das outras Conversas.",
     passos: [
       "A conta precisa ser profissional (Empresa ou Criador de conteúdo). Não precisa de Página do Facebook.",
       "No aplicativo do Instagram, nas configurações de mensagens, permita o acesso de ferramentas conectadas às mensagens.",

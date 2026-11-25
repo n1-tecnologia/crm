@@ -13,9 +13,11 @@ import { BotaoAtualizar } from "@/features/financeiro/componentes/botao-atualiza
 import { MolduraDeLeitura } from "@/features/financeiro/componentes/moldura-de-leitura";
 import { TabelaDeAprovacoes } from "@/features/financeiro/componentes/tabela-de-aprovacoes";
 import { lerAprovacoesPendentes } from "@/features/financeiro/dados/aprovacoes-pendentes";
+import { contagem } from "@/features/shell/contagem";
 import { CorpoDeTela, PageHeader, Pilula } from "@/features/shell/ui";
 
-function Cabecalho({ meta, actions }: { readonly meta?: number; readonly actions?: ReactNode }) {
+/** `meta`: a contagem já escrita ("12 solicitações", U-064), não o número cru. */
+function Cabecalho({ meta, actions }: { readonly meta?: string; readonly actions?: ReactNode }) {
   return (
     <PageHeader
       title="Aprovações pendentes"
@@ -53,7 +55,10 @@ export default async function AprovacoesPendentesPage({
       <MolduraDeLeitura leitura={leitura} cabecalho={<Cabecalho />}>
         {(dados, lidoEm) => (
           <>
-            <Cabecalho meta={dados.linhas.length} actions={<BotaoAtualizar lidoEm={lidoEm} />} />
+            <Cabecalho
+              meta={contagem(dados.linhas.length, "solicitação", "solicitações")}
+              actions={<BotaoAtualizar lidoEm={lidoEm} />}
+            />
             <CorpoDeTela>
               <TabelaDeAprovacoes linhas={dados.linhas} />
             </CorpoDeTela>

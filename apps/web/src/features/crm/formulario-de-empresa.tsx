@@ -34,7 +34,7 @@ import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
 import { comoErroDeApi, montarNovoContato, VALORES_VAZIOS } from "@/features/crm/formulario-de-contato";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { ConfirmDialog, Field, ReguaDeSecao, Segmentos, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, ReguaDeSecao, Segmentos, TextArea, TextInput, limparTextoDoDominio } from "@/features/shell/ui";
 
 export const MOTIVO_SEM_NOME = "Informe o nome fantasia ou a razão social.";
 export const MOTIVO_SEM_ADMIN = "Escolha ou crie o Contato admin da Empresa.";
@@ -114,12 +114,13 @@ export function montarNovaEmpresa(empresa: ValoresDaEmpresa, admin: ValoresDoAdm
   const erros: Record<string, string> = {};
 
   const nome = validarEmpresa({ nomeFantasia: empresa.nomeFantasia, razaoSocial: empresa.razaoSocial });
-  if (!nome.ok) erros.nomeFantasia = nome.error;
+  if (!nome.ok) erros.nomeFantasia = limparTextoDoDominio(nome.error);
 
   const identificadores: NovoIdentificadorDeEmpresa[] = [];
   const identificador = (campo: "dominio" | "documento" | "telefone", entrada: NovoIdentificadorDeEmpresa) => {
     const validacao = validarIdentificadorDeEmpresa(entrada);
-    if (!validacao.ok) erros[campo] = validacao.error;
+    // U-064: a frase do domínio sem o código da regra ("(RN-EMP-05)").
+    if (!validacao.ok) erros[campo] = limparTextoDoDominio(validacao.error);
     else identificadores.push(entrada);
   };
   if (aparado(empresa.dominio) !== "") identificador("dominio", { tipo: "dominio", valor: aparado(empresa.dominio) });

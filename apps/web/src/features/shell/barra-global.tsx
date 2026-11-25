@@ -61,6 +61,7 @@ import {
   recorteDoEndereco,
 } from "@/features/estrutura/recorte-de-minhas-tarefas";
 import { detalheDeMinhasTarefas, plural } from "./assuntos-do-trilho";
+import { formatarNumero } from "./contagem";
 import { useHidratado } from "./hidratado";
 import { marcarSeMuda, useNavegar } from "./navegacao";
 import { PendenciaDoLink } from "./pendencia-do-link";
@@ -343,7 +344,8 @@ function ItemDaBarra({
         {soIcone ? null : <span className="sr-only lg:hidden">{rotulo}</span>}
         {contagem > 0 ? (
           <span key={contagem} aria-hidden="true" className="barra-global-contagem surgir-rapido app-xs app-numero" data-tom={tom}>
-            {contagem}
+            {/* Fechamento · Frente D5 (U-064): o selo em pt-BR ("1.234"), como o nome do link. */}
+            {formatarNumero(contagem)}
           </span>
         ) : null}
         {/* O que o número conta segue o rótulo no nome, depois de uma vírgula: o nome nunca começa por pontuação. */}

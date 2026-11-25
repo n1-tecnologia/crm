@@ -74,13 +74,14 @@ export function resumoDaConta(task: Task, state: DataState, fmt: Formatters): Re
   const pessoaId = textoDoCampo(task, CP.fields.pessoa);
   const fornecedor =
     (pessoaId ? state.members.find((m) => m.id === pessoaId)?.displayName : undefined) ??
-    (textoDoCampo(task, CP.fields.nomeFornecedor) || "—");
+    (textoDoCampo(task, CP.fields.nomeFornecedor) || "");
   const temValor = task.fieldValues.some((v) => v.definitionId === CP.fields.valor && v.state === "ativo");
+  // O dado que falta é o texto VAZIO (Fechamento · Frente D, portão: era o travessão, marca que as telas comparavam).
   return {
     numero: task.readableId ?? task.id,
-    valorTexto: temValor ? fmt.money({ amount: valorDaConta(task), currency: "BRL" }) : "—",
+    valorTexto: temValor ? fmt.money({ amount: valorDaConta(task), currency: "BRL" }) : "",
     fornecedor,
-    vencimento: task.dueDate ? fmt.taskDate(task.dueDate) : "—",
+    vencimento: task.dueDate ? fmt.taskDate(task.dueDate) : "",
   };
 }
 
@@ -170,11 +171,11 @@ export function PilulaDaConferencia({ task }: { readonly task: Task }) {
 /* ── Diálogos (card + fila) ─────────────────────────────────────────────── */
 
 /**
- * O que `resumoDaConta` não tem chega como "—" (a fila de Aprovações usa essa marca para esconder o vencimento ausente):
- * na tela, a ausência se diz em palavras (segunda passada, sem travessão em valor vazio).
+ * O que `resumoDaConta` não tem chega vazio (a fila de Aprovações usa o mesmo vazio para esconder o vencimento
+ * ausente): na tela, a ausência se diz em palavras (segunda passada, sem travessão em valor vazio).
  */
 function ouNaoInformado(texto: string): string {
-  return texto === "—" ? "não informado" : texto;
+  return texto === "" ? "não informado" : texto;
 }
 
 function Tripla({ conferencia }: { readonly conferencia: ConferenciaDoResumo }) {

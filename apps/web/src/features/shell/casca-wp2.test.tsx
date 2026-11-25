@@ -190,7 +190,7 @@ describe("WP2 — o painel da IA", () => {
     const descricao = ia.getAttribute("aria-describedby");
     expect(descricao).toBeTruthy();
     const texto = descricao!.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-    expect(texto).toContain(`${pendentes} ${pendentes === 1 ? "aprovação pendente" : "aprovações pendentes"}`);
+    expect(texto).toContain(`${pendentes} ${pendentes === 1 ? "Aprovação pendente" : "Aprovações pendentes"}`);
     expect(within(painel()).getByRole("link", { name: `Aprovações, ${pendentes} ${pendentes === 1 ? "pendente" : "pendentes"}` })).toBeTruthy();
   });
 
@@ -340,7 +340,7 @@ describe("WP2 — a Dica do trilho abre ao lado e não engole o clique no vizinh
     fireEvent.pointerEnter(ia, { pointerType: "mouse" });
     const balao = await waitFor(() => {
       const d = document.querySelector<HTMLElement>('[data-flutuante="dica"]');
-      expect(d?.textContent).toMatch(/aprovaç(ão|ões) pendentes?/);
+      expect(d?.textContent).toMatch(/Aprovaç(ão|ões) pendentes?/);
       return d!;
     });
     expect(balao.getAttribute("data-lado")).toBe("direita");
@@ -482,10 +482,11 @@ describe("WP2 — as Aprovações: o cabeçalho e o selo do trilho contam o mesm
     expect(daJulia).toBe(doEspaco - 1);
 
     await abrirCasca("/ia/aprovacoes", <AprovacoesPage />, JULIA);
-    const cabecalho = await screen.findByText(/\d+ para você · \d+ pendentes/);
-    const doCabecalho = Number(/· (\d+) pendentes/.exec(cabecalho.textContent ?? "")?.[1]);
+    // Fechamento · Frente D5 (U-064): o cabeçalho da tela concorda ("1 pendente", "3 pendentes"), e o teste aceita os dois.
+    const cabecalho = await screen.findByText(/\d+ para você · \d+ pendentes?$/);
+    const doCabecalho = Number(/· (\d+) pendentes?$/.exec(cabecalho.textContent ?? "")?.[1]);
     const ia = trilho().getByRole("button", { name: "IA" });
-    const doSelo = daJulia > 0 ? Number(/(\d+) aprovaç/.exec(descricaoDe(ia))?.[1]) : 0;
+    const doSelo = daJulia > 0 ? Number(/(\d+) Aprovaç/.exec(descricaoDe(ia))?.[1]) : 0;
     expect(doCabecalho).toBe(daJulia);
     expect(doSelo).toBe(doCabecalho);
   });

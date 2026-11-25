@@ -44,6 +44,7 @@ import {
   TextoTruncado,
   Toast,
   cn,
+  contagem,
   dentroDaModalDoTopo,
 } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
@@ -625,7 +626,7 @@ export function TaskTagsEditor({ task, report, id }: { readonly task: Task; read
       {...(id ? { id } : {})}
       values={task.tagIds}
       onChange={(values) => report(run((data, memberId) => setTaskTags(data, memberId, task.id, values)), "Tags atualizadas.")}
-      placeholder="sem Tag"
+      placeholder="Sem Tag"
       options={tags.filter((t) => t.lifecycle === "ativo").map((t) => ({ value: t.id, label: t.name }))}
     />
   );
@@ -652,7 +653,7 @@ export function TaskWatchers({ task, report }: { readonly task: Task; readonly r
         </Button>
       </span>
       <label htmlFor="observadores-da-tarefa" className="sr-only">
-        Outros observadores
+        Outros Observadores
       </label>
       <MultiSelect
         id="observadores-da-tarefa"
@@ -663,7 +664,7 @@ export function TaskWatchers({ task, report }: { readonly task: Task; readonly r
           for (const id of values) if (!atual.has(id)) report(run((data, me) => watchTask(data, me, task.id, id, true)), "Observador adicionado.");
           for (const id of task.observerMemberIds) if (!novo.has(id)) report(run((data, me) => watchTask(data, me, task.id, id, false)), "Observador removido.");
         }}
-        placeholder="ninguém observa"
+        placeholder="Ninguém observa"
         options={members.filter((m) => m.state === "ativo").map((m) => ({ value: m.id, label: m.displayName }))}
       />
     </div>
@@ -985,7 +986,7 @@ export function TaskComments({
         <div className="flex min-h-full flex-col justify-end gap-4">
         {antes}
         {raizes.length === 0 ? (
-          antes ? null : <EmptyState compact title="Nenhum Comentário ainda." hint={readOnly ? undefined : "O que você escrever aqui fica na Tarefa, com autor e hora."} />
+          antes ? null : <EmptyState compact title="Nenhum comentário ainda." hint={readOnly ? undefined : "O que você escrever aqui fica na Tarefa, com autor e hora."} />
         ) : (
           <ol className="grid gap-4">
             {raizes.map((raiz) => {
@@ -999,7 +1000,7 @@ export function TaskComments({
                         <Icone de={Check} tamanho="xs" style={{ color: "var(--sucesso)" }} />
                         Fio resolvido por {members.find((m) => m.id === raiz.resolved?.by)?.displayName ?? (raiz.resolved ? nomeDoAgente(state, raiz.resolved.by) : "alguém")} · {raiz.content.slice(0, 48)}
                         {raiz.content.length > 48 ? "…" : ""}
-                        {respostas.length > 0 ? ` · ${respostas.length === 1 ? "1 resposta" : `${respostas.length} respostas`}` : ""}
+                        {respostas.length > 0 ? ` · ${contagem(respostas.length, "resposta", "respostas")}` : ""}
                       </summary>
                       <div className="mt-2 grid gap-2">
                         <Balao comment={raiz} />

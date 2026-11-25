@@ -2,7 +2,7 @@
 /**
  * U-122 e U-123 (segunda passada): as listas de Contatos, Empresas e Funis. Cada aba diz o total dela, o número do
  * cabeçalho diz o recorte ("1 Empresa", "0 na Lixeira", "0 de 1 na busca"; dizia "0 Funis" na Lixeira), a Lixeira
- * vazia tem a frase única do CRM, a busca sem resultado tem "Limpar busca" e a aba vazia não mostra a busca.
+ * vazia tem a frase única do CRM, a busca sem resultado tem "Limpar a busca" e a aba vazia não mostra a busca.
  * Nenhuma rede: `fetch` roteado por URL, sessão falsa, `StoreProvider` de verdade com o seed.
  */
 
@@ -140,7 +140,7 @@ describe("Empresas (U-122, U-123)", () => {
     expect(screen.queryByLabelText("Buscar Empresa")).toBeNull();
   });
 
-  it("a busca sem resultado diz \"0 de 1 na busca\" e tem Limpar busca, que esvazia o campo e devolve o foco a ele", async () => {
+  it("a busca sem resultado diz \"0 de 1 na busca\" e tem Limpar a busca, que esvazia o campo e devolve o foco a ele", async () => {
     navegacao.caminho = "/crm/empresas";
     servir("empresas", { ativo: 1, arquivado: 0, na_lixeira: 0 }, EMPRESA);
     rotas["/empresas?estado=ativo&q=zzqx&limite=50&deslocamento=0"] = () => resposta(200, { ok: true, itens: [], total: 0 });
@@ -151,14 +151,14 @@ describe("Empresas (U-122, U-123)", () => {
     expect(campo.getAttribute("aria-keyshortcuts")).toBe("/");
     fireEvent.change(campo, { target: { value: "zzqx" } });
     expect(await screen.findByText("0 de 1 na busca", undefined, { timeout: 3000 })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar a busca" }));
     expect(campo.value).toBe("");
     expect(document.activeElement).toBe(campo);
     expect(await screen.findByText("1 Empresa", undefined, { timeout: 3000 })).toBeTruthy();
   });
 });
 
-describe("Limpar busca numa aba vazia (revisão da segunda passada)", () => {
+describe("Limpar a busca numa aba vazia (revisão da segunda passada)", () => {
   /** Busca em Ativas, passa à Lixeira vazia com o termo ainda no campo, e limpa: a barra some no mesmo gesto. */
   async function limparNaLixeiraVazia(recurso: "contatos" | "empresas", rotuloDaBusca: string, nomeDaLixeira: RegExp) {
     rotas[`/${recurso}?estado=ativo&q=zz&limite=50&deslocamento=0`] = () => resposta(200, { ok: true, itens: [], total: 0 });
@@ -169,7 +169,7 @@ describe("Limpar busca numa aba vazia (revisão da segunda passada)", () => {
     fireEvent.click(screen.getByRole("tab", { name: nomeDaLixeira }));
     await waitFor(() => expect(screen.getByRole("tab", { name: nomeDaLixeira }).getAttribute("aria-selected")).toBe("true"));
     // Na Lixeira vazia, com o termo ainda digitado: a lista diz que não achou e oferece limpar.
-    fireEvent.click(await screen.findByRole("button", { name: "Limpar busca" }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Limpar a busca" }, { timeout: 3000 }));
     // A barra some com o termo (a aba vazia não tem o que buscar): o foco vai à aba ativa, não ao <body>.
     await waitFor(() => expect(screen.queryByLabelText(rotuloDaBusca)).toBeNull());
     expect(document.activeElement).not.toBe(document.body);

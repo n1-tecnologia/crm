@@ -139,7 +139,7 @@ function Retorno() {
         hint="A caixa já está ligada ao Canal."
         action={
           <Link href={id ? `${CANAIS}/canais/${id}` : CANAIS} className="app-base underline">
-            {id ? "Abrir a ficha do Canal" : "Voltar às configurações"}
+            {id ? "Abrir a ficha do Canal" : "Voltar às Configurações"}
           </Link>
         }
       />
@@ -153,7 +153,7 @@ function Retorno() {
       hint={erro}
       action={
         <Link href={canalDoRetorno ? `${CANAIS}/canais/${canalDoRetorno}` : CANAIS} className="app-base underline">
-          {canalDoRetorno ? "Tentar de novo" : "Voltar às configurações"}
+          {canalDoRetorno ? "Tentar de novo" : "Voltar às Configurações"}
         </Link>
       }
     />

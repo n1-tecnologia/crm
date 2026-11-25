@@ -9,6 +9,7 @@ import "server-only";
  * token só vai no cabeçalho, nunca em log nem na resposta.
  */
 
+import { limparTextoDoDominio } from "@/features/shell/texto-do-dominio";
 import { clienteDoServidor } from "./cliente-servidor";
 
 export type RespostaDaApi =
@@ -21,7 +22,9 @@ export async function postarNaApi(caminho: string, corpo?: unknown): Promise<Res
   const token = data.session?.access_token;
   if (!token) return { ok: false, status: 401, erro: "Sua sessão expirou. Entre de novo." };
   const apiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL;
-  if (!apiUrl) return { ok: false, status: 500, erro: "NEXT_PUBLIC_API_URL não definida." };
+  // Fechamento · Frente D (portão, U-064): a frase chega ao Toast do "Reenviar convite" e às telas de entrada; diz o
+  // que fazer, no molde da gravação do Financeiro, nunca o nome da variável de ambiente.
+  if (!apiUrl) return { ok: false, status: 500, erro: "O serviço não está configurado neste ambiente: avise o time técnico." };
 
   let resposta: Response;
   try {
@@ -43,5 +46,7 @@ export async function postarNaApi(caminho: string, corpo?: unknown): Promise<Res
   }
   if (resposta.ok) return { ok: true, corpo: json };
   const erro = (json as { readonly error?: unknown } | undefined)?.error;
-  return { ok: false, status: resposta.status, erro: typeof erro === "string" ? erro : `O servidor respondeu ${resposta.status}.` };
+  // Fechamento · Frente D5 (U-064): a frase da api vai à tela (o aceite do convite, a nova senha, o reenvio) sem o
+  // código de regra nem o plural de máquina.
+  return { ok: false, status: resposta.status, erro: typeof erro === "string" ? limparTextoDoDominio(erro) : `O servidor respondeu ${resposta.status}.` };
 }

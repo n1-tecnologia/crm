@@ -30,9 +30,12 @@ import {
   BarraDeFiltros,
   Button,
   Chip,
+  concordar,
   ConditionMarker,
+  contagem,
   CorpoDeTela,
   EmptyState,
+  formatarNumero,
   Icone,
   Pilula,
   TextoTruncado,
@@ -133,7 +136,7 @@ function CabecaDoCartao({ item }: { readonly item: CatalogItem }) {
 }
 
 /** "1 item arquivado" / "3 itens arquivados": o substantivo neutro serve a Agente, Habilidade e Coleção. */
-const itensArquivados = (n: number): string => (n === 1 ? "1 item arquivado" : `${n} itens arquivados`);
+const itensArquivados = (n: number): string => contagem(n, "item arquivado", "itens arquivados");
 
 export function CatalogGrid({
   title,
@@ -168,7 +171,7 @@ export function CatalogGrid({
   const arquivados = items.filter((item) => item.arquivado).length;
   const daGrade = comArquivados ? items : items.filter((item) => !item.arquivado);
   const visiveis = termo ? daGrade.filter(casa) : daGrade;
-  const total = contar ? contar(daGrade.length) : String(daGrade.length);
+  const total = contar ? contar(daGrade.length) : formatarNumero(daGrade.length);
   /*
     WP6a (U-262, como a lista de Flows): o vazio sabe o que a chave tirou. Com tudo arquivado, "Nenhuma
     Habilidade." mentia; e a busca que só acha um arquivado dizia "Nada em X", como se ele não existisse.
@@ -183,7 +186,7 @@ export function CatalogGrid({
   const vazio = termo
     ? {
         title: `Nada em ${title} para “${busca.trim()}”.`,
-        hint: ocultos > 0 ? `${ocultos === 1 ? "1 item arquivado tem" : `${ocultos} itens arquivados têm`} esse termo: ligue “Mostrar arquivados”.` : "Tente outro termo.",
+        hint: ocultos > 0 ? `${itensArquivados(ocultos)} ${concordar(ocultos, "tem", "têm")} esse termo: ligue “Mostrar arquivados”.` : "Tente outro termo.",
       }
     : ocultos > 0
       ? { title: `Tudo em ${title} está arquivado.`, hint: `Fora da lista: ${itensArquivados(ocultos)}.` }
@@ -210,13 +213,13 @@ export function CatalogGrid({
           <Chip onRemove={filtro.aoLimpar}>{filtro.rotulo}</Chip>
         ) : null}
         <span className="app-meta app-numero" role="status">
-          {termo ? `${visiveis.length} de ${total}` : total}
+          {termo ? `${formatarNumero(visiveis.length)} de ${total}` : total}
         </span>
         {arquivados > 0 ? (
           <span className="flex items-center gap-2">
             <Toggle checked={comArquivados} onChange={setComArquivados} labelledBy={idDoArquivados} />
             <span id={idDoArquivados} className="app-sm" style={{ color: "var(--texto-2)" }}>
-              Mostrar arquivados ({arquivados})
+              Mostrar arquivados ({formatarNumero(arquivados)})
             </span>
           </span>
         ) : null}

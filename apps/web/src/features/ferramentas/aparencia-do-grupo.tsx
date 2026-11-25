@@ -18,8 +18,9 @@
 import { useState } from "react";
 import { Crown, Image as ImageIcon, ImagePlus, Link2, Lock, Megaphone, Radio, ShieldCheck, Trash2, Users, type LucideIcon } from "lucide-react";
 import type { ImagemDoGrupo } from "@n1/dominio/operations";
-import { Button, Icone, Pilula, TextoTruncado } from "@/features/shell/ui";
+import { Button, contagem, formatarNumero, Icone, Pilula, TextoTruncado } from "@/features/shell/ui";
 import { ACEITA_IMAGEM, prepararImagem, type FormatoDaImagem } from "./imagem-do-grupo";
+import { CONFIGURACAO_DO_GRUPO_LABEL } from "./rotulos";
 
 /** A foto do grupo em círculo (ou o ícone de grupo). Decorativa quando o nome já está ao lado. */
 export function FotoDoGrupo({ url, nome, tamanho }: { readonly url?: string | undefined; readonly nome: string; readonly tamanho: "ficha" | "previa" }) {
@@ -121,9 +122,10 @@ export function CampoDeImagem({
 export type PapelNaPrevia = "canal" | "criador" | "administrador" | "membro";
 
 const PAPEL: Record<PapelNaPrevia, { readonly rotulo: string; readonly icone: LucideIcon; readonly tom: "info" | "acento" | "neutro" }> = {
-  canal: { rotulo: "Canal · admin", icone: Radio, tom: "info" },
+  // Frente D3 (U-064): "administrador", a palavra do resto das Ferramentas ("Promover a administrador"), não "admin".
+  canal: { rotulo: "Canal · administrador", icone: Radio, tom: "info" },
   criador: { rotulo: "Criador", icone: Crown, tom: "acento" },
-  administrador: { rotulo: "Admin", icone: ShieldCheck, tom: "acento" },
+  administrador: { rotulo: "Administrador", icone: ShieldCheck, tom: "acento" },
   membro: { rotulo: "Membro", icone: Users, tom: "neutro" },
 };
 
@@ -190,7 +192,7 @@ export function PreviaDoGrupo({
           {titulo}
         </p>
         <p className="app-sm previa-do-grupo-contagem">
-          Grupo · {pessoas.length} {pessoas.length === 1 ? "participante" : "participantes"}
+          Grupo · {contagem(pessoas.length, "participante", "participantes")}
         </p>
         <p className="app-sm previa-do-grupo-descricao" data-vazio={descricao.trim() ? undefined : ""}>
           {descricao.trim() || "Sem descrição"}
@@ -201,12 +203,12 @@ export function PreviaDoGrupo({
             {comunidade ? <Pilula tom="info">{comunidade}</Pilula> : null}
             {somenteAdministradoresEnviam ? (
               <Pilula tom="neutro">
-                <Icone de={Megaphone} tamanho="xs" /> Só admins enviam
+                <Icone de={Megaphone} tamanho="xs" /> {CONFIGURACAO_DO_GRUPO_LABEL.somenteAdministradoresEnviam.curto}
               </Pilula>
             ) : null}
             {administradoresAprovamEntrada ? (
               <Pilula tom="neutro">
-                <Icone de={Lock} tamanho="xs" /> Entrada aprovada
+                <Icone de={Lock} tamanho="xs" /> {CONFIGURACAO_DO_GRUPO_LABEL.administradoresAprovamEntrada.curto}
               </Pilula>
             ) : null}
             {captacaoAtiva ? (
@@ -236,10 +238,10 @@ export function PreviaDoGrupo({
             );
           })}
         </ul>
-        {pessoas.length > PESSOAS_A_MOSTRAR ? <p className="app-meta">e mais {pessoas.length - PESSOAS_A_MOSTRAR}</p> : null}
+        {pessoas.length > PESSOAS_A_MOSTRAR ? <p className="app-meta">e mais {formatarNumero(pessoas.length - PESSOAS_A_MOSTRAR)}</p> : null}
         {convidados > 0 ? (
           <p className="app-sm previa-do-grupo-convite">
-            <Icone de={Link2} tamanho="xs" /> Link de convite para {convidados} {convidados === 1 ? "Contato" : "Contatos"}
+            <Icone de={Link2} tamanho="xs" /> Link de convite para {contagem(convidados, "Contato", "Contatos")}
           </p>
         ) : null}
       </div>

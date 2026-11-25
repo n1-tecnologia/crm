@@ -63,8 +63,8 @@ export function AbaFlows({
   // O vazio diz o que ficou de fora: um Flow na lixeira não "nunca existiu".
   const filtrando = canalFiltro !== "" || marca !== "";
   const ocultos = [
-    ...(arquivadosOcultos > 0 ? [`${arquivadosOcultos} ${arquivadosOcultos === 1 ? "arquivado" : "arquivados"} (“Mostrar arquivados”)`] : []),
-    ...(!comLixeira && naLixeira > 0 ? [`${naLixeira} na lixeira (“Mostrar os da lixeira”)`] : []),
+    ...(arquivadosOcultos > 0 ? [`${fmt.contagem(arquivadosOcultos, "arquivado", "arquivados")} (“Mostrar arquivados”)`] : []),
+    ...(!comLixeira && naLixeira > 0 ? [`${fmt.number(naLixeira)} na lixeira (“Mostrar os da lixeira”)`] : []),
   ];
   const dicaDoVazio =
     state.flows.length === 0
@@ -101,9 +101,9 @@ export function AbaFlows({
           />
         </div>
         {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
-        {totalArquivados > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivados (${totalArquivados})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
-        {naLixeira > 0 || comLixeira ? <ChaveDeFiltro rotulo={`Mostrar os da lixeira (${naLixeira})`} ligada={comLixeira} aoMudar={(v) => set({ lixeira: v ? "1" : null })} /> : null}
-        <span className="app-meta ml-auto app-numero">{itens.length} de {state.flows.filter((f) => comLixeira || f.lifecycle !== "naLixeira").length}</span>
+        {totalArquivados > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivados (${fmt.number(totalArquivados)})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
+        {naLixeira > 0 || comLixeira ? <ChaveDeFiltro rotulo={`Mostrar os da lixeira (${fmt.number(naLixeira)})`} ligada={comLixeira} aoMudar={(v) => set({ lixeira: v ? "1" : null })} /> : null}
+        <span className="app-meta ml-auto app-numero">{fmt.number(itens.length)} de {fmt.number(state.flows.filter((f) => comLixeira || f.lifecycle !== "naLixeira").length)}</span>
       </BarraDeFiltros>
 
       <CorpoDeTela semRespiro>

@@ -6,6 +6,7 @@ import { cn } from "./cn";
 import { ActionMenu } from "./components";
 import { Dica } from "./dica";
 import { Icone } from "./icone";
+import { numeroNaTela } from "./numero";
 import { abasQueCabem } from "./transbordo-de-abas";
 
 /**
@@ -48,7 +49,8 @@ export function CabecalhoDePainel({
     >
       <h2 className="app-md flex items-center gap-2" style={{ color: "var(--texto)" }}>
         {titulo}
-        {contagem !== undefined ? <span className="app-meta app-numero">{contagem}</span> : null}
+        {/* Fechamento · Frente D5 (U-064): o número em pt-BR ("33.835"); um texto pronto passa igual. */}
+        {contagem !== undefined ? <span className="app-meta app-numero">{numeroNaTela(contagem)}</span> : null}
       </h2>
       {acao}
     </div>
@@ -177,7 +179,7 @@ export function ReguaDeSecao({
       <span className="app-coluna" style={cor ? { color: cor } : undefined}>
         {rotulo}
       </span>
-      {contagem !== undefined ? <span className="app-meta app-numero">{contagem}</span> : null}
+      {contagem !== undefined ? <span className="app-meta app-numero">{numeroNaTela(contagem)}</span> : null}
       <span className="h-px flex-1" style={{ background: "var(--linha-sutil)" }} />
       {acao}
     </div>
@@ -465,7 +467,7 @@ export function Abas({
             {a.rotulo}
             {a.contador !== undefined ? (
               <span className="app-xs app-numero rounded-full px-1.5" style={{ background: "var(--superficie-3)", color: "var(--texto-3)" }}>
-                {a.contador}
+                {numeroNaTela(a.contador)}
               </span>
             ) : null}
           </button>
@@ -514,7 +516,7 @@ export function Abas({
                   .map((a) => ({
                     // A chave da aba: o contador no rótulo muda sem remontar o item.
                     chave: a.chave,
-                    label: a.contador !== undefined ? `${a.rotulo} · ${a.contador}` : a.rotulo,
+                    label: a.contador !== undefined ? `${a.rotulo} · ${numeroNaTela(a.contador)}` : a.rotulo,
                     ...(a.icone ? { icone: a.icone } : {}),
                     ...(a.desligadoPor !== undefined ? { disabledReason: a.desligadoPor } : {}),
                     onSelect: () => escolherDoMais(a.chave),

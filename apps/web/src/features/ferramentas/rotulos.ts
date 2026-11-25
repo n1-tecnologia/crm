@@ -11,6 +11,7 @@ import type {
   EstadoDeSincronizacao,
   EstadoDoPedido,
   EstadoNoProvedor,
+  OperadorDeCondicao,
   OrigemDaParticipacao,
   OrigemDeCriacao,
   PapelDoCanal,
@@ -31,6 +32,18 @@ export const SINCRONIZACAO_LABEL: Record<EstadoDeSincronizacao, string> = {
   inacessivel: "inacessível",
   semPrivilegio: "sem privilégio",
   orfao: "órfão",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): a Comunidade é feminina ("sincronizada", "órfã", "nunca conferida"); o rótulo acima é
+ * o do Grupo e do Flow. O tom é o mesmo.
+ */
+export const SINCRONIZACAO_DA_COMUNIDADE_LABEL: Record<EstadoDeSincronizacao, string> = {
+  nuncaConferido: "nunca conferida",
+  sincronizado: "sincronizada",
+  inacessivel: "inacessível",
+  semPrivilegio: "sem privilégio",
+  orfao: "órfã",
 };
 
 export const SINCRONIZACAO_TOM: Record<EstadoDeSincronizacao, TomPilula> = {
@@ -56,6 +69,12 @@ export const PAPEL_DO_CANAL_TOM: Record<PapelDoCanal, TomPilula> = {
 export const ORIGEM_DE_CRIACAO_LABEL: Record<OrigemDeCriacao, string> = {
   importado: "importado",
   criadoPelaPlataforma: "criado pela plataforma",
+};
+
+/** Fechamento · Frente D3 (U-064): a origem da Comunidade, no feminino ("importada", "criada pela plataforma"). */
+export const ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL: Record<OrigemDeCriacao, string> = {
+  importado: "importada",
+  criadoPelaPlataforma: "criada pela plataforma",
 };
 
 export const FAIXA_DE_OCUPACAO_LABEL: Record<FaixaDeOcupacao, string> = {
@@ -194,6 +213,20 @@ export const ESTADO_NO_PROVEDOR_TOM: Record<EstadoNoProvedor, TomPilula> = {
   bloqueadoPeloProvedor: "erro",
   descontinuado: "aviso",
   removido: "neutro",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): o operador da Condição de um Componente, por extenso. O formulário já dizia "não
+ * contém"; a prévia do Flow mostrava o código ("naoContem"). Os dois leem daqui.
+ */
+export const OPERADOR_DE_CONDICAO_LABEL: Record<OperadorDeCondicao, string> = {
+  igual: "igual a",
+  diferente: "diferente de",
+  contem: "contém",
+  naoContem: "não contém",
+  maior: "maior que",
+  menor: "menor que",
+  preenchido: "preenchido",
 };
 
 export const TIPO_DE_ACAO_LABEL: Record<TipoDeAcao, string> = {

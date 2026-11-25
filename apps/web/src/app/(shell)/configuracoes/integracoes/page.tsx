@@ -42,7 +42,7 @@ import { useIntegracoesMenu } from "@/features/ia/integracoes/integracao-menu";
 import { EFFECT_CLASS_LABEL, O_QUE_A_FERRAMENTA_FAZ } from "@/features/shell/format";
 import { useRecente } from "@/features/shell/recente";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, CorpoDeTela, EmptyState, PageHeader, Pilula, Section } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, CorpoDeTela, EmptyState, limparMotivoDoDominio, PageHeader, Pilula, Section } from "@/features/shell/ui";
 
 const STATE_LABEL: Record<string, string> = {
   conectada: "conectada",
@@ -90,7 +90,7 @@ export default function IntegracoesPage() {
           </Link>
         }
         title="Integrações"
-        meta={`${totalDeCartoes} ${totalDeCartoes === 1 ? "Integração" : "Integrações"}`}
+        meta={fmt.contagem(totalDeCartoes, "Integração", "Integrações")}
       />
 
       {broken.length > 0 ? (
@@ -102,7 +102,7 @@ export default function IntegracoesPage() {
               e conectar no N1 não conecta a conta do outro sistema. */}
           {broken.length === 1
             ? "1 Integração está fora do ar: o que depende dela para de funcionar até ela voltar, e cada falha fica registrada."
-            : `${broken.length} Integrações estão fora do ar: o que depende delas para de funcionar até elas voltarem, e cada falha fica registrada.`}
+            : `${fmt.contagem(broken.length, "Integração", "Integrações")} estão fora do ar: o que depende delas para de funcionar até elas voltarem, e cada falha fica registrada.`}
         </p>
       ) : null}
 
@@ -167,7 +167,8 @@ export default function IntegracoesPage() {
                             // O item do menu abre a confirmação dele (`useIntegracoesMenu`).
                             onClick={conectar.onSelect}
                             disabled={conectar.disabledReason !== undefined}
-                            disabledReason={conectar.disabledReason ?? ""}
+                            // O motivo pode vir pronto do domínio: sai sem o código da regra (U-064).
+                            disabledReason={limparMotivoDoDominio(conectar.disabledReason) ?? ""}
                           >
                             {/* O espaço no texto, fora do sr-only: o nome acessível é "Conectar Agenda (Google)". */}
                             {`${conectar.label} `}
@@ -203,7 +204,7 @@ export default function IntegracoesPage() {
 
                     <div className="mt-3">
                       <p className="app-coluna">
-                        Ferramentas expostas ({integration.exposedTools.length})
+                        Ferramentas expostas ({fmt.number(integration.exposedTools.length)})
                       </p>
                       {integration.exposedTools.length === 0 ? (
                         <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>
@@ -234,7 +235,7 @@ export default function IntegracoesPage() {
                     </p>
                     {usedBySkills.length > 0 ? (
                       <p className="app-meta mt-1">
-                        Usada por {usedBySkills.length} {usedBySkills.length === 1 ? "Habilidade" : "Habilidades"}:{" "}
+                        Usada por {fmt.contagem(usedBySkills.length, "Habilidade", "Habilidades")}:{" "}
                         {usedBySkills.map((skill) => skill.name).join(", ")}.
                       </p>
                     ) : null}

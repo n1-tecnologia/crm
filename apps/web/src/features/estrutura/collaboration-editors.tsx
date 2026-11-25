@@ -21,7 +21,7 @@ import {
 } from "@n1/dominio/operations";
 import { effectiveLifecycleOfTask, effectiveListConfig, isTerminalCategory, listPath, memberSeesTask, statusCategory, tempoRegistrado } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
-import { BotaoDeIcone, Button, ConfirmDialog, EmptyState, Field, Icone, Select, TextInput, TextoTruncado, Toggle, cn } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, contagem, EmptyState, Field, Icone, Select, TextInput, TextoTruncado, Toggle, cn } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { DependencyKind, RecurrenceRule, Task } from "@n1/dominio/types";
 import Link from "next/link";
@@ -271,7 +271,11 @@ export function TaskTime({ task, report, readOnly }: { readonly task: Task; read
           <Field label="No que trabalhou">
             {(id) => <TextInput id={id} value={nota} onChange={setNota} placeholder="Opcional" />}
           </Field>
-          <Button type="submit" variant="primary" disabled={!duracaoValida} disabledReason="Informe os minutos: de 1 a 1440.">
+          {/*
+            U-064: o limite em horas, não em número. O campo é `type=number` e lê "1.440" como 1,44 (a armadilha do
+            U-014, em `tarefa-completa.tsx`); "1440" seria o número cru. 24 horas é o teto de `addTimeEntry`.
+          */}
+          <Button type="submit" variant="primary" disabled={!duracaoValida} disabledReason="Informe os minutos, até 24 horas.">
             Lançar
           </Button>
         </form>
@@ -291,7 +295,7 @@ export function TaskTime({ task, report, readOnly }: { readonly task: Task; read
                   {entry.description ?? ""}
                 </TextoTruncado>
                 <span className="app-meta app-numero">{fmt.instant(entry.start)}</span>
-                <span className="app-numero" style={{ color: "var(--texto)" }}>{entry.end ? minutos(entry.durationMinutes ?? 0) : "em andamento"}</span>
+                <span className="app-numero" style={{ color: "var(--texto)" }}>{entry.end ? minutos(entry.durationMinutes ?? 0) : "Em andamento"}</span>
               </li>
             ))}
         </ul>
@@ -354,7 +358,7 @@ const FREQ_LABEL: Record<RecurrenceRule["frequency"], string> = {
 
 /** "1 semana", "2 semanas": a unidade no plural certo para o número. */
 const FREQ_NO_SINGULAR: Record<RecurrenceRule["frequency"], string> = { diaria: "dia", semanal: "semana", mensal: "mês", anual: "ano" };
-const aCada = (n: number, frequencia: RecurrenceRule["frequency"]) => `${n} ${n === 1 ? FREQ_NO_SINGULAR[frequencia] : FREQ_LABEL[frequencia]}`;
+const aCada = (n: number, frequencia: RecurrenceRule["frequency"]) => contagem(n, FREQ_NO_SINGULAR[frequencia], FREQ_LABEL[frequencia]);
 
 export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task; readonly report: Report; readonly readOnly: boolean }) {
   const run = useRun();
@@ -381,10 +385,10 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
   const descricao = (rule: RecurrenceRule) =>
     `A cada ${aCada(rule.interval, rule.frequency)}, ${
       rule.triggerMode === "aoConcluir" ? (rule.triggerStatusId ? `ao entrar em “${nomeDoStatus(rule.triggerStatusId)}”` : "ao concluir") : "por calendário"
-    }${rule.endsAfter !== undefined ? `, até ${rule.endsAfter === 1 ? "1 ocorrência" : `${rule.endsAfter} ocorrências`}` : ""}` +
+    }${rule.endsAfter !== undefined ? `, até ${contagem(rule.endsAfter, "ocorrência", "ocorrências")}` : ""}` +
     `${rule.businessDays ? `; fim de semana vai para o dia útil ${rule.businessDays}` : ""}` +
     `${rule.defaultAssigneeMemberId ? `; a próxima nasce com ${membros.find((m) => m.id === rule.defaultAssigneeMemberId)?.displayName ?? rule.defaultAssigneeMemberId}` : ""}` +
-    `${rule.copies.fieldValuesExcept?.length ? `; não copia ${rule.copies.fieldValuesExcept.length === 1 ? "1 Campo" : `${rule.copies.fieldValuesExcept.length} Campos`}` : ""}.`;
+    `${rule.copies.fieldValuesExcept?.length ? `; não copia ${contagem(rule.copies.fieldValuesExcept.length, "Campo", "Campos")}` : ""}.`;
 
   return (
     <div className="grid gap-3">
@@ -462,7 +466,7 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
               )}
             </Field>
             <Field label="Termina após" hint="Ocorrências no total; vazio é sem fim.">
-              {(id) => <TextInput id={id} value={endsAfter} onChange={setEndsAfter} type="number" placeholder="sem fim" />}
+              {(id) => <TextInput id={id} value={endsAfter} onChange={setEndsAfter} type="number" placeholder="Sem fim" />}
             </Field>
           </div>
           <Field
@@ -475,8 +479,9 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
                 value={triggerMode}
                 onChange={(v) => setTriggerMode(v as RecurrenceRule["triggerMode"])}
                 options={[
-                  { value: "aoConcluir", label: "ao concluir" },
-                  { value: "porCalendario", label: "por calendário" },
+                  // U-064: a opção é um rótulo, começa com maiúscula ("ao concluir" segue minúsculo no meio da frase da Recorrência).
+                  { value: "aoConcluir", label: "Ao concluir" },
+                  { value: "porCalendario", label: "Por calendário" },
                 ]}
               />
             )}
@@ -489,8 +494,8 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
                   value={whenStillOpen}
                   onChange={(v) => setWhenStillOpen(v as NonNullable<RecurrenceRule["whenStillOpen"]>)}
                   options={[
-                    { value: "gerarMesmoAssim", label: "gerar mesmo assim" },
-                    { value: "aguardarConclusao", label: "aguardar a conclusão" },
+                    { value: "gerarMesmoAssim", label: "Gerar mesmo assim" },
+                    { value: "aguardarConclusao", label: "Aguardar a conclusão" },
                   ]}
                 />
               )}
@@ -503,7 +508,7 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
                   id={id}
                   value={triggerStatusId}
                   onChange={setTriggerStatusId}
-                  options={[{ value: "", label: "qualquer conclusão" }, ...statusTerminais.map((d) => ({ value: d.id, label: d.name, color: d.color }))]}
+                  options={[{ value: "", label: "Qualquer conclusão" }, ...statusTerminais.map((d) => ({ value: d.id, label: d.name, color: d.color }))]}
                 />
               )}
             </Field>
@@ -538,7 +543,7 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
           {atual ? (
             // escritor-A-33 — remover a Recorrência confirma no diálogo (em vermelho lá): aqui é uma ação comum, com o nome inteiro.
             <Button variant="ghost" onClick={() => setRemovendo(true)}>
-              Remover recorrência
+              Remover Recorrência
             </Button>
           ) : null}
         </span>

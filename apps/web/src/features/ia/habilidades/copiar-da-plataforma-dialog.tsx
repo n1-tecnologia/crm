@@ -12,7 +12,7 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { copiarHabilidadeDaPlataforma, recusaDeConvidado } from "@n1/dominio/operations";
 import { efeitoDeclarado, versaoCorrenteDaHabilidade } from "@n1/dominio/derive-ia";
-import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, Select } from "@/features/shell/ui";
 import { EFEITO_LABEL } from "../rotulos";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
@@ -42,7 +42,7 @@ export function CopiarDaPlataformaDialog({
   const publicadas = origem ? origem.versions.filter((v) => v.state === "publicada").sort((a, b) => b.number - a.number) : [];
   const numero = versao ? Number(versao) : corrente?.number;
 
-  const motivo = recusaDeConvidado(state, memberId, "cria Habilidade") ?? (origem ? undefined : "Escolha a Habilidade da plataforma.");
+  const motivo = limparMotivoDoDominio(recusaDeConvidado(state, memberId, "cria Habilidade")) ?? (origem ? undefined : "Escolha a Habilidade da plataforma.");
 
   const reset = () => {
     setSkillId(habilidadeInicial ?? "");

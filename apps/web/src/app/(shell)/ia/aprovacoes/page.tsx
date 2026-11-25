@@ -56,6 +56,7 @@ import {
   CorpoDeTela,
   EmptyState,
   Field,
+  limparTextoDoDominio,
   PageHeader,
   Pilula,
   Section,
@@ -80,11 +81,22 @@ function terminationReasonOf(state: DataState, approval: ApprovalRequest): strin
   if (approval.decision !== "rejeitada") return "";
   const executionId = approvalExecutionId(approval);
   const execution = executionId ? state.agentExecutions.find((e) => e.id === executionId) : undefined;
-  return execution?.terminationReason ? ` · ${execution.terminationReason}` : "";
+  // O motivo pode vir do domínio com o código da regra ("Modelo inexistente (RN-AGE-08)"): sai na hora de mostrar.
+  return execution?.terminationReason ? ` · ${limparTextoDoDominio(execution.terminationReason)}` : "";
 }
 
 /** §15 — the imported historical backlog (Plan 02-25) cannot render unbounded. */
 const DECIDED_PAGE_SIZE = 20;
+
+/**
+ * Fechamento · Frente D3 (U-064): `resumoDaSolicitacao` e `resumoDaConta` (features/tarefa) devolvem o texto VAZIO no
+ * dado que falta (desde o portão da Frente D; antes era um travessão), e a própria tela compara esse valor (o Vencimento
+ * some). Aqui ele vira palavra só na hora de mostrar. O Valor que falta é "Valor não informado": aparece sozinho no canto
+ * do cartão, então leva o substantivo, e diz "não informado" como os diálogos que o cartão abre ("Valor: não informado").
+ */
+const VAZIO_DO_RESUMO = "";
+const ouNaoInformado = (valor: string): string => (valor === VAZIO_DO_RESUMO ? "não informado" : valor);
+const valorOuNaoInformado = (valor: string): string => (valor === VAZIO_DO_RESUMO ? "Valor não informado" : valor);
 
 export default function AprovacoesPage() {
   const state = useData((data) => data);
@@ -282,12 +294,12 @@ export default function AprovacoesPage() {
             </span>
             {definition ? <CategoryDot color={definition.color} label={definition.name} /> : null}
             <span className="app-numero app-sm ml-auto shrink-0" style={{ color: "var(--texto)" }}>
-              {resumo.valorTexto}
+              {valorOuNaoInformado(resumo.valorTexto)}
             </span>
           </div>
 
           <p className="app-base" style={{ color: "var(--texto)" }}>
-            Conferir Resumo de pagamento — {resumo.numero}
+            Conferir Resumo de pagamento: {resumo.numero}
           </p>
           <p className="app-sm" style={{ color: "var(--texto-2)" }}>
             {task.title}
@@ -298,9 +310,9 @@ export default function AprovacoesPage() {
               Lançamento: {origin.lancamento.conta} · {origin.lancamento.categoria} · {origin.lancamento.codigo}
             </span>
             <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-              Fornecedor: {resumo.fornecedor}
+              Fornecedor: {ouNaoInformado(resumo.fornecedor)}
             </span>
-            {resumo.vencimento !== "—" ? (
+            {resumo.vencimento !== VAZIO_DO_RESUMO ? (
               <span className="app-sm" style={{ color: "var(--texto-2)" }}>
                 Vencimento: {resumo.vencimento}
               </span>
@@ -308,7 +320,7 @@ export default function AprovacoesPage() {
           </div>
 
           <p className="app-meta">
-            Aguardando {aprovador?.displayName ?? "—"} · {fmt.relative(approval.createdAt, now)}
+            Aguardando {aprovador?.displayName ?? "o aprovador designado"} · {fmt.relative(approval.createdAt, now)}
           </p>
 
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -344,7 +356,7 @@ export default function AprovacoesPage() {
               </span>
             )}
             <Link href={`/estrutura/tarefas/${task.id}`} className="btn btn-sutil btn-sm">
-              Abrir tarefa
+              Abrir Tarefa
             </Link>
           </div>
         </div>
@@ -376,7 +388,7 @@ export default function AprovacoesPage() {
             </span>
             {definition ? <CategoryDot color={definition.color} label={definition.name} /> : null}
             <span className="app-numero app-sm ml-auto shrink-0" style={{ color: "var(--texto)" }}>
-              {resumo.valorTexto}
+              {valorOuNaoInformado(resumo.valorTexto)}
             </span>
           </div>
 
@@ -386,15 +398,15 @@ export default function AprovacoesPage() {
 
           <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
             <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-              Centro de Custo: {resumo.centroDeCusto}
+              Centro de Custo: {ouNaoInformado(resumo.centroDeCusto)}
             </span>
             <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-              Fornecedor: {resumo.fornecedor}
+              Fornecedor: {ouNaoInformado(resumo.fornecedor)}
             </span>
             <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-              Solicitante: {resumo.solicitante}
+              Solicitante: {ouNaoInformado(resumo.solicitante)}
             </span>
-            {resumo.vencimento !== "—" ? (
+            {resumo.vencimento !== VAZIO_DO_RESUMO ? (
               <span className="app-sm" style={{ color: "var(--texto-2)" }}>
                 Vencimento: {resumo.vencimento}
               </span>
@@ -402,14 +414,14 @@ export default function AprovacoesPage() {
           </div>
 
           <p className="app-meta">
-            {resumo.anexos} anexo(s) ·{" "}
+            {fmt.contagem(resumo.anexos, "anexo", "anexos")} ·{" "}
             <Link href={`/estrutura/tarefas/${task.id}`} className="underline">
               Ver anexos
             </Link>
           </p>
 
           <p className="app-meta">
-            Encaminhada para {aprovador?.displayName ?? "—"} · {fmt.relative(approval.createdAt, now)}
+            Encaminhada para {aprovador?.displayName ?? "o aprovador designado"} · {fmt.relative(approval.createdAt, now)}
           </p>
 
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -430,7 +442,7 @@ export default function AprovacoesPage() {
               Rejeitar solicitação
             </Button>
             <Link href={`/estrutura/tarefas/${task.id}`} className="btn btn-sutil btn-sm">
-              Abrir tarefa
+              Abrir Tarefa
             </Link>
           </div>
         </div>
@@ -474,7 +486,7 @@ export default function AprovacoesPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Aprovações" meta={`${mine.length} para você · ${pending.length} pendentes`} />
+      <PageHeader title="Aprovações" meta={`${fmt.number(mine.length)} para você · ${fmt.contagem(pending.length, "pendente", "pendentes")}`} />
 
       {deciding && decidingIsProcess && decidingResumo ? (
         <>
@@ -534,7 +546,7 @@ export default function AprovacoesPage() {
                   EFFECT_CLASS_LABEL[deciding.object.effectClass] ?? deciding.object.effectClass
                 }${
                   deciding.object.effectClass === "externa"
-                    ? " — o passo sai da plataforma e não volta atrás"
+                    ? ": o Passo sai da plataforma e não volta atrás"
                     : ""
                 }. As verificações são refeitas na decisão e ainda podem resultar em negada.`
               : "A rejeição interrompe a Execução e fica registrada nela com o motivo. A decisão é terminal: esta Solicitação não é decidida de novo."
@@ -605,8 +617,8 @@ export default function AprovacoesPage() {
         <Section title="Aguardando a sua decisão" count={mine.length}>
           {mine.length === 0 ? (
             <EmptyState
-              title="Nenhuma solicitação aguarda sua decisão."
-              hint="Quando uma solicitação for encaminhada para você, ela aparecerá aqui."
+              title="Nenhuma Solicitação aguarda sua decisão."
+              hint="Quando uma Solicitação for encaminhada para você, ela aparecerá aqui."
             />
           ) : (
             <ul className="pilha-solta">{mine.map((approval) => renderPendingCard(approval))}</ul>
@@ -616,8 +628,8 @@ export default function AprovacoesPage() {
         <Section title="Aguardando outros aprovadores" count={others.length}>
           {others.length === 0 ? (
             <EmptyState
-              title="Nenhuma solicitação aguarda outros aprovadores."
-              hint="Quando outra pessoa precisar decidir, acompanhe a solicitação aqui ou abra a tarefa para consultar a timeline."
+              title="Nenhuma Solicitação aguarda outros aprovadores."
+              hint="Quando outra pessoa precisar decidir, acompanhe a Solicitação aqui ou abra a Tarefa para consultar a timeline."
             />
           ) : (
             <ul className="pilha-solta">{others.map((approval) => renderPendingCard(approval))}</ul>
@@ -627,8 +639,8 @@ export default function AprovacoesPage() {
         <Section title="Decididas" count={decided.length}>
           {decided.length === 0 ? (
             <EmptyState
-              title="Nenhuma solicitação foi decidida."
-              hint="Depois de aprovar ou rejeitar uma solicitação, consulte aqui a decisão ou abra a tarefa para ver a timeline."
+              title="Nenhuma Solicitação foi decidida."
+              hint="Depois de aprovar ou rejeitar uma Solicitação, consulte aqui a decisão ou abra a Tarefa para ver a timeline."
             />
           ) : (
             <>
@@ -655,7 +667,7 @@ export default function AprovacoesPage() {
                       </span>
                       {isProcess && task ? (
                         <Link href={`/estrutura/tarefas/${task.id}`} className="app-sm underline shrink-0">
-                          Abrir tarefa
+                          Abrir Tarefa
                         </Link>
                       ) : null}
                     </li>
@@ -664,7 +676,7 @@ export default function AprovacoesPage() {
               </ul>
               {decided.length > decidedShown ? (
                 <p className="app-meta app-numero mt-2">
-                  Mostrando {decidedShown} de {decided.length}.{" "}
+                  Mostrando {fmt.number(decidedShown)} de {fmt.number(decided.length)}.{" "}
                   <button
                     type="button"
                     className="underline"

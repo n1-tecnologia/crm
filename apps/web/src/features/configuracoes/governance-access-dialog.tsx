@@ -19,7 +19,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { grantGovernanceAccess } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, MultiSelect, Painel, Select, TextArea } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, MultiSelect, Painel, Select, TextArea } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 import type { PermissionAction } from "@n1/dominio/types";
 
@@ -91,7 +91,7 @@ export function GovernanceAccessDialog({
       : subjectId === ""
         ? "Escolha quem recebe o acesso."
         : actions.length === 0
-          ? "Escolha ao menos uma Ação."
+          ? "Escolha ao menos uma ação."
           : reason.trim() === ""
             ? "O motivo é obrigatório: um ato de governança nunca é silencioso."
             : undefined;
@@ -120,7 +120,7 @@ export function GovernanceAccessDialog({
     );
     if (result.ok) {
       onDone(
-        `Acesso concedido a ${resource.name}: ${result.value} Concessão(ões). O ato ficou registrado com o motivo.`,
+        `Acesso concedido a ${resource.name}: ${contagem(result.value, "Concessão", "Concessões")}. O ato ficou registrado com o motivo.`,
       );
       reset();
       onClose();
@@ -153,7 +153,7 @@ export function GovernanceAccessDialog({
           <p className="identificador mt-0.5" style={{ color: "var(--texto-3)" }}>{resourceId}</p>
         </Painel>
 
-        <Field label="Quem recebe o acesso" hint="Membro ativo ou Equipe — inclusive você.">
+        <Field label="Quem recebe o acesso" hint="Membro ativo ou Equipe, inclusive você.">
           {(id) => (
             <Select
               id={id}

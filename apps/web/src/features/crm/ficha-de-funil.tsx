@@ -75,6 +75,8 @@ import {
   TextArea,
   TextInput,
   Toast,
+  contagem,
+  limparTextoDoDominio,
   type ItemDeMenu,
 } from "@/features/shell/ui";
 
@@ -105,7 +107,7 @@ function PainelDoFunil({
   const [erro, setErro] = useState<string | undefined>(undefined);
   const sujo = nome.trim() !== funil.nome || descricao.trim() !== (funil.descricao ?? "");
   const invalido = validarNomeDeFunil(nome);
-  const porQueNao = motivo ?? (invalido.ok ? undefined : invalido.error);
+  const porQueNao = motivo ?? (invalido.ok ? undefined : limparTextoDoDominio(invalido.error));
   const privadoTravado = funil.padrao && !funil.privado;
   const desligado = !podeEditar ? { disabled: true, ...(motivo ? { disabledReason: motivo } : {}) } : {};
 
@@ -238,7 +240,7 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
   // D-07 e o Funil padrão antes do clique (§10): o item do ⋯ fica desligado com a frase do domínio.
   const doEstado = (alvo: "arquivado" | "na_lixeira"): string | undefined => {
     const regra = validarMudancaDeEstado(funil, alvo);
-    return regra.ok ? undefined : regra.error;
+    return regra.ok ? undefined : limparTextoDoDominio(regra.error);
   };
   const motivoParaNaoArquivar = doEstado("arquivado") ?? (negocios.abertos > 0 ? fraseFunilComNegociosAbertos(negocios.abertos) : undefined);
   const motivoParaNaoEnviarParaLixeira = doEstado("na_lixeira") ?? (totalDeNegocios > 0 ? fraseFunilComNegocios(totalDeNegocios) : undefined);
@@ -282,7 +284,7 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
   const motivoDeMigrar = motivoDePapel ?? (totalDeNegocios === 0 ? "Este Funil não tem Negócios." : undefined);
   // "Definir como padrão": só quem ainda não é o padrão; ativo e não privado (a frase do domínio).
   const doPadrao = validarNovoPadrao(funil);
-  const motivoDePadrao = motivoDePapel ?? (doPadrao.ok ? undefined : doPadrao.error);
+  const motivoDePadrao = motivoDePapel ?? (doPadrao.ok ? undefined : limparTextoDoDominio(doPadrao.error));
   const menu: ItemDeMenu[] = [
     ...(funil.padrao
       ? []
@@ -307,7 +309,7 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
             {funil.padrao ? <Pilula tom="info">Funil padrão</Pilula> : null}
           </span>
         }
-        meta={`${etapas.length} ${etapas.length === 1 ? "Etapa" : "Etapas"} · ${totalDeNegocios} ${totalDeNegocios === 1 ? "Negócio" : "Negócios"}`}
+        meta={`${contagem(etapas.length, "Etapa", "Etapas")} · ${contagem(totalDeNegocios, "Negócio", "Negócios")}`}
         details={
           somenteLeitura ? <span className="app-meta">Só Administrador e Proprietário alteram Funis e Etapas.</span> : undefined
         }

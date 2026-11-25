@@ -223,9 +223,9 @@ export function AgentBuilder() {
 
   const motivoDeBloqueio =
     draft.name.trim() === ""
-      ? "Dê um nome ao agente."
+      ? "Dê um nome ao Agente."
       : draft.instructions.trim() === ""
-        ? "Escreva as instruções: sem elas o agente não sabe o que fazer."
+        ? "Escreva as instruções: sem elas o Agente não sabe o que fazer."
         : draft.accessPoints.length === 0
           ? "Escolha ao menos um ponto de acesso."
           : !dirty
@@ -281,7 +281,7 @@ export function AgentBuilder() {
       setPublicado(gravado);
       if (agentId) {
         setPublishing(false);
-        setPublished(`Publicado: ${result.value.name} · versão ${numero}`);
+        setPublished(`Publicado: ${result.value.name} · Versão ${numero}`);
         return;
       }
       if (!ativar) {
@@ -294,7 +294,7 @@ export function AgentBuilder() {
       const ativado = ativacao.local.ok ? await ativacao.confirmado : ativacao.local;
       setPublishing(false);
       if (ativado.ok) {
-        setPublished(`Agente ativado · versão ${numero}`);
+        setPublished(`Agente ativado · Versão ${numero}`);
       } else {
         // O Agente já existe: o que falhou foi só a ativação, e a ficha a refaz.
         setPublished("Agente criado em rascunho · abra a ficha para ativar");
@@ -312,7 +312,7 @@ export function AgentBuilder() {
         {
           id: novoId(),
           role: "agente",
-          text: `Recebi: “${texto}”. Nesta pré-visualização o agente ainda não responde de verdade: a sua mensagem fica aqui para você ver o caminho da conversa. ${
+          text: `Recebi: “${texto}”. Nesta pré-visualização o Agente ainda não responde de verdade: a sua mensagem fica aqui para você ver o caminho da conversa. ${
             draft.instructions.trim() ? "As instruções atuais valeriam para a resposta." : "Sem instruções, ele não teria como responder."
           }`,
         },
@@ -359,8 +359,8 @@ export function AgentBuilder() {
       </div>
       <ConfirmDialog
         open={saindoPara !== null}
-        title="Sair sem salvar o agente?"
-        description="O que você preencheu neste agente ainda não foi salvo e se perde ao sair."
+        title="Sair sem salvar o Agente?"
+        description="O que você preencheu neste Agente ainda não foi salvo e se perde ao sair."
         confirmLabel="Sair sem salvar"
         cancelLabel="Continuar editando"
         destructive
@@ -376,7 +376,7 @@ export function AgentBuilder() {
       />
       {recuperacao === "avisando" ? (
         <p role="status" className="app-sm flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--r-controle)] px-3 py-1.5" style={{ background: "var(--info-lavado)", color: "var(--info)" }}>
-          Recuperamos o que você preencheu neste agente e não salvou.
+          Recuperamos o que você preencheu neste Agente e não salvou.
           <Button size="sm" variant="ghost" onClick={descartarRecuperado}>
             Descartar
           </Button>

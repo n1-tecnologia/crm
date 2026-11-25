@@ -168,7 +168,7 @@ describe("CartaoConversacional — o que o resumo mostra", () => {
     const dados = definirEstado([t], [vinculo("t1", "contact", "c9", PAPEL_DO_VINCULO.contato)]);
     const { container } = render(<CartaoConversacional data={dadosDoCartaoConversacional(dados, t)!} {...acoes} />);
     expect(container.querySelector(".esqueleto")).not.toBeNull();
-    expect(screen.queryByText("Sem mensagem trocada ainda.")).toBeNull();
+    expect(screen.queryByText("Sem Mensagem trocada ainda.")).toBeNull();
   });
 
   it("(d) resumo sem Contato nem Mensagem: o que a api disse, sem voltar à leitura antiga (D-01)", () => {
@@ -177,7 +177,7 @@ describe("CartaoConversacional — o que o resumo mostra", () => {
     resumos.set("t1", { taskId: "t1", contato: null, canal: null, ultimaMensagem: null, negocio: null, empresa: null, qualificacaoId: null, conversa: null });
     render(<CartaoConversacional data={dadosDoCartaoConversacional(dados, t)!} {...acoes} />);
     expect(screen.getByText("Contato indisponível")).toBeTruthy();
-    expect(screen.getByText("Sem mensagem trocada ainda.")).toBeTruthy();
+    expect(screen.getByText("Sem Mensagem trocada ainda.")).toBeTruthy();
   });
 });
 
@@ -275,7 +275,7 @@ describe("segunda passada · o cartão do Quadro (U-049, U-216)", () => {
     const mais = screen.getByRole("button", { name: "Mais opções de Fase 4 - OpEx, N1-5104" });
     expect(cartao.contains(mais)).toBe(false);
     // O progresso vazio diz o que falta, não um travessão.
-    expect(cartao.textContent).toContain("sem Checklist");
+    expect(cartao.textContent).toContain("Sem Checklist");
     expect(cartao.textContent).not.toContain("—");
   });
 

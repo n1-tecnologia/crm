@@ -32,7 +32,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { relogio } from "@n1/dominio/relogio";
 import { useAcoesDasNaoConfirmadas, useData, useNaoConfirmadas, useSincronia, type CriacaoNaoConfirmada } from "@/dados/store";
-import { Button, Toast } from "@/features/shell/ui";
+import { Button, contagem, formatarNumero, Toast } from "@/features/shell/ui";
 
 /** Quantos avisos de criação ficam à vista de uma vez; o resto vira uma linha só (oito Tarefas cobririam a Lista). */
 export const AVISOS_DE_CRIACAO_A_VISTA = 3;
@@ -52,7 +52,7 @@ const TAREFA: SubstantivoDaLista = { um: "Tarefa", varios: "Tarefas" };
 function osTitulos(criacoes: readonly CriacaoNaoConfirmada[], substantivo: SubstantivoDaLista): string {
   const nomes = criacoes.slice(0, TITULOS_POR_AVISO).map((criacao) => `“${criacao.titulo}”`);
   const alem = criacoes.length - nomes.length;
-  if (alem > 0) return `${nomes.join(", ")} e mais ${alem} ${alem === 1 ? substantivo.um : substantivo.varios}`;
+  if (alem > 0) return `${nomes.join(", ")} e mais ${contagem(alem, substantivo.um, substantivo.varios)}`;
   return nomes.length === 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1) ?? ""}`;
 }
 
@@ -99,7 +99,7 @@ export function fraseDaNaoConfirmada(
 export function fraseDoResto(resto: number, substantivo: SubstantivoDaLista = TAREFA): string {
   return resto === 1
     ? `Mais 1 ${substantivo.um} desta Lista sem confirmação: o aviso aparece quando os de cima se resolverem.`
-    : `Mais ${resto} ${substantivo.varios} desta Lista sem confirmação: os avisos aparecem quando os de cima se resolverem.`;
+    : `Mais ${formatarNumero(resto)} ${substantivo.varios} desta Lista sem confirmação: os avisos aparecem quando os de cima se resolverem.`;
 }
 
 /** Um aviso da pilha: o de uma situação (as criações dela) ou o de uma criação "naoGravada". */

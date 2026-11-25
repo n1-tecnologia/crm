@@ -100,6 +100,7 @@ import {
   CorpoDeTela,
   Icone,
   EmptyState,
+  limparMotivoDoDominio,
   PageHeader,
   StateSeal,
   Toast,
@@ -108,6 +109,7 @@ import {
   type ItemDeMenu,
 } from "@/features/shell/ui";
 import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
+import { useFormat } from "@/features/shell/use-format";
 import { AvisosDeCriacaoNaoConfirmada } from "@/features/estrutura/avisos-de-criacao-incerta";
 import { comoContinuacao } from "@/features/estrutura/como-continuacao";
 import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
@@ -156,6 +158,7 @@ export default function ListaPage({
 }) {
   const { lista } = use(params);
   const state = useData((data) => data);
+  const fmt = useFormat();
   const runConfirmado = useRunConfirmado();
   const { memberId } = useSession();
   const [vendoAcessos, setVendoAcessos] = useState(false);
@@ -419,9 +422,12 @@ export default function ListaPage({
   const restrictedBy =
     effective !== list.lifecycle ? config.path.at(-2) : undefined;
   const administra = containerAdminRefusal(state, memberId, "list", list.id);
-  // Quem não cria Tarefa aqui (Convidado) vê o porquê antes do clique.
+  // Quem não cria Tarefa aqui (Convidado) vê o porquê antes do clique. A frase é do domínio, lida direto (não passa pelo
+  // store): sai pelo sanitizador da Frente D, como na tabela da lente que recebe o mesmo motivo (U-064).
   const criacaoRecusada =
-    canais !== undefined && listaSemCanaisNasTabelas(list, canais) ? LISTA_SEM_CANAIS : listWriteRefusal(state, memberId, list.id);
+    canais !== undefined && listaSemCanaisNasTabelas(list, canais)
+      ? LISTA_SEM_CANAIS
+      : limparMotivoDoDominio(listWriteRefusal(state, memberId, list.id));
   // O Formulário da Lista à mão no topo: abrir a página pública e copiar o link
   // para mandar a quem pede (o editor continua em Configurações › Formulários).
   const formulariosAtivos = state.forms.filter((f) => f.listId === list.id && f.lifecycle === "ativo" && f.enabled);
@@ -797,9 +803,10 @@ export default function ListaPage({
                 ? (() => {
                     // Quantas pessoas, não quantos Vínculos: duas Tarefas do mesmo Contato contam um. Pelos ids dos Vínculos, sem chamar a api.
                     const contatos = new Set(todas.map((t) => vinculosDoCrmDaTarefa(state, t).contatoId).filter(Boolean)).size;
-                    return `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"} · ${contatos} ${contatos === 1 ? "Contato" : "Contatos"}`;
+                    // U-064: o número em pt-BR e a palavra que concorda ("1.234 Tarefas · 1 Contato").
+                    return `${fmt.contagem(todas.length, "Tarefa", "Tarefas")} · ${fmt.contagem(contatos, "Contato", "Contatos")}`;
                   })()
-                : `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"}`
+                : fmt.contagem(todas.length, "Tarefa", "Tarefas")
         }
         {...(conversacional || list.plannedPeriod?.start
           ? {

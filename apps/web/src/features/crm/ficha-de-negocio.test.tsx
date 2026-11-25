@@ -273,7 +273,9 @@ describe("FichaDeNegocio — Etapa e Funil (b)", () => {
 
     const mover = botao("Mover para o Funil");
     expect(mover.getAttribute("aria-disabled")).toBe("true");
-    expect(mover.getAttribute("title")).toBe(FRASE_RN_FUN_15);
+    // U-064: o motivo do botão sai sem o código da regra (era "… destino (RN-FUN-15)." na Dica).
+    expect(mover.getAttribute("title")).toBe("Para trocar de Funil, escolha a Etapa de destino.");
+    expect(semCodigoDeRegra(FRASE_RN_FUN_15)).toBe("Para trocar de Funil, escolha a Etapa de destino.");
     fireEvent.click(mover);
     expect(gravacoes()).toEqual([]);
 
@@ -428,7 +430,13 @@ describe("FichaDeNegocio — ciclo de vida (e) e D-02 (f)", () => {
         { contato: null, empresa: { id: "emp1", nome: "Alfa Comércio", estado: "na_lixeira" }, funil: { ...FUNIL_VENDAS, estado: "na_lixeira" } },
       ),
     );
-    expect(botao("Restaurar").getAttribute("title")).toBe("A Empresa deste Negócio está na Lixeira. Restaure a Empresa antes.");
+    // U-064: "está na lixeira" em minúscula, como em toda a interface.
+    expect(botao("Restaurar").getAttribute("title")).toBe("A Empresa deste Negócio está na lixeira. Restaure a Empresa antes.");
+    cleanup();
+
+    // Só o Funil na lixeira: a frase dele, com a mesma caixa.
+    await abrirFicha(detalhado({ estado: "na_lixeira" }, { funil: { ...FUNIL_VENDAS, estado: "na_lixeira" } }));
+    expect(botao("Restaurar").getAttribute("title")).toBe("O Funil deste Negócio está na lixeira. Restaure o Funil antes.");
     cleanup();
 
     // Encerrado restaura sempre: as duas regras são só do Negócio aberto.

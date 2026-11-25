@@ -43,7 +43,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import type { EstadoDoContato } from "@n1/dominio/crm/contatos";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
-import { Abas, ActionMenu, Button, ConfirmDialog, semCodigoDeRegra, Toast, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
+import {
+  Abas,
+  ActionMenu,
+  Button,
+  ConfirmDialog,
+  concordar,
+  formatarNumero,
+  limparMotivoDoDominio,
+  semCodigoDeRegra,
+  Toast,
+  type AcaoDoCabecalho,
+  type ItemDeMenu,
+} from "@/features/shell/ui";
 
 /** O `StateSeal` conhece `naLixeira`; a api fala `na_lixeira`. */
 export function seloDoEstado(estado: EstadoDoContato): string {
@@ -85,7 +97,7 @@ export function AbasDeEstado({
 }
 
 /**
- * Leva o foco à aba ativa das `AbasDeEstado` que moram em `dentro` (revisão da segunda passada). O "Limpar busca" de
+ * Leva o foco à aba ativa das `AbasDeEstado` que moram em `dentro` (revisão da segunda passada). O "Limpar a busca" de
  * uma aba vazia some junto com a barra da busca (sem nada digitado, a aba vazia não tem o que buscar): o foco que ia ao
  * campo caía no `<body>`. A aba ativa fica, e é de onde se troca o recorte.
  */
@@ -94,8 +106,6 @@ export function focarAbaAtiva(dentro: HTMLElement | null): void {
 }
 
 // ── O número do cabeçalho e a Lixeira vazia das listas (segunda passada, U-122 e U-123) ──
-
-const NUMERO = new Intl.NumberFormat("pt-BR");
 
 /** As palavras do registro no número do cabeçalho ("1 Empresa", "3 Empresas"); `feminino` vale para "arquivadas". */
 export interface PalavrasDoRegistro {
@@ -115,16 +125,17 @@ export function contagemDoRecorte(
   palavras: PalavrasDoRegistro,
   busca?: { readonly termo: string; readonly totalDaAba: number | undefined },
 ): string {
-  const n = NUMERO.format(total);
+  // U-064: o número e a concordância são os da contagem pt-BR da casca (só 1 é singular; o zero vai no plural).
+  const n = formatarNumero(total);
   if (busca && busca.termo.trim() !== "") {
-    return busca.totalDaAba !== undefined ? `${n} de ${NUMERO.format(busca.totalDaAba)} na busca` : `${n} na busca`;
+    return busca.totalDaAba !== undefined ? `${n} de ${formatarNumero(busca.totalDaAba)} na busca` : `${n} na busca`;
   }
   if (estado === "na_lixeira") return `${n} na Lixeira`;
   if (estado === "arquivado") {
-    const palavra = palavras.feminino ? (total === 1 ? "arquivada" : "arquivadas") : total === 1 ? "arquivado" : "arquivados";
+    const palavra = palavras.feminino ? concordar(total, "arquivada", "arquivadas") : concordar(total, "arquivado", "arquivados");
     return `${n} ${palavra}`;
   }
-  return `${n} ${total === 1 ? palavras.um : palavras.varios}`;
+  return `${n} ${concordar(total, palavras.um, palavras.varios)}`;
 }
 
 /**
@@ -207,7 +218,7 @@ export function ConteudoDaRecusa({ erro }: { readonly erro: ErroDeApi | Error })
               {negocios.itens.map((negocio) => (
                 <ItemDeLink key={negocio.id} href={`/crm/negocios/${negocio.id}`} nome={negocio.titulo} />
               ))}
-              {outrosNegocios > 0 ? <li className="app-meta">e outros {outrosNegocios}</li> : null}
+              {outrosNegocios > 0 ? <li className="app-meta">e outros {formatarNumero(outrosNegocios)}</li> : null}
             </>
           }
         />
@@ -220,7 +231,7 @@ export function ConteudoDaRecusa({ erro }: { readonly erro: ErroDeApi | Error })
               {conversas.itens.map((conversa) => (
                 <ItemDeLink key={conversa.id} href={`/crm/caixa-de-entrada/${conversa.id}`} nome={conversa.titulo} />
               ))}
-              {outrasConversas > 0 ? <li className="app-meta">e outras {outrasConversas}</li> : null}
+              {outrasConversas > 0 ? <li className="app-meta">e outras {formatarNumero(outrasConversas)}</li> : null}
             </>
           }
         />
@@ -291,9 +302,9 @@ function oQueSeApagaPorTipo(tipo: TipoDeRegistroDoCrm, rotulo: string): string {
   }
 }
 
-/** "Etapa" e "Etapas" pela contagem, para o texto da exclusão do Funil. */
+/** "Etapa" e "Etapas" pela contagem, para o texto da exclusão do Funil (o número com o milhar, U-064). */
 export function oQueSeApagaDoFunil(rotulo: string, etapas: number): string {
-  return etapas === 1 ? `${rotulo} e a Etapa dele serão apagados de vez.` : `${rotulo} e as ${etapas} Etapas dele serão apagados de vez.`;
+  return etapas === 1 ? `${rotulo} e a Etapa dele serão apagados de vez.` : `${rotulo} e as ${formatarNumero(etapas)} Etapas dele serão apagados de vez.`;
 }
 
 // ── A conferência antes do clique (escritor-C-13) ───────────────────────────
@@ -564,7 +575,8 @@ export interface CicloDeVida {
 export function useCicloDeVidaDoRegistro(opcoes: OpcoesDoCicloDeVida): CicloDeVida {
   const [confirmando, setConfirmando] = useState<ModoDeExclusao | null>(null);
   const { estado, motivoSemPermissao } = opcoes;
-  const motivoDeRestaurar = motivoSemPermissao ?? opcoes.motivoParaNaoRestaurar;
+  // U-064: os motivos chegam do domínio e do Papel; a tela os mostra sem o código da regra (o mesmo objeto quando não há).
+  const motivoDeRestaurar = limparMotivoDoDominio(motivoSemPermissao ?? opcoes.motivoParaNaoRestaurar);
 
   const primaria: AcaoDoCabecalho | undefined =
     estado !== "ativo"
@@ -576,7 +588,7 @@ export function useCicloDeVidaDoRegistro(opcoes: OpcoesDoCicloDeVida): CicloDeVi
       : undefined;
 
   const motivoDe = (proprio: string | undefined): { readonly disabledReason?: string } => {
-    const motivo = motivoSemPermissao ?? proprio;
+    const motivo = limparMotivoDoDominio(motivoSemPermissao ?? proprio);
     return motivo !== undefined ? { disabledReason: motivo } : {};
   };
 

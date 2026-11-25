@@ -24,6 +24,7 @@ import {
   CorpoDeTela,
   EmptyState,
   Field,
+  limparPluralDoDominio,
   PageHeader,
   Pilula,
   Section,
@@ -76,7 +77,7 @@ export default function TemplatesPage() {
           </Link>
         }
         title="Templates"
-        meta={`${state.templates.length} ${state.templates.length === 1 ? "Template" : "Templates"}`}
+        meta={fmt.contagem(state.templates.length, "Template", "Templates")}
         // U-203: aqui não há botão de criar, e a tela diz de onde um Template nasce. "Salvar como modelo" só existe
         // no ⋯ da Lista e no da Tarefa (o domínio só salva Lista e Tarefa como Template).
         details={
@@ -94,7 +95,7 @@ export default function TemplatesPage() {
           modo="formulario"
           open={renomeando !== null}
           title="Renomear Template"
-          description="O nome é o que aparece nas escolhas de “De modelo” e ao criar contêineres."
+          description="O nome é o que aparece nas escolhas de “De modelo” e ao criar Espaços, Pastas e Listas."
           confirmLabel="Salvar"
           {...(nome.trim() === "" ? { confirmDisabledReason: "Dê um nome ao Template." } : {})}
           onConfirm={() => {
@@ -205,8 +206,10 @@ export default function TemplatesPage() {
                       </div>
 
                       {/* O conteúdo inteiro de um Template (8.820 caracteres e 14 fases) virava um muro: três linhas,
-                          com as quebras respeitadas, e "Ver tudo" para o resto (U-203). */}
-                      <TextoRecolhivel texto={template.body} contexto={`do conteúdo de ${template.name}`} className="app-sm mt-2" />
+                          com as quebras respeitadas, e "Ver tudo" para o resto (U-203). O body do modelo de Tarefa vem do
+                          domínio com o plural de máquina ("1 Checklist(s), 0 Subtarefa(s)", `saveTaskAsTemplate`): só o
+                          plural sai (U-064), porque o body do modelo de Lista termina nos nomes do usuário. */}
+                      <TextoRecolhivel texto={limparPluralDoDominio(template.body)} contexto={`do conteúdo de ${template.name}`} className="app-sm mt-2" />
 
                       {template.containsSubfolders ? (
                         <p

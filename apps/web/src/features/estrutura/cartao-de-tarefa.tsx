@@ -85,22 +85,23 @@ export function CartaoDeTarefa({
         valor: <TextoTruncado>{membros.length > 1 ? `${primeiro.displayName} +${membros.length - 1}` : primeiro.displayName}</TextoTruncado>,
       }
     : task.assignees.length > 0
-      ? { icone: Users, rotulo: "Responsáveis", valor: task.assignees.length === 1 ? "1 responsável" : `${task.assignees.length} responsáveis` }
+      ? { icone: Users, rotulo: "Responsáveis", valor: fmt.contagem(task.assignees.length, "Responsável", "Responsáveis") }
       : { icone: UserIcon, rotulo: "Responsável", valor: "Sem Responsável", vazio: true };
 
-  // O progresso: as Subtarefas, senão o Checklist.
+  // O progresso: as Subtarefas, senão o Checklist. U-064: o valor vazio abre a linha dele, com maiúscula ("Sem
+  // Checklist", "Sem prazo"), como o "Sem Responsável" ao lado; "sem X" minúsculo fica para o meio da frase.
   const progresso: CampoDoCartao = subtarefas
-    ? { icone: ListChecks, rotulo: "Subtarefas", valor: `${subtarefas.done} de ${subtarefas.total}` }
+    ? { icone: ListChecks, rotulo: "Subtarefas", valor: `${fmt.number(subtarefas.done)} de ${fmt.number(subtarefas.total)}` }
     : checklist
-      ? { icone: ListChecks, rotulo: "Checklist", valor: `${checklist.done} de ${checklist.total}` }
-      : { icone: ListChecks, rotulo: "Progresso", valor: "sem Checklist", vazio: true };
+      ? { icone: ListChecks, rotulo: "Checklist", valor: `${fmt.number(checklist.done)} de ${fmt.number(checklist.total)}` }
+      : { icone: ListChecks, rotulo: "Progresso", valor: "Sem Checklist", vazio: true };
 
-  const prazo = task.dueDate ? fmt.taskDate(task.dueDate) : financeiro ? "sem vencimento" : "sem prazo";
+  const prazo = task.dueDate ? fmt.taskDate(task.dueDate) : financeiro ? "Sem vencimento" : "Sem prazo";
   const tipoENome = [task.readableId, negocio ? `Reunião · ${negocio.titulo}` : tipo?.name].filter(Boolean).join(" · ");
-  // A contraparte da Conta; o "—" do perfil (sem cliente) é marcador de TABELA,
-  // não subtítulo — aí o cartão cai no identificador · Tipo (achado da revisão).
+  // A contraparte da Conta; sem ela (o perfil devolve o texto vazio), o cartão cai no
+  // identificador · Tipo (achado da revisão).
   const contraparte = financeiro?.counterpart(state, task, nomesDosClientes).trim();
-  const subtitulo = (financeiro && contraparte && contraparte !== "—" ? contraparte : tipoENome) || undefined;
+  const subtitulo = (financeiro && contraparte ? contraparte : tipoENome) || undefined;
 
   // Os alertas primeiro: é o que se lê de longe, e o que o "+N" nunca esconde quando há espaço para um.
   const selos: SeloDoCartao[] = [

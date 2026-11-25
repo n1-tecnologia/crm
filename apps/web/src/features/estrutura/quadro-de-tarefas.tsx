@@ -8,7 +8,7 @@ import { STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { useRecente } from "@/features/shell/recente";
 import { ColunaDeQuadro, VazioDaColuna } from "@/features/shell/quadro";
-import { ActionMenu, Button, ConfirmDialog, RolagemNoTopo, type ItemDeMenu } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, limparMotivoDoDominio, RolagemNoTopo, type ItemDeMenu } from "@/features/shell/ui";
 import { BotaoDeMais, CompositorNoGrupo, SELETOR_DO_MAIS } from "@/features/estrutura/novo-no-grupo";
 import { CartaoDeTarefa, nomeDoCartaoDeTarefa } from "@/features/estrutura/cartao-de-tarefa";
 import { useMoveTaskDialog } from "@/features/estrutura/move-task-dialog";
@@ -241,7 +241,8 @@ export function QuadroDeTarefas({
         .filter((d) => d.id !== task.statusId)
         .sort((a, b) => a.order - b.order)
         .map((d, i): ItemDeMenu => {
-          const motivo = recusa ?? statusOptionRefusal(state, memberId, task, d.id);
+          // A recusa do domínio, lida direto aqui: sem código de regra nem plural de máquina (U-064).
+          const motivo = recusa ?? limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, d.id));
           return {
             label: d.name,
             chave: `status-${d.id}`,

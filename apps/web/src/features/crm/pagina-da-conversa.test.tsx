@@ -442,7 +442,7 @@ describe("página da Conversa pelo CRM novo — gestos por REST (3.4.1, UCR-05)"
     expect(transporte.gravar).not.toHaveBeenCalled();
   });
 
-  it("(4) atribuir a um Membro manda { atribuido: { tipo: 'membro', id } }; 'Sem Atribuído' manda null", async () => {
+  it("(4) atribuir a um Membro manda { atribuido: { tipo: 'membro', id } }; 'Ninguém atribuído' manda null", async () => {
     await montarPagina();
     await paginaPronta();
     // WP3: o Atribuído mora no cabeçalho, à vista sem abrir o painel do Contato.
@@ -455,7 +455,9 @@ describe("página da Conversa pelo CRM novo — gestos por REST (3.4.1, UCR-05)"
 
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Atribuído" }).textContent).toContain(julia.displayName));
     fireEvent.click(screen.getByRole("combobox", { name: "Atribuído" }));
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent?.includes("Sem Atribuído")) as HTMLElement);
+    // U-064: a opção sem Atribuído é "Ninguém atribuído", a frase da ficha da Tarefa; "Sem Atribuído" saiu.
+    expect(screen.getAllByRole("option").some((o) => o.textContent?.includes("Sem Atribuído"))).toBe(false);
+    fireEvent.click(screen.getByRole("option", { name: "Ninguém atribuído" }));
     await waitFor(() => expect(screen.getByText("Atribuição removida.")).toBeTruthy());
     expect(gravacoes()[1]).toEqual({ caminho: `/conversas/${CONVERSA_ID}/atribuir`, metodo: "POST", corpo: { atribuido: null } });
     expect(transporte.gravar).not.toHaveBeenCalled();
@@ -1092,5 +1094,86 @@ describe("WP3 (revisão) — a página e o fio concordam, e o que se faz dá ret
     await paginaPronta();
     const dados = screen.getByRole("button", { name: "Dados do Contato" });
     expect(dados.querySelector("svg")?.getAttribute("class") ?? "").toContain("lucide-contact-round");
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): a redação da Conversa", () => {
+  it("(D2-1) a Conversa de Grupo diz 'Ninguém atribuído' e 'Sem Fila' como a Conversa 1:1, e o milhar nas Reaberturas", async () => {
+    conversaDaApi = null;
+    const grupal = estado.conversations.find((c) => c.id === "cnv_grp_turma_02")!;
+    Object.assign(grupal, { queueId: undefined, assignee: undefined, reopenCount: 1234 });
+    await montarPagina(grupal.id);
+    await waitFor(() => expect(screen.getByText(/Turma #02, sejam bem-vindos!/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Dados do Grupo" }));
+    expect(screen.getByRole("combobox", { name: "Atribuído" }).textContent).toContain("Ninguém atribuído");
+    expect(screen.getByText("Sem Fila")).toBeTruthy();
+    expect(screen.getByText("1.234×")).toBeTruthy();
+    expect(screen.queryByText(/Sem Atribuído|sem Fila/)).toBeNull();
+  });
+
+  it("(D2-2) a linha de detalhes conta os outros Negócios abertos no plural certo: '+1 aberto', '+2 abertos'", async () => {
+    const negocio = (id: string, titulo: string) => ({
+      id,
+      titulo,
+      valor: null,
+      moeda: "BRL",
+      probabilidadeEfetiva: 50,
+      situacao: "aberto" as const,
+      estado: "ativo" as const,
+      funilId: "f1",
+      etapaId: "e1",
+      empresa: null,
+      contato: { id: CONTATO_ID, nome: "Ana Souza" },
+      proprietarioId: "mem_julia",
+      dataPrevistaFechamento: null,
+      encerradoEm: null,
+      atualizadoEm: "2026-10-01T10:00:00.000Z",
+    });
+    const linhaDeDetalhes = () =>
+      waitFor(() => {
+        const achada = document.querySelector("[data-detalhes-da-conversa]") as HTMLElement | null;
+        expect(achada?.textContent).toContain("Primeiro");
+        return achada as HTMLElement;
+      });
+
+    negociosDoContato = [negocio("neg_1", "Primeiro"), negocio("neg_2", "Segundo")];
+    await montarPagina();
+    await paginaPronta();
+    expect((await linhaDeDetalhes()).textContent).toContain("+1 aberto");
+
+    cleanup();
+    negociosDoContato = [negocio("neg_1", "Primeiro"), negocio("neg_2", "Segundo"), negocio("neg_3", "Terceiro")];
+    await montarPagina();
+    await paginaPronta();
+    const linha = await linhaDeDetalhes();
+    expect(linha.textContent).toContain("+2 abertos");
+    expect(linha.textContent).not.toMatch(/\(s\)/);
+  });
+
+  it("(D2-3) o Atribuído que o estado não conhece é 'Membro não encontrado' ou 'Agente não encontrado', desligado, sem detalhe e nunca 'indisponível'", async () => {
+    conversaDaApi = conversaDeTeste({ atribuido: { tipo: "membro", id: "mem_que_nao_existe" } });
+    await montarPagina();
+    await paginaPronta();
+    const gatilho = screen.getByRole("combobox", { name: "Atribuído" });
+    expect(gatilho.textContent).toContain("Membro não encontrado");
+    fireEvent.click(gatilho);
+    const doMembro = screen.getAllByRole("option").find((o) => o.querySelector(".texto-truncado")?.textContent === "Membro não encontrado") as HTMLElement;
+    expect(doMembro.getAttribute("aria-disabled")).toBe("true");
+    expect(doMembro.getAttribute("title")).toBe("Membro não encontrado: não recebe Conversa nova. Esta continua com ele até outra atribuição.");
+    // Sem o detalhe, que só repetiria o rótulo; "indisponível" é a Disponibilidade de atendimento (o glossário).
+    expect(doMembro.textContent).toBe("Membro não encontrado");
+    cleanup();
+
+    conversaDaApi = conversaDeTeste({ atribuido: { tipo: "agente", id: "agt_que_nao_existe" } });
+    await montarPagina();
+    await paginaPronta();
+    const doGatilho = screen.getByRole("combobox", { name: "Atribuído" });
+    expect(doGatilho.textContent).toContain("Agente não encontrado");
+    fireEvent.click(doGatilho);
+    const doAgente = screen.getAllByRole("option").find((o) => o.querySelector(".texto-truncado")?.textContent === "Agente não encontrado") as HTMLElement;
+    expect(doAgente.getAttribute("aria-disabled")).toBe("true");
+    expect(doAgente.getAttribute("title")).toBe("Agente não encontrado: não recebe Conversa nova. Esta continua com ele até outra atribuição.");
+    expect(doAgente.textContent).toBe("Agente não encontrado, Agente");
+    expect(document.body.textContent).not.toContain("indisponível");
   });
 });

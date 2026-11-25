@@ -80,7 +80,8 @@ describe("lerCsvDePlanoDeContas", () => {
     const linhasDeDados = Array.from({ length: 2001 }, (_, indice) => `${indice},Categoria,CC,Descrição`).join("\n");
     const resultado = lerCsvDePlanoDeContas(`cod,categoria,categoria_clickup,descricao\n${linhasDeDados}`);
     expect(resultado.linhas).toEqual([]);
-    expect(resultado.erro).toMatch(/2000/);
+    // U-064: o teto com o milhar do pt-BR e sem travessão.
+    expect(resultado.erro).toBe("O arquivo tem mais de 2.000 linhas: o teto por importação é 2.000.");
   });
 
   it("trata CRLF como quebra de linha", () => {

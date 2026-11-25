@@ -61,6 +61,7 @@ import { negociosDoFunil, QuadroDoFunil, totaisDoQuadro, useNegociosDoQuadro } f
 import { consumirChegada, lerChegada, marcarChegada } from "@/features/shell/recente";
 import { RecordList } from "@/features/shell/record-list";
 import { AvisosFlutuantes, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, Icone, PageHeader, Pilula, Select, TextoTruncado, Toast } from "@/features/shell/ui";
+import type { Formatters } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 
 /** Os totais do cabeçalho são somados em BRL, a moeda padrão dos Negócios. */
@@ -115,10 +116,10 @@ function estadoDaUrl(valor: string | null): EstadoCrm {
   return (ESTADOS_CRM as readonly string[]).includes(valor ?? "") ? (valor as EstadoCrm) : "ativo";
 }
 
-/** O total da aba no cabeçalho: "3 arquivados", "1 arquivado", "120 na Lixeira". */
-function contagemDoEstado(estado: Exclude<EstadoCrm, "ativo">, total: number): string {
-  if (estado === "na_lixeira") return `${total} na Lixeira`;
-  return `${total} ${total === 1 ? "arquivado" : "arquivados"}`;
+/** O total da aba no cabeçalho: "3 arquivados", "1 arquivado", "1.234 na Lixeira" (o milhar do Locale, U-064). */
+function contagemDoEstado(estado: Exclude<EstadoCrm, "ativo">, total: number, fmt: Formatters): string {
+  if (estado === "na_lixeira") return `${fmt.number(total)} na Lixeira`;
+  return fmt.contagem(total, "arquivado", "arquivados");
 }
 
 /** A leitura da lista de Arquivados ou da Lixeira, do jeito que a página a entrega à `ListaDoEstado`. */
@@ -402,9 +403,9 @@ export default function NegociosPage() {
         icon={<Icone de={Briefcase} tamanho="sm" />}
         meta={
           estado === "ativo"
-            ? `${totais.abertos} ${totais.abertos === 1 ? "aberto" : "abertos"}`
+            ? fmt.contagem(totais.abertos, "aberto", "abertos")
             : dadosDoEstado
-              ? contagemDoEstado(estado, dadosDoEstado.total)
+              ? contagemDoEstado(estado, dadosDoEstado.total, fmt)
               : undefined
         }
         details={

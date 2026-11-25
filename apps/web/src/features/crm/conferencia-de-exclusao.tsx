@@ -35,6 +35,7 @@ import { useConversas } from "@/dados/crm/conversas";
 import { useEmpresa } from "@/dados/crm/empresas";
 import { useNegocios } from "@/dados/crm/negocios";
 import type { ResultadoDaConferencia } from "@/features/crm/ciclo-de-vida";
+import { contagem } from "@/features/shell/ui";
 
 /** Quantos itens de cada impedimento viram link no diálogo; o resto é "e outros N". */
 const ITENS_DO_IMPEDIMENTO = 5;
@@ -76,8 +77,6 @@ function listaEmFrase(nomes: readonly string[]): string {
   return `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 }
 
-const plural = (n: number, singular: string, plurais: string): string => `${n} ${n === 1 ? singular : plurais}`;
-
 /** A Empresa em que o Contato é o único admin vigente: a mesma pergunta de `empresasEmQueEhUnicoAdmin` na api. */
 function soEleAdministra(detalhada: EmpresaDetalhada, contatoId: string): boolean {
   if (!detalhada?.empresa || !Array.isArray(detalhada.vinculos) || detalhada.empresa.estado === "na_lixeira") return false;
@@ -90,11 +89,11 @@ function fraseDoContatoDeVez(negocios: number, conversas: number, empresas: read
   const motivos: string[] = [];
   const acoes: string[] = [];
   if (negocios > 0) {
-    motivos.push(`tem ${plural(negocios, "Negócio", "Negócios")}`);
+    motivos.push(`tem ${contagem(negocios, "Negócio", "Negócios")}`);
     acoes.push(negocios === 1 ? "troque o Contato do Negócio" : "troque o Contato dos Negócios");
   }
   if (conversas > 0) {
-    motivos.push(`tem ${plural(conversas, "Conversa", "Conversas")} na Caixa de Entrada`);
+    motivos.push(`tem ${contagem(conversas, "Conversa", "Conversas")} na Caixa de Entrada`);
     acoes.push(conversas === 1 ? "mova a Conversa para outro Contato" : "mova as Conversas para outro Contato");
   }
   if (empresas.length > 0) {
@@ -177,7 +176,7 @@ function fraseDaEmpresaDeVez(negocios: number, filiais: readonly string[]): stri
   const motivos: string[] = [];
   const acoes: string[] = [];
   if (negocios > 0) {
-    motivos.push(`tem ${plural(negocios, "Negócio", "Negócios")}`);
+    motivos.push(`tem ${contagem(negocios, "Negócio", "Negócios")}`);
     acoes.push(negocios === 1 ? "mova ou exclua o Negócio" : "mova ou exclua os Negócios");
   }
   if (filiais.length > 0) {

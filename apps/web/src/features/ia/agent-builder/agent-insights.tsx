@@ -21,6 +21,9 @@ const ESTADO_COR: Record<string, string> = {
   pendente: "bg-[var(--ab-texto-3)]",
 };
 
+/** Fechamento · Frente D3 (U-064): o cartão que depende de uma Execução diz por que está vazio, em vez de um travessão. */
+const SEM_EXECUCOES = "Sem Execuções";
+
 function useExecucoes(agentId: string | null) {
   const execucoes = useData((data) => data.agentExecutions);
   return agentId
@@ -35,12 +38,12 @@ export function AgentLogs({ agentId }: { readonly agentId: string | null }) {
   if (!agentId) {
     return (
       <p className="text-[13px] text-[var(--ab-texto-3)]">
-        As Execuções aparecem depois de publicar: cada resposta do agente vira uma Execução registrada aqui.
+        As Execuções aparecem depois de publicar: cada resposta do Agente vira uma Execução registrada aqui.
       </p>
     );
   }
   if (execucoes.length === 0) {
-    return <p className="text-[13px] text-[var(--ab-texto-3)]">Nenhuma Execução deste agente ainda.</p>;
+    return <p className="text-[13px] text-[var(--ab-texto-3)]">Nenhuma Execução deste Agente ainda.</p>;
   }
   const visiveis = execucoes.slice(0, 8);
   return (
@@ -72,7 +75,7 @@ export function AgentLogs({ agentId }: { readonly agentId: string | null }) {
       </ol>
       {execucoes.length > visiveis.length ? (
         <p className="text-[12px] text-[var(--ab-texto-3)]">
-          As {visiveis.length} mais recentes de {execucoes.length}.{" "}
+          As {fmt.number(visiveis.length)} mais recentes de {fmt.number(execucoes.length)}.{" "}
           <Link href={`/ia/agentes/${agentId}`} className="text-[var(--ab-roxo)] hover:underline">
             Ver todas na ficha
           </Link>
@@ -93,7 +96,7 @@ export function AgentDashboard({ agentId }: { readonly agentId: string | null })
   if (!agentId) {
     return (
       <p className="text-[13px] text-[var(--ab-texto-3)]">
-        Este resumo mede o agente publicado: Execuções, resultados, Ferramentas usadas e Sessões de Chat.
+        Este resumo mede o Agente publicado: Execuções, resultados, Ferramentas usadas e Sessões de Chat.
       </p>
     );
   }
@@ -109,12 +112,12 @@ export function AgentDashboard({ agentId }: { readonly agentId: string | null })
 
   const cartoes = [
     { rotulo: "Execuções", valor: fmt.number(total) },
-    { rotulo: "Concluídas", valor: total > 0 ? `${Math.round((concluidas / total) * 100)}%` : "—", detalhe: `${concluidas} de ${total}` },
+    { rotulo: "Concluídas", valor: total > 0 ? `${Math.round((concluidas / total) * 100)}%` : SEM_EXECUCOES, detalhe: `${fmt.number(concluidas)} de ${fmt.number(total)}` },
     { rotulo: "Falhas", valor: fmt.number(falhas) },
     { rotulo: "Aguardando aprovação", valor: fmt.number(aguardando) },
     { rotulo: "Chamadas de Ferramenta", valor: fmt.number(chamadas) },
     { rotulo: "Unidades de Modelo", valor: fmt.number(unidades) },
-    { rotulo: "Duração média", valor: total > 0 ? `${fmt.number(duracaoMedia)} s` : "—" },
+    { rotulo: "Duração média", valor: total > 0 ? `${fmt.number(duracaoMedia)} s` : SEM_EXECUCOES },
     { rotulo: "Sessões de Chat", valor: fmt.number(sessoes.length) },
   ];
 

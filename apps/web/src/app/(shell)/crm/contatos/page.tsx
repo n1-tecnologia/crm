@@ -26,7 +26,7 @@
  *
  * Segunda passada (U-122, U-123): cada aba diz o total dela (Ativos · Arquivados · Lixeira, por
  * `limite=1`) e o cabeçalho diz o recorte ("3 Contatos", "0 na Lixeira", "0 de 3 na busca"); a Lixeira vazia
- * tem a frase única do CRM; a busca sem resultado tem "Limpar busca", e a aba vazia não mostra a busca.
+ * tem a frase única do CRM; a busca sem resultado tem "Limpar a busca", e a aba vazia não mostra a busca.
  *
  * Nota de paginação: o `RecordList` do sistema fatia a tabela em 25 linhas com
  * o próprio "Mostrar mais"; o daqui, abaixo dele, busca as próximas 50 no

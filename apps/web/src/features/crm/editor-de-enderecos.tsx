@@ -20,7 +20,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { LIMITES_CRM, validarEnderecos, type Endereco, type RotuloDeEndereco } from "@n1/dominio/crm/comum";
-import { Button, Field, Pilula, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { Button, Field, Pilula, Select, TextInput, Toggle, limparTextoDoDominio } from "@/features/shell/ui";
 
 const ROTULOS: ReadonlyArray<{ readonly value: RotuloDeEndereco; readonly label: string }> = [
   { value: "residencial", label: "Residencial" },
@@ -203,7 +203,7 @@ export function EditorDeEnderecos({
 
   const emitir = (proximo: readonly Endereco[]) => {
     const validacao = validarEnderecos(proximo);
-    const frase = validacao.ok ? undefined : validacao.error;
+    const frase = validacao.ok ? undefined : limparTextoDoDominio(validacao.error);
     setErro(frase);
     onChange(proximo, frase);
   };

@@ -97,6 +97,7 @@ import {
   TextArea,
   TextInput,
   Toast,
+  limparTextoDoDominio,
   type ItemDeMenu,
 } from "@/features/shell/ui";
 
@@ -185,7 +186,7 @@ function DialogoDeEdicao({
   const salvar = async () => {
     const nome = validarEmpresa({ nomeFantasia: valores.nomeFantasia, razaoSocial: valores.razaoSocial });
     if (!nome.ok) {
-      setErroDeNome(nome.error);
+      setErroDeNome(limparTextoDoDominio(nome.error));
       return;
     }
     setErroDeNome(undefined);
@@ -388,7 +389,8 @@ function SecaoDeIdentificadores({
     const entrada = { tipo, valor: valor.trim(), ...(tipo === "documento_fiscal" ? { pais: paisAparado } : {}) };
     const validacao = validarIdentificadorDeEmpresa(entrada);
     if (!validacao.ok) {
-      setErro(validacao.error);
+      // U-064: a frase do domínio sem o código da regra ("(RN-EMP-05)").
+      setErro(limparTextoDoDominio(validacao.error));
       return;
     }
     setErro(undefined);

@@ -66,7 +66,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
         : !version?.instructions.trim()
           ? "Escreva as instruções antes de ensaiar: sem elas o Agente não sabe o que fazer."
           : !texto.trim()
-            ? "Escreva o pedido do ensaio."
+            ? "Escreva o pedido do Ensaio."
             : pendente
               ? "Abrindo a Execução…"
               : undefined));
@@ -118,7 +118,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
       modo="formulario"
       open={open}
       title={`Ensaiar ${agent?.name ?? "o Agente"}`}
-      description="Escritas são simuladas, sem efeito e sem Memória. O ensaio conta no custo."
+      description="Escritas são simuladas, sem efeito e sem Memória. O Ensaio conta no Custo."
       confirmLabel="Ensaiar"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -129,7 +129,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     >
       <div className="grid gap-5">
         <Field label="Pedido" required {...(version ? { hint: `Respondido com as instruções da Versão ${version.number}.` } : {})}>
-          {(id) => <TextArea id={id} value={texto} onChange={setTexto} rows={4} placeholder="O que o Agente deve fazer neste ensaio" />}
+          {(id) => <TextArea id={id} value={texto} onChange={setTexto} rows={4} placeholder="O que o Agente deve fazer neste Ensaio" />}
         </Field>
         <Field label="Buscar registro" hint="A busca vai às listas de Negócios e Contatos do CRM e recorta as Tarefas.">
           {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Parte do nome" />}

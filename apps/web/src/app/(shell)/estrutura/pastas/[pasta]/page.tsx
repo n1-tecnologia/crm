@@ -140,9 +140,10 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
 
   const tipo = ehPasta ? "Pasta" : "Subpasta";
   // trabalho-37 — o subtítulo é a contagem; o "nível 1" era jargão.
+  // U-064: o número em pt-BR e a palavra que concorda com ele ("1 Lista · 0 Subpastas").
   const contagem = ehPasta
-    ? `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"} · ${subpastas.length} ${subpastas.length === 1 ? "Subpasta" : "Subpastas"}`
-    : `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"}`;
+    ? `${fmt.contagem(listas.length, "Lista", "Listas")} · ${fmt.contagem(subpastas.length, "Subpasta", "Subpastas")}`
+    : fmt.contagem(listas.length, "Lista", "Listas");
   const recusaDasSprints = recusaDeSprints(state, memberId, record);
 
   /*
@@ -189,7 +190,7 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
           <StateSeal state={efetivo} genero="feminino" />
         ) : null}
         <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
-          {abertas} {abertas === 1 ? "aberta" : "abertas"}
+          {fmt.contagem(abertas, "aberta", "abertas")}
         </span>
       </>
     );
@@ -353,7 +354,7 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
                             </span>
                             {folder.lifecycle !== "ativo" ? <StateSeal state={folder.lifecycle} genero="feminino" /> : null}
                             <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-4)" }}>
-                              {listasDela} {listasDela === 1 ? "Lista" : "Listas"}
+                              {fmt.contagem(listasDela, "Lista", "Listas")}
                             </span>
                           </Link>
                         </li>
@@ -368,7 +369,7 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
               <p className="px-1">
                 {/* A Lixeira abre recortada por esta Pasta (`?origem=`): o link cumpre o "desta Pasta". */}
                 <BotaoLink href={`/configuracoes/lixeira?origem=${record.id}`} variant="link" size="sm">
-                  {naLixeira === 1 ? `Ver 1 item desta ${tipo} na lixeira` : `Ver ${naLixeira} itens desta ${tipo} na lixeira`}
+                  {`Ver ${fmt.contagem(naLixeira, "item", "itens")} desta ${tipo} na lixeira`}
                 </BotaoLink>
               </p>
             ) : null}

@@ -18,6 +18,13 @@ const TOM_DA_SEVERIDADE: Record<"alta" | "media" | "baixa", TomPilula> = {
   baixa: "neutro",
 };
 
+/** U-064: a severidade chega como código ("media", sem acento) e a pílula a escrevia assim. */
+const ROTULO_DA_SEVERIDADE: Record<"alta" | "media" | "baixa", string> = {
+  alta: "alta",
+  media: "média",
+  baixa: "baixa",
+};
+
 export function PainelDoDashboard({ dashboard }: { readonly dashboard: DashboardFinanceiro }) {
   const fmt = useFormat();
 
@@ -48,7 +55,7 @@ export function PainelDoDashboard({ dashboard }: { readonly dashboard: Dashboard
                     {item.titulo}
                   </p>
                   <div className="flex items-center gap-2">
-                    <Pilula tom={TOM_DA_SEVERIDADE[item.severidade]}>{item.severidade}</Pilula>
+                    <Pilula tom={TOM_DA_SEVERIDADE[item.severidade]}>{ROTULO_DA_SEVERIDADE[item.severidade] ?? item.severidade}</Pilula>
                     <span className="app-meta">{fmt.relative(item.idade)}</span>
                   </div>
                 </div>
@@ -70,7 +77,7 @@ export function PainelDoDashboard({ dashboard }: { readonly dashboard: Dashboard
                     {item.titulo}
                   </p>
                   <div className="flex items-center gap-2">
-                    <Pilula tom={TOM_DA_SEVERIDADE[item.severidade]}>{item.severidade}</Pilula>
+                    <Pilula tom={TOM_DA_SEVERIDADE[item.severidade]}>{ROTULO_DA_SEVERIDADE[item.severidade] ?? item.severidade}</Pilula>
                     <span className="app-meta">{fmt.relative(item.idade)}</span>
                   </div>
                 </div>

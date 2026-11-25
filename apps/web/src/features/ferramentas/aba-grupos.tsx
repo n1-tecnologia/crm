@@ -16,7 +16,7 @@ import type { Grupo } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { AvisosFlutuantes, BarraDeFiltros, Button, ConditionMarker, CorpoDeTela, Pilula, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, Button, concordar, ConditionMarker, CorpoDeTela, Pilula, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { CriarGrupoDialog } from "./criar-grupo-dialog";
 import { GrupoPopup } from "./grupo-popup";
@@ -132,8 +132,8 @@ export function AbaGrupos({
           />
         </div>
         {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
-        {totalArquivados > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivados (${totalArquivados})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
-        <span className="app-meta ml-auto app-numero">{itens.length} de {state.grupos.filter((g) => g.lifecycle !== "naLixeira").length}</span>
+        {totalArquivados > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivados (${fmt.number(totalArquivados)})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
+        <span className="app-meta ml-auto app-numero">{fmt.number(itens.length)} de {fmt.number(state.grupos.filter((g) => g.lifecycle !== "naLixeira").length)}</span>
       </BarraDeFiltros>
       )}
 
@@ -182,7 +182,7 @@ export function AbaGrupos({
                         <ConditionMarker tone="warning">
                           {(() => {
                             const n = g.pedidosDeEntrada.filter((p) => p.estado === "pendente").length;
-                            return `${n} ${n === 1 ? "Pedido" : "Pedidos"}`;
+                            return fmt.contagem(n, "Pedido", "Pedidos");
                           })()}
                         </ConditionMarker>
                       ) : null}
@@ -227,8 +227,9 @@ export function AbaGrupos({
                     <span className="flex items-center gap-1.5">
                       <Pilula tom={g.captacao.estado === "ativa" ? "sucesso" : "neutro"}>{g.captacao.estado}</Pilula>
                       <span className="app-meta app-numero whitespace-nowrap">
-                        {cliquesContabilizados(state, g)}
-                        {g.captacao.limiteDeCliques !== undefined ? ` / ${g.captacao.limiteDeCliques}` : ""} cliques
+                        {fmt.number(cliquesContabilizados(state, g))}
+                        {g.captacao.limiteDeCliques !== undefined ? ` / ${fmt.number(g.captacao.limiteDeCliques)}` : ""}{" "}
+                        {concordar(g.captacao.limiteDeCliques ?? cliquesContabilizados(state, g), "clique", "cliques")}
                       </span>
                     </span>
                   ),

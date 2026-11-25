@@ -12,7 +12,7 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { novaVersaoDoDocumento, recusaNoDocumento, type EntradaDeVersao } from "@n1/dominio/operations";
 import type { Attachment } from "@n1/dominio/types";
-import { Abas, ConfirmDialog, Field, TextArea } from "@/features/shell/ui";
+import { Abas, ConfirmDialog, contagem, Field, TextArea } from "@/features/shell/ui";
 import { CampoDeArquivo } from "../campos";
 import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, tamanhoDoArquivo } from "./rotulos";
 import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
@@ -102,7 +102,7 @@ export function NovaVersaoDialog({
     }
     reset();
     const n = result.value.fragments.length;
-    onDone(`Versão ${result.value.number} criada e tornada corrente, com ${n} ${n === 1 ? "Fragmento" : "Fragmentos"}.`, documentId);
+    onDone(`Versão ${result.value.number} criada e tornada corrente, com ${contagem(n, "Fragmento", "Fragmentos")}.`, documentId);
   };
 
   return (

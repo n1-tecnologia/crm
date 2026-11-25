@@ -40,10 +40,12 @@ import type { Formatters } from "@/features/shell/format";
 import { ACTOR_KIND_LABEL } from "@/features/shell/format";
 import {
   ActorAvatar,
+  atividadesSemCodigo,
   Button,
   CabecalhoDePainel,
   EmptyState,
   Esqueleto,
+  formatarNumero,
   Icone,
   Painel,
   Pilula,
@@ -157,9 +159,10 @@ function entradasDaTarefa(state: DataState, task: Task): readonly Entrada[] {
   const comentarios: Entrada[] = task.comments
     .filter((c) => !c.deletedAt)
     .map((comment) => ({ tipo: "comentario", at: comment.createdAt, comment }) as const);
-  const atividades: Entrada[] = state.activity
-    .filter((record) => record.objectId === task.id || (record.objectType === "approvalRequest" && aprovacoesDaTarefa.has(record.objectId)))
-    .map((record) => ({ tipo: "atividade", at: record.at, record }) as const);
+  // U-064: a ação e o detalhe do Registro saem sem o código de regra e sem o plural de máquina do domínio.
+  const atividades: Entrada[] = atividadesSemCodigo(
+    state.activity.filter((record) => record.objectId === task.id || (record.objectType === "approvalRequest" && aprovacoesDaTarefa.has(record.objectId))),
+  ).map((record) => ({ tipo: "atividade", at: record.at, record }) as const);
   return [...comentarios, ...atividades].sort((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -690,7 +693,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
                           style={{ color: "var(--texto-3)" }}
                         >
                           <Icone de={ChevronRight} tamanho="xs" />
-                          Mostrar mais <span className="app-numero">({escondidas})</span>
+                          Mostrar mais <span className="app-numero">({formatarNumero(escondidas)})</span>
                         </button>
                       </li>
                       {bloco.itens.slice(-2).map(linhaDeAtividade)}
@@ -708,7 +711,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
             // 06-14 — o efeito silencioso do gap: um "ok" aqui é Comentário raiz, e a ponte só lê respostas no fio do Resumo.
             <p className="app-meta mb-2">
               {semOkPeloFio
-                ? 'Para pedir ajuste no Resumo pelo tópico, use "Responder" no Comentário do Resumo; conferir é pelo botão do card.'
+                ? 'Para pedir ajuste no Resumo pelo tópico, use "Responder" no Comentário do Resumo; conferir é pelo botão do cartão.'
                 : 'Para conferir o Resumo pelo tópico, use "Responder" no Comentário do Resumo; um comentário novo aqui não confere.'}
             </p>
           ) : null}

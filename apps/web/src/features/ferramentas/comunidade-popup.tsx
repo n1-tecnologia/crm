@@ -35,12 +35,12 @@ import {
 import { grupoDeAvisos, gruposDaComunidade, marcadoresDaComunidade, membrosDaComunidade, ocupacao, ocupacaoAgregada } from "@n1/dominio/derive-ferramentas";
 import type { Comunidade, ConfiguracoesDaComunidade } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
-import { AsideDeAtividade, EditorDeTexto, useNomeDoAtor, type Report } from "@/features/shell/ficha";
+import { AsideDeAtividade, EditorDeTexto, rotuloPeloMapa, useNomeDoAtor, type Report } from "@/features/shell/ficha";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { Leitura } from "@/features/ia/leitura";
 import { useFormat } from "@/features/shell/use-format";
 import { useSession } from "@/dados/store";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, limparTextoDoDominio, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
 import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import {
@@ -49,15 +49,22 @@ import {
   FAIXA_DE_OCUPACAO_TOM,
   MARCADOR_DA_COMUNIDADE_LABEL,
   MARCADOR_DA_COMUNIDADE_TOM,
-  ORIGEM_DE_CRIACAO_LABEL,
+  ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL,
   PAPEL_DO_CANAL_LABEL,
   PAPEL_DO_CANAL_TOM,
   PAPEL_NA_COMUNIDADE_LABEL,
-  SINCRONIZACAO_LABEL,
+  SINCRONIZACAO_DA_COMUNIDADE_LABEL,
   SINCRONIZACAO_TOM,
   ocupacaoTexto,
 } from "./rotulos";
 import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
+
+/**
+ * O antes e o depois do Registro da Comunidade em palavras e no feminino (Fechamento · Frente D, portão): a
+ * Sincronização ("nunca conferida", "órfã", `operations/ferramentas/comunidades.ts`) e o ciclo de vida que "Comunidade
+ * restaurada da lixeira" grava cru ("na lixeira → ativa"; o `LIFECYCLE_LABEL` da casca é masculino).
+ */
+const ROTULO_DO_REGISTRO_DA_COMUNIDADE = rotuloPeloMapa({ ...SINCRONIZACAO_DA_COMUNIDADE_LABEL, ativo: "ativa", arquivado: "arquivada" });
 
 export function ComunidadePopup({ comunidadeId, onClose }: { readonly comunidadeId: string | null; readonly onClose: () => void }) {
   if (comunidadeId === null) return null;
@@ -271,9 +278,10 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                     rotulo="Sincronização"
                     controle={
                       <span className="flex flex-wrap items-center gap-1.5 px-1">
-                        <Pilula tom={SINCRONIZACAO_TOM[comunidade.sincronizacao.estado]}>{SINCRONIZACAO_LABEL[comunidade.sincronizacao.estado]}</Pilula>
+                        <Pilula tom={SINCRONIZACAO_TOM[comunidade.sincronizacao.estado]}>{SINCRONIZACAO_DA_COMUNIDADE_LABEL[comunidade.sincronizacao.estado]}</Pilula>
                         {comunidade.sincronizacao.conferidoEm ? <span className="app-meta">{fmt.relative(comunidade.sincronizacao.conferidoEm)}</span> : null}
-                        {comunidade.sincronizacao.detalhe ? <span className="app-meta">· {comunidade.sincronizacao.detalhe}</span> : null}
+                        {/* Fechamento · Frente D3 (U-064): o detalhe é frase que o domínio grava (a da restauração traz o código da regra); sai limpa na hora de mostrar. */}
+                        {comunidade.sincronizacao.detalhe ? <span className="app-meta">· {limparTextoDoDominio(comunidade.sincronizacao.detalhe)}</span> : null}
                       </span>
                     }
                     motivo="Muda por “Sincronizar”."
@@ -284,7 +292,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                     controle={comunidade.identificadorExterno ? <span className="identificador min-w-0 break-all px-1">{comunidade.identificadorExterno}</span> : <Leitura>Nenhum</Leitura>}
                     motivo="Como o provedor identifica a comunidade."
                   />
-                  <LinhaDeProp icone={Hash} rotulo="Origem" controle={<Leitura>{ORIGEM_DE_CRIACAO_LABEL[comunidade.origemDeCriacao]}</Leitura>} motivo="Não muda depois de criada." />
+                  <LinhaDeProp icone={Hash} rotulo="Origem" controle={<Leitura>{ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL[comunidade.origemDeCriacao]}</Leitura>} motivo="Não muda depois de criada." />
                   <LinhaDeProp
                     icone={CircleDot}
                     rotulo="Estado"
@@ -413,6 +421,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
             authorLabel={authorLabel}
             report={report}
             vazioDoRegistro="Nenhum Registro de Atividade nesta Comunidade."
+            rotuloDoValor={ROTULO_DO_REGISTRO_DA_COMUNIDADE}
           />
         </div>
       </div>

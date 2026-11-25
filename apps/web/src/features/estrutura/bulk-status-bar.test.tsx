@@ -505,3 +505,31 @@ describe("RelatorioDeLotePainel — o lote sem resposta não é recusa do servid
     expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("RelatorioDeLotePainel — o texto do domínio limpo e os números em pt-BR (U-064)", () => {
+  it("o motivo do item sai sem o código de regra e sem o plural de máquina, e as contagens levam o ponto de milhar", () => {
+    const relatorio = relatorioBase({
+      solicitadas: 1234,
+      alteradas: 1233,
+      recusadas: 1,
+      itens: [
+        {
+          taskId: "tsk_recusada_codigo",
+          resultado: "recusada",
+          readableId: "CP-1",
+          titulo: "Conta com código",
+          motivo: "Para sair de “para pagar” falta: 2 Campo(s) obrigatório(s) (RN-CP-02).",
+        },
+      ],
+    });
+
+    renderizarPainel({ relatorio, nomeDoStatus: "em autorização bancária" });
+
+    expect(screen.getByText("Para sair de “para pagar” falta: 2 Campos obrigatórios.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("(RN-CP-02)");
+    expect(document.body.textContent).not.toContain("(s)");
+    expect(screen.getByText("1.234 solicitadas")).toBeTruthy();
+    expect(screen.getByText("1.233 alteradas")).toBeTruthy();
+    expect(screen.getByText("1 recusada")).toBeTruthy();
+  });
+});

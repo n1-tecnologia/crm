@@ -232,6 +232,31 @@ describe("Notificações › Conversas atribuídas a você (15-14)", () => {
     expect(screen.getByText("Mostrando 1 de 5. As demais estão na Caixa de Entrada.")).toBeTruthy();
   });
 
+  /*
+   * Fechamento · Frente D5 (U-064): os totais grandes em pt-BR, no cabeçalho da tela, na régua da seção, na aba e na
+   * linha do corte ("Mostrando 1 de 1.234."), e o cabeçalho que concorda ("1.237 avisos").
+   */
+  it("com 1.234 Conversas na api, os números vão com o ponto de milhar em toda parte", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const situacao = new URL(url).searchParams.get("situacao");
+        const corpo = situacao === "aberta" ? { ok: true, itens: [conversa("cnv_muitas", "aberta")], total: 1234 } : { ok: true, itens: [], total: 0 };
+        return { ok: true, status: 200, json: async () => corpo } as Response;
+      }),
+    );
+
+    await montar();
+
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 1 de 1.234. As demais estão na Caixa de Entrada.")).toBeTruthy());
+    const secao = screen.getByText("Conversas atribuídas a você").closest("section") as HTMLElement;
+    expect(within(secao).getByText("1.234")).toBeTruthy();
+    const novidades = screen.getByRole("tab", { name: /^Novidades/ });
+    expect(novidades.textContent).toMatch(/^Novidades\d{1,3}(\.\d{3})+$/);
+    expect(screen.getByRole("heading", { level: 1 }).parentElement?.textContent).toMatch(/\d{1,3}(\.\d{3})+ avisos/);
+    expect(document.body.textContent).not.toMatch(/\d{4,} avisos|Mostrando 1 de 1234/);
+  });
+
   it("as Conversas antigas do seed atribuídas ao Membro não aparecem", async () => {
     expect(state.conversations.some((c) => c.assignee?.kind === "member" && c.assignee.id === JULIA)).toBe(true);
     await montar();
@@ -311,5 +336,33 @@ describe("Notificações › Novidades e Vencidas em abas (segunda passada, U-05
     // Revisão: o botão saiu com o painel de Novidades; o foco foi à aba Vencidas, não ao <body>.
     expect(verAsVencidas.isConnected).toBe(false);
     expect(document.activeElement).toBe(aba);
+  });
+
+  // Fechamento · Frente D5 (U-064): o motivo da Aprovação em palavras, como na tela de Aprovações (era a chave crua).
+  it("o motivo da Aprovação vai em palavras («motivo: o Agente não tem a permissão sozinho»), nunca a chave «permissao»", async () => {
+    const pendente = contas(THIAGO).aprovacoes[0];
+    expect(pendente).toBeTruthy();
+    (pendente as { reason: string }).reason = "permissao";
+    await montar(THIAGO);
+    expect(screen.getByText(/^motivo: o Agente não tem a permissão sozinho/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/motivo permissao/);
+  });
+
+  // Fechamento · Frente D5 (U-064): com uma vencida só, a frase do vazio concorda (era "As 1 Tarefa vencida estão…").
+  it("sem novidade e com uma vencida só, a frase concorda: «A Tarefa vencida está na aba Vencidas.»", async () => {
+    state.approvals = [];
+    const [, ...resto] = contas(THIAGO).vencidas;
+    for (const t of resto) delete (t as { dueDate?: unknown }).dueDate;
+    const esperado = contas(THIAGO);
+    expect(esperado.vencidas).toHaveLength(1);
+    expect(esperado.total).toBe(1);
+    await montar(THIAGO);
+    expect(screen.getByText("Nenhuma novidade.")).toBeTruthy();
+    expect(screen.getByText("A Tarefa vencida está na aba Vencidas.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/As 1 Tarefa/);
+    // O meta do cabeçalho é a frase EXATA: um «toContain("1 aviso")» passaria também com «1 avisos».
+    const cabecalho = screen.getByRole("heading", { level: 1 }).parentElement as HTMLElement;
+    expect(within(cabecalho).getByText("1 aviso", { exact: true })).toBeTruthy();
+    expect(cabecalho.textContent).not.toMatch(/avisos/);
   });
 });

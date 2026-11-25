@@ -2,7 +2,7 @@
 
 /**
  * `RecordList` sem `hrefOf` (nenhuma linha do Financeiro clica): Severidade,
- * Id, Título/descrição, Onde, Idade, e uma coluna final com o único item de
+ * ID, Título/descrição, Onde, Idade, e uma coluna final com o único item de
  * ação — "Ver detalhes técnicos" — atrás de um `SidePanel`, porque o campo
  * técnico é detalhe de depuração, não algo que o Financeiro lê no dia a dia
  * (UI-SPEC §7).
@@ -38,7 +38,7 @@ export function TabelaDeProblemas({ linhas }: { readonly linhas: ReadonlyArray<L
     },
     {
       key: "id",
-      label: "Id",
+      label: "ID",
       className: "app-meta",
       render: (item) => `SP-${item.id}`,
     },

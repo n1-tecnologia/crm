@@ -15,7 +15,7 @@ import { statusDefinition } from "@n1/dominio/derive";
 import { tarefasConversacionaisDoContato } from "@n1/dominio/derive-conversacional";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { useRecente } from "@/features/shell/recente";
-import { Button, EmptyState, Icone, Pilula, RecordPanel } from "@/features/shell/ui";
+import { Button, EmptyState, Icone, Pilula, RecordPanel, formatarNumero } from "@/features/shell/ui";
 
 export function TarefasDoContato({
   contatoId,
@@ -74,7 +74,7 @@ export function TarefasDoContato({
       )}
       {tarefas.length > limite ? (
         <p className="app-meta app-numero mt-2">
-          Mostrando {limite} de {tarefas.length}.
+          Mostrando {formatarNumero(limite)} de {formatarNumero(tarefas.length)}.
         </p>
       ) : null}
       {onCriar ? (

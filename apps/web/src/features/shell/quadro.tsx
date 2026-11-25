@@ -53,6 +53,7 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { abasQueCabem } from "@/design/transbordo-de-abas";
+import { formatarNumero } from "./contagem";
 import { Icone, Pilula, TextoTruncado } from "./ui";
 
 /* ─────────────────────────────── a coluna ─────────────────────────────── */
@@ -86,19 +87,24 @@ export function ColunaDeQuadro({
   return (
     <div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="trilho flex w-[var(--coluna-quadro-w)] shrink-0 flex-col p-3">
       <div className="mb-3 flex items-start gap-2.5">
-        {/* A contagem em selo: é o que se lê primeiro ao varrer o quadro. */}
+        {/*
+          A contagem em selo: é o que se lê primeiro ao varrer o quadro. Fechamento · Frente D5 (U-064): o número em
+          pt-BR ("2.902", não "2902"), e o selo, quadrado até dois algarismos, cresce para o lado com os milhares (a
+          largura fixa deixava o número vazar do fundo).
+        */}
         <span
           aria-hidden="true"
           className="app-base app-numero grid shrink-0 place-items-center rounded-[var(--r-controle)]"
           style={{
-            width: "var(--controle-h-sm)",
+            minWidth: "var(--controle-h-sm)",
             height: "var(--controle-h-sm)",
+            paddingInline: "var(--e-1)",
             background: "var(--acento-lavado)",
             color: "var(--acento)",
             fontWeight: 600,
           }}
         >
-          {contagem}
+          {formatarNumero(contagem)}
         </span>
         <div className="min-w-0 flex-1">
           {/*
@@ -114,7 +120,7 @@ export function ColunaDeQuadro({
                 {/* A entrelinha da letra pequena: com a `line-height: 1` da pílula o corte comeria acento e cedilha. */}
                 <TextoTruncado style={{ lineHeight: "var(--app-xs-lh)" }}>{nome}</TextoTruncado>
               </Pilula>
-              <span className="sr-only">, {contagem}</span>
+              <span className="sr-only">, {formatarNumero(contagem)}</span>
             </h2>
             {mais ? <span className="flex shrink-0 items-center">{mais}</span> : null}
           </div>

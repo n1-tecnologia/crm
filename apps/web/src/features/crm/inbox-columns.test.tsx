@@ -326,7 +326,7 @@ describe("InboxColumns — a lista por Canal", () => {
     montar();
     // WP3 (crm-27): é a janela de 24 h do Canal, não o Prazo de atendimento.
     const marcador = within(await itemApareceu("cnv_comercial")).getByText("janela expirada");
-    expect(marcador.getAttribute("title")).toBe("Passaram 24 h desde a última mensagem do Contato: só sai Mensagem de modelo aprovada.");
+    expect(marcador.getAttribute("title")).toBe("Passaram 24 h desde a última Mensagem do Contato: só sai Mensagem de modelo aprovada.");
     // A explicação também chega ao leitor de tela, como descrição do link da Conversa.
     const descricao = document.getElementById(itemDe("cnv_comercial").getAttribute("aria-describedby") ?? "");
     expect(descricao?.textContent).toContain("só sai Mensagem de modelo aprovada");
@@ -570,7 +570,7 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
     montar(true);
 
     // WP3 (crm-53): o plural pelo número, nunca "Conversa(s)".
-    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 7 Conversas aguardando resposta.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Caixa de Entrada da equipe: 7 Conversas aguardando resposta.")).toBeTruthy());
     // Um título principal por tela (PADRÕES §21), mesmo sem cabeçalho à vista.
     expect(screen.getByRole("heading", { level: 1, name: "Caixa de Entrada" })).toBeTruthy();
     expect(chamadas().some((u) => u.pathname === "/conversas" && u.searchParams.get("situacao") === "aberta" && u.searchParams.get("limite") === "1")).toBe(true);
@@ -586,7 +586,7 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
     estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas")];
     montar(true);
 
-    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 2 Conversas aguardando resposta.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Caixa de Entrada da equipe: 2 Conversas aguardando resposta.")).toBeTruthy());
   });
 
   it("(22b) uma Conversa só fica no singular; com a contagem em erro, o título não afirma número nenhum", async () => {
@@ -597,13 +597,13 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
       return original(url, init);
     };
     montar(true);
-    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 1 Conversa aguardando resposta.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Caixa de Entrada da equipe: 1 Conversa aguardando resposta.")).toBeTruthy());
 
     cleanup();
     rotaPadrao = async (url, init) => (new URL(url).pathname === "/conversas" ? resposta(500, { ok: false, error: "fora do ar" }) : original(url, init));
     montar(true);
     await waitFor(() => expect(screen.getByText("Não conseguimos carregar as Conversas agora.")).toBeTruthy());
-    expect(screen.getAllByText("Caixa de entrada da equipe").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("Caixa de Entrada da equipe").length).toBeGreaterThan(1);
     expect(screen.queryByText(/aguardando resposta/)).toBeNull();
   });
 });
@@ -644,7 +644,7 @@ describe("InboxColumns — a lista enxuta do WP3", () => {
     fireEvent.click(ordenar);
     const menu = screen.getByRole("menu", { name: "Ordenar" });
     const opcoes = within(menu).getAllByRole("menuitemradio");
-    expect(opcoes.map((o) => o.textContent)).toEqual(["Mais recentes", "Mais antigas", "Mais não lidas primeiro", `Maior atraso do Prazo${MOTIVO_SEM_PRAZO}`]);
+    expect(opcoes.map((o) => o.textContent)).toEqual(["Mais recentes", "Mais antigas", "Mais não lidas primeiro", `Maior atraso do prazo${MOTIVO_SEM_PRAZO}`]);
     expect(opcoes[0]?.getAttribute("aria-checked")).toBe("true");
     expect(opcoes[3]?.getAttribute("aria-disabled")).toBe("true");
     // O desligado não grava nada; o Esc fecha.
@@ -923,11 +923,11 @@ describe("InboxColumns — segunda passada (U-102, U-095)", () => {
     expect((screen.getByLabelText("Buscar Conversa") as HTMLInputElement).value).toBe("ana");
   });
 
-  it("U-102: a busca sem resultado diz o termo e tem Limpar busca, que tira o ?q= e devolve o foco ao campo", async () => {
+  it("U-102: a busca sem resultado diz o termo e tem Limpar a busca, que tira o ?q= e devolve o foco ao campo", async () => {
     navegacao.busca = "aba=todos&q=zzqx";
     montar();
     expect(await screen.findByText("Nenhuma Conversa com “zzqx” neste recorte.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar a busca" }));
     expect(trocarRota).toHaveBeenLastCalledWith("/crm/caixa-de-entrada?aba=todos", { scroll: false });
     const campo = screen.getByLabelText("Buscar Conversa") as HTMLInputElement;
     expect(campo.value).toBe("");
@@ -1015,11 +1015,11 @@ describe("InboxColumns: a busca com o roteador que confirma depois (U-102, revis
     expect(pedidos).toHaveLength(3);
   });
 
-  it("com a busca e o recorte ao mesmo tempo, o vazio e a linha do resumo oferecem Limpar busca e Limpar filtros", async () => {
+  it("com a busca e o recorte ao mesmo tempo, o vazio e a linha do resumo oferecem Limpar a busca e Limpar filtros", async () => {
     navegacao.busca = "aba=todos&escopo=minhas&q=zzqx";
     montar();
     expect(await screen.findByText("Nenhuma Conversa com “zzqx” neste recorte.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Limpar busca" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Limpar a busca" })).toBeTruthy();
     // "Limpar filtros" tira só o recorte: a busca fica.
     fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
     expect(pedidos.at(-1)).toBe("/crm/caixa-de-entrada?aba=todos&q=zzqx");
@@ -1031,7 +1031,60 @@ describe("InboxColumns: a busca com o roteador que confirma depois (U-102, revis
     await itemApareceu("ana");
     await waitFor(() => expect(document.querySelector("[data-resumo-da-lista]")).not.toBeNull());
     const linha = document.querySelector<HTMLElement>("[data-resumo-da-lista]") as HTMLElement;
-    expect(within(linha).getByRole("button", { name: "Limpar busca" })).toBeTruthy();
+    expect(within(linha).getByRole("button", { name: "Limpar a busca" })).toBeTruthy();
     expect(within(linha).getByRole("button", { name: "Limpar filtros" })).toBeTruthy();
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): a redação da Caixa", () => {
+  it("(D2-1) os números grandes levam o ponto do milhar: o título da Caixa, a linha da lista e o selo de não lidas", async () => {
+    conversasDaApi = [conversaDoCrm("m1", { naoLidas: 1234 }), conversaDoCrm("m2")];
+    const original = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/conversas" && init?.method !== "PUT") {
+        const p = alvo.searchParams;
+        // As contagens das abas ficam pequenas: o contador das Abas é do design, não desta tela.
+        if (p.get("naoLidas") === "true") return resposta(200, { ok: true, itens: [], total: 1 });
+        if (p.get("comEstrela") === "true") return resposta(200, { ok: true, itens: [], total: 0 });
+        if (p.get("situacao") === "aberta") return resposta(200, { ok: true, itens: [], total: 1234 });
+        if (p.get("situacao") === "pendente") return resposta(200, { ok: true, itens: [], total: 0 });
+        return resposta(200, { ok: true, itens: conversasDaApi, total: 33835 });
+      }
+      return original(url, init);
+    };
+    montar(true);
+
+    await waitFor(() => expect(screen.getByText("Caixa de Entrada da equipe: 1.234 Conversas aguardando resposta.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Mostrando 2 de 33.835")).toBeTruthy());
+    expect(within(itemDe("m1")).getByText("1.234")).toBeTruthy();
+    // Nenhum dos três números aparece cru.
+    expect(screen.queryByText(/\b(33835|1234)\b/)).toBeNull();
+  });
+
+  it("(D2-2) a Conversa sem Atribuído é 'Ninguém atribuído' no Escopo e 'sem ninguém atribuído' no título, nunca 'Sem Atribuído'", async () => {
+    navegacao.busca = "aba=todos&escopo=semAtribuido";
+    conversasDaApi = [conversaDoCrm("n1", { atribuido: null })];
+    montar(true);
+    await itemApareceu("n1");
+    await waitFor(() => expect(screen.getByText("Conversas sem ninguém atribuído: 1 Conversa aguardando resposta.")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    expect(screen.getByRole("combobox", { name: "Escopo" }).textContent).toContain("Ninguém atribuído");
+    fireEvent.click(screen.getByRole("combobox", { name: "Escopo" }));
+    expect(screen.getByRole("option", { name: "Ninguém atribuído" })).toBeTruthy();
+    expect(screen.queryByText(/Sem Atribuído|sem Atribuído/)).toBeNull();
+  });
+
+  it("(D2-3) a ordem desligada e a explicação da janela: 'prazo' e 'Conversa' na caixa do glossário", async () => {
+    conversasDaApi = [conversaDoCrm("p1", { ultimaRecebidaEm: horasAtras(30) })];
+    canaisDaApi = [canalDoCrm({ provedor: "instagram-graph", tipo: "instagram", identificadorExterno: "loja" })];
+    montar();
+    const marcador = within(await itemApareceu("p1")).getByText("janela expirada");
+    expect(marcador.getAttribute("title")).toBe("Passaram 24 h desde a última Mensagem do Contato: só o Contato reabre a Conversa, escrevendo de novo.");
+    fireEvent.click(screen.getByRole("button", { name: "Ordenar" }));
+    const prazo = within(screen.getByRole("menu", { name: "Ordenar" })).getAllByRole("menuitemradio").at(-1) as HTMLElement;
+    expect(prazo.textContent).toBe("Maior atraso do prazoEsta Caixa ainda não tem prazo de resposta.");
+    expect(screen.queryByText(/do Prazo|Prazo de resposta/)).toBeNull();
   });
 });

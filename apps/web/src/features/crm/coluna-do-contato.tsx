@@ -98,7 +98,7 @@ export function ColunaDoContato({
     try {
       await editarContato(contato.id, { qualificacao: valor });
     } catch (falha) {
-      setErro(falha instanceof Error ? falha : new Error("Não foi possível salvar a qualificação."));
+      setErro(falha instanceof Error ? falha : new Error("Não foi possível salvar a Qualificação."));
     }
   };
 
@@ -188,7 +188,7 @@ export function ColunaDoContato({
         </ul>
       </RecordPanel>
 
-      <RecordPanel title="Resumo do contato" icon={<Icone de={FileText} tamanho="sm" />}>
+      <RecordPanel title="Resumo do Contato" icon={<Icone de={FileText} tamanho="sm" />}>
         <p className="app-base" style={{ color: "var(--texto-3)" }}>
           {contato.descricao && contato.descricao.trim() !== "" ? contato.descricao : "Sem descrição."}
         </p>

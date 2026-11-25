@@ -31,7 +31,7 @@ import { dataDigitadaParaCivil, MENSAGEM_DA_DATA } from "@/features/crm/data-dig
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { ConfirmDialog, Field, Segmentos, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, Segmentos, Select, TextArea, TextInput, limparTextoDoDominio } from "@/features/shell/ui";
 
 /** Os Funis que o seletor oferece: todos os ativos (até 200). O quadro usa o mesmo filtro — a chave de SWR é uma só. */
 export const FUNIS_ATIVOS: FiltroDeFunis = { estado: "ativo", limite: LIMITES_CRM.paginaMaxima };
@@ -162,7 +162,7 @@ export function montarNovoNegocio(valores: ValoresDoNegocio, funilId: string, et
   const validacao = validarNovoNegocio(corpo);
   if (!validacao.ok) {
     const errosDoDominio: ErrosDoNegocio = {};
-    errosDoDominio[campoDe(validacao.field)] = validacao.error;
+    errosDoDominio[campoDe(validacao.field)] = limparTextoDoDominio(validacao.error);
     return { ok: false, erros: errosDoDominio };
   }
   return { ok: true, corpo };

@@ -20,7 +20,7 @@ import { effectiveListConfig } from "@n1/dominio/derive";
 import { listaConversacional } from "@n1/dominio/derive-conversacional";
 import { FIELD_TYPE_LABEL } from "@/features/shell/format";
 import { linkVisivel, SEM_LINK_PARA_QUEM_NAO_ADMINISTRA } from "./link-publico";
-import { ActionMenu, BotaoDeIcone, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
+import { ActionMenu, BotaoDeIcone, Button, ConfirmDialog, contagem, EmptyState, Field, formatarNumero, Icone, MultiSelect, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import type { Form, FormQuestion } from "@n1/dominio/types";
 
 /** Por que a chave "Obrigatória" da pergunta que preenche o título não se desliga. */
@@ -355,7 +355,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               <div className="flex flex-wrap items-center gap-2">
                 <TextoTruncado className="app-md min-w-0 flex-1" style={{ color: "var(--texto)" }}>{form.name}</TextoTruncado>
                 <span className="app-meta app-numero">
-                  {form.questions.length === 1 ? "1 pergunta" : `${form.questions.length} perguntas`} · {form.submissions === 1 ? "1 envio" : `${form.submissions} envios`}
+                  {contagem(form.questions.length, "pergunta", "perguntas")} · {contagem(form.submissions, "envio", "envios")}
                 </span>
                 <span title={bloqueioDeEdicao ?? (form.enabled ? "Pausar" : "Ativar")} className="inline-flex items-center gap-1">
                   {bloqueioDeEdicao ? (
@@ -370,7 +370,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                     disabled={bloqueioDeEdicao !== undefined}
                     {...(bloqueioDeEdicao ? { describedBy: `form-motivo-${form.id}` } : {})}
                   />
-                  <span id={`form-ativo-${form.id}`} className="app-meta">ativo</span>
+                  <span id={`form-ativo-${form.id}`} className="app-meta">Ativo</span>
                 </span>
                 <ActionMenu
                   label={`Ações de ${form.name}`}
@@ -411,14 +411,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
       </span>
       {arquivados.length > 0 ? (
         <details>
-          <summary className="app-meta cursor-pointer">Arquivados ({arquivados.length})</summary>
+          <summary className="app-meta cursor-pointer">Arquivados ({formatarNumero(arquivados.length)})</summary>
           <ul className="pilha-solta mt-2">
             {arquivados.map((form) => (
               <li key={form.id} className="item-solto app-base" data-estatico="true" data-atenuado="true">
                 <TextoTruncado className="min-w-0 flex-1" style={{ color: "var(--texto-3)" }}>
                   {form.name}
                 </TextoTruncado>
-                <span className="app-meta app-numero">{form.submissions === 1 ? "1 envio" : `${form.submissions} envios`}</span>
+                <span className="app-meta app-numero">{contagem(form.submissions, "envio", "envios")}</span>
                 <Button
                   size="sm"
                   onClick={() => report(run((data, me) => unarchiveForm(data, me, form.id)), "Formulário desarquivado: volta pausado, com o mesmo link.")}

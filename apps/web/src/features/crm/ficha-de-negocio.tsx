@@ -106,6 +106,7 @@ import {
   TextArea,
   TextInput,
   Toast,
+  limparTextoDoDominio,
   type AcaoDoCabecalho,
 } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
@@ -239,7 +240,8 @@ export function montarEdicaoDeNegocio(negocio: Negocio, valores: ValoresDeEdicao
   const validacao = validarEdicao(negocio, edicao);
   if (!validacao.ok) {
     const errosDoDominio: ErrosDeEdicao = {};
-    errosDoDominio[campoDe(validacao.field)] = validacao.error;
+    // U-064: a frase do domínio sem o código da regra ("(RN-NEG-16)").
+    errosDoDominio[campoDe(validacao.field)] = limparTextoDoDominio(validacao.error);
     return { ok: false, erros: errosDoDominio };
   }
   return { ok: true, edicao };
@@ -370,7 +372,7 @@ function DialogoDeCliente({ detalhado, onFechar, agir }: { readonly detalhado: N
     const edicao: EdicaoDeNegocio = tipo === "empresa" ? { empresaId: escolhido.id, contatoId: null } : { contatoId: escolhido.id, empresaId: null };
     const validacao = validarEdicao(negocio, edicao);
     if (!validacao.ok) {
-      setRecusa(new Error(validacao.error));
+      setRecusa(new Error(limparTextoDoDominio(validacao.error)));
       return;
     }
     setRecusa(null);
@@ -511,7 +513,8 @@ function DialogoDeMudarDeFunil({
           funilDestino: { id: funilDestinoId, estado: "ativo" },
           ...(etapaDestinoId !== "" ? { etapaDestino: { id: etapaDestinoId, funilId: funilDestinoId } } : {}),
         });
-  const motivoParaNaoTrocar = movendo ? "Movendo o Negócio…" : (motivo ?? (validacaoDaTroca.ok ? undefined : validacaoDaTroca.error));
+  // U-064: a frase de `validarMovimento` sem o código da regra (era "(RN-FUN-15)" no motivo do botão).
+  const motivoParaNaoTrocar = movendo ? "Movendo o Negócio…" : (motivo ?? (validacaoDaTroca.ok ? undefined : limparTextoDoDominio(validacaoDaTroca.error)));
 
   const moverParaFunil = async () => {
     if (!validacaoDaTroca.ok) return;
@@ -601,7 +604,7 @@ function SecaoDeEtapa({
     if (etapaId === negocio.etapaId) return;
     const validacao = validarMovimento({ negocio, funilDestino: { id: funil.id, estado: funil.estado }, etapaDestino: { id: etapaId, funilId: funil.id } });
     if (!validacao.ok) {
-      recusar(validacao.error);
+      recusar(limparTextoDoDominio(validacao.error));
       return;
     }
     setMovendo(true);
@@ -763,8 +766,9 @@ function SecaoDeAtividades({ negocioId }: { readonly negocioId: string }) {
 export function motivoParaNaoRestaurarONegocio(detalhado: NegocioDetalhado): string | undefined {
   const { negocio, empresa, funil } = detalhado;
   if (negocio.estado === "ativo" || negocio.situacao !== "aberto") return undefined;
-  if (empresa?.estado === "na_lixeira") return "A Empresa deste Negócio está na Lixeira. Restaure a Empresa antes.";
-  if (funil.estado === "na_lixeira") return "O Funil deste Negócio está na Lixeira. Restaure o Funil antes.";
+  // U-064: "está na lixeira" em minúscula, como em toda a interface (o Contato, a Conversa, o domínio das notas).
+  if (empresa?.estado === "na_lixeira") return "A Empresa deste Negócio está na lixeira. Restaure a Empresa antes.";
+  if (funil.estado === "na_lixeira") return "O Funil deste Negócio está na lixeira. Restaure o Funil antes.";
   if (funil.estado !== "ativo") return "O Funil deste Negócio está arquivado. Restaure o Funil antes.";
   return undefined;
 }

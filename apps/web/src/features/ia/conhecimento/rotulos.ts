@@ -1,4 +1,5 @@
 import type { TomPilula } from "@/design/basicos";
+import { formatarNumero, IDIOMA_PADRAO } from "@/features/shell/contagem";
 import { rotuloDoSelo } from "@/features/shell/ui";
 import type { Attachment, Collection, DocumentVersion, KnowledgeSource } from "@n1/dominio/types";
 import { CONTENT_TYPE_LABEL } from "@n1/dominio/rotulos";
@@ -11,6 +12,16 @@ export { CONTENT_TYPE_LABEL };
  * mesma palavra na lista e na ficha.
  */
 
+
+/**
+ * Fechamento · Frente D3 (U-064): o que o Sistema derivou da Versão (a transcrição de um áudio, a descrição de uma
+ * imagem), por extenso. A tela mostrava o código do domínio ("transcricao", sem acento).
+ */
+export const REPRESENTACAO_LABEL: Record<DocumentVersion["derivedRepresentations"][number]["kind"], string> = {
+  transcricao: "transcrição",
+  descricao: "descrição",
+  extracao: "extração",
+};
 
 /** 11.3 — o estado de processamento da Versão corrente. */
 export const PROCESSING_TOM: Record<DocumentVersion["processing"], TomPilula> = {
@@ -66,11 +77,14 @@ export function politicaDeAtualizacao(policy: KnowledgeSource["updatePolicy"]): 
   return horas === 1 ? "a cada hora" : `a cada ${horas} horas`;
 }
 
-/** O tamanho de um arquivo como a pessoa lê. */
+/** Uma casa decimal, com a vírgula do pt-BR ("1,5 MB"; o `toFixed` escrevia "1.5 MB"). */
+const UMA_CASA = new Intl.NumberFormat(IDIOMA_PADRAO, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** O tamanho de um arquivo como a pessoa lê: "812 B", "530 KB", "1,5 MB" (Frente D3: o número em pt-BR). */
 export function tamanhoDoArquivo(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return `${formatarNumero(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${formatarNumero(Math.round(bytes / 1024))} KB`;
+  return `${UMA_CASA.format(bytes / (1024 * 1024))} MB`;
 }
 
 /** Só o tipo de mídia sai do navegador: o conteúdo do arquivo nunca é lido (D9). */

@@ -7,7 +7,7 @@
  * da sessão; a senha da conta (o Usuário que autentica) se troca aqui mesmo, em
  * `TrocaDeSenha`.
  *
- * B86 — the Memória de Usuário is internal to the Member: it never retains
+ * B86 — the Memória do Usuário is internal to the Member: it never retains
  * third-party data, and disabling it stops new items without erasing history.
  *
  * WP2 — saiu o que era do protótipo: o botão "Trocar de Membro" (um link para
@@ -18,10 +18,11 @@
 
 import Link from "next/link";
 import { useData, useSession } from "@/dados/store";
+import { tetoDoPapel } from "@/features/configuracoes/nome-da-base";
+import { rotuloDoFuso, rotuloDoIdioma } from "@/features/crm/idiomas-e-fusos";
 import { AVAILABILITY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { TrocaDeSenha } from "@/features/conta/troca-de-senha";
-import { plural } from "@/features/shell/assuntos-do-trilho";
 import {
   BotaoLink,
   CabecalhoDePainel,
@@ -105,7 +106,8 @@ export default function MinhaContaPage() {
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="grid min-w-0 content-start gap-3">
             <Painel>
-              <CabecalhoDePainel titulo="Memória de Usuário" contagem={activeItems.length} />
+              {/* Fechamento · Frente D5 (U-064): o termo do glossário, "Memória do Usuário" (era "de Usuário"). */}
+              <CabecalhoDePainel titulo="Memória do Usuário" contagem={activeItems.length} />
               <div className="p-3">
                 <p className="app-sm mb-2 text-[var(--texto-3)]">
                   {member.userMemory.enabled
@@ -115,7 +117,7 @@ export default function MinhaContaPage() {
                 {member.userMemory.items.length === 0 ? (
                   <EmptyState
                     compact
-                    title="Nenhum item de memória."
+                    title="Nenhum Item de Memória."
                     hint="Um item nasce de uma Sessão de Chat ou de algo que você registra diretamente."
                   />
                 ) : (
@@ -162,7 +164,7 @@ export default function MinhaContaPage() {
                       <li key={team.id}>
                         <Link href="/configuracoes/equipes" className="item-solto">
                           <TextoTruncado className="app-base min-w-0 flex-1 text-[var(--texto)]">{team.name}</TextoTruncado>
-                          <span className="app-sm app-numero shrink-0 text-[var(--texto-3)]">{plural(team.memberIds.length, "Membro", "Membros")}</span>
+                          <span className="app-sm app-numero shrink-0 text-[var(--texto-3)]">{fmt.contagem(team.memberIds.length, "Membro", "Membros")}</span>
                         </Link>
                       </li>
                     ))}
@@ -201,11 +203,17 @@ export default function MinhaContaPage() {
                 {/* WP2: o vazio é dito em palavras, não com o travessão. */}
                 <RecordRow label="Papel">{role?.name ?? "não informado"}</RecordRow>
                 <RecordRow label="Papel de sistema">
-                  {role ? (role.system ? "sim, não pode ser editado" : `não · teto ${role.base}`) : "não informado"}
+                  {/* Fechamento · Frente D5 (U-064): o teto pelo nome do Papel de sistema ("teto Membro"), o mesmo par de Papéis,
+                      Membros e dos diálogos (`nome-da-base.ts`), e não pela chave crua ("teto membro"). */}
+                  {role ? (role.system ? "sim, não pode ser editado" : `não · ${tetoDoPapel(role.base)}`) : "não informado"}
                 </RecordRow>
                 <RecordRow label="Entrou em">{member.joinedAt ? fmt.instant(member.joinedAt) : "não informado"}</RecordRow>
                 <RecordRow label="Convidado por">
-                  {state.members.find((m) => m.id === member.invitedBy)?.displayName ?? "não informado"}
+                  {/* Sem quem convidou (o Proprietário que criou o Espaço), "não informado"; com um id que o estado não
+                      conhece, a frase única do id que não se resolve (Frente D, portão). */}
+                  {member.invitedBy
+                    ? (state.members.find((m) => m.id === member.invitedBy)?.displayName ?? "Membro não encontrado")
+                    : "não informado"}
                 </RecordRow>
                 <RecordRow label="Disponibilidade">
                   {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
@@ -219,9 +227,12 @@ export default function MinhaContaPage() {
             <RecordPanel title="Espaço de Trabalho">
               <dl>
                 <RecordRow label="Nome">{state.workspace.name}</RecordRow>
-                <RecordRow label="Fuso horário">{state.workspace.locale.timezone}</RecordRow>
+                {/* Fechamento · Frente D5 (U-064, revisão): o fuso e o idioma em palavras, como a ficha do Contato diz o mesmo
+                    dado ("Brasília (UTC-3)", "Português (Brasil)"), e não o código ("America/Sao_Paulo", "pt-BR"). A moeda
+                    fica na sigla. */}
+                <RecordRow label="Fuso horário">{rotuloDoFuso(state.workspace.locale.timezone)}</RecordRow>
                 <RecordRow label="Moeda">{state.workspace.locale.currency}</RecordRow>
-                <RecordRow label="Idioma">{state.workspace.locale.language}</RecordRow>
+                <RecordRow label="Idioma">{rotuloDoIdioma(state.workspace.locale.language)}</RecordRow>
               </dl>
             </RecordPanel>
           </aside>

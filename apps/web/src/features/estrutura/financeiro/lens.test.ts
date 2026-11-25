@@ -153,14 +153,20 @@ describe("RECEBER_PROFILE.counterpart: o nome do cliente vem de POST /crm/nomes 
     expect(texto).not.toContain("cnt_cr_helena");
   });
 
-  it("saque de plataforma, que não tem cliente, mostra “Plataforma”; conta solta sem Tipo mostra “—”", () => {
+  it("saque de plataforma, que não tem cliente, mostra “Plataforma”; conta solta sem Tipo fica vazia (era um travessão)", () => {
     // Uma cópia sem Vínculo (o id é outro): é o saque, que não tem cliente.
     const base = helena();
     const saque = { ...base, id: "tsk_saque", fieldValues: [{ ...base.fieldValues[0]!, definitionId: CR.fields.tipo, value: CR.tipos.saque, state: "ativo" as const }] } as Task;
     expect(state.links.some((l) => l.fromId === saque.id)).toBe(false);
     expect(RECEBER_PROFILE.counterpart(state, saque, new Map())).toBe("Plataforma");
     const solta = { ...base, id: "tsk_solta", fieldValues: [] } as Task;
-    expect(RECEBER_PROFILE.counterpart(state, solta, new Map())).toBe("—");
+    expect(RECEBER_PROFILE.counterpart(state, solta, new Map())).toBe("");
+  });
+
+  it("Fechamento · Frente D (portão): a conta a pagar sem fornecedor também fica vazia, nunca com o travessão", () => {
+    const base = conta("tsk_cp_konq");
+    const semFornecedor = { ...base, id: "tsk_sem_fornecedor", fieldValues: [] } as Task;
+    expect(PAGAR_PROFILE.counterpart(state, semFornecedor, new Map())).toBe("");
   });
 
   it("o PAGAR_PROFILE segue pelo Campo de fornecedor e ignora o mapa", () => {

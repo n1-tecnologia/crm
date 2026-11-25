@@ -17,7 +17,7 @@ import { ROTULO_DO_MODULO, modulosDoPapel } from "@n1/dominio/derive-modulos";
 import { reativarMembro, suspenderMembro } from "@n1/dominio/operations";
 import { useRun } from "@/dados/store";
 import { reenviarOConvite } from "@/features/convite/acoes";
-import { Button, CabecalhoDePainel, ConfirmDialog, Painel, Pilula } from "@/features/shell/ui";
+import { Button, CabecalhoDePainel, ConfirmDialog, limparTextoDoDominio, Painel, Pilula } from "@/features/shell/ui";
 
 const FRASE_DO_ESTADO: Readonly<Record<Member["state"], string>> = {
   pendente: "Convite pendente: a pessoa ainda não aceitou.",
@@ -70,9 +70,10 @@ export function AcessoDoMembro({
 
   const reenviar = () =>
     iniciarReenvio(async () => {
+      // A frase vem pronta da api (`postarNaApi`, fora do `chamarCrm`): sai sem o código da regra (U-064).
       const r = await reenviarOConvite(member.id);
-      if (!r.ok) onError(r.erro);
-      else onNotice(r.aviso ?? `Convite reenviado para ${member.invitedIdentity?.value ?? member.displayName}.`);
+      if (!r.ok) onError(limparTextoDoDominio(r.erro));
+      else onNotice(r.aviso ? limparTextoDoDominio(r.aviso) : `Convite reenviado para ${member.invitedIdentity?.value ?? member.displayName}.`);
     });
 
   const modulos = role ? modulosDoPapel(role) : [];

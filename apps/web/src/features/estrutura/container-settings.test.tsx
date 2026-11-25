@@ -113,13 +113,13 @@ describe("ContainerSettings — a aba vem da URL", () => {
 
     expect(abaSelecionada()).toBe("Geral");
     expect(screen.queryByRole("tab", { name: "Formulários" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Modelo e canais" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Modelo e Canais" })).toBeNull();
   });
 
-  it("a Lista tem Visualizações depois de Tipos de Tarefa, e Formulários e Modelo e canais no fim", () => {
+  it("a Lista tem Visualizações depois de Tipos de Tarefa, e Formulários e Modelo e Canais no fim", () => {
     montar("list", "lst_prospeccao");
     const nomes = screen.getAllByRole("tab").map((aba) => aba.textContent);
-    expect(nomes).toEqual(["Geral", "Status", "Funcionalidades", "Campos", "Tipos de Tarefa", "Visualizações", "Formulários", "Modelo e canais"]);
+    expect(nomes).toEqual(["Geral", "Status", "Funcionalidades", "Campos", "Tipos de Tarefa", "Visualizações", "Formulários", "Modelo e Canais"]);
   });
 
   it("o Espaço também tem a aba Visualizações, com o editor e a linha de origem", () => {
@@ -403,7 +403,7 @@ describe("ContainerSettings — Geral e o painel da aba", () => {
   });
 });
 
-describe("ContainerSettings — Modelo e canais pelos Canais da tabela (15-12, D-15-12)", () => {
+describe("ContainerSettings — Modelo e Canais pelos Canais da tabela (15-12, D-15-12)", () => {
   const canalDaTabela = (id: string, nome: string, identificadorExterno: string) => ({
     id,
     nome,
@@ -501,7 +501,7 @@ describe("Segunda passada · Funcionalidades, Campos e Tipos (U-048, U-265, U-26
     expect(screen.getByText("1 de 12 definida nesta Pasta")).toBeTruthy();
     expect(screen.getByText("as outras, herdadas de Espaço Operações novas e do padrão da plataforma")).toBeTruthy();
     // A marca fica só na linha definida aqui.
-    expect(screen.getAllByText("definida nesta Pasta")).toHaveLength(1);
+    expect(screen.getAllByText("Definida nesta Pasta")).toHaveLength(1);
   });
 
   it("«Voltar a herdar» de uma Funcionalidade confirma, diz como ela fica e devolve o foco à chave da linha", async () => {

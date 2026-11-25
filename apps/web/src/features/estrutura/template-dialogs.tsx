@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { instantiateTaskTemplate, saveListAsTemplate, saveTaskAsTemplate } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Select, TextInput, TextoTruncado } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparPluralDoDominio, Select, TextInput, TextoTruncado } from "@/features/shell/ui";
 import { financeProfileOf } from "./financeiro/lens";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
@@ -31,7 +31,7 @@ const RESUMO_DO_MODELO = 40;
 export const DESCRICAO_DO_MODELO_DE_LISTA =
   "Guarda os Status, os Campos e os Tipos de Tarefa desta Lista, sem as Tarefas. Todo o Espaço de Trabalho vê o modelo: para usar, escolha-o em “Template” ao criar uma Lista.";
 export const DESCRICAO_DO_MODELO_DE_TAREFA =
-  "Guarda o título, a descrição, a prioridade, os Checklists com os itens por fazer e os títulos das Subtarefas. Todo o Espaço de Trabalho vê o modelo: para usar, escolha “Nova Tarefa de modelo” no ⋯ de uma Lista.";
+  "Guarda o título, a descrição, a prioridade, os Checklists com os Itens por fazer e os títulos das Subtarefas. Todo o Espaço de Trabalho vê o modelo: para usar, escolha “Nova Tarefa de modelo” no ⋯ de uma Lista.";
 export const DESCRICAO_DO_MODELO_DE_CONTA =
   "Guarda o título, a descrição e a prioridade da conta, sem os Campos (o valor, a forma de pagamento) e sem o vencimento. Todo o Espaço de Trabalho vê o modelo: para usar, em “Nova conta” de uma Lista do Financeiro, escolha “De modelo”.";
 
@@ -167,7 +167,9 @@ export function NewTaskFromTemplateDialog({
               onChange={setTemplateId}
               placeholder="Escolher"
               options={templates.map((t) => {
-                const resumo = resumoDoModelo(t.body);
+                // U-064: o `body` do modelo de Tarefa vem do domínio com o plural de máquina ("1 Checklist(s), 0
+                // Subtarefa(s)", `saveTaskAsTemplate`). Só o plural sai: o resto pode ser texto do usuário, sem aspas.
+                const resumo = resumoDoModelo(limparPluralDoDominio(t.body));
                 return { value: t.id, label: t.name, ...(resumo ? { detail: resumo } : {}) };
               })}
               disabled={templates.length === 0}
@@ -178,7 +180,7 @@ export function NewTaskFromTemplateDialog({
         {escolhido?.body ? (
           // A descrição inteira do modelo escolhido, aqui, em até três linhas: no seletor só cabe o começo.
           <p className="app-sm" style={{ color: "var(--texto-3)" }}>
-            <TextoTruncado linhas={3}>{escolhido.body}</TextoTruncado>
+            <TextoTruncado linhas={3}>{limparPluralDoDominio(escolhido.body)}</TextoTruncado>
           </p>
         ) : null}
         <Field label="Título" hint={escolhido ? `Se ficar vazio, usa “${escolhido.creates?.task?.title ?? escolhido.name}”.` : undefined}>

@@ -34,7 +34,7 @@
 import { type ChangeEvent, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Paperclip } from "lucide-react";
 import { clienteDoNavegador } from "@/autenticacao/cliente-navegador";
-import { Button, Field, Icone, Select } from "@/features/shell/ui";
+import { Button, contagem, Field, Icone, Select } from "@/features/shell/ui";
 
 const ORIGENS = [
   { value: "nubank", label: "Nubank" },
@@ -62,9 +62,9 @@ type Desfecho =
 
 const rotuloDaOrigem = (valor: string): string => ORIGENS.find((o) => o.value === valor)?.label ?? valor;
 
-/** "820 KB", "2,4 MB": o tamanho para conferir que é o arquivo certo. */
+/** "820 KB", "2,4 MB": o tamanho para conferir que é o arquivo certo. Abaixo de 1 KB, "1 byte", "512 bytes" (U-064). */
 function tamanhoLegivel(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024) return contagem(bytes, "byte", "bytes");
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024).toLocaleString("pt-BR")} KB`;
   return `${(bytes / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
 }
@@ -347,7 +347,7 @@ export function FormularioDeExtrato() {
                 disabled={!origem}
                 disabledReason={COPY_DESABILITADO}
               >
-                {estado === "falhou" ? "Tentar novamente" : "Enviar extrato"}
+                {estado === "falhou" ? "Tentar de novo" : "Enviar extrato"}
               </Button>
               <Button
                 variant="ghost"

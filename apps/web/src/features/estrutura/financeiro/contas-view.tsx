@@ -113,6 +113,7 @@ import {
   Divisor,
   EmptyState,
   Icone,
+  limparMotivoDoDominio,
   Pilula,
   Select,
   StateSeal,
@@ -261,7 +262,7 @@ export function FinanceIndicators({
           ? (() => {
               // Em cobrança com o vencimento passado: o Quadro marca "Vencida", e o cartão diz quantas são.
               const vencidas = doGrupo.filter((t) => isOverdue(state, t, now)).length;
-              return vencidas > 0 ? `${fmt.number(vencidas)} ${vencidas === 1 ? "vencida" : "vencidas"}` : undefined;
+              return vencidas > 0 ? fmt.contagem(vencidas, "vencida", "vencidas") : undefined;
             })()
           : undefined;
     return {
@@ -503,10 +504,11 @@ export function StatusBadge({
   readonly definition: StatusDefinition | undefined;
   readonly grupo: FinanceGroup;
 }) {
-  // Sem a Definição (um Status que a Lista não conhece mais), a pílula não escreve travessão: diz "sem Status".
+  // Sem a Definição (um Status que a Lista não conhece mais), a pílula não escreve travessão: diz "Sem Status", com a
+  // maiúscula do valor sozinho, como o `StatusPicker`, a tabela das Listas e a Tarefa pública (Frente D, portão).
   return (
     <Pilula cor={GROUP_TOKEN[grupo]} className="whitespace-nowrap">
-      {definition?.name ?? "sem Status"}
+      {definition?.name ?? "Sem Status"}
     </Pilula>
   );
 }
@@ -549,8 +551,8 @@ function Contraparte({
     );
   }
   const texto = profile.counterpart(state, task, nomes);
-  // O "—" da lente é a conta sem cliente: a célula fica vazia para os olhos.
-  if (texto === "—") return <Vazio texto="Sem cliente" />;
+  // A conta sem cliente (a lente devolve o texto vazio): a célula fica vazia para os olhos.
+  if (texto === "") return <Vazio texto="Sem cliente" />;
   if (ehDocumento(texto)) return <span className="app-numero whitespace-nowrap">{texto}</span>;
   return (
     <span className="block max-w-[24ch] truncate" title={texto}>
@@ -827,9 +829,11 @@ export function FinanceTable({
                     <span className="app-meta app-numero">{fmt.number(itens.length)}</span>
                     {(() => {
                       const berco = nascimentoNoGrupo(profile, grupo);
+                      // `criacaoRecusada` é a recusa do domínio que a página lê (`listWriteRefusal`): sai sem o código da regra (U-064).
+                      const recusa = limparMotivoDoDominio(criacaoRecusada);
                       const motivo = !onCreateInGroup
-                        ? (criacaoRecusada ?? "Esta Lista não recebe contas novas.")
-                        : (criacaoRecusada ?? berco.recusa);
+                        ? (recusa ?? "Esta Lista não recebe contas novas.")
+                        : (recusa ?? berco.recusa);
                       return (
                         <BotaoDeMais
                           rotulo={GROUP_LABEL[grupo]}
@@ -868,7 +872,8 @@ export function FinanceTable({
                             height: "var(--caixa-tam)",
                           }}
                         />
-                        todas do grupo
+                        {/* O rótulo do marcador começa com maiúscula, como o da tabela das Listas (Frente D, portão). */}
+                        Todas do grupo
                       </label>
                     ) : null}
                     <ActionMenu
@@ -948,17 +953,20 @@ export function FinanceTable({
                     : undefined;
                   const escreve =
                     taskWriteRefusal(state, memberId, task.id) === undefined;
+                  // A recusa de `statusOptionRefusal` vem pronta do domínio: sai sem o código da regra (U-064).
                   const motivoDe = (acao: FinanceQuickAction) =>
                     !ativa
                       ? MOTIVO_DA_CONTA_ARQUIVADA
                       : !escreve
                         ? "Você não altera esta conta."
                         : (acao.notApplicable(task) ??
-                          statusOptionRefusal(
-                            state,
-                            memberId,
-                            task,
-                            acao.statusId,
+                          limparMotivoDoDominio(
+                            statusOptionRefusal(
+                              state,
+                              memberId,
+                              task,
+                              acao.statusId,
+                            ),
                           ));
                   const podeAutorizar = motivoDe(acao1);
                   const podePagar = motivoDe(acao2);
@@ -1238,11 +1246,13 @@ export function FinanceTable({
                                   const motivo = !ativa
                                     ? MOTIVO_DA_CONTA_ARQUIVADA
                                     : escreve
-                                      ? statusOptionRefusal(
-                                          state,
-                                          memberId,
-                                          task,
-                                          d.id,
+                                      ? limparMotivoDoDominio(
+                                          statusOptionRefusal(
+                                            state,
+                                            memberId,
+                                            task,
+                                            d.id,
+                                          ),
                                         )
                                       : "Você não altera esta conta.";
                                   return {
@@ -1356,7 +1366,7 @@ function PilhaDeCartoes({
       <ul className="cascata pilha-solta">
         {fatia.visiveis.map((task) => {
           const grupo = grupoDe.get(task.id) ?? "aPagar";
-          // O "—" da lente (sem cliente, sem fornecedor) não vai à linha: ela fica só com a data.
+          // Sem cliente nem fornecedor (a lente devolve o texto vazio), a linha fica só com a data.
           const contraparte = profile.counterpart(state, task, nomes);
           return (
             <li key={task.id} className="min-w-0">
@@ -1389,7 +1399,7 @@ function PilhaDeCartoes({
                   <span className="app-numero">
                     {task.dueDate ? fmt.taskDate(task.dueDate) : "sem vencimento"}
                   </span>
-                  {contraparte && contraparte !== "—" ? ` · ${contraparte}` : null}
+                  {contraparte ? ` · ${contraparte}` : null}
                 </span>
                 <span className="mt-2 flex flex-wrap items-center gap-1.5">
                   <StatusBadge

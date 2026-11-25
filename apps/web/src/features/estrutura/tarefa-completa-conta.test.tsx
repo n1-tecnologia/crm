@@ -123,14 +123,14 @@ describe("Os Campos de uma conta a pagar (U-204)", () => {
     // Os outros vazios recolhem.
     expect(linha("BU")).toBeNull();
     expect(linha("WhatsApp")).toBeNull();
-    const mostrar = screen.getByRole("button", { name: /^Mostrar \d+ campos vazios$/ });
+    const mostrar = screen.getByRole("button", { name: /^Mostrar \d+ Campos vazios$/ });
     expect(mostrar.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(mostrar);
     expect(linha("BU")).not.toBeNull();
     expect(linha("WhatsApp")).not.toBeNull();
     for (const rotulo of deOutraForma) expect(linha(rotulo), rotulo).toBeNull();
-    const esconder = screen.getByRole("button", { name: "Esconder os campos vazios" });
+    const esconder = screen.getByRole("button", { name: "Esconder os Campos vazios" });
     expect(esconder.getAttribute("aria-expanded")).toBe("true");
     expect(document.getElementById(esconder.getAttribute("aria-controls") ?? "")).not.toBeNull();
   });
@@ -147,7 +147,7 @@ describe("Os Campos de uma conta a pagar (U-204)", () => {
     }
     // Os vazios que ela não edita continuam recolhidos.
     expect(linha("WhatsApp")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Mostrar (1 campo vazio|\d+ campos vazios)$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Mostrar (1 Campo vazio|\d+ Campos vazios)$/ })).toBeTruthy();
   });
 
   it("para o Financeiro, o Anexo e a Data de Emissão vazios recolhem (a regra é de quem os preenche como Convidado)", async () => {
@@ -267,7 +267,7 @@ describe("Os Campos de uma conta a pagar (U-204)", () => {
     const comum = state.tasks.find((t) => t.listId === "lst_prospeccao" && t.parentTaskId === undefined && t.lifecycle === "ativo")!;
     comum.fieldValues = [];
     await montar(<TarefaCompleta taskId={comum.id} modo="popup" />);
-    expect(screen.queryByRole("button", { name: /campos vazios/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /campos vazios/i })).toBeNull();
   });
 });
 

@@ -23,6 +23,7 @@ import {
   BotaoDeIcone,
   Button,
   CabecalhoDePainel,
+  concordar,
   ConfirmDialog,
   CorpoDeTela,
   EmptyState,
@@ -36,6 +37,7 @@ import {
   TextInput,
   Toast,
 } from "@/features/shell/ui";
+import { tetoDoPapel } from "@/features/configuracoes/nome-da-base";
 import {
   TransferOwnershipDialog,
   useTransferOwnershipDialog,
@@ -126,7 +128,7 @@ export default function MembrosPage() {
   const active = state.members.filter((m) => m.state !== "removido");
   const removed = state.members.filter((m) => m.state === "removido");
   const naTabela = filtro === "todos" ? active : active.filter((m) => m.state === filtro);
-  const contagem = (valor: FiltroDeEstado) =>
+  const quantosNoFiltro = (valor: FiltroDeEstado) =>
     valor === "todos" ? state.members.length : state.members.filter((m) => m.state === valor).length;
   const limit = state.workspace.limits.members;
   const atLimit = active.length >= limit;
@@ -150,7 +152,13 @@ export default function MembrosPage() {
       );
     }
     if (!noCrm) return <li>Contando o que está no CRM…</li>;
-    return itens.filter(([, quantos]) => (quantos ?? 0) > 0).map(([rotulo, quantos]) => <li key={rotulo}>{rotulo}: {quantos}</li>);
+    return itens
+      .filter(([, quantos]) => (quantos ?? 0) > 0)
+      .map(([rotulo, quantos]) => (
+        <li key={rotulo}>
+          {rotulo}: {fmt.number(quantos ?? 0)}
+        </li>
+      ));
   };
 
   const eligibleSuccessors = state.members.filter((member) => {
@@ -207,8 +215,8 @@ export default function MembrosPage() {
         }
         title="Membros"
         // U-218: quantos Membros e o limite do plano, ditos por extenso; os encerrados só quando há.
-        meta={`${fmt.number(active.length)} ${active.length === 1 ? "Membro" : "Membros"} · limite do plano: ${fmt.number(limit)}${
-          removed.length > 0 ? ` · ${fmt.number(removed.length)} ${removed.length === 1 ? "encerrado" : "encerrados"}` : ""
+        meta={`${fmt.contagem(active.length, "Membro", "Membros")} · limite do plano: ${fmt.number(limit)}${
+          removed.length > 0 ? ` · ${fmt.contagem(removed.length, "encerrado", "encerrados")}` : ""
         }`}
         actions={
           // U-201: Convidar é a ação da tela; transferir a propriedade, rara e sem volta, fica no fim do ⋯, em vermelho.
@@ -223,7 +231,7 @@ export default function MembrosPage() {
                 ? {
                     desligadoPor: !mayGovern
                       ? "Só um Administrador ou o Proprietário convida um Membro."
-                      : `O limite de ${limit} Membros do Espaço de Trabalho foi atingido.`,
+                      : `O limite de ${fmt.contagem(limit, "Membro", "Membros")} do Espaço de Trabalho foi atingido.`,
                   }
                 : {}),
             }}
@@ -287,7 +295,7 @@ export default function MembrosPage() {
                       onChange={setInviteRoleId}
                       options={invitableRoles.map((role) => ({
                         value: role.id,
-                        label: role.system ? `${role.name} (sistema)` : `${role.name} (teto ${role.base})`,
+                        label: role.system ? `${role.name} (sistema)` : `${role.name} (${tetoDoPapel(role.base)})`,
                       }))}
                     />
                   )}
@@ -345,7 +353,7 @@ export default function MembrosPage() {
               <div className="mt-3 grid gap-4 sm:grid-cols-2">
                 <div>
                   <p className="app-coluna">
-                    Passa ao Sucessor ({totalAPassar})
+                    Passa ao Sucessor ({fmt.number(totalAPassar)})
                   </p>
                   {noCrm && totalAPassar === 0 ? (
                     <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>Nada a transferir.</p>
@@ -367,7 +375,7 @@ export default function MembrosPage() {
                 </div>
                 <div>
                   <p className="app-coluna">
-                    Fica sem Responsável ({totalALiberar})
+                    Fica sem Responsável ({fmt.number(totalALiberar)})
                   </p>
                   {totalALiberar === 0 ? (
                     <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>Nada a liberar.</p>
@@ -385,14 +393,14 @@ export default function MembrosPage() {
 
               <ul className="app-base mt-3 space-y-0.5" style={{ color: "var(--texto-3)" }}>
                 <li>
-                  {preview.pendingApprovals === 1
-                    ? "1 Solicitação de Aprovação passa ao Sucessor."
-                    : `${preview.pendingApprovals} Solicitações de Aprovação passam ao Sucessor.`}
+                  {`${fmt.contagem(preview.pendingApprovals, "Solicitação de Aprovação", "Solicitações de Aprovação")} ${concordar(preview.pendingApprovals, "passa", "passam")} ao Sucessor.`}
                 </li>
                 <li>
-                  {preview.privateContainerGrants === 1
-                    ? "1 Concessão sobre um Espaço, Pasta ou Lista privada passa ao Sucessor."
-                    : `${preview.privateContainerGrants} Concessões sobre Espaços, Pastas ou Listas privadas passam ao Sucessor.`}
+                  {`${fmt.contagem(preview.privateContainerGrants, "Concessão", "Concessões")} sobre ${concordar(
+                    preview.privateContainerGrants,
+                    "um Espaço, Pasta ou Lista privada",
+                    "Espaços, Pastas ou Listas privadas",
+                  )} ${concordar(preview.privateContainerGrants, "passa", "passam")} ao Sucessor.`}
                 </li>
                 {/* Sem número: o servidor não manda a Sessão de Chat de outro Membro (DO-CHT-09, D-01), então a contagem daqui seria zero. */}
                 <li>As Sessões de Chat deste Membro deixam de ser acessíveis.</li>
@@ -406,10 +414,11 @@ export default function MembrosPage() {
                       value={successorId}
                       onChange={setSuccessorId}
                       placeholder="Escolher Sucessor"
-                      options={eligibleSuccessors.map((member) => ({
-                        value: member.id,
-                        label: `${member.displayName} · ${state.roles.find((r) => r.id === member.roleId)?.name}`,
-                      }))}
+                      options={eligibleSuccessors.map((member) => {
+                        // Sem Papel achado, só o nome: antes a opção dizia "Fulano · undefined".
+                        const papel = state.roles.find((r) => r.id === member.roleId)?.name;
+                        return { value: member.id, label: papel ? `${member.displayName} · ${papel}` : member.displayName };
+                      })}
                     />
                   )}
                 </Field>
@@ -421,7 +430,7 @@ export default function MembrosPage() {
         <Segmentos
           rotulo="Filtrar por estado"
           className="mb-3"
-          opcoes={FILTROS.map((valor) => ({ valor, rotulo: `${ROTULO_DO_FILTRO[valor]} (${contagem(valor)})` }))}
+          opcoes={FILTROS.map((valor) => ({ valor, rotulo: `${ROTULO_DO_FILTRO[valor]} (${fmt.number(quantosNoFiltro(valor))})` }))}
           valor={filtro}
           aoTrocar={setFiltro}
         />
@@ -463,7 +472,8 @@ export default function MembrosPage() {
                       ) : null}
                     </td>
                     <td>
-                      {role?.name ?? "—"}
+                      {/* A célula vazia não escreve travessão (U-064): nada à vista, e a frase para o leitor de tela. */}
+                      {role?.name ?? <span className="sr-only">Sem Papel</span>}
                       {isOwner ? <span className="app-meta block">Proprietário</span> : null}
                     </td>
                     <td>
@@ -476,9 +486,11 @@ export default function MembrosPage() {
                       {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
                     </td>
                     <td>
-                      <span className="app-meta app-numero">
-                        {member.joinedAt ? fmt.instant(member.joinedAt) : "—"}
-                      </span>
+                      {member.joinedAt ? (
+                        <span className="app-meta app-numero">{fmt.instant(member.joinedAt)}</span>
+                      ) : (
+                        <span className="sr-only">Ainda não entrou</span>
+                      )}
                     </td>
                     <td className="text-right">
                       {/* U-201 e U-185: a ação destrutiva da linha é um ícone em cor de perigo, e o nome diz de quem é; desligado, a dica diz por quê. */}

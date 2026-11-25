@@ -28,7 +28,7 @@ import {
   type StatusMapping,
 } from "@n1/dominio/operations";
 import { STATUS_CATEGORY_LABEL } from "@/features/shell/format";
-import { ConfirmDialog, Field, Select, type Option } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, formatarNumero, Select, type Option } from "@/features/shell/ui";
 import type { ConsequenciasDeMover } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import type { Folder, Id, List } from "@n1/dominio/types";
@@ -78,7 +78,8 @@ function acharMovel(state: DataState, memberId: Id, id: Id): Movel | undefined {
 }
 
 const capitalizar = (texto: string): string => (texto === "" ? texto : texto.charAt(0).toUpperCase() + texto.slice(1));
-const categoriaPorExtenso = (categoria: string): string => capitalizar(STATUS_CATEGORY_LABEL[categoria] ?? categoria);
+/** "Não iniciado", "Concluído": a categoria do Status por extenso, nunca a chave ("naoIniciado"). Também no mover Tarefa. */
+export const categoriaPorExtenso = (categoria: string): string => capitalizar(STATUS_CATEGORY_LABEL[categoria] ?? categoria);
 
 /** Os ids de todas as Pastas abaixo de uma Pasta (ela não vai para dentro de si nem de quem mora nela). */
 function pastasAbaixo(state: DataState, pastaId: Id): Set<Id> {
@@ -192,10 +193,10 @@ function descricaoDe(state: DataState, movel: Movel): string {
   const tarefas = state.tasks.filter((t) => t.listId === movel.item.id).length;
   if (tarefas === 0) return "A Lista muda de lugar.";
   if (tarefas === 1) return "A Lista e a sua Tarefa mudam de lugar juntas.";
-  return `A Lista e as suas ${tarefas} Tarefas mudam de lugar juntas.`;
+  return `A Lista e as suas ${formatarNumero(tarefas)} Tarefas mudam de lugar juntas.`;
 }
 
-const plural = (n: number, singular: string, varios: string): string => `${n} ${n === 1 ? singular : varios}`;
+const plural = (n: number, singular: string, varios: string): string => contagem(n, singular, varios);
 
 /**
  * Montado uma vez na casca. `onDone` recebe a frase do Toast de sucesso; sem
@@ -267,7 +268,7 @@ function DialogoDeMover({
       ? "Movendo…"
       : destino === undefined
         ? "Escolha o destino."
-        : (recusaDoDestino ?? (semDestino.length > 0 ? `${semDestino.length} Status de origem ainda sem destino.` : undefined));
+        : (recusaDoDestino ?? (semDestino.length > 0 ? `${formatarNumero(semDestino.length)} Status de origem ainda sem destino.` : undefined));
 
   const camposQueSaem = consequencias?.camposQueSaem ?? [];
   const tiposQueMudam = consequencias?.tiposQueMudam ?? 0;
@@ -355,7 +356,7 @@ function DialogoDeMover({
                 const escolhido = statusDoDestino.find((d) => d.id === mapeamento[origem.statusId]);
                 const categoriaMuda = escolhido !== undefined && escolhido.category !== origem.categoria;
                 const dica = categoriaMuda
-                  ? `${origem.tarefas} ${origem.tarefas === 1 ? "Tarefa passa" : "Tarefas passam"} de ${categoriaPorExtenso(origem.categoria)} para ${categoriaPorExtenso(escolhido.category)}`
+                  ? `${formatarNumero(origem.tarefas)} ${origem.tarefas === 1 ? "Tarefa passa" : "Tarefas passam"} de ${categoriaPorExtenso(origem.categoria)} para ${categoriaPorExtenso(escolhido.category)}`
                   : `Categoria de origem: ${categoriaPorExtenso(origem.categoria)}`;
                 return (
                   <Field key={origem.statusId} label={`${origem.nome} · ${plural(origem.tarefas, "Tarefa", "Tarefas")}`} hint={dica}>
@@ -389,18 +390,18 @@ function DialogoDeMover({
               <>
                 <p>Campos que deixam de valer: {camposQueSaem.map((campo) => campo.nome).join(", ")}.</p>
                 <p>
-                  {valores} {valores === 1 ? "Valor fica arquivado" : "Valores ficam arquivados"} nas Tarefas. Nada é apagado.
+                  {formatarNumero(valores)} {valores === 1 ? "Valor fica arquivado" : "Valores ficam arquivados"} nas Tarefas. Nada é apagado.
                 </p>
               </>
             ) : null}
             {tiposQueMudam > 0 ? (
               <p>
-                {tiposQueMudam} {tiposQueMudam === 1 ? "Tarefa passa" : "Tarefas passam"} ao primeiro Tipo de Tarefa do destino.
+                {formatarNumero(tiposQueMudam)} {tiposQueMudam === 1 ? "Tarefa passa" : "Tarefas passam"} ao primeiro Tipo de Tarefa do destino.
               </p>
             ) : null}
             {linksRevogados > 0 ? (
               <p>
-                {linksRevogados} {linksRevogados === 1 ? "link público é revogado" : "links públicos são revogados"}: o destino não permite compartilhamento público.
+                {formatarNumero(linksRevogados)} {linksRevogados === 1 ? "link público é revogado" : "links públicos são revogados"}: o destino não permite compartilhamento público.
               </p>
             ) : null}
           </div>

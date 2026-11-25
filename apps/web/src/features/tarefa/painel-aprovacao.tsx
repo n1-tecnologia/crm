@@ -42,6 +42,7 @@ import {
   ConfirmDialog,
   Esqueleto,
   Field,
+  formatarNumero,
   Painel,
   Pilula,
   RecordRow,
@@ -92,15 +93,17 @@ export function resumoDaSolicitacao(task: Task, state: DataState, fmt: Formatter
   const fornecedor =
     (typeof pessoaId === "string" && pessoaId ? state.members.find((m) => m.id === pessoaId)?.displayName : undefined) ??
     (typeof nomeFornecedor === "string" && nomeFornecedor ? nomeFornecedor : undefined) ??
-    "—";
+    "";
 
+  // O dado que falta é o texto VAZIO (Fechamento · Frente D, portão: era o travessão, marca que as telas comparavam);
+  // quem mostra diz a ausência em palavras (`ouNaoInformado`, aqui e na fila /ia/aprovacoes).
   return {
     numero: task.readableId ?? task.id,
-    centroDeCusto: typeof centro === "string" && centro ? centro : "—",
+    centroDeCusto: typeof centro === "string" && centro ? centro : "",
     fornecedor,
-    solicitante: typeof solicitante === "string" && solicitante ? solicitante : "—",
-    vencimento: typeof vencimento === "string" && vencimento ? fmt.civilDate(vencimento) : "—",
-    valorTexto: typeof valor === "number" ? fmt.money({ amount: valor, currency: "BRL" }) : "—",
+    solicitante: typeof solicitante === "string" && solicitante ? solicitante : "",
+    vencimento: typeof vencimento === "string" && vencimento ? fmt.civilDate(vencimento) : "",
+    valorTexto: typeof valor === "number" ? fmt.money({ amount: valor, currency: "BRL" }) : "",
     anexos: task.attachments.length,
   };
 }
@@ -226,7 +229,7 @@ export function DialogoAprovar({
         <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
         <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
         <RecordRow label="Centro de Custo">{ouNaoInformado(resumo.centroDeCusto)}</RecordRow>
-        <RecordRow label="Anexos">{resumo.anexos}</RecordRow>
+        <RecordRow label="Anexos">{formatarNumero(resumo.anexos)}</RecordRow>
       </dl>
     </ConfirmDialog>
   );
@@ -254,7 +257,7 @@ export function DialogoRejeitar({
       modo="confirmacao"
       open={open}
       title={`Rejeitar solicitação ${resumo.numero}?`}
-      description='Rejeitar solicitação? Esta decisão muda o status para "não aprovado" e fica registrada na timeline. Informe o motivo para continuar.'
+      description='Rejeitar solicitação? Esta decisão muda o Status para "não aprovado" e fica registrada na timeline. Informe o motivo para continuar.'
       confirmLabel={processando ? "Rejeitando…" : "Rejeitar solicitação"}
       cancelLabel="Voltar"
       destructive
@@ -281,11 +284,11 @@ export function DialogoRejeitar({
 /* ── O painel na página cheia da Tarefa ───────────────────────────────────── */
 
 /**
- * O que `resumoDaSolicitacao` não tem chega como "—" (a fila de Aprovações usa essa marca): na tela, a ausência se
+ * O que `resumoDaSolicitacao` não tem chega vazio (a fila de Aprovações compara o mesmo vazio): na tela, a ausência se
  * diz em palavras (segunda passada, sem travessão em valor vazio).
  */
 function ouNaoInformado(texto: string): string {
-  return texto === "—" ? "não informado" : texto;
+  return texto === "" ? "não informado" : texto;
 }
 
 function encontrarAprovacaoDeProcesso(state: DataState, taskId: Id): ApprovalRequest | undefined {
@@ -444,7 +447,7 @@ export function PainelAprovacao({
           </Pilula>
         </div>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
-          Aguardando decisão de {aprovador?.displayName ?? "o aprovador designado"}.
+          Aguardando decisão {aprovador ? `de ${aprovador.displayName}` : "do aprovador designado"}.
         </p>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
           Centro de Custo: {ouNaoInformado(resumo.centroDeCusto)} · Valor: {ouNaoInformado(resumo.valorTexto)}

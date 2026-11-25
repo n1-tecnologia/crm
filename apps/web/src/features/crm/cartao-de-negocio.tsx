@@ -21,7 +21,7 @@
 import type { ComponentProps } from "react";
 import { Briefcase, Building2, CalendarDays, User as UserIcon, Wallet } from "lucide-react";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
-import { useNomeDoMembro } from "@/dados/crm/sessao";
+import { MEMBRO_NAO_ENCONTRADO, NINGUEM, useNomeDoMembro } from "@/dados/crm/sessao";
 import { CartaoDeQuadro, RostoDeIcone } from "@/features/shell/quadro";
 import { ActionMenu, ActorAvatar, TextoTruncado } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
@@ -83,8 +83,10 @@ export function CartaoDeNegocio({
         selo={acoes.length > 0 ? <span aria-hidden="true" className="block size-7 shrink-0" /> : undefined}
         destaque={{
           icone: Wallet,
-          rotulo: "Valor do negócio",
-          valor: valor ?? "sem valor declarado",
+          rotulo: "Valor do Negócio",
+          // O vazio que é o valor inteiro do cartão começa com maiúscula, como "Sem prazo" e "Sem Responsável" no
+          // cartão de Tarefa, a mesma peça (`CartaoDoQuadro`; Frente D, portão).
+          valor: valor ?? "Sem valor declarado",
           complemento: `${negocio.probabilidadeEfetiva}%`,
           vazio: valor === null,
         }}
@@ -94,12 +96,13 @@ export function CartaoDeNegocio({
             rotulo: "Proprietário",
             avatar: <ActorAvatar kind="member" name={nomeDoProprietario} />,
             valor: <TextoTruncado>{nomeDoProprietario}</TextoTruncado>,
-            vazio: nomeDoProprietario === "—",
+            // Sem nome a mostrar, a frase do vazio em cinza (U-064: era o travessão).
+            vazio: nomeDoProprietario === MEMBRO_NAO_ENCONTRADO || nomeDoProprietario === NINGUEM,
           },
           {
             icone: CalendarDays,
             rotulo: "Previsão",
-            valor: negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "sem data",
+            valor: negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "Sem data",
             vazio: !negocio.dataPrevistaFechamento,
           },
         ]}

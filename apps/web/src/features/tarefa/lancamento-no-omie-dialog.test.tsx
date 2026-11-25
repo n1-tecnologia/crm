@@ -81,10 +81,10 @@ describe("DialogoLancamentoNoOmie — campos obrigatórios (a)", () => {
 
     const confirmar = () => screen.getByRole("button", { name: "Registrar lançamento" });
     expect(confirmar().getAttribute("aria-disabled")).toBe("true");
-    expect(confirmar().getAttribute("title")).toBe("Preencha a Conta de pagamento, a Categoria, o Código.");
+    expect(confirmar().getAttribute("title")).toBe("Preencha a Conta de pagamento, a Categoria e o Código.");
 
     fireEvent.change(screen.getByLabelText(/Conta de pagamento/), { target: { value: "TRIA" } });
-    expect(confirmar().getAttribute("title")).toBe("Preencha a Categoria, o Código.");
+    expect(confirmar().getAttribute("title")).toBe("Preencha a Categoria e o Código.");
 
     fireEvent.change(screen.getByLabelText(/^Categoria/), { target: { value: "Impostos e taxas" } });
     expect(confirmar().getAttribute("title")).toBe("Preencha o Código.");

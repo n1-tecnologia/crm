@@ -61,6 +61,8 @@ import { cn, juntarIds } from "./cn";
 import { opcaoCasaComBusca } from "./busca-de-opcoes";
 import { Dica } from "./dica";
 import { Icone } from "./icone";
+import { ladoSemValor, textoDoLado } from "./lado-do-registro";
+import { numeroNaTela } from "./numero";
 import { Pilula } from "./pilula";
 import { lerDuracao, reduzido, usePresenca } from "./movimento";
 import { dentroDaModalDoTopo, garantirVisivel, useFlutuanteAncorado, type MotivoDeDispensa } from "./posicao-flutuante";
@@ -991,6 +993,32 @@ export function ConditionMarker({
  */
 const SEM_FOCO_INICIAL = { "data-sem-foco-inicial": "" } as const;
 
+/**
+ * Fechamento · Frente D5 (U-068, o resto): o ancestral que PRENDE um `fixed` (Lei 2 da DIRECAO-VISUAL). Um `transform`,
+ * `filter`, `backdrop-filter`, `perspective`, `contain` de layout ou pintura, `container-type` ou um `will-change` desses
+ * num ancestral vira o bloco de contenção do popup: ele se desenha dentro do ancestral e, quando a animação ou a regra
+ * acaba, SALTA para a janela (no lugar e no tamanho), o salto que a medida de layout conta. O `SidePanel` em si nasce no
+ * tamanho e no lugar finais e não muda depois de aberto (`design/foco-inicial-do-popup.test.tsx`).
+ */
+export function ancestralQuePrendeOFixo(no: Element): HTMLElement | null {
+  for (let atual = no.parentElement; atual && atual !== document.body && atual !== document.documentElement; atual = atual.parentElement) {
+    const estilo = getComputedStyle(atual);
+    const ligado = (valor: string | undefined) => Boolean(valor) && valor !== "none" && valor !== "normal" && valor !== "auto";
+    if (
+      ligado(estilo.transform) ||
+      ligado(estilo.filter) ||
+      ligado(estilo.getPropertyValue("backdrop-filter")) ||
+      ligado(estilo.perspective) ||
+      ligado(estilo.getPropertyValue("container-type")) ||
+      /\b(layout|paint|strict|content)\b/.test(estilo.contain ?? "") ||
+      /\b(transform|filter|perspective)\b/.test(estilo.willChange ?? "")
+    ) {
+      return atual;
+    }
+  }
+  return null;
+}
+
 export function SidePanel({
   title,
   nomeAcessivel,
@@ -1033,7 +1061,20 @@ export function SidePanel({
   */
   const { montado, estado } = usePresenca(open);
   const saindo = estado === "saindo";
-  useModal(open, onClose, panel, semRespiro ? "raiz" : "campo");
+  /*
+    Fechamento · Frente D5 (U-188): o registro inteiro (`semRespiro`: a Tarefa, a conta, a Empresa, o Grupo, a
+    Comunidade, o Flow) abre com o foco no PRIMEIRO CONTROLE, de cima para baixo: o ⋯ "Ações" da ficha, não a raiz
+    do diálogo (que o leitor de tela anunciava sem nada para fazer) nem o primeiro campo (que pode morar lá embaixo e
+    rolaria tudo até ele). O cabeçalho do popup (Ampliar, Fechar) e o gatilho de uma Dica continuam fora da escolha.
+  */
+  useModal(open, onClose, panel, semRespiro ? "controle" : "campo");
+  // U-068 (o resto): em desenvolvimento, o popup que abre preso a um ancestral (Lei 2) avisa no console, com o nó: é o
+  // salto de layout que nenhum teste de jsdom enxerga. Em produção não lê nada.
+  useEffect(() => {
+    if (!open || process.env.NODE_ENV === "production" || !panel.current) return;
+    const prende = ancestralQuePrendeOFixo(panel.current);
+    if (prende) console.warn("SidePanel: um ancestral prende o popup (Lei 2: transform, filter, contain ou container-type); ele salta quando a regra acaba.", prende);
+  }, [open]);
   void wide;
   if (!montado) return null;
   /*
@@ -1823,11 +1864,12 @@ export function ActivityTimeline({ entries }: { readonly entries: readonly Activ
                 <span style={{ fontWeight: 500, color: "var(--texto)" }}>{entry.actorName}</span>
                 {entry.delegateName ? <span style={{ color: "var(--texto-3)" }}> em nome de {entry.delegateName}</span> : null}{" "}
                 {entry.action}
-                {entry.before || entry.after ? (
+                {!ladoSemValor(entry.before) || !ladoSemValor(entry.after) ? (
                   <span style={{ color: "var(--texto-3)" }}>
                     {" "}
-                    {/* Segunda passada · G5: o lado vazio diz "vazio", sem travessão. */}
-                    ({entry.before ?? "vazio"} → {entry.after ?? "vazio"})
+                    {/* Segunda passada · G5: o lado vazio diz "vazio", sem travessão. Fechamento · Frente D5 (U-064, revisão):
+                        também o lado que o domínio grava como travessão ("Tags alteradas" de uma Reunião que perdeu as Tags). */}
+                    ({textoDoLado(entry.before)} → {textoDoLado(entry.after)})
                   </span>
                 ) : null}
               </p>
@@ -1954,8 +1996,9 @@ export function StatusPicker({
         {current ? (
           <Pilula cor={current.color}>{current.name}</Pilula>
         ) : (
+          // Fechamento · Frente D5 (U-064): o valor sozinho começa com maiúscula, como "Sem Status" da tabela e da Tarefa pública.
           <span className="app-base" style={{ color: "var(--texto-4)" }}>
-            sem Status
+            Sem Status
           </span>
         )}
         {!readOnly ? <Icone de={ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} /> : null}
@@ -2041,11 +2084,13 @@ function useModal(
   active: boolean,
   close: () => void,
   ref: React.RefObject<HTMLElement | null>,
-  /** "campo": o 1º campo (um formulário). "raiz": o próprio diálogo (um registro
-   *  inteiro, onde o 1º campo pode estar lá embaixo e rolaria tudo até ele).
-   *  Um ref: aquele elemento (o confirmar do `ConfirmDialog`), se ele não estiver
-   *  desligado; senão, a regra do "campo". */
-  focoInicial: "campo" | "raiz" | RefObject<HTMLElement | null> = "campo",
+  /** "campo": o 1º campo (um formulário). "raiz": o próprio diálogo. "controle"
+   *  (Fechamento · Frente D5, U-188): o 1º controle, de cima para baixo, que não
+   *  seja o "Fechar" (um registro inteiro, onde o 1º campo pode estar lá embaixo
+   *  e rolaria tudo até ele); sem nenhum, a raiz. Um ref: aquele elemento (o
+   *  confirmar do `ConfirmDialog`), se ele não estiver desligado; senão, a regra
+   *  do "campo". */
+  focoInicial: "campo" | "raiz" | "controle" | RefObject<HTMLElement | null> = "campo",
 ) {
   // `close` costuma ser uma arrow nova a cada render. Ela vive num ref para que
   // o efeito abaixo rode UMA vez por abertura — se rodasse a cada render, cada
@@ -2070,16 +2115,24 @@ function useModal(
     const foraDoFocoInicial = (el: HTMLElement) => el.hasAttribute("data-sem-foco-inicial") || el.parentElement?.hasAttribute("data-dica") === true;
     const itens = focusables().filter((el) => !foraDoFocoInicial(el));
     const alvo = typeof focoInicial === "object" ? focoInicial.current : null;
+    const naoEOFechar = (el: HTMLElement) => el.getAttribute("aria-label") !== "Fechar";
+    // Fechamento · Frente D5 (U-188): no "controle", só o que está à vista: nada dentro de um `hidden`, de um `inert`,
+    // de um `aria-hidden` ou do corpo de um `<details>` fechado (os Campos recolhidos da ficha), nem um campo oculto.
+    const aVista = (el: HTMLElement) =>
+      !el.matches("input[type=hidden]") &&
+      el.closest('[hidden], [inert], [aria-hidden="true"]') === null &&
+      (el.closest("details:not([open])") === null || el.closest("summary") !== null);
     const first =
       alvo && alvo.getAttribute("aria-disabled") !== "true"
         ? alvo
         : focoInicial === "raiz"
           ? undefined
-          : (itens.find((el) => el.matches("input, textarea, select, [contenteditable], [role=combobox]")) ??
-            itens.find((el) => el.getAttribute("aria-label") !== "Fechar") ??
-            itens[0]);
+          : focoInicial === "controle"
+            ? itens.find((el) => naoEOFechar(el) && aVista(el))
+            : (itens.find((el) => el.matches("input, textarea, select, [contenteditable], [role=combobox]")) ?? itens.find(naoEOFechar) ?? itens[0]);
     if (first) first.focus({ preventScroll: true });
-    else node?.focus({ preventScroll: true });
+    // O controle que não pegou o foco (sem caixa, no navegador) deixa o foco na raiz, nunca fora do diálogo.
+    if (!first || (focoInicial === "controle" && !first.contains(document.activeElement))) node?.focus({ preventScroll: true });
     // Só o diálogo MAIS INTERNO responde: o último `aria-modal` na ordem do
     // documento (um ConfirmDialog dentro do popup vem depois dele). A ordem de
     // montagem não serve — efeitos de filhos rodam antes dos de pais.
@@ -2312,7 +2365,8 @@ export function RecordPanel({
             ) : null}
             <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
               {title}
-              {count !== undefined ? <span className="app-meta app-numero"> {count}</span> : null}
+              {/* Fechamento · Frente D5 (U-064): o número em pt-BR ("1.234"), como nas outras contagens do sistema. */}
+              {count !== undefined ? <span className="app-meta app-numero"> {numeroNaTela(count)}</span> : null}
             </span>
             {action ? null : <Icone de={open ? ChevronUp : ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />}
           </button>

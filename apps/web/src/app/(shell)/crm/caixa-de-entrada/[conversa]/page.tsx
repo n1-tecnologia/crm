@@ -48,13 +48,14 @@ import {
   useConversas,
 } from "@/dados/crm/conversas";
 import { useNegocios } from "@/dados/crm/negocios";
-import { usePodeNoCrm } from "@/dados/crm/sessao";
+import { AGENTE_NAO_ENCONTRADO, MEMBRO_NAO_ENCONTRADO, usePodeNoCrm } from "@/dados/crm/sessao";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { ColunaDoContato } from "@/features/crm/coluna-do-contato";
 import { conversaDoCanal } from "@/features/crm/conversa-do-canal";
 import { ConversaDeGrupoNaCaixa } from "@/features/crm/conversa-de-grupo-na-caixa";
 import { ConversationThread } from "@/features/crm/conversation-thread";
 import { empresaDoContato } from "@/features/crm/empresa-do-contato";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import { DialogoNovoNegocio } from "@/features/crm/formulario-de-negocio";
 import { MoveConversationDialog, useMoveConversationDialog } from "@/features/crm/move-conversation-dialog";
 import { NovaTarefaAvulsaDialog } from "@/features/crm/nova-tarefa-avulsa-dialog";
@@ -122,7 +123,7 @@ export default function ConversaPage({ params }: { params: Promise<{ conversa: s
         <PageHeader title="Conversa" />
         <CorpoDeTela>
           <p className="app-base" style={{ color: "var(--texto-3)" }}>
-            Carregando a conversa…
+            Carregando a Conversa…
           </p>
         </CorpoDeTela>
       </>
@@ -175,6 +176,10 @@ const ESTADO_DO_AGENTE: Readonly<Record<string, string>> = {
  * O Atribuído que não é mais opção (o Membro suspenso, o Agente pausado): continua na
  * lista, desligado e dizendo por quê, para o cabeçalho mostrar QUEM atende em vez de
  * "Escolher" (§10). Escolher outro continua possível.
+ *
+ * U-064: o que o estado não conhece é "Membro não encontrado" ou "Agente não encontrado", a
+ * frase do CRM inteiro (`dados/crm/sessao.ts`), sem o detalhe, que só repetiria o rótulo; nunca
+ * "indisponível", que é a Disponibilidade de atendimento do Membro e a do Agente.
  */
 function opcaoDoAtribuidoFora(
   atribuido: NonNullable<Atribuicao>,
@@ -183,22 +188,21 @@ function opcaoDoAtribuidoFora(
 ): Option {
   if (atribuido.tipo === "agente") {
     const agente = agentes.find((a) => a.id === atribuido.id);
-    const estado = agente ? (ESTADO_DO_AGENTE[agente.lifecycle] ?? agente.lifecycle) : "indisponível";
+    const estado = agente ? (ESTADO_DO_AGENTE[agente.lifecycle] ?? agente.lifecycle) : undefined;
     return {
       value: atribuido.id,
-      label: agente?.name ?? "Agente indisponível",
+      label: agente?.name ?? AGENTE_NAO_ENCONTRADO,
       marca: MARCA_DE_AGENTE,
-      detail: estado,
-      disabledReason: `Agente ${estado}: não recebe Conversa nova. Esta continua com ele até outra atribuição.`,
+      ...(estado !== undefined ? { detail: estado } : {}),
+      disabledReason: `${estado !== undefined ? `Agente ${estado}` : AGENTE_NAO_ENCONTRADO}: não recebe Conversa nova. Esta continua com ele até outra atribuição.`,
     };
   }
   const membro = membros.find((m) => m.id === atribuido.id);
-  const estado = membro ? membro.state : "indisponível";
   return {
     value: atribuido.id,
-    label: membro?.displayName ?? "Membro indisponível",
-    detail: estado,
-    disabledReason: `Membro ${estado}: não recebe Conversa nova. Esta continua com ele até outra atribuição.`,
+    label: membro?.displayName ?? MEMBRO_NAO_ENCONTRADO,
+    ...(membro ? { detail: membro.state } : {}),
+    disabledReason: `${membro ? `Membro ${membro.state}` : MEMBRO_NAO_ENCONTRADO}: não recebe Conversa nova. Esta continua com ele até outra atribuição.`,
   };
 }
 
@@ -421,7 +425,7 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
 
   // Membros e Agentes na mesma lista: só o Agente leva a marca, que é o que separa os dois (B18).
   const opcoesAtivas: Option[] = [
-    { value: "", label: "Sem Atribuído" },
+    { value: "", label: NINGUEM_ATRIBUIDO },
     ...members.filter((member) => member.state === "ativo").map((member) => ({ value: member.id, label: member.displayName })),
     ...agents.filter((agent) => agent.lifecycle === "ativo").map((agent) => ({ value: agent.id, label: agent.name, marca: MARCA_DE_AGENTE })),
   ];
@@ -460,7 +464,7 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
             {resumoDoNegocio.valor ? fmt.money({ amount: Number(resumoDoNegocio.valor), currency: resumoDoNegocio.moeda }) : "sem valor declarado"}
           </span>
           {outrosNegocios > 0 ? (
-            <span className="shrink-0">{`+${outrosNegocios} ${outrosNegocios === 1 ? "aberto" : "abertos"}`}</span>
+            <span className="shrink-0">{`+${fmt.contagem(outrosNegocios, "aberto", "abertos")}`}</span>
           ) : null}
         </>
       ) : negociosLidos ? (
@@ -716,7 +720,7 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
                 {[
                   { rotulo: "Canal", valor: channel.nome },
                   { rotulo: "Fila", valor: queue?.name ?? "Sem Fila" },
-                  ...(conversation.reaberturas > 0 ? [{ rotulo: "Reaberturas", valor: `${conversation.reaberturas}×` }] : []),
+                  ...(conversation.reaberturas > 0 ? [{ rotulo: "Reaberturas", valor: `${fmt.number(conversation.reaberturas)}×` }] : []),
                 ].map(({ rotulo, valor }) => (
                   <RecordRow key={rotulo} label={rotulo}>
                     {valor}

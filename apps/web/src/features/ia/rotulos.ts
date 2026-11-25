@@ -1,6 +1,6 @@
 import type { TomPilula } from "@/design/basicos";
 import type { EfeitoDeclarado } from "@n1/dominio/derive-ia";
-import type { EffectClass, VersionState } from "@n1/dominio/types";
+import type { EffectClass, ExecutionStep, KnowledgeReference, Model, VersionState } from "@n1/dominio/types";
 
 /**
  * Rótulos e tons da área de IA, pt-BR, num lugar só — as telas de Habilidade,
@@ -41,6 +41,44 @@ export const CLASSE_DE_EFEITO_TOM: Record<EffectClass, TomPilula> = {
   escritaReversivel: "info",
   escritaIrreversivel: "aviso",
   externa: "erro",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): o resultado de um Passo de Execução por extenso. A pílula mostrava o código do domínio
+ * ("concluido", sem acento); a Execução do Agente e a aba Execuções do editor de Automação leem daqui.
+ */
+export const RESULTADO_DO_PASSO_LABEL: Record<ExecutionStep["result"], string> = {
+  concluido: "concluído",
+  falhou: "falhou",
+  negada: "negada",
+  pulado: "pulado",
+  aguardando: "aguardando",
+  cancelado: "cancelado",
+  simulado: "simulado",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): o marcador de uma Referência de Conhecimento cujo registro citado mudou ou sumiu.
+ * A Execução do Agente mostrava o código do domínio ("documentoNaLixeira", "semPermissao", sem acento).
+ */
+export const MARCADOR_DA_REFERENCIA_LABEL: Record<NonNullable<KnowledgeReference["marker"]>, string> = {
+  documentoNaLixeira: "Documento na lixeira",
+  documentoEliminado: "Documento eliminado",
+  versaoEliminadaPorRetencao: "Versão eliminada pela retenção",
+  fragmentoRegenerado: "Fragmento regenerado",
+  semPermissao: "sem permissão",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): o que um Modelo lê, em palavras com acento ("áudio", "vídeo"; o domínio escreve
+ * "audio" e "video"). O compositor do Chat e o Construtor de Agentes leem daqui.
+ */
+export const ENTRADA_DO_MODELO_LABEL: Record<Model["capabilities"]["inputs"][number], string> = {
+  texto: "texto",
+  imagem: "imagem",
+  audio: "áudio",
+  video: "vídeo",
+  documento: "documento",
 };
 
 /** Disponível de verdade, ou indisponível por algum motivo que a Pilula diz. */

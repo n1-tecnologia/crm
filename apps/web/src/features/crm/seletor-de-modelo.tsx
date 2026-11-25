@@ -21,7 +21,7 @@ import { useState } from "react";
 import { textoDoModelo, validarVariaveis, type ModeloNaLista } from "@n1/dominio/crm/modelos";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useModelosEnviaveis } from "@/dados/crm/modelos";
-import { Field, Select, TextInput } from "@/features/shell/ui";
+import { Field, Select, TextInput, limparTextoDoDominio } from "@/features/shell/ui";
 
 /** O que vai à api no lugar do texto: o modelo escolhido e o valor de cada variável, em ordem. */
 export interface PedidoDeModelo {
@@ -55,7 +55,7 @@ export function escolhaDe(modelo: ModeloNaLista | undefined, variaveis: readonly
   // Na prévia a variável ainda vazia fica como `{{n}}`, para a pessoa ver onde o valor entra.
   const texto = textoDoModelo(modelo, variaveis.map((v, i) => (v.trim() === "" ? `{{${i + 1}}}` : v.trim())));
   const valida = validarVariaveis(modelo, variaveis);
-  if (!valida.ok) return { pedido: undefined, motivo: valida.error, texto };
+  if (!valida.ok) return { pedido: undefined, motivo: limparTextoDoDominio(valida.error), texto };
   return { pedido: { modeloId: modelo.id, variaveis: valida.value }, motivo: undefined, texto: textoDoModelo(modelo, valida.value) };
 }
 
@@ -106,7 +106,7 @@ export function SeletorDeModelo({
 
   return (
     <div className="grid gap-3" data-seletor-de-modelo="true">
-      <Field label="Mensagem de modelo" required hint="Aprovada pela Meta. É a única forma de começar a conversa ou de escrever fora da janela de 24 h." {...(noModelo !== undefined ? { error: noModelo } : {})}>
+      <Field label="Mensagem de modelo" required hint="Aprovada pela Meta. É a única forma de começar a Conversa ou de escrever fora da janela de 24 h." {...(noModelo !== undefined ? { error: noModelo } : {})}>
         {(id) => (
           <Select
             id={id}

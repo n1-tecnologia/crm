@@ -591,7 +591,7 @@ export function useBarraDeVisualizacoes({
                 ];
                 onSort({ by, direction });
               }}
-              placeholder="ordem da Lista"
+              placeholder="Ordem da Lista"
               options={[
                 // trabalho-39 — voltar à ordem da Lista é uma escolha, não só o estado de partida.
                 { value: "", label: "Ordem da Lista" },
@@ -601,7 +601,8 @@ export function useBarraDeVisualizacoes({
                   value: "priority:asc",
                   label: "Prioridade (urgente primeiro)",
                 },
-                { value: "title:asc", label: "Título (A–Z)" },
+                // U-064: a mesma frase de Minhas Tarefas (era "Título (A–Z)" aqui e "Título (A a Z)" lá).
+                { value: "title:asc", label: "Título (A a Z)" },
                 { value: "createdAt:desc", label: "Criação (mais recente)" },
               ]}
             />

@@ -31,6 +31,8 @@ import {
   CorpoDeTela,
   EmptyState,
   Field,
+  ladoSemValor,
+  limparPluralDoDominio,
   PageHeader,
   Pilula,
   Select,
@@ -94,7 +96,7 @@ const CICLO_DE_VIDA: ReadonlySet<string> = new Set(["ativo", "arquivado", "naLix
  */
 function rotuloDoCodigo(record: ActivityRecord, valor: string): string | undefined {
   if (valor === "naLixeira") {
-    const lados = [record.before, record.after].filter((v): v is string => v !== undefined && v !== "");
+    const lados = [record.before, record.after].filter((v): v is string => v !== undefined && !ladoSemValor(v));
     return lados.every((lado) => CICLO_DE_VIDA.has(lado)) ? "na lixeira" : undefined;
   }
   if (valor === "semPrioridade") return /prioridade/i.test(record.action) ? "sem prioridade" : undefined;
@@ -156,14 +158,21 @@ export default function AuditoriaPage() {
     );
 
   const visible = filtered.slice(0, shown);
-  const registros = (n: number) => `${fmt.number(n)} ${n === 1 ? "registro" : "registros"}`;
+  const registros = (n: number) => fmt.contagem(n, "registro", "registros");
 
-  /** Uma data (dia civil ou instante) no formato da tela; um código do Registro que o grava, em palavras; o resto, como veio. */
+  /**
+   * Uma data (dia civil ou instante) no formato da tela; um código do Registro que o grava, em palavras; o resto, como
+   * veio. O lado sem valor diz "vazio" (U-064), como o `ActivityTimeline` (G5): o travessão não se lia, nem o que o
+   * domínio grava no lugar do nada (`?? "—"` no "E-mail do convite alterado", nos Canais do Flow, nas Tags), que
+   * `ladoSemValor` reconhece. O Registro de Equipe com contagem grava texto do DOMÍNIO nos dois lados ("3 Membro(s)",
+   * "4 Membro(s), com Ana"): sai só o plural de máquina (`limparPluralDoDominio`), porque o nome do Membro vem no fim
+   * e o da Equipe criada ou alterada é do usuário ("Time (A10)" fica inteiro).
+   */
   const textoDoValor = (record: ActivityRecord, valor: string | undefined): string => {
-    if (valor === undefined || valor === "") return "—";
+    if (valor === undefined || ladoSemValor(valor)) return "vazio";
     if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return fmt.civilDate(valor);
     if (/^\d{4}-\d{2}-\d{2}T/.test(valor) && !Number.isNaN(Date.parse(valor))) return fmt.instant(valor);
-    return rotuloDoCodigo(record, valor) ?? valor;
+    return rotuloDoCodigo(record, valor) ?? (record.objectType === "team" ? limparPluralDoDominio(valor) : valor);
   };
 
   // Os Recursos que os Registros citam, pelo nome: é o rastro por onde o ato de governança entra (B38b). `todas` vem
@@ -405,12 +414,19 @@ export default function AuditoriaPage() {
                       <span className="app-meta block">{rotuloDoTipo(record.objectType)}</span>
                     </td>
                     <td>
-                      <span className="app-meta">
-                        {/* D-10: a Auditoria não tem onde expandir; o texto da descrição continua no registro. */}
-                        {!ehAlteracaoDeDescricao(record) && (record.before || record.after)
-                          ? `${textoDoValor(record, record.before)} → ${textoDoValor(record, record.after)}`
-                          : "—"}
-                      </span>
+                      {/* D-10: a Auditoria não tem onde expandir; o texto da descrição continua no registro. Sem o que
+                          mostrar, a célula fica vazia para os olhos e a frase vai ao leitor de tela (U-064, o padrão da
+                          tabela das Listas): o travessão era ruído em toda linha. A alteração da descrição TEM antes e
+                          depois (até 2.000 caracteres de cada lado, `cortarParaHistorico`), a Auditoria só não os mostra:
+                          a frase dela diz isso, e não que eles faltam. O lado que só tem o travessão do domínio conta
+                          como sem valor: os dois assim não viram "vazio → vazio". */}
+                      {ehAlteracaoDeDescricao(record) ? (
+                        <span className="sr-only">O texto da descrição não aparece aqui</span>
+                      ) : !ladoSemValor(record.before) || !ladoSemValor(record.after) ? (
+                        <span className="app-meta">{`${textoDoValor(record, record.before)} → ${textoDoValor(record, record.after)}`}</span>
+                      ) : (
+                        <span className="sr-only">Sem antes e depois</span>
+                      )}
                     </td>
                     <td>
                       <Pilula tom={RESULT_TONE[record.result] ?? "neutro"}>

@@ -12,6 +12,7 @@ import type { ComponenteDeFlow, TelaDeFlow, VersaoDeFlow } from "@n1/dominio/typ
 import type { ProblemaDeValidacao } from "@n1/dominio/operations";
 import { telasOrdenadas } from "@n1/dominio/derive-ferramentas";
 import { cn, TextoTruncado } from "@/features/shell/ui";
+import { OPERADOR_DE_CONDICAO_LABEL, TIPO_DE_ACAO_LABEL } from "./rotulos";
 
 export function PreviaDoFlow({ versao, telaId, problemas, onNavegar }: { readonly versao: VersaoDeFlow; readonly telaId: string | null; readonly problemas: readonly ProblemaDeValidacao[]; readonly onNavegar: (telaId: string) => void }) {
   const telas = telasOrdenadas(versao);
@@ -153,7 +154,7 @@ function Peca({ componente: c, tela, comProblema, irPara }: { readonly component
     case "condicional":
       return (
         <div className="grid gap-3 rounded-[var(--r-controle)] p-2" style={{ border: "1px dashed var(--linha-acento)", ...moldura }}>
-          <span className="app-meta">se {c.condicao?.expressao ?? `${c.condicao?.variavel ?? "?"} ${c.condicao?.operador ?? ""} ${c.condicao?.valor ?? ""}`}</span>
+          <span className="app-meta">se {c.condicao?.expressao ?? `${c.condicao?.variavel ?? "?"} ${c.condicao?.operador ? OPERADOR_DE_CONDICAO_LABEL[c.condicao.operador] : ""} ${c.condicao?.valor ?? ""}`}</span>
           {(c.filhos ?? []).map((f) => (
             <Peca key={f.id} componente={f} tela={tela} comProblema={comProblema} irPara={irPara} />
           ))}
@@ -179,7 +180,7 @@ function Peca({ componente: c, tela, comProblema, irPara }: { readonly component
             type="button"
             className="btn btn-solido w-full"
             onClick={() => (c.acao?.tipo === "navegar" || c.acao?.tipo === "trocaDeDados" ? irPara(c.acao.telaDeDestino) : c.acao?.tipo === "concluir" ? irPara(undefined) : undefined)}
-            title={c.acao ? `Ação: ${c.acao.tipo}${c.acao.telaDeDestino ? ` → ${c.acao.telaDeDestino}` : ""}` : "Sem Ação"}
+            title={c.acao ? `Ação: ${TIPO_DE_ACAO_LABEL[c.acao.tipo]}${c.acao.telaDeDestino ? ` → ${c.acao.telaDeDestino}` : ""}` : "Sem Ação"}
           >
             {p.rotulo ?? "Continuar"}
           </button>

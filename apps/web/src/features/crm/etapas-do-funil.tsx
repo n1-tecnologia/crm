@@ -46,16 +46,19 @@ import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { adicionarEtapa, editarEtapa, reordenarEtapas } from "@/dados/crm/funis";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
-import { ActionMenu, BotaoDeIcone, Button, CabecalhoDePainel, Field, Icone, lerDuracao, Painel, TextInput } from "@/features/shell/ui";
+import { ActionMenu, BotaoDeIcone, Button, CabecalhoDePainel, Field, Icone, lerDuracao, Painel, TextInput, contagem, formatarNumero, limparTextoDoDominio } from "@/features/shell/ui";
 
 type Agir = (acao: () => Promise<unknown>, sucesso?: string) => Promise<boolean>;
 
-/** `{abertos} abertos · {ganhos} ganhos · {perdidos} perdidos`, e os extras só quando passam de zero. */
+/**
+ * `{abertos} abertos · {ganhos} ganhos · {perdidos} perdidos`, e os extras só quando passam de zero. U-064: a contagem
+ * pt-BR ("1 ganho", "1 arquivado", "1.234 abertos"; era "1 ganhos" e o número sem o milhar).
+ */
 function contagens(etapa: EtapaDetalhada): string {
   const { abertos, ganhos, perdidos, arquivados, naLixeira } = etapa.negocios;
-  const partes = [`${abertos} abertos`, `${ganhos} ganhos`, `${perdidos} perdidos`];
-  if (arquivados > 0) partes.push(`${arquivados} arquivados`);
-  if (naLixeira > 0) partes.push(`${naLixeira} na Lixeira`);
+  const partes = [contagem(abertos, "aberto", "abertos"), contagem(ganhos, "ganho", "ganhos"), contagem(perdidos, "perdido", "perdidos")];
+  if (arquivados > 0) partes.push(contagem(arquivados, "arquivado", "arquivados"));
+  if (naLixeira > 0) partes.push(`${formatarNumero(naLixeira)} na Lixeira`);
   return partes.join(" · ");
 }
 
@@ -125,7 +128,7 @@ function LinhaDeEtapa({
     }
     const validacao = validarNomeDeEtapa(novo, irmas);
     if (!validacao.ok) {
-      setErroDoNome(daEtapa(validacao.error));
+      setErroDoNome(daEtapa(limparTextoDoDominio(validacao.error)));
       return;
     }
     setErroDoNome(undefined);
@@ -142,7 +145,7 @@ function LinhaDeEtapa({
     const valor = Number(texto);
     const validacao = validarProbabilidadeDeEtapa(valor);
     if (!validacao.ok) {
-      setErroDaProbabilidade(daEtapa(validacao.error));
+      setErroDaProbabilidade(daEtapa(limparTextoDoDominio(validacao.error)));
       return;
     }
     setErroDaProbabilidade(undefined);
@@ -285,11 +288,11 @@ function FormularioDeNovaEtapa({
   const adicionar = async () => {
     const proximos: { nome?: string; probabilidade?: string; posicao?: string } = {};
     const validacaoDoNome = validarNomeDeEtapa(nome, existentes);
-    if (!validacaoDoNome.ok) proximos.nome = validacaoDoNome.error;
+    if (!validacaoDoNome.ok) proximos.nome = limparTextoDoDominio(validacaoDoNome.error);
     const textoDaProbabilidade = probabilidade.trim();
     const valorDaProbabilidade = textoDaProbabilidade === "" ? undefined : Number(textoDaProbabilidade);
     const validacaoDaProbabilidade = validarProbabilidadeDeEtapa(valorDaProbabilidade);
-    if (!validacaoDaProbabilidade.ok) proximos.probabilidade = validacaoDaProbabilidade.error;
+    if (!validacaoDaProbabilidade.ok) proximos.probabilidade = limparTextoDoDominio(validacaoDaProbabilidade.error);
     const textoDaPosicao = posicao.trim();
     const valorDaPosicao = textoDaPosicao === "" ? undefined : Number(textoDaPosicao);
     if (valorDaPosicao !== undefined && (!Number.isInteger(valorDaPosicao) || valorDaPosicao < 1 || valorDaPosicao > existentes.length + 1)) {

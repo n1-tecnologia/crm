@@ -17,15 +17,21 @@ import { responseWindowOpenUntil } from "@n1/dominio/derive";
 import { enviosDoFlow, metricasDoFlow, telasOrdenadas, versaoCorrente, versaoPublicada } from "@n1/dominio/derive-ferramentas";
 import type { CategoriaDeFlow, Flow } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
-import { AsideDeAtividade, EditorDeTexto, useNomeDoAtor, type Report } from "@/features/shell/ficha";
+import { AsideDeAtividade, EditorDeTexto, rotuloPeloMapa, useNomeDoAtor, type Report } from "@/features/shell/ficha";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextArea, TextInput, TextoTruncado } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, limparMotivoDoDominio, limparTextoDoDominio, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextArea, TextInput, TextoTruncado } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM, VERSAO_LABEL, VERSAO_TOM, estadoDoCanal } from "./rotulos";
 import { atividadesSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { Leitura } from "@/features/ia/leitura";
+
+/**
+ * O antes e o depois do Registro do Flow em palavras (Fechamento · Frente D, portão): "Flow sincronizado" grava a chave
+ * da Sincronização ("nuncaConferido → sincronizado", `operations/ferramentas/flows.ts`), e a linha a mostra como a pílula.
+ */
+const ROTULO_DO_REGISTRO_DO_FLOW = rotuloPeloMapa(SINCRONIZACAO_LABEL);
 
 /**
  * WP6a (U-262): o Flow que acabou de ir para a lixeira, para QUEM MOSTRA A
@@ -110,7 +116,7 @@ export function FlowCompleto({
   const rascunho = versaoCorrente(flow);
   const naLixeira = flow.lifecycle === "naLixeira";
   const somenteLeitura = naLixeira ? "Um Flow na lixeira é somente leitura." : undefined;
-  const adm = recusaDeAdministracao(state, memberId);
+  const adm = limparMotivoDoDominio(recusaDeAdministracao(state, memberId));
   const recusaEnvio = recusaSePronta(canaisDoCrm, () => recusaDeEnvioDeFlow(state, flow, crm));
   const metricas = metricasDoFlow(state, flow.id);
   const envios = enviosDoFlow(state, flow.id).slice(0, 8);
@@ -306,7 +312,8 @@ export function FlowCompleto({
                     controle={
                       <span className="flex flex-wrap items-center gap-1.5 px-1">
                         <Pilula tom={SINCRONIZACAO_TOM[flow.sincronizacao.estado]}>{SINCRONIZACAO_LABEL[flow.sincronizacao.estado]}</Pilula>
-                        {flow.sincronizacao.detalhe ? <span className="app-meta">· {flow.sincronizacao.detalhe}</span> : null}
+                        {/* Fechamento · Frente D3 (U-064): o detalhe é frase que o domínio grava (a troca e o arquivamento do Canal publicador trazem o código da regra); sai limpa na hora de mostrar. */}
+                        {flow.sincronizacao.detalhe ? <span className="app-meta">· {limparTextoDoDominio(flow.sincronizacao.detalhe)}</span> : null}
                       </span>
                     }
                     motivo="Muda por “Sincronizar”."
@@ -366,7 +373,7 @@ export function FlowCompleto({
                       <Leitura>
                         {metricas.envios === 0
                           ? "Nenhum envio ainda"
-                          : `${fmt.number(metricas.envios)} ${metricas.envios === 1 ? "envio" : "envios"} · ${fmt.number(metricas.respostas)} ${metricas.respostas === 1 ? "resposta" : "respostas"}${metricas.taxa === null ? "" : ` (${Math.round(metricas.taxa * 100)}%)`}`}
+                          : `${fmt.contagem(metricas.envios, "envio", "envios")} · ${fmt.contagem(metricas.respostas, "resposta", "respostas")}${metricas.taxa === null ? "" : ` (${Math.round(metricas.taxa * 100)}%)`}`}
                       </Leitura>
                     }
                     motivo="Contados a partir das Mensagens do Flow."
@@ -504,6 +511,7 @@ export function FlowCompleto({
             authorLabel={authorLabel}
             report={report}
             vazioDoRegistro="Nenhum Registro de Atividade neste Flow."
+            rotuloDoValor={ROTULO_DO_REGISTRO_DO_FLOW}
           />
         </div>
       </div>
@@ -536,7 +544,7 @@ export function EnviarFlowDialog({ flow, onClose, report }: { readonly flow: Flo
       const canalDaConversa = canaisDoCrm.todos.find((canal) => canal.id === c.channelId);
       const janela = responseWindowOpenUntil(c, canalDaConversa ? { channelType: canalDaConversa.tipo, provider: canalDaConversa.provedor } : undefined, capacidadesDoCanal);
       const fora = janela !== null && janela.getTime() < agora;
-      return { value: c.id, label: nomeDoContato ?? c.title, detail: `${c.state}${fora ? " · fora da janela de resposta" : ""}`, ...(fora ? { disabledReason: "Fora da Janela de resposta: só Mensagem de modelo." } : {}) };
+      return { value: c.id, label: nomeDoContato ?? c.title, detail: `${c.state}${fora ? " · fora da Janela de resposta" : ""}`, ...(fora ? { disabledReason: "Fora da Janela de resposta: só Mensagem de modelo." } : {}) };
     });
 
   return (

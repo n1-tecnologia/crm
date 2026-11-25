@@ -17,10 +17,18 @@
 
 import { mutate } from "swr";
 import { clienteDoNavegador } from "@/autenticacao/cliente-navegador";
+import { limparTextoDoDominio } from "@/features/shell/texto-do-dominio";
 import type { BloqueiosCrm } from "@n1/dominio/crm/comum";
 import type { ModeloNaLista } from "@n1/dominio/crm/modelos";
 
-/** Uma recusa da api (ou a falta de sessão/rede) com o que a tela precisa para reagir. */
+/**
+ * Uma recusa da api (ou a falta de sessão/rede) com o que a tela precisa para reagir.
+ *
+ * Fechamento · Frente D (U-064): a `message` é a frase PARA A TELA, sem o código de regra ("(RN-NEG-16)") nem o
+ * plural de máquina ("2 Tarefa(s)"), seja ela da api (`chamarCrm`) ou do domínio que a tela embrulha aqui (a
+ * conferência da exclusão, a retirada do último admin). Quem decide pelo motivo lê `codigo` (e `campo`,
+ * `bloqueios`), que chegam como a api os mandou.
+ */
 export class ErroDeApi extends Error {
   readonly status: number;
   readonly codigo: string | undefined;
@@ -28,6 +36,12 @@ export class ErroDeApi extends Error {
   readonly bloqueios: BloqueiosCrm | undefined;
   /** Sessão 7: na recusa `JANELA_EXPIRADA` do WhatsApp oficial, os modelos aprovados e enviáveis do Canal para escolher no lugar do texto livre. */
   readonly modelos: readonly ModeloNaLista[] | undefined;
+  /**
+   * A frase como a api a mandou, sem limpar (Fechamento · Frente D, portão): só para achar nela um texto literal antes
+   * de limpá-la, como a senha que o painel do e-mail mascara (`semASenha`). O sanitizador mexe no que parece código
+   * ("Abc(B12)" vira "Abc"), e a senha deixaria de ser achada. A tela mostra `message`.
+   */
+  readonly fraseDaApi: string;
 
   constructor(
     status: number,
@@ -39,8 +53,9 @@ export class ErroDeApi extends Error {
       readonly modelos?: readonly ModeloNaLista[] | undefined;
     } = {},
   ) {
-    super(mensagem);
+    super(limparTextoDoDominio(mensagem));
     this.name = "ErroDeApi";
+    this.fraseDaApi = mensagem;
     this.status = status;
     this.codigo = extra.codigo;
     this.campo = extra.campo;

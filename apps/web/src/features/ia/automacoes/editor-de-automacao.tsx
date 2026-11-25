@@ -53,7 +53,7 @@ import { rascunhoDaAutomacao, versaoVigenteDaAutomacao } from "@n1/dominio/deriv
 import type { Automation, AutomationAction, AutomationCondition, AutomationExecution, AutomationScopeType, AutomationTrigger, AutomationVersion, AutonomyLevel, Id, TriggerKind } from "@n1/dominio/types";
 import { useAgir, type Report } from "@/features/shell/ficha";
 import { useAvisosSemCodigo } from "../avisos";
-import { AUTONOMY_LABEL, EFFECT_CLASS_LABEL, EXECUTION_STATE_LABEL, EXECUTION_STEP_KIND_LABEL, OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
+import { ACTOR_KIND_LABEL, AUTONOMY_LABEL, EFFECT_CLASS_LABEL, EXECUTION_STATE_LABEL, EXECUTION_STEP_KIND_LABEL, OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
 import { useFormat } from "@/features/shell/use-format";
@@ -88,7 +88,7 @@ import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useParametros } from "@/features/ferramentas/url";
 import { ReservaFixaDoRobo } from "@/features/shell/ui";
 import { inoperanteComFunis, useFunisDoEscopo } from "./funis-do-escopo";
-import { CLASSE_DE_EFEITO_TOM, EXECUTA_LABEL, LEGADO_LABEL, NAO_EXECUTA_LABEL, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
+import { CLASSE_DE_EFEITO_TOM, EXECUTA_LABEL, LEGADO_LABEL, NAO_EXECUTA_LABEL, RESULTADO_DO_PASSO_LABEL, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
 import {
   SPEC_DA_CONDICAO,
   SPEC_DO_GATILHO,
@@ -178,8 +178,6 @@ const ESCOPOS_QUE_EXECUTAM: ReadonlySet<AutomationScopeType> = new Set(["list", 
 /** Algum Gatilho deste tipo dispara neste escopo? Por Evento, basta um Evento do escopo que os motores escutem. */
 const tipoDeGatilhoExecuta = (scopeType: AutomationScopeType, kind: TriggerKind): boolean =>
   kind === "evento" ? eventosDoEscopo(scopeType).some((e) => executaGatilho(scopeType, { kind, eventType: e.id })) : executaGatilho(scopeType, { kind });
-
-const contagem = (n: number, singular: string, plural: string): string => `${n} ${n === 1 ? singular : plural}`;
 
 /**
  * Fechamento · Frente B (o que o G5 deixou ao dono): a confirmação de "Enviar à lixeira" dizia que "a eliminação
@@ -385,7 +383,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
                 <span style={{ color: "var(--texto)" }}>{nomeDoEscopo}</span>
               )}
             </span>
-            <span className="app-meta">· Proprietário: {proprietario?.displayName ?? "não definido"}</span>
+            <span className="app-meta">· Proprietário: {proprietario?.displayName ?? "Membro não encontrado"}</span>
             {hibrida ? <span className="app-meta">· uma Condição pergunta a um Agente</span> : null}
             {vigente ? <span className="app-meta">· publicada a v{vigente.number}</span> : <span className="app-meta">· nunca publicada</span>}
             {motivoInoperante ? <ConditionMarker tone="warning">Com problema: {semCodigoDeRegra(motivoInoperante)}</ConditionMarker> : null}
@@ -1178,8 +1176,11 @@ function PainelDeAtributos({
   const fmt = useFormat();
   const editavel = recusaEditar === undefined;
   const gravar = (patch: Parameters<typeof editarAutomacao>[3], mensagem: string) => report(run((data, me) => editarAutomacao(data, me, automation.id, patch)), mensagem);
-  const proprietario = state.members.find((m) => m.id === automation.ownerMemberId)?.displayName ?? "não definido";
-  const criador = automation.createdBy.kind === "member" ? (state.members.find((m) => m.id === automation.createdBy.id)?.displayName ?? "Membro não encontrado") : automation.createdBy.kind;
+  // Fechamento · Frente D3 (U-064): quem criou sem ser Membro aparece pelo nome da família ("Sistema", "Agente"), não
+  // pelo código ("system"). O Proprietário é obrigatório: o que o estado não conhece diz "Membro não encontrado", como o
+  // Criador logo abaixo, a Coleção e o Agente (a frase única do id que não se resolve, Frente D, portão).
+  const proprietario = state.members.find((m) => m.id === automation.ownerMemberId)?.displayName ?? "Membro não encontrado";
+  const criador = automation.createdBy.kind === "member" ? (state.members.find((m) => m.id === automation.createdBy.id)?.displayName ?? "Membro não encontrado") : (ACTOR_KIND_LABEL[automation.createdBy.kind] ?? automation.createdBy.kind);
   return (
     <RecordPanel title="Atributos">
       <div className="grid gap-3">
@@ -1248,7 +1249,7 @@ function AbaExecucoes({ execucoes }: { readonly execucoes: readonly AutomationEx
                   {e.objectName ? `${OBJECT_TYPE_LABEL[e.objectType ?? ""] ?? e.objectType ?? ""} “${e.objectName}”` : TRIGGER_KIND_LABEL[e.triggerKind] ?? e.triggerKind}
                 </span>
                 <span className="app-meta shrink-0">v{e.automationVersion}</span>
-                <span className="app-meta app-numero shrink-0">{contagem(e.steps.length, "passo", "passos")}</span>
+                <span className="app-meta app-numero shrink-0">{fmt.contagem(e.steps.length, "Passo", "Passos")}</span>
                 <Link href={href} onNavigate={() => marcarSeMuda(href)} className="app-sm shrink-0 underline" style={{ color: "var(--acento)" }}>
                   Abrir
                 </Link>
@@ -1256,11 +1257,11 @@ function AbaExecucoes({ execucoes }: { readonly execucoes: readonly AutomationEx
               <div className="mt-3 grid gap-2 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
                 {e.terminationReason ? (
                   <p className="app-sm" style={{ color: e.state === "falhou" ? "var(--erro)" : "var(--texto-2)" }}>
-                    {e.terminationReason}
+                    {semCodigoDeRegra(e.terminationReason)}
                   </p>
                 ) : null}
                 {e.steps.length === 0 ? (
-                  <p className="app-meta">Sem passos registrados.</p>
+                  <p className="app-meta">Nenhum Passo registrado ainda.</p>
                 ) : (
                   <ol className="grid gap-1.5">
                     {e.steps.map((s) => (
@@ -1268,8 +1269,14 @@ function AbaExecucoes({ execucoes }: { readonly execucoes: readonly AutomationEx
                         <span className="app-meta app-numero w-4 shrink-0">{s.index + 1}</span>
                         <span className="shrink-0">{EXECUTION_STEP_KIND_LABEL[s.kind] ?? s.kind}</span>
                         {s.toolId ? <span className="identificador">{s.toolId}</span> : null}
-                        <Pilula tom={TOM_DO_PASSO[s.result] ?? "neutro"}>{s.result}</Pilula>
-                        {s.output ? <span className="min-w-0 flex-1 truncate" title={s.output}>{s.output}</span> : null}
+                        <Pilula tom={TOM_DO_PASSO[s.result] ?? "neutro"}>{RESULTADO_DO_PASSO_LABEL[s.result] ?? s.result}</Pilula>
+                        {/* Fechamento · Frente D3 (U-064): a saída do Passo é frase que o motor grava, e a recusa de uma
+                            operação chega nela com o código da regra; sai limpa, como o motivo do término acima. */}
+                        {s.output ? (
+                          <span className="min-w-0 flex-1 truncate" title={semCodigoDeRegra(s.output)}>
+                            {semCodigoDeRegra(s.output)}
+                          </span>
+                        ) : null}
                       </li>
                     ))}
                   </ol>
@@ -1336,7 +1343,7 @@ function AbaVersoes({
                 <td>{VERSAO_LABEL[v.state]}</td>
                 <td>{resumoDoGatilho(v.trigger)}</td>
                 <td className="app-numero">
-                  {v.conditions.length} / {v.actions.length}
+                  {fmt.number(v.conditions.length)} / {fmt.number(v.actions.length)}
                 </td>
                 <td>{publicador && v.publishedAt ? `${publicador} · ${fmt.instant(v.publishedAt)}` : "não publicada"}</td>
                 <td>

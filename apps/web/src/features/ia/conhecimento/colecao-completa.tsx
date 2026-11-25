@@ -36,8 +36,11 @@ import {
   Button,
   ConditionMarker,
   ConfirmDialog,
+  contagem,
   CorpoDeTela,
   EmptyState,
+  formatarNumero,
+  limparMotivoDoDominio,
   PageHeader,
   Painel,
   Pilula,
@@ -75,6 +78,7 @@ const fonteDesatualiza = (fonte: KnowledgeSource | undefined): fonte is Knowledg
 export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   const state = useData((data) => data);
   const run = useRun();
+  const fmt = useFormat();
   const { memberId } = useSession();
   const { avisos, report } = useAvisosSemCodigo();
   const recente = useRecente();
@@ -93,7 +97,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   if (!colecao) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Coleção não encontrada" />
         <CorpoDeTela>
           <EmptyState title="Coleção não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
@@ -113,15 +117,15 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   const naLixeira = colecao.lifecycle === "naLixeira";
 
   // As mesmas frases de `permissoes-ia`: o botão desligado diz o que a operação diria.
-  const recusaAdministrar = recusaNaColecao(state, memberId, colecao, "administrar");
-  const recusaCriar = recusaNaColecao(state, memberId, colecao, "criar") ?? (ativa ? undefined : "Restaure a Coleção antes.");
+  const recusaAdministrar = limparMotivoDoDominio(recusaNaColecao(state, memberId, colecao, "administrar"));
+  const recusaCriar = limparMotivoDoDominio(recusaNaColecao(state, memberId, colecao, "criar")) ?? (ativa ? undefined : "Restaure a Coleção antes.");
   const recusaFonte = recusaAdministrar ?? (ativa ? undefined : "Restaure a Coleção antes.");
   const recusaConceder = recusaAdministrar ?? (naLixeira ? "Restaure a Coleção antes." : undefined);
   const somenteLeitura = naLixeira
     ? "Esta Coleção está na lixeira: nada aqui é editável até restaurá-la."
     : colecao.lifecycle === "arquivado"
       ? "Coleção arquivada: as Fontes estão pausadas e os Agentes não a consultam. Restaure para voltar a editar."
-      : recusaNaColecao(state, memberId, colecao, "criar");
+      : limparMotivoDoDominio(recusaNaColecao(state, memberId, colecao, "criar"));
 
   const abrirDoDocumento = (tipo: "mover" | "versao", documentId: string) => {
     setDocumentoAlvo(documentId);
@@ -138,7 +142,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
     Automação, na Habilidade e no Agente: antes ela seguia sendo a da aba, desligada
     com "Restaure a Coleção antes.", e o caminho ficava escondido no ⋯.
   */
-  const recusaRestaurar = recusaNaColecao(state, memberId, colecao, naLixeira ? "excluir" : "administrar");
+  const recusaRestaurar = limparMotivoDoDominio(recusaNaColecao(state, memberId, colecao, naLixeira ? "excluir" : "administrar"));
   const primariaDaAba: AcaoDoCabecalho = !ativa
     ? {
         rotulo: naLixeira ? "Restaurar da lixeira" : "Restaurar",
@@ -186,7 +190,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
             {colecao.isPrivate ? <Pilula tom="aviso">privada</Pilula> : null}
           </>
         }
-        meta={`${foraDaLixeira.length} Documento${foraDaLixeira.length === 1 ? "" : "s"}${documentosNaLixeira.length > 0 ? ` · ${documentosNaLixeira.length} na lixeira` : ""}`}
+        meta={`${fmt.contagem(foraDaLixeira.length, "Documento", "Documentos")}${documentosNaLixeira.length > 0 ? ` · ${fmt.number(documentosNaLixeira.length)} na lixeira` : ""}`}
         actions={<AcoesDoCabecalho primaria={primariaDaAba} menu={menu} destrutivas={destrutivas} rotuloDoMenu="Ações da Coleção" />}
         {...(colecao.description || proprietario
           ? {
@@ -197,7 +201,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
                       {colecao.description}
                     </span>
                   ) : null}
-                  <span className="app-meta">Proprietário: {proprietario?.displayName ?? "não informado"}</span>
+                  <span className="app-meta">Proprietário: {proprietario?.displayName ?? "Membro não encontrado"}</span>
                 </>
               ),
             }
@@ -369,16 +373,16 @@ function AbaDocumentos({
     const estadoEfetivoAtivo = documento.lifecycle === "ativo" && colecao.lifecycle === "ativo";
 
     const recusaMover =
-      recusaNoDocumento(state, memberId, documento, "excluir") ??
+      limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "excluir")) ??
       (documento.lifecycle === "naLixeira"
         ? "Restaure o Documento da lixeira antes de mover."
         : fonte?.kind !== "envioManual"
           ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
           : undefined);
-    const recusaVersao = recusaNoDocumento(state, memberId, documento, "editar") ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
-    const recusaArquivar = recusaNoDocumento(state, memberId, documento, "editar") ?? (colecao.lifecycle === "ativo" ? undefined : "Restaure a Coleção antes.");
+    const recusaVersao = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
+    const recusaArquivar = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (colecao.lifecycle === "ativo" ? undefined : "Restaure a Coleção antes.");
     const recusaRestaurar =
-      recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar") ??
+      limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar")) ??
       (colecao.lifecycle === "naLixeira" ? "Restaure a Coleção antes." : undefined);
 
     const menu = [
@@ -480,7 +484,11 @@ function AbaFontes({ colecao, recente }: { readonly colecao: Collection; readonl
         </thead>
         <tbody className="cascata">
           {colecao.sources.map((fonte) => {
-            const configurador = fonte.configuredByMemberId ? state.members.find((m) => m.id === fonte.configuredByMemberId)?.displayName : undefined;
+            // Sem quem configurou, "não informado"; com um id que o estado não conhece, a frase única do id que não se
+            // resolve (Frente D, portão).
+            const configurador = fonte.configuredByMemberId
+              ? (state.members.find((m) => m.id === fonte.configuredByMemberId)?.displayName ?? "Membro não encontrado")
+              : undefined;
             const manual = fonte.kind === "envioManual";
             return (
               <tr key={fonte.id} data-recente={fonte.id === recente || undefined} title={manual ? "O Envio manual veio com a Coleção: não se remove, não pausa e não muda de configuração." : undefined}>
@@ -533,7 +541,7 @@ function AbaAcesso({
   const { memberId } = useSession();
   const concessoes = state.collectionGrants.filter((g) => g.collectionId === colecao.id);
   const proprietario = state.members.find((m) => m.id === colecao.ownerMemberId);
-  const recusaRevogar = recusaNaColecao(state, memberId, colecao, "administrar");
+  const recusaRevogar = limparMotivoDoDominio(recusaNaColecao(state, memberId, colecao, "administrar"));
 
   return (
     <div className="grid gap-3">
@@ -542,7 +550,7 @@ function AbaAcesso({
           <div className="flex items-baseline justify-between gap-3">
             <dt className="app-meta">Proprietário</dt>
             <dd className="app-base min-w-0" style={{ color: "var(--texto)" }}>
-              <TextoTruncado>{proprietario?.displayName ?? "não informado"}</TextoTruncado>
+              <TextoTruncado>{proprietario?.displayName ?? "Membro não encontrado"}</TextoTruncado>
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3">
@@ -631,13 +639,13 @@ function AbaRetencao({ colecao }: { readonly colecao: Collection }) {
         <div className="flex items-baseline justify-between gap-3">
           <dt className="app-meta">Versões superadas retidas por Documento</dt>
           <dd className="app-base app-numero" style={{ color: "var(--texto)" }}>
-            {maxSuperseded}
+            {formatarNumero(maxSuperseded)}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <dt className="app-meta">Prazo desde “Superada em”</dt>
           <dd className="app-base app-numero" style={{ color: "var(--texto)" }}>
-            {maxDays} dias
+            {contagem(maxDays, "dia", "dias")}
           </dd>
         </div>
       </dl>

@@ -19,7 +19,7 @@ import { blockedAbove } from "@n1/dominio/operations/configuration";
 import { containerAdminRefusal, effectiveContainerConfig, effectiveListConfig } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import { ReadOnlyNote, nesteNivel } from "@/features/estrutura/configuration-editors";
-import { Button, ConfirmDialog, Toast } from "@/features/shell/ui";
+import { Button, ConfirmDialog, contagem, Toast } from "@/features/shell/ui";
 import { ORDEM_DAS_ABAS, ROTULO_DA_ABA, abaDaView, kindDaAba, type TipoDeAba } from "@/features/estrutura/tipo-de-visualizacao";
 import type { Id, TipoDeVisualizacao, VisualizacoesPadrao } from "@n1/dominio/types";
 
@@ -53,7 +53,7 @@ function salvasGuardadas(data: DataState, tipo: TipoDeConteiner, id: Id, kind: T
 /** `{n} {Visualização salva|Visualizações salvas} de {Tipo} {fica guardada|ficam guardadas} e {volta|voltam} se o tipo voltar.` */
 function fraseDasGuardadas(n: number, kind: TipoDeVisualizacao): string {
   const um = n === 1;
-  return `${n} ${um ? "Visualização salva" : "Visualizações salvas"} de ${ROTULO_DA_ABA[abaDaView(kind)]} ${um ? "fica guardada" : "ficam guardadas"} e ${um ? "volta" : "voltam"} se o tipo voltar.`;
+  return `${contagem(n, "Visualização salva", "Visualizações salvas")} de ${ROTULO_DA_ABA[abaDaView(kind)]} ${um ? "fica guardada" : "ficam guardadas"} e ${um ? "volta" : "voltam"} se o tipo voltar.`;
 }
 
 export function EditorDeVisualizacoesPadrao({

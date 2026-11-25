@@ -309,3 +309,41 @@ describe("Lixeira › a Dica do Restaurar (revisão da segunda passada)", () => 
     expect(atual!.linksDeCaptacao.find((l) => l.id === "lnk_lix")?.lifecycle).toBe("naLixeira");
   });
 });
+
+describe("Fechamento · Frente D1: a contagem da Lixeira (U-064)", () => {
+  /** Uma Tarefa raiz nova na lixeira, com `filhas` Subtarefas: a do seed pode já ter as dela. */
+  function raizComFilhas(filhas: number) {
+    const { seed, tarefa } = lixeiraDasFamilias();
+    const raiz = { ...tarefa, id: "tsk_u064_raiz", title: "Raiz da contagem" };
+    seed.tasks.push(raiz);
+    for (let i = 1; i <= filhas; i += 1) seed.tasks.push({ ...tarefa, id: `tsk_u064_filha_${i}`, title: `Filha ${i}`, parentTaskId: raiz.id });
+    return { seed, raiz };
+  }
+
+  async function fraseDeEliminar(nome: string): Promise<string> {
+    fireEvent.click(within(linhaDe(nome)).getByRole("button", { name: `Mais ações de ${nome}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Eliminar agora" }));
+    return screen.getByRole("alertdialog", { name: `Eliminar “${nome}” agora?` }).textContent ?? "";
+  }
+
+  it("«Eliminar agora» conta as Subtarefas pela casca, com o verbo que concorda: 1 Subtarefa vai, 2 Subtarefas vão", async () => {
+    const um = raizComFilhas(1);
+    await montar(um.seed);
+    expect(await fraseDeEliminar(um.raiz.title)).toContain("o tempo registrado, e 1 Subtarefa vai junto.");
+    cleanup();
+
+    const dois = raizComFilhas(2);
+    await montar(dois.seed);
+    expect(await fraseDeEliminar(dois.raiz.title)).toContain("o tempo registrado, e 2 Subtarefas vão junto.");
+  });
+
+  it("o prazo concorda com o número: 1 dia no cabeçalho, e a Tarefa que passou dele diz 0 dias, no plural", async () => {
+    const { seed, tarefa } = lixeiraDasFamilias();
+    seed.workspace.trashPolicy = { ...seed.workspace.trashPolicy, retentionDays: 1 };
+    // Na lixeira há muito mais que 1 dia, qualquer que seja o relógio da máquina: restam 0.
+    tarefa.trashedAt = "2020-01-01T00:00:00.000Z";
+    await montar(seed);
+    expect(screen.getByText(/ na lixeira · prazo de 1 dia para Tarefas$/)).toBeTruthy();
+    expect(within(linhaDe(tarefa.title)).getByText("0 dias")).toBeTruthy();
+  });
+});

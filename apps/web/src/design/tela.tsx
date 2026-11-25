@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "./cn";
+import { numeroNaTela } from "./numero";
 
 /**
  * O ESQUELETO DE UMA TELA, no molde do CRM-COMPLETO (e do ClickUp).
@@ -52,8 +53,9 @@ export function CabecalhoDeTela({
         {selo}
       </h1>
 
+      {/* Fechamento · Frente D5 (U-064): um número vai em pt-BR ("33.835 registros" chega pronto; 33835 vira "33.835"). */}
       {contagem !== undefined && contagem !== "" ? (
-        <span className="app-meta app-numero shrink-0">{contagem}</span>
+        <span className="app-meta app-numero shrink-0">{numeroNaTela(contagem)}</span>
       ) : null}
 
       {abas}

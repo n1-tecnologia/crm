@@ -26,7 +26,7 @@ import { remapearEtapa, removerEtapa, useFunil } from "@/dados/crm/funis";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { caminhoAgora } from "@/features/crm/create-record-dialog";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { CabecalhoDePainel, ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
+import { CabecalhoDePainel, ConfirmDialog, Field, Painel, Select, concordar, contagem, formatarNumero } from "@/features/shell/ui";
 
 export const REMOVE_STAGE_PARAM = "remapear-etapa";
 
@@ -55,8 +55,6 @@ export function useRemoveStageDialog(): {
     },
   };
 }
-
-const plural = (n: number, singular: string, plurais: string): string => `${n} ${n === 1 ? singular : plurais}`;
 
 export function RemoveStageDialog({
   funilId,
@@ -119,7 +117,7 @@ export function RemoveStageDialog({
     try {
       if (total > 0 && destino) {
         await remapearEtapa(etapa.id, destino.id);
-        onDone(`${plural(total, "Negócio remapeado", "Negócios remapeados")} para “${destino.nome}” e a Etapa foi removida.`);
+        onDone(`${contagem(total, "Negócio remapeado", "Negócios remapeados")} para “${destino.nome}” e a Etapa foi removida.`);
       } else {
         await removerEtapa(etapa.id);
         onDone(`Etapa ${etapa.nome} removida.`);
@@ -143,7 +141,7 @@ export function RemoveStageDialog({
       description={
         total === 0
           ? "Nenhum Negócio ocupa esta Etapa; a remoção não move nada."
-          : `${plural(total, "Negócio está", "Negócios estão")} nela. Escolha para qual Etapa eles vão antes de removê-la.`
+          : `${contagem(total, "Negócio está", "Negócios estão")} nela. Escolha para qual Etapa eles vão antes de removê-la.`
       }
       confirmLabel={total > 0 ? "Remapear e remover" : "Remover Etapa"}
       destructive
@@ -163,13 +161,10 @@ export function RemoveStageDialog({
             <Painel>
               <CabecalhoDePainel titulo="O que referencia esta Etapa" />
               <ul className="app-base space-y-0.5 px-4 py-3" style={{ color: "var(--texto-3)" }}>
-                <li>
-                  {abertos} {abertos === 1 ? "aberto" : "abertos"} · {ganhos} {ganhos === 1 ? "ganho" : "ganhos"} · {perdidos}{" "}
-                  {perdidos === 1 ? "perdido" : "perdidos"}
-                </li>
+                <li>{`${contagem(abertos, "aberto", "abertos")} · ${contagem(ganhos, "ganho", "ganhos")} · ${contagem(perdidos, "perdido", "perdidos")}`}</li>
                 <li>Negócios encerrados preservam a situação que tinham.</li>
-                {arquivados > 0 ? <li>{arquivados} {arquivados === 1 ? "arquivado" : "arquivados"}</li> : null}
-                {naLixeira > 0 ? <li>{naLixeira} na Lixeira, que também precisam de destino</li> : null}
+                {arquivados > 0 ? <li>{contagem(arquivados, "arquivado", "arquivados")}</li> : null}
+                {naLixeira > 0 ? <li>{`${formatarNumero(naLixeira)} na Lixeira, que também ${concordar(naLixeira, "precisa", "precisam")} de destino`}</li> : null}
               </ul>
             </Painel>
           ) : null}

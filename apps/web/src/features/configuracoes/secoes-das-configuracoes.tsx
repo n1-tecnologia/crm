@@ -47,13 +47,13 @@ export const SECOES_DAS_CONFIGURACOES: readonly SecaoDasConfiguracoes[] = [
   { href: "/configuracoes/membros", titulo: "Membros", icone: UserCog, descricao: "Quem participa do Espaço de Trabalho, com que Papel e em que estado." },
   { href: "/configuracoes/equipes", titulo: "Equipes", icone: UsersRound, descricao: "Grupos de Membros, para dar a mesma permissão a várias pessoas de uma vez." },
   { href: "/configuracoes/papeis", titulo: "Papéis", icone: ShieldCheck, descricao: "O que cada Papel pode fazer: os quatro do sistema e os criados aqui." },
-  { href: "/configuracoes/tags", titulo: "Tags", icone: Tag, descricao: "As etiquetas que valem em todo o Espaço de Trabalho." },
-  { href: "/configuracoes/campos", titulo: "Campos", icone: TextCursorInput, descricao: "Os Campos personalizados e onde cada um vale." },
-  { href: "/configuracoes/catalogos", titulo: "Catálogos", icone: Library, descricao: "Origens, qualificações, finalidades de consentimento e motivos de ganho e perda." },
-  { href: "/configuracoes/templates", titulo: "Templates", icone: LayoutTemplate, descricao: "Modelos de Espaço, Pasta, Lista e Tarefa para começar mais rápido." },
+  { href: "/configuracoes/tags", titulo: "Tags", icone: Tag, descricao: "As Tags que valem em todo o Espaço de Trabalho." },
+  { href: "/configuracoes/campos", titulo: "Campos", icone: TextCursorInput, descricao: "Os Campos Personalizados e onde cada um vale." },
+  { href: "/configuracoes/catalogos", titulo: "Catálogos", icone: Library, descricao: "Origens, Qualificações, Finalidades de Consentimento e Motivos de Ganho e de Perda." },
+  { href: "/configuracoes/templates", titulo: "Templates", icone: LayoutTemplate, descricao: "Templates de Espaço, Pasta, Lista e Tarefa, para começar mais rápido." },
   { href: "/configuracoes/integracoes", titulo: "Integrações", icone: Plug, descricao: "As conexões com outros sistemas, como o Omie, e o estado de cada uma." },
   { href: "/crm/caixa-de-entrada/configuracoes", titulo: "Caixa de Entrada", icone: Inbox, descricao: "Os Canais conectados (WhatsApp, Instagram, E-mail) e as Filas de atendimento." },
-  { href: "/configuracoes/lixeira", titulo: "Lixeira", icone: Trash2, descricao: "O que foi para a lixeira e quanto tempo falta para sair de vez." },
+  { href: "/configuracoes/lixeira", titulo: "Lixeira", icone: Trash2, descricao: "O que foi para a lixeira e, nas Tarefas, quanto tempo falta para sair de vez." },
   { href: "/configuracoes/auditoria", titulo: "Auditoria", icone: ScrollText, descricao: "Tudo o que foi feito no Espaço de Trabalho, por quem e quando." },
 ];
 

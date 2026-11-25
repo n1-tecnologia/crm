@@ -34,7 +34,7 @@ import { dataDigitadaParaCivil, diaCivilExiste, MENSAGEM_DA_DATA } from "@/featu
 import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
 import { opcoesDeFuso, opcoesDeIdioma } from "@/features/crm/idiomas-e-fusos";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
-import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, Select, TextArea, TextInput, limparTextoDoDominio } from "@/features/shell/ui";
 
 /** Um item do Catálogo como a tela o lê: a Qualificação é um item `qualificacao` (OQ7). */
 interface ItemDoCatalogo {
@@ -143,7 +143,7 @@ export function montarNovoContato(valores: ValoresDoContato): ResultadoDoFormula
     const digitado = aparado(valores[campo]);
     if (digitado === "") continue;
     const validacao = validarIdentificadorDeContato({ tipo, valor: digitado });
-    if (!validacao.ok) erros[campo] = validacao.error;
+    if (!validacao.ok) erros[campo] = limparTextoDoDominio(validacao.error);
     else identificadores.push({ tipo, valor: digitado });
   }
   const nascimento = dataDeNascimento(valores.dataNascimento);
@@ -152,7 +152,7 @@ export function montarNovoContato(valores: ValoresDoContato): ResultadoDoFormula
 
   // A mesma regra do endpoint (INV-CON-01), sem ida ao servidor.
   const contato = validarContato({ nome: valores.nome, identificadores });
-  if (!contato.ok) return { ok: false, erros: { nome: contato.error } };
+  if (!contato.ok) return { ok: false, erros: { nome: limparTextoDoDominio(contato.error) } };
 
   const texto = (chave: keyof ValoresDoContato) => (aparado(valores[chave]) !== "" ? { [chave]: aparado(valores[chave]) } : {});
   const corpo: NovoContato = {
@@ -184,7 +184,7 @@ export function montarEdicaoDeContato(
   if (nascimento === undefined || !contato.ok) {
     return {
       ok: false,
-      erros: { ...(contato.ok ? {} : { nome: contato.error }), ...(nascimento === undefined ? { dataNascimento: MENSAGEM_DA_DATA } : {}) },
+      erros: { ...(contato.ok ? {} : { nome: limparTextoDoDominio(contato.error) }), ...(nascimento === undefined ? { dataNascimento: MENSAGEM_DA_DATA } : {}) },
     };
   }
   return {
@@ -418,7 +418,7 @@ export function DialogoNovoContato({
   const motivo = enviando
     ? "Gravando o Contato…"
     : vazio && !semNomeNemIdentificador.ok
-      ? semNomeNemIdentificador.error
+      ? limparTextoDoDominio(semNomeNemIdentificador.error)
       : undefined;
 
   return (

@@ -124,7 +124,7 @@ export default function TagsPage() {
           </Link>
         }
         title="Tags"
-        meta={`${fmt.number(tags.length)} ${tags.length === 1 ? "Tag" : "Tags"}`}
+        meta={fmt.contagem(tags.length, "Tag", "Tags")}
         actions={
           // Como Nova Equipe e Novo Papel (U-215): sem ícone, e o diálogo cria com "Criar Tag".
           <Button variant="primary" size="sm" onClick={() => abrir()} disabled={!administra} disabledReason={motivo ?? ""}>
@@ -187,7 +187,7 @@ export default function TagsPage() {
               onChange={(event) => setIncludeArchived(event.target.checked)}
               className="size-4 accent-[var(--acento)]"
             />
-            Mostrar arquivadas ({archivedCount})
+            Mostrar arquivadas ({fmt.number(archivedCount)})
           </label>
         </BarraDeFiltros>
       ) : null}
@@ -246,9 +246,7 @@ export default function TagsPage() {
                         {tarefas === 0 ? (
                           <span style={{ color: "var(--texto-4)" }}>em nenhuma Tarefa</span>
                         ) : (
-                          <span className="app-numero">
-                            {fmt.number(tarefas)} {tarefas === 1 ? "Tarefa" : "Tarefas"}
-                          </span>
+                          <span className="app-numero">{fmt.contagem(tarefas, "Tarefa", "Tarefas")}</span>
                         )}
                       </td>
                       <td>

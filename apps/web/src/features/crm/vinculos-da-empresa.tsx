@@ -42,12 +42,13 @@ import { CaixaDaRecusa, MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Painel, Pilula, Section, Select, TextInput, Toggle, type ItemDeMenu } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Painel, Pilula, Section, Select, TextInput, Toggle, formatarNumero, limparTextoDoDominio, type ItemDeMenu } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 type Executar = (acao: () => Promise<unknown>, sucesso: string, vinculoId?: string) => Promise<boolean>;
 
-const ROTULO_DO_ESTADO_DO_CONTATO = { arquivado: "arquivado", na_lixeira: "na Lixeira" } as const;
+// U-064: o estado do Contato com a palavra do selo ("na lixeira", minúscula, como "está na lixeira" em toda a interface).
+const ROTULO_DO_ESTADO_DO_CONTATO = { arquivado: "arquivado", na_lixeira: "na lixeira" } as const;
 
 function RotuloDoContato({ vinculo }: { readonly vinculo: VinculoDaEmpresa }) {
   return (
@@ -387,7 +388,7 @@ export function VinculosDaEmpresa({
   const motivoDeRetirar = (vinculo: VinculoDaEmpresa): string | undefined => {
     if (!vinculo.admin) return undefined;
     const validacao = validarRetiradaDeAdmin(vinculos, vinculo.id);
-    return validacao.ok ? undefined : validacao.error;
+    return validacao.ok ? undefined : limparTextoDoDominio(validacao.error);
   };
 
   /** Fechar o formulário (Cancelar ou depois de vincular) descarta o rascunho e devolve o foco ao botão que o abriu. */
@@ -494,7 +495,7 @@ export function VinculosDaEmpresa({
           </ul>
           {encerrados.length > 0 ? (
             <details className="py-2">
-              <summary className="app-meta cursor-pointer">{`Vínculos encerrados (${encerrados.length})`}</summary>
+              <summary className="app-meta cursor-pointer">{`Vínculos encerrados (${formatarNumero(encerrados.length)})`}</summary>
               <ul>
                 {encerrados.map((vinculo) => (
                   <li key={vinculo.id} className="flex flex-wrap items-center gap-2 py-2">

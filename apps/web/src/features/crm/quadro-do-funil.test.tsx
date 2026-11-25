@@ -714,3 +714,46 @@ describe("Negócios — segunda passada (U-258)", () => {
     expect(screen.getByRole("combobox", { name: "Funil" }).textContent).toContain("Vendas");
   });
 });
+
+describe("Negócios, Fechamento · Frente D2 (U-064): a redação do quadro", () => {
+  it("(D2-1) o cartão diz 'Valor do Negócio' e, com um Proprietário que o estado não conhece, 'Membro não encontrado' no lugar do travessão", async () => {
+    await abrirQuadro("mem_julia", {
+      negocios: [{ ...negocio("n1", "Contrato Ana", "e1", "1000.00", 10), proprietarioId: "mem_que_nao_existe" }],
+    });
+    const doCartao = cartao("Contrato Ana").parentElement as HTMLElement;
+    expect(within(doCartao).getByText("Valor do Negócio")).toBeTruthy();
+    expect(within(doCartao).getByText("Membro não encontrado")).toBeTruthy();
+    expect(doCartao.textContent).not.toContain("—");
+    expect(doCartao.textContent).not.toContain("indisponível");
+  });
+
+  it("(D-portão) sem valor nem previsão, o cartão abre o vazio com maiúscula, como o cartão de Tarefa (a mesma peça)", async () => {
+    // O quadro espera "Contrato Ana" para abrir: o mesmo título, sem valor e sem previsão.
+    await abrirQuadro("mem_julia", {
+      negocios: [{ ...negocio("n1", "Contrato Ana", "e1", null, 10), dataPrevistaFechamento: null }],
+    });
+    const doCartao = cartao("Contrato Ana").parentElement as HTMLElement;
+    expect(within(doCartao).getByText("Sem valor declarado")).toBeTruthy();
+    expect(within(doCartao).getByText("Sem data")).toBeTruthy();
+    expect(doCartao.textContent).not.toContain("sem valor declarado");
+  });
+
+  it("(D2-2) a Lixeira com 1.234 Negócios diz o milhar no cabeçalho", async () => {
+    navegacao.busca = "estado=na_lixeira";
+    rotear();
+    rotas["GET /negocios?estado=na_lixeira&funilId=f2&limite=50&deslocamento=0"] = () =>
+      resposta(200, { ok: true, itens: [{ ...negocio("l1", "Negócio na lixeira", "e1", "1000.00", 10), estado: "na_lixeira" }], total: 1234 });
+    render(provedores(<NegociosPage />));
+    expect(await screen.findByText("Negócio na lixeira", undefined, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByText("1.234 na Lixeira")).toBeTruthy();
+    expect(screen.queryByText("1234 na Lixeira")).toBeNull();
+  });
+});
+
+describe("Negócios, Fechamento · Frente D2 (U-064): o cabeçalho dos abertos", () => {
+  it("(D2-3) um Negócio aberto fica no singular ('1 aberto'), nunca '1 abertos'", async () => {
+    await abrirQuadro("mem_julia", { negocios: [negocio("n1", "Contrato Ana", "e1", "1000.00", 10)] });
+    expect(screen.getByText("1 aberto")).toBeTruthy();
+    expect(screen.queryByText("1 abertos")).toBeNull();
+  });
+});

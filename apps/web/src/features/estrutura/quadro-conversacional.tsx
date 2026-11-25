@@ -32,7 +32,7 @@ import { useMoveTaskDialog } from "@/features/estrutura/move-task-dialog";
 import { useMudarStatusNoQuadro } from "@/features/estrutura/quadro-de-tarefas";
 import { STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { ColunaDeQuadro, VazioDaColuna } from "@/features/shell/quadro";
-import { ActionMenu, RolagemNoTopo, type ItemDeMenu } from "@/features/shell/ui";
+import { ActionMenu, limparMotivoDoDominio, RolagemNoTopo, type ItemDeMenu } from "@/features/shell/ui";
 import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
 import { useRecente } from "@/features/shell/recente";
 
@@ -99,7 +99,8 @@ export function QuadroConversacional({
         .filter((d) => d.id !== task.statusId)
         .sort((a, b) => a.order - b.order)
         .map((d, i): ItemDeMenu => {
-          const motivo = recusa ?? statusOptionRefusal(state, memberId, task, d.id);
+          // A recusa do domínio, lida direto aqui: sem código de regra nem plural de máquina (U-064).
+          const motivo = recusa ?? limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, d.id));
           return {
             label: d.name,
             chave: `status-${d.id}`,

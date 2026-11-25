@@ -10,7 +10,7 @@
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { moverDocumento, recusaNaColecao, recusaNoDocumento } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, limparMotivoDoDominio, Select } from "@/features/shell/ui";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function MoverDocumentoDialog({
@@ -38,7 +38,7 @@ export function MoverDocumentoDialog({
 
   // A recusa de cada destino é a do próprio destino: `criar` lá (RN-CNH-08).
   const recusaDoDestino = (c: (typeof destinos)[number]): string | undefined =>
-    c.lifecycle !== "ativo" ? "Restaure a Coleção de destino antes." : recusaNaColecao(state, memberId, c, "criar");
+    c.lifecycle !== "ativo" ? "Restaure a Coleção de destino antes." : limparMotivoDoDominio(recusaNaColecao(state, memberId, c, "criar"));
 
   const motivo = !documento
     ? "Documento não encontrado."
@@ -96,7 +96,7 @@ export function MoverDocumentoDialog({
                 return {
                   value: c.id,
                   label: c.name,
-                  detail: c.isPrivate ? "privada" : `${state.documents.filter((d) => d.collectionId === c.id && d.lifecycle !== "naLixeira").length} Documento(s)`,
+                  detail: c.isPrivate ? "privada" : contagem(state.documents.filter((d) => d.collectionId === c.id && d.lifecycle !== "naLixeira").length, "Documento", "Documentos"),
                   ...(recusa ? { disabledReason: recusa } : {}),
                 };
               })}

@@ -36,7 +36,7 @@ import { CONFIGURACOES_PADRAO_DO_GRUPO, criarGrupo, enviarLinkDeConvite, recusaD
 import { noLimiteDeGrupos } from "@n1/dominio/derive-ferramentas";
 import type { ConfiguracoesDoGrupo } from "@n1/dominio/types";
 import { marcarChegada } from "@/features/shell/recente";
-import { ConfirmDialog, Field, MultiSelect, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, limparMotivoDoDominio, MultiSelect, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { CampoDeImagem, PreviaDoGrupo, type PapelNaPrevia } from "./aparencia-do-grupo";
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
 import { montarCrmDasFerramentas, recusaSePronta, useCanaisDasFerramentas, useSeletorDeContatos } from "./crm-das-ferramentas";
@@ -119,7 +119,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
     ...participantes.map((id) => ({ id, nome: nomeDe(id), papel: "membro" as const })),
   ];
 
-  const recusaCanal = recusaDoCanal(state, canalId || undefined, "gruposAdministraveis", crm);
+  const recusaCanal = limparMotivoDoDominio(recusaDoCanal(state, canalId || undefined, "gruposAdministraveis", crm));
   // Os Canais que não servem agora (com erro, desconectados), ditos à vista na ajuda do campo.
   const indisponiveis = canais.filter((c) => c.conexao !== "conectada");
   const comunidades = state.comunidades.filter((c) => c.lifecycle !== "naLixeira");
@@ -156,7 +156,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
         ? `Grupo criado, mas o link de convite não saiu: ${semCodigoDeRegra(envio.error)}`
         : envio.value.falhas.length === 0
           ? `Grupo criado. Link de convite enviado a ${envio.value.enviados.map(nomeDe).join(", ")}.`
-          : `Grupo criado. Link de convite enviado a ${envio.value.enviados.length}; não saiu para ${envio.value.falhas.length}: ${envio.value.falhas.map((f) => semCodigoDeRegra(f.motivo)).join(" ")}`;
+          : `Grupo criado. Link de convite enviado a ${contagem(envio.value.enviados.length, "Contato", "Contatos")}; não saiu para ${contagem(envio.value.falhas.length, "Contato", "Contatos")}: ${envio.value.falhas.map((f) => semCodigoDeRegra(f.motivo)).join(" ")}`;
       marcarChegada("/ferramentas/grupos", texto);
     }
     onCreated(r.value.id);
@@ -229,7 +229,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
                 onChange={setCanalId}
                 placeholder="Escolher o Canal"
                 options={canais.map((c) => {
-                  const recusa = recusaDoCanal(state, c.id, "gruposAdministraveis", crm);
+                  const recusa = limparMotivoDoDominio(recusaDoCanal(state, c.id, "gruposAdministraveis", crm));
                   return { value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao), ...(recusa ? { disabledReason: semCodigoDeRegra(recusa) } : {}) };
                 })}
               />
@@ -245,7 +245,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
                 options={[
                   { value: "", label: "Nenhuma" },
                   ...comunidades.map((c) => {
-                    const motivoC = c.lifecycle !== "ativo" ? "A Comunidade não está ativa." : (recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, c, "administrador", crm)) ?? (c.canalId !== canalId ? "Administrada por outro Canal." : noLimiteDeGrupos(state, c) ? `No limite de ${c.limiteDeGruposDoProvedor} Grupos.` : undefined));
+                    const motivoC = c.lifecycle !== "ativo" ? "A Comunidade não está ativa." : (recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, c, "administrador", crm)) ?? (c.canalId !== canalId ? "Administrada por outro Canal." : noLimiteDeGrupos(state, c) ? `No limite de ${contagem(c.limiteDeGruposDoProvedor, "Grupo", "Grupos")}.` : undefined));
                     return { value: c.id, label: c.nome, ...(motivoC ? { disabledReason: semCodigoDeRegra(motivoC) } : {}) };
                   }),
                 ]}

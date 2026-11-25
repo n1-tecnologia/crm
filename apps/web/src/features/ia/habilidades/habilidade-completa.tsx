@@ -62,7 +62,7 @@ import {
   type ItemDeMenu,
 } from "@/features/shell/ui";
 import { Leitura } from "../leitura";
-import { atividadesSemCodigo, motivoSemCodigo } from "@/features/shell/sem-codigo";
+import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { ListaDeProblemas, contarProblemas } from "../lista-de-problemas";
 import { useFormat } from "@/features/shell/use-format";
 import { DISPONIBILIDADE_TOM, EFEITO_LABEL, EFEITO_TOM, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
@@ -103,7 +103,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
   if (!skill) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Habilidade não encontrada" />
         <CorpoDeTela>
           <EmptyState title="Habilidade não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
@@ -263,7 +263,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
                           <span className="app-md" style={{ color: "var(--texto)" }}>
                             v{v.number}
                           </span>
-                          {fixadas > 0 ? <span className="app-meta"> · {fixadas === 1 ? "1 Concessão fixada" : `${fixadas} Concessões fixadas`}</span> : null}
+                          {fixadas > 0 ? <span className="app-meta"> · {fmt.contagem(fixadas, "Concessão fixada", "Concessões fixadas")}</span> : null}
                         </td>
                         <td className="whitespace-nowrap">
                           <Pilula tom={VERSAO_TOM[v.state]}>{VERSAO_LABEL[v.state]}</Pilula>
@@ -401,7 +401,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "arquivar"}
         title={`Arquivar “${skill.name}”?`}
-        description={`${concessoes.length === 0 ? "Nenhuma Concessão depende dela" : concessoes.length === 1 ? "A Concessão a um Agente fica indisponível" : `As ${concessoes.length} Concessões ficam indisponíveis`}; exercícios em curso terminam com a Versão carregada. O rascunho fica preservado e o nome continua reservado.`}
+        description={`${concessoes.length === 0 ? "Nenhuma Concessão depende dela" : concessoes.length === 1 ? "A Concessão a um Agente fica indisponível" : `As ${fmt.number(concessoes.length)} Concessões ficam indisponíveis`}; exercícios em curso terminam com a Versão carregada. O rascunho fica preservado e o nome continua reservado.`}
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
@@ -425,7 +425,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "obsoletar"}
         title={`Obsoletar a Versão ${versaoObsoletando?.number ?? ""}?`}
-        description={`Uma Versão obsoleta nunca é exercida. ${fixadasNaObsoletando === 0 ? "Nenhuma Concessão está fixada nela." : fixadasNaObsoletando === 1 ? "A Concessão fixada nela fica indisponível." : `As ${fixadasNaObsoletando} Concessões fixadas nela ficam indisponíveis.`} Execuções passadas ficam íntegras.`}
+        description={`Uma Versão obsoleta nunca é exercida. ${fixadasNaObsoletando === 0 ? "Nenhuma Concessão está fixada nela." : fixadasNaObsoletando === 1 ? "A Concessão fixada nela fica indisponível." : `As ${fmt.number(fixadasNaObsoletando)} Concessões fixadas nela ficam indisponíveis.`} Execuções passadas ficam íntegras.`}
         confirmLabel="Obsoletar"
         destructive
         onConfirm={() => {
@@ -583,7 +583,7 @@ function VersaoEmLeitura({ skill, versao, titulo, nota }: { readonly skill: Skil
         </div>
         <dl className="grid gap-x-6 sm:grid-cols-2">
           <RecordRow label="Criada">{fmt.relative(versao.createdAt)}</RecordRow>
-          <RecordRow label="Publicada">{versao.publishedAt ? `${versao.publishedBy ? `${authorLabel({ kind: "member", id: versao.publishedBy })} · ` : ""}${fmt.instant(versao.publishedAt)}` : "—"}</RecordRow>
+          <RecordRow label="Publicada">{versao.publishedAt ? `${versao.publishedBy ? `${authorLabel({ kind: "member", id: versao.publishedBy })} · ` : ""}${fmt.instant(versao.publishedAt)}` : "não publicada"}</RecordRow>
         </dl>
         {skill.ownership === "plataforma" ? <p className="app-meta">Publicada pela plataforma; o Espaço de Trabalho só a referencia ou copia.</p> : null}
       </div>
@@ -626,21 +626,21 @@ function LinhaDeConcessao({
         <ActionMenu
           label={`Ações da Concessão a ${agent?.name ?? "Agente"}`}
           items={[
-            { label: "Fixar versão…", onSelect: onFixar, ...(governar ? { disabledReason: governar } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar." } : {}) },
+            { label: "Fixar Versão…", onSelect: onFixar, ...(governar ? { disabledReason: governar } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar." } : {}) },
             { label: "Seguir a corrente", onSelect: onSeguir, ...(governar ? { disabledReason: governar } : grant.pinnedVersion === undefined ? { disabledReason: "Já segue a corrente." } : {}) },
             { label: "Revogar", destructive: true, onSelect: onRevogar, ...(governar ? { disabledReason: governar } : {}) },
           ]}
         />
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
+        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `Versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
         <Pilula tom={DISPONIBILIDADE_TOM[disponibilidade.disponivel ? "disponivel" : "indisponivel"]}>{disponibilidade.disponivel ? "disponível" : "indisponível"}</Pilula>
       </div>
       {!disponibilidade.disponivel ? (
         <ul className="mt-1 grid gap-0.5">
           {disponibilidade.motivos.map((motivo) => (
             <li key={motivo} className="app-meta">
-              · {motivo}
+              · {semCodigoDeRegra(motivo)}
             </li>
           ))}
         </ul>

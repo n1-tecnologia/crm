@@ -60,6 +60,8 @@ import {
   RecordRow,
   StateSeal,
   Toast,
+  atividadesSemCodigo,
+  limparTextoDoDominio,
 } from "@/features/shell/ui";
 
 /**
@@ -193,10 +195,13 @@ export default function ReuniaoPage({
    * começou: sem esta lista ele teria que sair da call para saber o que foi
    * dito antes dela.
    */
-  const atividadesDoLead = juntarAtividades(
-    state.activity.filter((registro) => registro.objectId === task.id),
-    atividadesDoNegocio.atividades,
-    atividadesDoContato.atividades,
+  // U-064: a ação e o detalhe do Registro saem sem o código da regra e sem o plural de máquina, como na ficha do Negócio.
+  const atividadesDoLead = atividadesSemCodigo(
+    juntarAtividades(
+      state.activity.filter((registro) => registro.objectId === task.id),
+      atividadesDoNegocio.atividades,
+      atividadesDoContato.atividades,
+    ),
   );
   const historicoIncompleto = Boolean(atividadesDoNegocio.erro ?? atividadesDoContato.erro);
 
@@ -263,20 +268,22 @@ export default function ReuniaoPage({
     const validacao = validarNovaNota({ conteudo: nota });
     if (!validacao.ok) {
       setAviso(null);
-      setErro(validacao.error);
+      setErro(limparTextoDoDominio(validacao.error));
       return;
     }
     setGravandoNota(true);
     try {
       await adicionarNotaAoContato(contato.contato.id, validacao.value.conteudo);
       setErro(null);
-      setAviso("Anotação registrada no Contato.");
+      // U-064: é a nota do Contato, com as frases da seção Notas da ficha dele e a da Atividade que a api grava
+      // ("Nota registrada no Contato"); "anotação" não é o termo do glossário.
+      setAviso("Nota registrada no Contato.");
       setNota("");
       // A api gravou "Nota registrada no Contato" na linha do tempo: revalida para ela aparecer.
       await invalidarCrm("/atividades");
     } catch (falha) {
       setAviso(null);
-      setErro(comoErroDeApi(falha, "Não foi possível salvar a anotação. Tente de novo.").message);
+      setErro(comoErroDeApi(falha, "Não foi possível salvar a nota. Tente de novo.").message);
     } finally {
       setGravandoNota(false);
     }
@@ -291,14 +298,14 @@ export default function ReuniaoPage({
 
       <ConfirmDialog
         open={encerrando}
-        title="Encerrar a reunião?"
-        description="A Tarefa da Reunião é concluída e o tempo é gravado como Apontamento. É esse evento que move o Negócio da Call para a Proposta."
-        confirmLabel="Encerrar reunião"
+        title="Encerrar a Reunião?"
+        description="A Tarefa da Reunião é concluída e o tempo fica registrado nela. É esse evento que move o Negócio da Call para a Proposta."
+        confirmLabel="Encerrar Reunião"
         destructive
         onConfirm={() => {
           reportar(
             run((data, id) => endMeeting(data, id, task.id)),
-            "Reunião encerrada e tempo apontado.",
+            "Reunião encerrada e tempo registrado.",
           );
           setEncerrando(false);
         }}
@@ -349,7 +356,7 @@ export default function ReuniaoPage({
             ) : !lead ? (
               <EmptyState
                 title="Esta Reunião não tem Negócio."
-                hint="Sem Negócio vinculado não há lead para mostrar. Ele pode estar na lixeira, ou você não tem permissão para vê-lo."
+                hint="Sem Negócio vinculado não há cliente para mostrar. Ele pode estar na lixeira, ou você não tem permissão para vê-lo."
               />
             ) : (
               <EmptyState
@@ -426,7 +433,7 @@ export default function ReuniaoPage({
                     <button
                       type="button"
                       onClick={() => setEncerrando(true)}
-                      title="Encerrar a reunião"
+                      title="Encerrar a Reunião"
                       className="btn-icone"
                       style={{
                         width: "var(--controle-h-lg)",
@@ -452,7 +459,7 @@ export default function ReuniaoPage({
                           "Reunião aberta.",
                         )
                       }
-                      title="Abrir a reunião"
+                      title="Abrir a Reunião"
                       className="btn-icone"
                       style={{
                         width: "var(--controle-h-lg)",
@@ -528,7 +535,7 @@ export default function ReuniaoPage({
             {lead && negocio ? (
               <>
                 <RecordPanel
-                  title="Detalhes da call"
+                  title="Detalhes da Reunião"
                   icon={<Icone de={ScrollText} tamanho="sm" />}
                 >
                   {/*
@@ -643,7 +650,7 @@ export default function ReuniaoPage({
                   </ul>
                 )}
                 <p className="app-meta mt-3">
-                  Abrem em outra aba: a call continua aqui.
+                  Abrem em outra aba: a Reunião continua aqui.
                 </p>
               </RecordPanel>
             ) : null}
@@ -677,7 +684,7 @@ export default function ReuniaoPage({
                   </ul>
                   {proximas.length > proximasVisiveis.length ? (
                     <p className="app-meta mt-2">
-                      As {proximasVisiveis.length} mais próximas de {proximas.length}.{" "}
+                      As {fmt.number(proximasVisiveis.length)} mais próximas de {fmt.number(proximas.length)}.{" "}
                       {/* O destino do painel e da barra global: Minhas Tarefas em "Abertas", com o item aceso. */}
                       <Link href={MINHAS_TAREFAS_HREF} className="underline">
                         Ver todas
@@ -691,7 +698,7 @@ export default function ReuniaoPage({
 
             {lead ? (
               <RecordPanel
-                title="Anotações e atividades"
+                title="Notas e Atividades"
                 icon={<Icone de={ScrollText} tamanho="sm" />}
                 count={atividadesDoLead.length}
               >
@@ -704,14 +711,14 @@ export default function ReuniaoPage({
                     }}
                   >
                     <label className="sr-only" htmlFor="nota-da-call">
-                      Anotação da call
+                      Nota da Reunião
                     </label>
                     <textarea
                       id="nota-da-call"
                       rows={3}
                       value={nota}
                       onChange={(evento) => setNota(evento.target.value)}
-                      placeholder="O que apareceu nesta call…"
+                      placeholder="O que apareceu nesta Reunião…"
                       className="campo"
                     />
                     <span>
@@ -721,11 +728,11 @@ export default function ReuniaoPage({
                         disabled={nota.trim() === "" || gravandoNota}
                         disabledReason={
                           gravandoNota
-                            ? "Gravando a anotação…"
-                            : "Escreva a anotação antes de salvar."
+                            ? "Gravando a nota…"
+                            : "Escreva a nota antes de salvar."
                         }
                       >
-                        Registrar anotação
+                        Registrar nota
                       </Button>
                     </span>
                   </form>
@@ -734,7 +741,7 @@ export default function ReuniaoPage({
                 <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
                   {historicoIncompleto ? (
                     <p className="app-meta mb-2" role="status">
-                      Não foi possível carregar todo o histórico do lead agora.
+                      Não foi possível carregar todo o histórico agora.
                     </p>
                   ) : null}
                   <ActivityTimeline
@@ -765,8 +772,7 @@ export default function ReuniaoPage({
                           )
                         }
                       >
-                        Mostrar mais (
-                        {atividadesDoLead.length - atividadesVisiveis})
+                        Mostrar mais ({fmt.number(atividadesDoLead.length - atividadesVisiveis)})
                       </Button>
                     </div>
                   ) : null}

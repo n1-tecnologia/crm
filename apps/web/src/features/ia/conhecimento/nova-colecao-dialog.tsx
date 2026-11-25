@@ -12,7 +12,7 @@ import { Lock } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { criarColecao, recusaDeConvidado } from "@n1/dominio/operations";
 import { CaixaDeConfiguracoes } from "@/features/ferramentas/caixa-de-configuracoes";
-import { ConfirmDialog, Field, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, TextArea, TextInput } from "@/features/shell/ui";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function NovaColecaoDialog({
@@ -33,7 +33,7 @@ export function NovaColecaoDialog({
   const [erro, setErro] = useState<string | null>(null);
 
   // A mesma frase da operação: o botão desligado diz o que `criarColecao` diria.
-  const motivo = recusaDeConvidado(state, memberId, "cria Coleção") ?? (nome.trim() ? undefined : "Dê um nome à Coleção.");
+  const motivo = limparMotivoDoDominio(recusaDeConvidado(state, memberId, "cria Coleção")) ?? (nome.trim() ? undefined : "Dê um nome à Coleção.");
 
   const reset = () => {
     setNome("");

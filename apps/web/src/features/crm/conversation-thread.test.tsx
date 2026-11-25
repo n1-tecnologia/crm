@@ -1631,14 +1631,15 @@ describe("ConversationThread — Mensagem de modelo no WhatsApp oficial (7.3.5)"
     ]);
   });
 
-  it("(7) antes da primeira mensagem do Contato e sem modelo enviável: não dá para começar a conversa, e diz como resolver", async () => {
+  it("(7) antes da primeira Mensagem do Contato e sem modelo enviável: não dá para começar a Conversa, e diz como resolver", async () => {
     conversasDaApi = conversasDaApi.filter((c) => c.id !== "cnv_comercial");
     delete mensagensDaApi.cnv_comercial;
     montar();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Responder por" })).toBeTruthy());
     fireEvent.click(respondePor());
     fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
-    await waitFor(() => expect(document.body.textContent).toContain("não dá para começar a conversa"));
+    // U-064: Mensagem e Conversa com maiúscula, como no glossário.
+    await waitFor(() => expect(document.body.textContent).toContain("O Contato ainda não mandou Mensagem por este Canal e ele não tem Mensagem de modelo aprovada: não dá para começar a Conversa."));
     expect(document.body.textContent).toContain("Sincronize os modelos na ficha do Canal ou aprove um na Meta.");
     expect(seletor()).toBeNull();
   });
@@ -2657,5 +2658,17 @@ describe("ConversationThread, Fechamento · Frente C: as abas de Canal e a tecla
     expect(campo.hasAttribute("aria-keyshortcuts")).toBe(false);
     teclaDoCompositor(document.body);
     expect(document.activeElement).not.toBe(campo);
+  });
+});
+
+describe("ConversationThread, Fechamento · Frente D2 (U-064): Mensagem e Conversa com maiúscula", () => {
+  it("(D2-1) numa Conversa aberta, o campo pede 'Digite uma Mensagem' e o Enviar vazio diz 'Escreva a Mensagem antes de enviar.'", async () => {
+    montar({ conversaId: "cnv_suporte" });
+    await waitFor(() => expect(screen.getByText("cnv_suporte mensagem 1")).toBeTruthy());
+    expect(compositor().getAttribute("placeholder")).toBe("Digite uma Mensagem");
+    const enviar = screen.getByRole("button", { name: "Enviar" });
+    expect(enviar.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(enviar.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Escreva a Mensagem antes de enviar.");
+    expect(document.body.textContent).not.toMatch(/Digite uma mensagem|Escreva a mensagem/);
   });
 });

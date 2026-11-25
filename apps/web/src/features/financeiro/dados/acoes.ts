@@ -13,6 +13,7 @@
 
 import { revalidatePath } from "next/cache";
 import { clienteDoServidor } from "@/autenticacao/cliente-servidor";
+import { causaDaQueda } from "./leitura";
 
 export type ResultadoDaAcao = { readonly ok: true } | { readonly ok: false; readonly erro: string };
 
@@ -40,7 +41,8 @@ async function escreverNoFinanceiro(caminho: string, corpo: unknown): Promise<Re
   if (!token) return { ok: false, erro: "Sua sessão expirou." };
 
   const apiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL;
-  if (!apiUrl) return { ok: false, erro: "NEXT_PUBLIC_API_URL não definida." };
+  // O erro vai ao Toast: a frase é de quem usa a tela (o molde de `fraseDaFalha`), nunca o nome da variável de ambiente.
+  if (!apiUrl) return { ok: false, erro: "A gravação no Financeiro não está configurada neste ambiente: avise o time técnico." };
 
   let resposta: Response;
   try {
@@ -51,7 +53,9 @@ async function escreverNoFinanceiro(caminho: string, corpo: unknown): Promise<Re
       cache: "no-store",
     });
   } catch (erro) {
-    return { ok: false, erro: erro instanceof Error ? erro.message : "Sem conexão com o servidor." };
+    // A causa em pt-BR, como na leitura (`causaDaQueda`): o Node manda "fetch failed", em inglês, e o `erro.message`
+    // ia cru ao Toast (U-064, WP6b).
+    return { ok: false, erro: `Não foi possível falar com o serviço do Financeiro: ${causaDaQueda(erro)}` };
   }
 
   if (resposta.status === 401) return { ok: false, erro: "Sua sessão expirou." };

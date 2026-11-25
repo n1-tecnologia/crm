@@ -18,7 +18,7 @@ import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
 import type { ActivityRecord, ActorRef } from "@n1/dominio/types";
 import { AlteracaoDeDescricao } from "@/features/tarefa/alteracao-de-descricao";
 import { PRIORITY_LABEL } from "@/features/shell/format";
-import { ActionMenu, Icone } from "@/features/shell/ui";
+import { ActionMenu, contagem, formatarNumero, Icone, LADO_VAZIO, ladoSemValor } from "@/features/shell/ui";
 
 export type FiltroDaAtividade = "tudo" | "comentarios" | "atividade";
 
@@ -95,11 +95,11 @@ export function CabecalhoDaAtividade({
           </button>
           <span
             className="app-sm app-numero inline-flex items-center gap-1 px-1.5"
-            title={observadores === 1 ? "1 Observador nesta Tarefa" : `${observadores} Observadores nesta Tarefa`}
+            title={`${contagem(observadores, "Observador", "Observadores")} nesta Tarefa`}
             style={{ color: observadores > 0 ? "var(--sucesso)" : "var(--texto-3)" }}
           >
             <Icone de={Bell} tamanho="sm" />
-            {observadores}
+            {formatarNumero(observadores)}
           </span>
           {/* WP4 — o filtro é o `ActionMenu` do sistema (camada do topo, setas, Esc, foco de volta ao
               gatilho), não mais um menu feito à mão que ficava preso no aside e não andava por teclado. */}
@@ -155,10 +155,12 @@ const VISIVEIS_NO_FIM = 3;
 /**
  * Um valor de antes/depois como se lê (WP4, escritor-A-31): o dia civil "2026-11-28" vira "28/11/2026",
  * o instante vira dia e hora no fuso do Espaço, e o ausente é "vazio" (era um travessão solto). O resto
- * passa como veio do registro.
+ * passa como veio do registro. Também é "vazio" o travessão que o domínio grava no lugar do nada ("Tags
+ * alteradas": `antes || "—"`, `operations/tasks.ts`), pela regra única do lado sem valor
+ * (`ladoSemValor`, Frente D, portão): era "Tags alteradas (— → Urgente)" em toda Tarefa.
  */
 export function valorDoRegistro(valor: string | undefined, timeZone: string): string {
-  if (valor === undefined || valor === "") return "vazio";
+  if (valor === undefined || ladoSemValor(valor)) return LADO_VAZIO;
   if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
     const [ano, mes, dia] = valor.split("-");
     return `${dia}/${mes}/${ano}`;
@@ -304,7 +306,7 @@ export function FeedDeAtividade({
                 style={{ color: "var(--texto-3)" }}
               >
                 <Icone de={ChevronRight} tamanho="xs" />
-                Mostrar mais <span className="app-numero">({escondidas})</span>
+                Mostrar mais <span className="app-numero">({formatarNumero(escondidas)})</span>
               </button>
             </li>
           ) : null}

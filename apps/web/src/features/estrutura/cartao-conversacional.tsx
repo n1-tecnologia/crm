@@ -242,10 +242,10 @@ export function CartaoConversacional({
       selos={selos}
       destaque={
         resumo === undefined
-          ? { icone: MessageSquare, rotulo: "Última mensagem", valor: <Esqueleto largura="70%" altura="1rem" />, vazio: true }
+          ? { icone: MessageSquare, rotulo: "Última Mensagem", valor: <Esqueleto largura="70%" altura="1rem" />, vazio: true }
           : ultimaMensagem
-            ? { icone: MessageSquare, rotulo: "Última mensagem", valor: <TextoTruncado>{ultimaMensagem.trecho}</TextoTruncado>, complemento: fmt.relative(ultimaMensagem.criadoEm) }
-            : { icone: MessageSquare, rotulo: "Última mensagem", valor: "Sem mensagem trocada ainda.", vazio: true }
+            ? { icone: MessageSquare, rotulo: "Última Mensagem", valor: <TextoTruncado>{ultimaMensagem.trecho}</TextoTruncado>, complemento: fmt.relative(ultimaMensagem.criadoEm) }
+            : { icone: MessageSquare, rotulo: "Última Mensagem", valor: "Sem Mensagem trocada ainda.", vazio: true }
       }
       rodape={[
         responsavelNome
@@ -256,7 +256,8 @@ export function CartaoConversacional({
               valor: <TextoTruncado>{responsavelNome}</TextoTruncado>,
             }
           : { icone: UserIcon, rotulo: "Responsável", valor: "Sem Responsável", vazio: true },
-        { icone: CalendarClock, rotulo: "Prazo", valor: task.dueDate ? fmt.taskDate(task.dueDate) : "sem data", vazio: !task.dueDate },
+        // U-064: o mesmo vazio do cartão de Tarefa, com a mesma frase (era "sem data" aqui e "sem prazo" lá).
+        { icone: CalendarClock, rotulo: "Prazo", valor: task.dueDate ? fmt.taskDate(task.dueDate) : "Sem prazo", vazio: !task.dueDate },
       ]}
     />
   );

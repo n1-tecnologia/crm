@@ -30,7 +30,7 @@ import { archiveContainer, restoreContainer, trashContainer, unarchiveContainer 
 import { containerTrashRefusal, type TipoDeConteiner } from "@n1/dominio/operations/structure";
 import type { DataState } from "@n1/dominio/state";
 import type { Folder, Lifecycle, List, Space } from "@n1/dominio/types";
-import { ConfirmDialog, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 
@@ -85,7 +85,8 @@ export function oQueHaDentro(
 
 /** "2 Pastas, 3 Subpastas, 5 Listas e 1 Tarefa": só as partes que não são zero; vazio quando não há nada. */
 export function contagemDoQueHaDentro(dentro: OQueHaDentro): string {
-  const parte = (n: number, um: string, varios: string) => (n > 0 ? `${n} ${n === 1 ? um : varios}` : "");
+  // U-064: o número em pt-BR ("3.034 Tarefas"), com a palavra que concorda com ele.
+  const parte = (n: number, um: string, varios: string) => (n > 0 ? contagem(n, um, varios) : "");
   const partes = [
     parte(dentro.pastas, "Pasta", "Pastas"),
     parte(dentro.subpastas, "Subpasta", "Subpastas"),
@@ -103,7 +104,7 @@ export function contagemDoQueHaDentro(dentro: OQueHaDentro): string {
  * Exportada para o teste: a frase é a regra.
  */
 export function fraseDoPrazoDoConteiner(tarefasQueVaoJunto: number, retencao: number): string {
-  const dias = `${retencao} ${retencao === 1 ? "dia" : "dias"}`;
+  const dias = contagem(retencao, "dia", "dias");
   if (tarefasQueVaoJunto === 0) return "Fica na lixeira até alguém restaurar.";
   const tarefas = tarefasQueVaoJunto === 1 ? "a Tarefa que vai junto é eliminada" : "as Tarefas que vão junto são eliminadas";
   return `Fica na lixeira até alguém restaurar; ${tarefas} depois de ${dias}.`;

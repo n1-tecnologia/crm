@@ -23,7 +23,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { closeSprint, createNextSprint, disableSprints, enableSprints, sprintsOf } from "@n1/dominio/operations";
 import { containerAdminRefusal, isTerminalCategory, memberReachesContainer, statusCategory } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
-import { Button, CabecalhoDePainel, ConfirmDialog, Field, Painel, TextInput, type ItemDeMenu } from "@/features/shell/ui";
+import { Button, CabecalhoDePainel, ConfirmDialog, contagem, Field, Painel, TextInput, type ItemDeMenu } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 import type { Folder, List } from "@n1/dominio/types";
 
@@ -37,7 +37,7 @@ export function recusaDeSprints(state: DataState, memberId: string, folder: Fold
   );
 }
 
-const tarefasAbertas = (n: number) => (n === 1 ? "1 Tarefa aberta" : `${n} Tarefas abertas`);
+const tarefasAbertas = (n: number) => contagem(n, "Tarefa aberta", "Tarefas abertas");
 
 /** As sprints da Pasta que quem olha alcança (B38a: a sprint privada que ele não alcança não aparece), na ordem do período. */
 export function sprintsVisiveis(state: DataState, memberId: string, folderId: string): List[] {
@@ -149,7 +149,7 @@ export function useFechamentoDeSprint({
         report(
           result,
           result.ok
-            ? `Sprint fechada: ${result.value.moved === 1 ? "1 Tarefa movida" : `${result.value.moved} Tarefas movidas`} para ${state.lists.find((l) => l.id === result.value.nextListId)?.name ?? "a próxima"}.`
+            ? `Sprint fechada: ${contagem(result.value.moved, "Tarefa movida", "Tarefas movidas")} para ${state.lists.find((l) => l.id === result.value.nextListId)?.name ?? "a próxima"}.`
             : "",
         );
         if (result.ok) aoFechada?.(alvo);

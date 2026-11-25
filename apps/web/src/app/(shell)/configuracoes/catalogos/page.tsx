@@ -15,6 +15,7 @@
 
 import Link from "next/link";
 import { useData } from "@/dados/store";
+import { useFormat } from "@/features/shell/use-format";
 import { CorpoDeTela, EmptyState, PageHeader, Pilula, Section, StateSeal } from "@/features/shell/ui";
 import type { CatalogItem } from "@n1/dominio/types";
 
@@ -59,6 +60,7 @@ const USO_NO_CRM = "O uso no CRM não aparece aqui.";
 
 export default function CatalogosPage() {
   const state = useData((data) => data);
+  const fmt = useFormat();
 
   return (
     <div className="flex h-full flex-col">
@@ -69,7 +71,7 @@ export default function CatalogosPage() {
           </Link>
         }
         title="Catálogos"
-        meta={`${state.catalog.length} ${state.catalog.length === 1 ? "item" : "itens"}`}
+        meta={fmt.contagem(state.catalog.length, "item", "itens")}
         details={
           <span className="app-meta">
             Os itens de catálogo vêm com o Espaço de Trabalho e ainda não se criam nem se editam por aqui.

@@ -106,12 +106,12 @@ export function AgentPreview({
             {construindo ? <Hammer className="size-10" aria-hidden="true" /> : <Sparkles className="size-10" aria-hidden="true" />}
           </span>
           <h2 className="mt-5 text-[20px] font-semibold text-[var(--ab-texto)]">
-            {construindo ? "Construa com ajuda" : "Teste seu agente"}
+            {construindo ? "Construa com ajuda" : "Teste seu Agente"}
           </h2>
           <p className="mt-1.5 max-w-[34rem] text-[14px] text-[var(--ab-texto-2)]">
             {construindo
-              ? "Conte o que o seu agente precisa fazer. O assistente pergunta o que falta e preenche a configuração à esquerda com as suas respostas."
-              : "Envie uma mensagem para conversar com o seu agente e ver como ele se comporta."}
+              ? "Conte o que o seu Agente precisa fazer. O assistente pergunta o que falta e preenche a configuração à esquerda com as suas respostas."
+              : "Envie uma mensagem para conversar com o seu Agente e ver como ele se comporta."}
           </p>
         </div>
       ) : (
@@ -136,7 +136,7 @@ export function AgentPreview({
               </li>
             ))}
             {loading ? (
-              <li className="flex justify-start" aria-live="polite" aria-label="O agente está respondendo">
+              <li className="flex justify-start" aria-live="polite" aria-label="O Agente está respondendo">
                 <div className="digitando flex items-center gap-1.5 rounded-[14px] border border-[var(--ab-borda)] bg-[var(--ab-campo)] px-4 py-3">
                   {[0, 1, 2].map((i) => (
                     <span key={i} aria-hidden="true" className="size-2 rounded-full bg-[var(--ab-texto-2)]" />
@@ -154,7 +154,7 @@ export function AgentPreview({
         <ChatComposer
           onSend={onSend}
           disabled={loading}
-          placeholder={construindo ? "Diga o que o seu agente deve fazer" : undefined}
+          placeholder={construindo ? "Diga o que o seu Agente deve fazer" : undefined}
         />
       </div>
     </div>

@@ -16,7 +16,7 @@ import { AvisosFlutuantes, BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula,
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { ComunidadePopup } from "./comunidade-popup";
 import { CriarComunidadeDialog } from "./criar-comunidade-dialog";
-import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANAL_LABEL, PAPEL_DO_CANAL_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM } from "./rotulos";
+import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANAL_LABEL, PAPEL_DO_CANAL_TOM, SINCRONIZACAO_DA_COMUNIDADE_LABEL, SINCRONIZACAO_TOM } from "./rotulos";
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros } from "./url";
 
@@ -53,8 +53,8 @@ export function AbaComunidades({
           <Select id="comunidades-filtro-canal" size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
         </div>
         {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
-        {totalArquivadas > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivadas (${totalArquivadas})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
-        <span className="app-meta ml-auto app-numero">{itens.length} de {state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length}</span>
+        {totalArquivadas > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivadas (${fmt.number(totalArquivadas)})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
+        <span className="app-meta ml-auto app-numero">{fmt.number(itens.length)} de {fmt.number(state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length)}</span>
       </BarraDeFiltros>
 
       <CorpoDeTela semRespiro>
@@ -133,8 +133,8 @@ export function AbaComunidades({
                 label: "Sincronização",
                 className: "hidden whitespace-nowrap @4xl:table-cell",
                 render: (c) => (
-                  <Pilula tom={SINCRONIZACAO_TOM[c.sincronizacao.estado]} title={c.sincronizacao.conferidoEm ? `Conferido ${fmt.relative(c.sincronizacao.conferidoEm)}` : "Nunca conferida"}>
-                    {SINCRONIZACAO_LABEL[c.sincronizacao.estado]}
+                  <Pilula tom={SINCRONIZACAO_TOM[c.sincronizacao.estado]} title={c.sincronizacao.conferidoEm ? `Conferida ${fmt.relative(c.sincronizacao.conferidoEm)}` : "Nunca conferida"}>
+                    {SINCRONIZACAO_DA_COMUNIDADE_LABEL[c.sincronizacao.estado]}
                   </Pilula>
                 ),
               },

@@ -23,7 +23,8 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { recusaDeMembroAtivo, restaurarFlowDaLixeira, sincronizarComunidade, sincronizarGrupo } from "@n1/dominio/operations";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { marcarChegada } from "@/features/shell/recente";
-import { ActionMenu, Button, Icone, PageHeader, Toast } from "@/features/shell/ui";
+import { ActionMenu, Button, concordar, Icone, limparMotivoDoDominio, PageHeader, Toast } from "@/features/shell/ui";
+import { useFormat } from "@/features/shell/use-format";
 import type { FlowNaLixeira } from "./flow-popup";
 import { AbaComunidades } from "./aba-comunidades";
 import { AbaFlows } from "./aba-flows";
@@ -38,6 +39,7 @@ const ICONE = { grupos: Users, comunidades: Layers, flows: Workflow } as const;
 export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   const state = useData((data) => data);
   const run = useRun();
+  const fmt = useFormat();
   const router = useRouter();
   const { get, set, pathname } = useParametros();
   const { avisos, report } = useAvisosSemCodigo();
@@ -45,7 +47,7 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   // O Canal vem de GET /canais (3.4.8): as sincronizações levam o `crm` como as fichas.
   const crm = useCrmDasFerramentas(useCanaisDasFerramentas());
   // A mesma recusa que cada sincronização devolveria: o item já nasce desligado com ela.
-  const recusaDeMembro = recusaDeMembroAtivo(state, memberId);
+  const recusaDeMembro = limparMotivoDoDominio(recusaDeMembroAtivo(state, memberId));
 
   /*
     WP6a (U-262) — o Flow que acabou de ir para a lixeira. O aviso é da TELA,
@@ -84,8 +86,8 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   const semGrupoParaLink = !state.grupos.some((g) => g.lifecycle === "ativo") ? "Crie um Grupo primeiro: o Link manda cada clique para um Grupo." : undefined;
   const comunidades = state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length;
   const flows = state.flows.filter((f) => f.lifecycle !== "naLixeira").length;
-  const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-  const contagem = aba === "grupos" ? plural(grupos, "Grupo", "Grupos") : aba === "comunidades" ? plural(comunidades, "Comunidade", "Comunidades") : plural(flows, "Flow", "Flows");
+  // Frente D3 (U-064): a contagem do cabeçalho pela Base ("1 Grupo", "1.234 Grupos", "0 Flows").
+  const contagem = aba === "grupos" ? fmt.contagem(grupos, "Grupo", "Grupos") : aba === "comunidades" ? fmt.contagem(comunidades, "Comunidade", "Comunidades") : fmt.contagem(flows, "Flow", "Flows");
 
   const sincronizarTudo = () => {
     let ok = 0;
@@ -105,8 +107,10 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
       for (const c of state.comunidades.filter((x) => x.lifecycle !== "naLixeira")) contar(run((data, me) => sincronizarComunidade(data, me, c.id, crm)));
     }
     report(
-      falhas === 0 ? { ok: true } : { ok: false, error: `${ok} sincronizado${ok === 1 ? "" : "s"}, ${falhas} não: ${[...erros].join(" ") || "Não foi possível concluir a operação."}` },
-      `${ok} ${aba === "grupos" ? "Grupo" : "Comunidade"}${ok === 1 ? "" : "s"} sincronizad${aba === "grupos" ? "o" : "a"}${ok === 1 ? "" : "s"}.`,
+      falhas === 0
+        ? { ok: true }
+        : { ok: false, error: `${fmt.number(ok)} ${aba === "grupos" ? concordar(ok, "sincronizado", "sincronizados") : concordar(ok, "sincronizada", "sincronizadas")}, ${fmt.number(falhas)} não: ${[...erros].join(" ") || "Não foi possível concluir a operação."}` },
+      aba === "grupos" ? `${fmt.contagem(ok, "Grupo sincronizado", "Grupos sincronizados")}.` : `${fmt.contagem(ok, "Comunidade sincronizada", "Comunidades sincronizadas")}.`,
     );
   };
 

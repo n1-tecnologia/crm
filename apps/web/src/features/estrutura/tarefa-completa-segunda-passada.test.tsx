@@ -93,13 +93,13 @@ const descricaoDe = (el: Element) =>
 const chamadas = (nome: string) => gravados.flatMap((pedido) => pedido.chamadas.filter((c) => c.nome === nome));
 
 describe("Datas (U-169)", () => {
-  it("só com o vencimento, a ponta do início diz «sem início», apagada como o vazio (não «Início» em branco)", async () => {
+  it("só com o vencimento, a ponta do início diz «Sem início», apagada como o vazio (não «Início» em branco)", async () => {
     delete (tarefa as { startDate?: unknown }).startDate;
     await montar();
-    const semInicio = screen.getByText("sem início");
+    const semInicio = screen.getByText("Sem início");
     expect(semInicio.getAttribute("style")).toContain("var(--texto-4)");
     expect(screen.queryByText("Início")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Datas sem início/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Datas Sem início/ })).toBeTruthy();
   });
 
   it("só com o início, a ponta do vencimento diz «sem vencimento»", async () => {
@@ -117,9 +117,9 @@ describe("Tags e o cronômetro (U-035, U-177)", () => {
     expect(screen.queryByText("Etiquetas")).toBeNull();
   });
 
-  it("sem lançamento, o Rastrear tempo diz «nenhum tempo lançado», apagado, e o play começa a contar", async () => {
+  it("sem lançamento, o Rastrear tempo diz «Nenhum tempo lançado», apagado, e o play começa a contar", async () => {
     await montar();
-    const linha = screen.getByRole("button", { name: "Rastrear tempo nenhum tempo lançado" });
+    const linha = screen.getByRole("button", { name: "Rastrear tempo Nenhum tempo lançado" });
     expect(linha.getAttribute("style")).toContain("var(--texto-4)");
     expect(screen.queryByText("Iniciar")).toBeNull();
 
@@ -153,7 +153,7 @@ describe("Só leitura com o motivo à vista no foco (U-177, U-025)", () => {
     expect(datas.closest("div[title]")).toBeNull();
     // Sem lançamento e sem escrita, o tempo é texto (nada a abrir) e não há play.
     expect(screen.queryByRole("button", { name: /^Rastrear tempo / })).toBeNull();
-    expect(screen.getByText("nenhum tempo lançado")).toBeTruthy();
+    expect(screen.getByText("Nenhum tempo lançado")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Começar a contar tempo" })).toBeNull();
   });
 });
@@ -393,5 +393,27 @@ describe("O ⋯ da Tarefa (U-169, U-268)", () => {
     // O que não vai junto numa conta: os Campos e o vencimento.
     expect(DESCRICAO_DO_MODELO_DE_CONTA).toContain("sem os Campos");
     expect(within(dialogo).getByLabelText("Nome do modelo").getAttribute("placeholder")).toBe("Ex.: Aluguel do escritório");
+  });
+});
+
+describe("O Registro de Atividade da ficha sem o código de regra nem o plural de máquina (U-064)", () => {
+  it("a ação gravada pelo domínio sai limpa no Feed da Tarefa (o Feed mostra a ação, não o detalhe)", async () => {
+    state.activity.push({
+      id: "atv_u064",
+      workspaceId: state.workspace.id,
+      actor: { kind: "member", id: dono },
+      objectType: "task",
+      objectId: tarefa.id,
+      objectName: tarefa.title,
+      action: "2 Subtarefa(s) restaurada(s) (RN-TAR-09)",
+      detail: "3 Subtarefa(s) voltaram com ela.",
+      result: "ok",
+      at: "2026-11-25T10:00:00.000Z",
+    } as DataState["activity"][number]);
+    await montar();
+    const feed = screen.getByRole("list", { name: "Registro de Atividade" });
+    expect(feed.textContent).toContain("2 Subtarefas restauradas");
+    expect(feed.textContent).not.toContain("(RN-TAR-09)");
+    expect(feed.textContent).not.toContain("(s)");
   });
 });

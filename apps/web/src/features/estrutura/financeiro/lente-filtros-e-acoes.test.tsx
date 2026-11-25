@@ -24,6 +24,7 @@ import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
+import { StatusBadge } from "./contas-view";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/estrutura/listas/lst_contas_a_pagar",
@@ -182,5 +183,35 @@ describe("Fechamento · Frente C, U-195 na lente: a ação rápida que não serv
     const itens = itensDoMenuDe(linha, aPagar);
     expect(itens.some((texto) => texto.startsWith("Marcar como paga"))).toBe(true);
     expect(itens.some((texto) => texto.startsWith("Autorizar pagamento"))).toBe(true);
+  });
+});
+
+/*
+ * Fechamento · Frente D (portão, U-064): a lente devolve o texto VAZIO para a conta sem outra ponta (era o travessão,
+ * marca interna que cada tela comparava). A célula Cliente fica vazia para os olhos e diz "Sem cliente" ao leitor de tela.
+ */
+describe("Fechamento · Frente D (portão): a conta a receber sem cliente", () => {
+  it("a célula Cliente fica vazia à vista, com «Sem cliente» para o leitor de tela, e a tabela não tem travessão", async () => {
+    const solta = umaConta(CR.status.paraReceber, "Conta a receber sem cliente", CR.listId);
+    state.links = state.links.filter((l) => l.fromId !== solta.id);
+    solta.fieldValues = solta.fieldValues.filter((v) => v.definitionId !== CR.fields.tipo);
+    await montar(CR.listId);
+    const linha = linhaDe(solta);
+    const semCliente = within(linha).getByText("Sem cliente");
+    expect(semCliente.classList.contains("sr-only")).toBe(true);
+    expect(document.querySelector("table")?.textContent ?? "").not.toContain("—");
+  });
+
+  it("a pílula de um Status que a Lista não conhece diz «Sem Status», com a maiúscula do valor sozinho", () => {
+    render(<StatusBadge definition={undefined} grupo="aPagar" />);
+    expect(screen.getByText("Sem Status")).toBeTruthy();
+    expect(screen.queryByText("sem Status")).toBeNull();
+  });
+
+  it("no modo de seleção, o marcador do grupo diz «Todas do grupo», como na tabela das Listas", async () => {
+    await montar();
+    fireEvent.click(screen.getByRole("button", { name: /^Selecionar várias/ }));
+    expect(screen.getAllByText("Todas do grupo").length).toBeGreaterThan(0);
+    expect(screen.queryByText("todas do grupo")).toBeNull();
   });
 });

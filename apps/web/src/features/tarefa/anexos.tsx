@@ -34,28 +34,30 @@ import { enviarArquivoDaTarefa, pedirUrlDeDownload } from "@/dados/anexos-da-tar
 import { ACEITAR_NO_SELETOR, COPY_FORMATOS_ACEITOS } from "@/dados/envio-ao-bucket";
 import { useFormat } from "@/features/shell/use-format";
 import { ACOES_DO_ITEM, ITEM_COM_ACOES } from "@/features/estrutura/linha-de-propriedade";
-import { BotaoDeIcone, Button, ConfirmDialog, EmptyState, Icone, TextoTruncado, cn } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, EmptyState, formatarNumero, Icone, TextoTruncado, cn } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { Attachment, Task } from "@n1/dominio/types";
 
 type Report = (result: OperationResult<unknown>, message: string) => void;
 
+/** O tipo abre a linha do anexo ("Imagem · 2,4 MB · há 3 minutos"): com maiúscula, como todo começo de linha (U-064). */
 const MEDIA_LABEL: Record<Attachment["mediaType"], string> = {
-  image: "imagem",
-  audio: "áudio",
-  video: "vídeo",
-  document: "documento",
-  spreadsheet: "planilha",
-  location: "localização",
-  sticker: "figurinha",
-  flow: "fluxo",
-  other: "outro",
+  image: "Imagem",
+  audio: "Áudio",
+  video: "Vídeo",
+  document: "Documento",
+  spreadsheet: "Planilha",
+  location: "Localização",
+  sticker: "Figurinha",
+  flow: "Fluxo",
+  other: "Outro",
 };
 
+/** "820 KB", "2,4 MB": o número em pt-BR (U-064; era "2.4 MB", com o ponto decimal do inglês). */
 function tamanho(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return `${formatarNumero(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${formatarNumero(Math.round(bytes / 1024))} KB`;
+  return `${formatarNumero(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
 }
 
 interface EnvioEmCurso {
@@ -65,7 +67,7 @@ interface EnvioEmCurso {
   readonly erro?: string;
 }
 
-const COPY_ERRO_DOWNLOAD = "Não foi possível abrir o arquivo. Tente novamente.";
+const COPY_ERRO_DOWNLOAD = "Não foi possível abrir o arquivo. Tente de novo.";
 
 export function PainelDeAnexos({
   task,
@@ -171,7 +173,7 @@ export function PainelDeAnexos({
                   ) : null}
                   {semConteudo ? (
                     <span className="app-meta" title="Anexado antes do envio real: só nome, tipo e tamanho foram gravados.">
-                      sem conteúdo
+                      Sem conteúdo
                     </span>
                   ) : (
                     <Button

@@ -44,7 +44,7 @@ import { useData } from "@/dados/store";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
-import { Button, EmptyState, EsqueletoDeLinhas, Field, Painel, Pilula, Section, Select } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Field, Painel, Pilula, Section, Select, limparTextoDoDominio } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 const ROTULO_DO_TIPO: Record<TipoDeCanalDoConsentimento, string> = {
@@ -200,7 +200,7 @@ function FormularioDeRegistro({
     };
     const validacao = validarNovoConsentimento(entrada, new Date().toISOString());
     if (!validacao.ok) {
-      setErros(validacao.field ? { [validacao.field]: validacao.error } : {});
+      setErros(validacao.field ? { [validacao.field]: limparTextoDoDominio(validacao.error) } : {});
       return;
     }
     setErros({});

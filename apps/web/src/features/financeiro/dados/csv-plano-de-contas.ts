@@ -9,6 +9,8 @@
  * de `dados/`.
  */
 
+import { formatarNumero } from "@/features/shell/contagem";
+
 export type LinhaCsvDoPlanoDeContas = {
   readonly cod?: string;
   readonly categoria?: string;
@@ -113,7 +115,8 @@ export function lerCsvDePlanoDeContas(texto: string): ResultadoDeCsvDoPlanoDeCon
   if (linhasDeDados.length > LIMITE_DE_LINHAS) {
     return {
       linhas: [],
-      erro: `O arquivo tem mais de ${LIMITE_DE_LINHAS} linhas — o teto por importação é ${LIMITE_DE_LINHAS}.`,
+      // U-064: o número com o milhar e dois-pontos no lugar do travessão.
+      erro: `O arquivo tem mais de ${formatarNumero(LIMITE_DE_LINHAS)} linhas: o teto por importação é ${formatarNumero(LIMITE_DE_LINHAS)}.`,
     };
   }
 

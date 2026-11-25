@@ -69,6 +69,7 @@ import { JANELA_DA_GRAVACAO_INCERTA_MS, type LeituraDaRevisao, type PedidoDeGrav
 import { esperaOServidor } from "./operacoes-que-esperam";
 import { instalarGuardaDeNavegacao } from "./guarda-de-navegacao";
 import { AcompanhanteDoTempoReal } from "./tempo-real";
+import { limparTextoDoDominio, recusaParaATela } from "@/features/shell/texto-do-dominio";
 
 /**
  * D-11 / Open Question 2 da Fase 12: as implementações reais de `Transporte`
@@ -77,6 +78,25 @@ import { AcompanhanteDoTempoReal } from "./tempo-real";
  */
 function respostasDe(retorno: RespostaDeGravacao | readonly RespostaDeGravacao[]): readonly RespostaDeGravacao[] {
   return Array.isArray(retorno) ? retorno : [retorno as RespostaDeGravacao];
+}
+
+/**
+ * Fechamento · Frente D (U-064): a frase que o servidor devolve (a recusa do domínio que ele rodou, o 409, a falha
+ * de transporte) sai do store sem o código de regra e sem o plural de máquina (`limparTextoDoDominio`), como a
+ * recusa local (`rodarNaCopia`, `refazer`). É aqui, e não em `transporte.ts`, para valer com qualquer transporte (os
+ * falsos dos testes inclusive): o store é o ponto onde o domínio vira estado de tela. Nenhuma decisão do store lê
+ * essas frases; quem decide lê o `tipo` da resposta, o `ok` e a marca `doServidor`.
+ */
+function respostaParaATela(resposta: RespostaDeGravacao): RespostaDeGravacao {
+  switch (resposta.tipo) {
+    case "diferenca":
+    case "estado":
+      return resposta.resultado.ok ? resposta : { ...resposta, resultado: recusaParaATela(resposta.resultado) };
+    case "conflito":
+    case "falha":
+    case "incerta":
+      return { ...resposta, erro: limparTextoDoDominio(resposta.erro) };
+  }
 }
 
 /**
@@ -533,7 +553,8 @@ export function criarStore(opcoes: {
         for (const chamada of pendente.chamadas) {
           const operacao = OPERACOES[chamada.nome] as OperacaoDoRegistro;
           resultado = operacao(copia, memberId, ...chamada.args);
-          if (!resultado.ok) return resultado;
+          // Frente D (U-064): a recusa da refeita vai à tela (`lastResult`, a promessa de `runConfirmado`) já limpa.
+          if (!resultado.ok) return recusaParaATela(resultado);
         }
         return resultado;
       } catch {
@@ -634,7 +655,8 @@ export function criarStore(opcoes: {
       }
       const proximo = {
         sessaoExpirada: leitura.tipo === "semSessao",
-        semAcesso: leitura.tipo === "semAcesso" ? leitura.motivo : null,
+        // Frente D (U-064): a frase da api vai à faixa de sincronia sem o código de regra.
+        semAcesso: leitura.tipo === "semAcesso" ? limparTextoDoDominio(leitura.motivo) : null,
         sessaoLenta: leitura.tipo === "sessaoLenta",
       };
       const atual = get();
@@ -668,7 +690,7 @@ export function criarStore(opcoes: {
                 ? { tipo: "sessaoLenta" }
                 : { tipo: "falha" },
         );
-        if (!silencioso) set({ lastResult: { ok: false, error: r.erro, at: Date.now() } });
+        if (!silencioso) set({ lastResult: { ok: false, error: limparTextoDoDominio(r.erro), at: Date.now() } });
         return false;
       }
       anotarLeitura({ tipo: "boa" });
@@ -792,7 +814,8 @@ export function criarStore(opcoes: {
           copia: pendente.copia,
           resultado: pendente.resultado,
         };
-        const respostas = respostasDe(await transporte.gravar(pedido));
+        // Frente D (U-064): cada frase do servidor já sai daqui limpa (`respostaParaATela`).
+        const respostas = respostasDe(await transporte.gravar(pedido)).map(respostaParaATela);
         if (respostas.length === 0) throw new Error("O transporte não devolveu nenhuma resposta.");
 
         // D-11: as respostas entram em ordem, uma por chamada do `run`. O
@@ -1154,7 +1177,11 @@ export function criarStore(opcoes: {
       const copia = structuredClone(data);
       syncIdSequence(copia, get().sequenciaDoServidor);
 
-      const { resultado, chamadas } = gravarChamadas(() => operation(copia, session.memberId));
+      const gravacao = gravarChamadas(() => operation(copia, session.memberId));
+      const { chamadas } = gravacao;
+      // Fechamento · Frente D (U-064): a recusa do domínio vai à tela (o retorno de `run`, `lastResult`) sem o código
+      // de regra nem o plural de máquina. O aceite é o mesmo objeto (`recusaParaATela` só copia a recusa que muda).
+      const resultado = recusaParaATela(gravacao.resultado);
 
       if (!resultado.ok) {
         // Recusa do domínio: a cópia é descartada, nada vai à rede (D-05).

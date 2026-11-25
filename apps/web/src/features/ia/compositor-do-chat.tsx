@@ -66,8 +66,9 @@ import { useData, useSession } from "@/dados/store";
 import { agenteEfetivoDaSessao, motivoDeHabilidadeForaDoAgente, recusaDeTrocarModelo, versaoCorrenteDoAgente } from "@n1/dominio/derive-ia";
 import type { Model } from "@n1/dominio/types";
 import type { ItemDeMenu } from "@/design/components";
-import { ActionMenu, Icone } from "@/features/shell/ui";
+import { ActionMenu, contagem, Icone, limparMotivoDoDominio } from "@/features/shell/ui";
 import type { LarguraDoChat } from "./largura-do-chat";
+import { ENTRADA_DO_MODELO_LABEL } from "./rotulos";
 
 /** Os ajustes que o compositor escolhe. Vazio = o padrão (sem pasta, sem Habilidade, Modelo do Agente, Assistente padrão). */
 export interface AjustesDoChat {
@@ -84,20 +85,12 @@ export function iconeDoModelo(nome: string): LucideIcon {
   return n.includes("rápido") ? Zap : n.includes("base") ? Scale : Cpu;
 }
 
-const ENTRADA: Record<Model["capabilities"]["inputs"][number], string> = {
-  texto: "texto",
-  imagem: "imagem",
-  audio: "áudio",
-  video: "vídeo",
-  documento: "documento",
-};
-
 /**
  * "Lê texto, imagem e documento." — as Capacidades do Modelo, em palavras. WP6a (U-146): o Chat
  * hoje só manda texto; a frase diz isso quando o Modelo lê mais, para não prometer o que a caixa recusa.
  */
 function oQueLe(model: Model): string {
-  const itens = model.capabilities.inputs.map((entrada) => ENTRADA[entrada]);
+  const itens = model.capabilities.inputs.map((entrada) => ENTRADA_DO_MODELO_LABEL[entrada]);
   const lista = itens.length > 1 ? `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}` : (itens[0] ?? "");
   if (!lista) return "";
   return itens.length > 1 || itens[0] !== "texto" ? `Lê ${lista}. Neste Chat, por enquanto, só texto.` : `Lê ${lista}.`;
@@ -170,7 +163,7 @@ export function CompositorDoChat({
   const habilidade = state.skills.find((k) => k.id === ajustes.skillId);
   const modelos = state.models.filter((m) => !m.discontinued);
   const modelo = state.models.find((m) => m.id === ajustes.modelId);
-  const recusaDeModelo = recusaDeTrocarModelo(state, agentId);
+  const recusaDeModelo = limparMotivoDoDominio(recusaDeTrocarModelo(state, agentId));
   const versao = agenteEfetivo ? versaoCorrenteDoAgente(agenteEfetivo) : undefined;
   const modeloDoAgente =
     versao?.modelId === "padraoDaPlataforma" ? "o Modelo padrão da plataforma" : state.models.find((m) => m.id === versao?.modelId)?.name;
@@ -186,7 +179,7 @@ export function CompositorDoChat({
   // indisponível, desligadas com o motivo de cada uma; as SEM Concessão viram
   // uma linha só (nove itens desligados repetindo a mesma frase eram ruído) —
   // menos a que já estiver escolhida, que aparece marcada para não sumir.
-  const motivoDe = (skillId: string) => motivoDeHabilidadeForaDoAgente(state, agentId, skillId);
+  const motivoDe = (skillId: string) => limparMotivoDoDominio(motivoDeHabilidadeForaDoAgente(state, agentId, skillId));
   const temConcessao = (skillId: string) => state.skillGrants.some((g) => g.agentId === agenteEfetivo?.id && g.skillId === skillId);
   const concedidas = habilidades.filter((k) => temConcessao(k.id));
   const semConcessao = habilidades.filter((k) => !temConcessao(k.id));
@@ -223,7 +216,7 @@ export function CompositorDoChat({
           {
             secao: "",
             icone: Info,
-            label: quantasSem === 1 ? `1 Habilidade que ${nomeDoAgente} não pode usar` : `${quantasSem} Habilidades que ${nomeDoAgente} não pode usar`,
+            label: `${contagem(quantasSem, "Habilidade", "Habilidades")} que ${nomeDoAgente} não pode usar`,
             onSelect: () => undefined,
             disabledReason: quantasSem === 1 ? "Para usá-la, escolha um Agente que tenha esta Habilidade." : "Para usá-las, escolha um Agente que tenha estas Habilidades.",
           },
@@ -236,8 +229,10 @@ export function CompositorDoChat({
     { secao: "Pasta de Sessões", icone: Folder, label: "Sem pasta", selecionado: ajustes.folderId === "", onSelect: () => aoAjustar({ folderId: "" }) },
     ...pastas.map((f) => ({ icone: Folder, label: f.name, selecionado: ajustes.folderId === f.id, onSelect: () => aoAjustar({ folderId: f.id }) })),
     { icone: FolderPlus, label: "Nova pasta…", onSelect: aoNovaPasta },
-    { secao: "Largura da conversa", icone: List, label: "Conversa estreita", selecionado: largura === "estreita", onSelect: () => aoLargura("estreita") },
-    { icone: LayoutTemplate, label: "Conversa larga", selecionado: largura === "larga", onSelect: () => aoLargura("larga") },
+    // Frente D3 (U-064): a largura é do Chat; "Conversa" é a do CRM (o glossário não usa "Conversa" para a Sessão de Chat).
+    // O título da seção é `aria-hidden` no menu, então o nome do item se explica sozinho ("Chat estreito", não "Estreita").
+    { secao: "Largura do Chat", icone: List, label: "Chat estreito", selecionado: largura === "estreita", onSelect: () => aoLargura("estreita") },
+    { icone: LayoutTemplate, label: "Chat largo", selecionado: largura === "larga", onSelect: () => aoLargura("larga") },
   ];
 
   const itensDoAgente: ItemDeMenu[] = agentes.map((a) => ({
@@ -379,7 +374,7 @@ export function CompositorDoChat({
               items: itensDaHabilidade,
               alinhar: "inicio",
             })}
-            {menu({ label: "Mais opções", dica: "Pasta e largura da conversa", icone: Ellipsis, items: itensDoMais, alinhar: "inicio" })}
+            {menu({ label: "Mais opções", dica: "Pasta e largura do Chat", icone: Ellipsis, items: itensDoMais, alinhar: "inicio" })}
           </div>
 
           <div className="compositor-grupo">

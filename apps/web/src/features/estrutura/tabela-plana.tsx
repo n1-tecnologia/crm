@@ -15,7 +15,7 @@ import { changeTaskStatus, CP, statusOptionRefusal } from "@n1/dominio/operation
 import { PRIORITY_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { useRecente } from "@/features/shell/recente";
-import { Button, ConditionMarker, ConfirmDialog, Icone, Pilula, StatusPicker, TextoTruncado } from "@/features/shell/ui";
+import { Button, ConditionMarker, ConfirmDialog, Icone, limparMotivoDoDominio, Pilula, StatusPicker, TextoTruncado } from "@/features/shell/ui";
 import { TaskAttributeEditors } from "@/features/estrutura/task-editors";
 import { nomeDoAgente } from "@/features/estrutura/nome-do-ator";
 import {
@@ -187,8 +187,7 @@ export function TabelaPlana({
       const { nome, documento } = fornecedorDaConta(state, task);
       return nome || documento;
     }
-    const texto = financeiro.counterpart(state, task, nomes ?? new Map());
-    return texto === "—" ? "" : texto;
+    return financeiro.counterpart(state, task, nomes ?? new Map());
   };
 
   /* A ordem antes do corte (PADRÕES §15): a do cabeçalho, quando a pessoa escolheu; senão a da Visualização; senão,
@@ -363,7 +362,7 @@ export function TabelaPlana({
                         if (!financeiro) gravarStatus(task, statusId);
                         else if (statusId !== task.statusId) setStatusAConfirmar({ taskId: task.id, statusId });
                       }}
-                      optionBlockReason={(optionId) => statusOptionRefusal(state, memberId, task, optionId)}
+                      optionBlockReason={(optionId) => limparMotivoDoDominio(statusOptionRefusal(state, memberId, task, optionId))}
                     />
                   </EmEdicao>
                 ) : motivo ? (

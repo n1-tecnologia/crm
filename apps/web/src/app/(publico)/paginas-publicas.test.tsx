@@ -125,7 +125,7 @@ describe("/p/<segredo> fora da casca (U-220)", () => {
     obterTarefa.mockResolvedValue({ tipo: "falha", erro: "Sem conexão com o servidor." });
     const arvore = await montar(TarefaPublicaPage(params("abc")));
     expect(screen.getByText("Não foi possível carregar a Tarefa.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Tentar novamente" }).getAttribute("href")).toBe("/p/abc");
+    expect(screen.getByRole("link", { name: "Tentar de novo" }).getAttribute("href")).toBe("/p/abc");
     expect(document.body.textContent).not.toMatch(/sua conexão/i);
     expect(funcoesEntregues(arvore)).toEqual([]);
   });
@@ -152,7 +152,7 @@ describe("/f/<segredo>: os três estados sem Formulário (U-012)", () => {
   it("falha: tentar de novo pela própria URL", async () => {
     obterFormulario.mockResolvedValue({ tipo: "falha", erro: "O servidor não respondeu." });
     const arvore = await montar(FormularioPublicoPage(params("xyz")));
-    expect(screen.getByRole("link", { name: "Tentar novamente" }).getAttribute("href")).toBe("/f/xyz");
+    expect(screen.getByRole("link", { name: "Tentar de novo" }).getAttribute("href")).toBe("/f/xyz");
     expect(funcoesEntregues(arvore)).toEqual([]);
   });
 

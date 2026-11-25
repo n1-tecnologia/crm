@@ -15,12 +15,14 @@ import { memberReachesContainer } from "@n1/dominio/derive";
 import type { Space } from "@n1/dominio/types";
 import { AcoesDoCabecalho, CorpoDeTela, PageHeader, StateSeal } from "@/features/shell/ui";
 import { RecordList, type Column } from "@/features/shell/record-list";
+import { useFormat } from "@/features/shell/use-format";
 import { useCreateContainerDialog } from "@/features/estrutura/create-container-dialog";
 
 export default function EspacosPage() {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const { openCreate } = useCreateContainerDialog();
+  const fmt = useFormat();
   // B38 — um Espaço privado sem concessão não existe para quem não o alcança.
   const items = state.spaces
     .filter((s) => s.lifecycle !== "naLixeira" && memberReachesContainer(state, memberId, "space", s.id))
@@ -38,7 +40,7 @@ export default function EspacosPage() {
       : state.roles.find((r) => r.id === membro.roleId)?.base === "convidado"
         ? "Um Convidado não cria Espaço: ele vê só o que foi compartilhado com ele."
         : state.spaces.filter((s) => s.lifecycle !== "naLixeira").length >= limiteDeEspacos
-          ? `O limite de ${limiteDeEspacos} Espaços do Espaço de Trabalho foi atingido.`
+          ? `O limite de ${fmt.contagem(limiteDeEspacos, "Espaço", "Espaços")} do Espaço de Trabalho foi atingido.`
           : undefined;
 
   const colunas: Column<Space>[] = [
@@ -54,9 +56,9 @@ export default function EspacosPage() {
       ),
     },
     { key: "descricao", label: "Descrição", render: (item) => item.description ?? "" },
-    { key: "pastas", label: "Pastas", render: (item) => state.folders.filter((f) => f.parentId === item.id && f.lifecycle === "ativo").length },
-    { key: "listas", label: "Listas diretas", render: (item) => state.lists.filter((l) => l.parentId === item.id && l.lifecycle === "ativo").length },
-    { key: "privado", label: "Privado", render: (item) => (item.isPrivate ? "sim" : "não") },
+    { key: "pastas", label: "Pastas", render: (item) => fmt.number(state.folders.filter((f) => f.parentId === item.id && f.lifecycle === "ativo").length) },
+    { key: "listas", label: "Listas diretas", render: (item) => fmt.number(state.lists.filter((l) => l.parentId === item.id && l.lifecycle === "ativo").length) },
+    { key: "privado", label: "Privado", render: (item) => (item.isPrivate ? "Sim" : "Não") },
     ...(algumInativo ? [{ key: "estado", label: "Estado", render: (item: Space) => <StateSeal state={item.lifecycle} genero="masculino" /> }] : []),
   ];
 
@@ -64,7 +66,7 @@ export default function EspacosPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Visão geral"
-        meta={`${items.length} ${items.length === 1 ? "Espaço" : "Espaços"}`}
+        meta={fmt.contagem(items.length, "Espaço", "Espaços")}
         actions={<AcoesDoCabecalho primaria={{ rotulo: "Novo Espaço", icone: Plus, onClick: () => openCreate("espaco"), ...(naoCria ? { desligadoPor: naoCria } : {}) }} />}
       />
       <CorpoDeTela semRespiro>
@@ -72,7 +74,7 @@ export default function EspacosPage() {
           items={items}
           hrefOf={(item) => `/estrutura/espacos/${item.id}`}
           emptyTitle="Nenhum Espaço ainda."
-          emptyHint="Um Espaço delimita uma área de trabalho com status, campos e permissões próprios."
+          emptyHint="Um Espaço delimita uma área de trabalho com Status, Campos e permissões próprios."
           columns={colunas}
         />
       </CorpoDeTela>

@@ -146,6 +146,7 @@ import {
   Select,
   cn,
   dentroDaModalDoTopo,
+  limparTextoDoDominio,
   type Aba,
 } from "@/features/shell/ui";
 import type { Id, Task } from "@n1/dominio/types";
@@ -834,7 +835,7 @@ export function ConversationThread({
   const fraseSemModelo = `${
     janelaFechada
       ? "A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada: não dá para enviar agora."
-      : "O Contato ainda não mandou mensagem por este Canal e ele não tem Mensagem de modelo aprovada: não dá para começar a conversa."
+      : "O Contato ainda não mandou Mensagem por este Canal e ele não tem Mensagem de modelo aprovada: não dá para começar a Conversa."
   } Sincronize os modelos na ficha do Canal ou aprove um na Meta.`;
   /*
     WP3 (crm-16, escritor-C-19) — o que o CANAL impede, dito antes de digitar: a
@@ -889,7 +890,7 @@ export function ConversationThread({
                     ? "Abra a Conversa com uma Mensagem antes de anexar um arquivo."
                     : draft.trim() === "" && anexos.length === 0
                       ? conversa
-                        ? "Escreva a mensagem antes de enviar."
+                        ? "Escreva a Mensagem antes de enviar."
                         : "Escreva a primeira Mensagem antes de enviar."
                       : undefined;
 
@@ -998,7 +999,7 @@ export function ConversationThread({
       }
       const soma = capacidades?.hasSubjectAndCopies ? validarTamanhoDoEmail([...lista.map((a) => a.arquivo.size), arquivo.size]) : undefined;
       if (soma && !soma.ok) {
-        recusa ??= soma.error;
+        recusa ??= limparTextoDoDominio(soma.error);
         continue;
       }
       lista = [...lista, { arquivo, progresso: 0 }];
@@ -1057,7 +1058,7 @@ export function ConversationThread({
           const soma = capacidades?.hasSubjectAndCopies ? validarTamanhoDoEmail(anexos.map((a) => a.arquivo.size)) : undefined;
           if (soma && !soma.ok) {
             setAviso(null);
-            setErro(soma.error);
+            setErro(limparTextoDoDominio(soma.error));
             return;
           }
           // Em sequência, um ticket e um envio ao bucket por arquivo; falhou um, nada é gravado e a lista toda segue escolhida.
@@ -1160,7 +1161,7 @@ export function ConversationThread({
     const valida = validarNovaMensagem({ conversaId: conversa.id, direcao: "interna", conteudo });
     if (!valida.ok) {
       setAviso(null);
-      setErro(valida.error);
+      setErro(limparTextoDoDominio(valida.error));
       return;
     }
     salvandoNotaRef.current = true;
@@ -1184,7 +1185,7 @@ export function ConversationThread({
     const naoAchou = contatoQ.error instanceof ErroDeApi && contatoQ.error.status === 404;
     return (
       <EmptyState
-        title={naoAchou ? "Contato não encontrado." : "Não foi possível carregar a conversa."}
+        title={naoAchou ? "Contato não encontrado." : "Não foi possível carregar a Conversa."}
         hint={naoAchou ? "Ele pode estar em outro Espaço de Trabalho ou ter sido removido." : "Pode ser o servidor ou a conexão."}
         {...(naoAchou
           ? {}
@@ -1209,7 +1210,7 @@ export function ConversationThread({
   if (!fio || !conversasDoContato || (fixa && !pedida)) {
     return (
       <p role="status" className="app-sm p-3" style={{ color: "var(--texto-3)" }}>
-        Carregando a conversa…
+        Carregando a Conversa…
       </p>
     );
   }
@@ -1267,7 +1268,7 @@ export function ConversationThread({
         ? `Janela expirada em ${fmt.instant(abertaAte.toISOString())}${temModelo && !compositorDizARegra ? ": só Mensagem de modelo aprovada" : ""}`
         : abertaAte
           ? `Janela de resposta até ${fmt.instant(abertaAte.toISOString())}`
-          : `Janela de ${capacidades.responseWindowHours} h depois da mensagem do Contato`;
+          : `Janela de ${capacidades.responseWindowHours} h depois da Mensagem do Contato`;
   /*
     O aviso de consentimento é do modelo de MARKETING: só aparece quando há
     Mensagem de modelo para escolher neste Canal. Sem modelo, falava de algo que
@@ -1275,7 +1276,7 @@ export function ConversationThread({
   */
   const avisoDeConsentimento =
     semConsentimentoDeMarketing && modelosParaEscolher.length > 0 && registro !== "reuniao" && modoEfetivo === "mensagem";
-  const rotuloDaReuniao = agenda.length > 1 ? `Reuniões (${agenda.length})` : "Reunião";
+  const rotuloDaReuniao = agenda.length > 1 ? `Reuniões (${fmt.number(agenda.length)})` : "Reunião";
   /*
     No "Responder por", o Canal em que só o Contato começa a conversa (o Instagram)
     e em que ele nunca escreveu fica desligado, com a frase do domínio, em vez de
@@ -1491,7 +1492,7 @@ export function ConversationThread({
                         </p>
 
                         <p className="app-coluna">
-                          Participantes ({participantes.length})
+                          Participantes ({fmt.number(participantes.length)})
                         </p>
                         <ul className="flex flex-wrap gap-1.5">
                           {participantes.map(({ id, nome }) => (
@@ -1517,8 +1518,8 @@ export function ConversationThread({
                             {aoVivo
                               ? "Participar agora"
                               : concluida
-                                ? "Ver a call"
-                                : "Abrir a call"}
+                                ? "Ver a Reunião"
+                                : "Abrir a Reunião"}
                           </Link>
                         </span>
                       </div>
@@ -1607,7 +1608,7 @@ export function ConversationThread({
                 A Tarefa nasce dentro de uma Lista, e é ela que define o Status
                 inicial.
                 {listaDaTarefa && listaConversacional(state, listaDaTarefa)
-                  ? ` Nesta Lista ela nasce com ${primeiroNome} e a conversa do Canal “${canal?.nome ?? "este Canal"}”.`
+                  ? ` Nesta Lista ela nasce com ${primeiroNome} e a Conversa do Canal “${canal?.nome ?? "este Canal"}”.`
                   : ""}
               </p>
               <label className="sr-only" htmlFor="titulo-da-tarefa">
@@ -2107,7 +2108,7 @@ export function ConversationThread({
                       }}
                       rows={1}
                       aria-keyshortcuts={TECLAS_DO_COMPOSITOR}
-                      placeholder="O que ficou combinado, o que reparar na próxima conversa…"
+                      placeholder="O que ficou combinado, o que reparar na próxima Conversa…"
                       className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)]"
                       style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
                     />
@@ -2181,7 +2182,7 @@ export function ConversationThread({
                           disabled={!campoLigado}
                           aria-describedby={avisoDoCompositor ? idDoAvisoDoCompositor : undefined}
                           aria-keyshortcuts={campoLigado ? TECLAS_DO_COMPOSITOR : undefined}
-                          placeholder={semComoComecar ? "Só o Contato pode começar esta Conversa" : conversa ? "Digite uma mensagem" : "Escreva a primeira Mensagem"}
+                          placeholder={semComoComecar ? "Só o Contato pode começar esta Conversa" : conversa ? "Digite uma Mensagem" : "Escreva a primeira Mensagem"}
                           className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)] disabled:opacity-50"
                           style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
                         />

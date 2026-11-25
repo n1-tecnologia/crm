@@ -33,7 +33,7 @@ import { conectarIntegracao, desconectarIntegracao, impactoDaIntegracao, recusaD
 import type { Id, Integration } from "@n1/dominio/types";
 import { motivoSemCodigo } from "@/features/shell/sem-codigo";
 import { useAvisosSemCodigo } from "../avisos";
-import { ConfirmDialog } from "@/features/shell/ui";
+import { ConfirmDialog, contagem } from "@/features/shell/ui";
 
 export interface ItemDoMenuDaIntegracao {
   readonly label: string;
@@ -47,8 +47,6 @@ export interface OpcoesDoMenuDaIntegracao {
   /** A conexão foi aceita (o diálogo fechou e a Integração passou a conectada). */
   readonly aoConectar?: (integrationId: Id) => void;
 }
-
-const contagem = (n: number, singular: string, plural: string): string => (n === 1 ? `1 ${singular}` : `${n} ${plural}`);
 
 /** A frase do impacto de desconectar, para o diálogo e para o aviso — a mesma ordem do `detail` do Registro de Atividade. */
 export function fraseDoImpacto(impacto: ImpactoDaIntegracao): string {

@@ -80,7 +80,7 @@ export function CampoDeArquivo({
     setErroDeDownload(null);
     const url = (await pedirUrlDeDownload(fileId)) ?? (await pedirUrlDeDownload(fileId));
     if (!url) {
-      setErroDeDownload("Não foi possível abrir o arquivo. Tente novamente.");
+      setErroDeDownload("Não foi possível abrir o arquivo. Tente de novo.");
       return;
     }
     window.open(url, "_blank", "noopener,noreferrer");
@@ -95,7 +95,7 @@ export function CampoDeArquivo({
   return (
     <span className="grid gap-1">
       {itens.length === 0 ? (
-        <span className="app-meta">nenhum arquivo</span>
+        <span className="app-meta">Nenhum arquivo</span>
       ) : (
         <ul className="grid gap-1">
           {itens.map((item, indice) => (
@@ -103,13 +103,13 @@ export function CampoDeArquivo({
               <span style={{ color: "var(--texto)" }}>{item.nome}</span>
               {item.tipo === "arquivo" ? (
                 <button type="button" className="underline" onClick={() => void baixar(item.id)}>
-                  baixar
+                  Baixar
                 </button>
               ) : (
                 <span>(só o nome: o arquivo não foi enviado)</span>
               )}
               <button type="button" className="underline" onClick={() => remover(item)}>
-                remover
+                Remover
               </button>
             </li>
           ))}

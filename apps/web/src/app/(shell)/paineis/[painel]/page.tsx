@@ -135,7 +135,7 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
         title={record.name}
         icon={<Selo icone={ICONE_DE_ANCORA[tipoAncora]} cor="var(--acento)" lavado="var(--acento-lavado)" />}
         seal={<StateSeal state={record.lifecycle} genero="masculino" />}
-        meta={`${record.widgets.length} ${record.widgets.length === 1 ? "widget" : "widgets"}`}
+        meta={fmt.contagem(record.widgets.length, "Widget", "Widgets")}
         details={
           <>
             <span className="app-meta">
@@ -143,7 +143,7 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
             </span>
             <Divisor vertical />
             <span className="app-meta">
-              Proprietário: {state.members.find((m) => m.id === record.ownerMemberId)?.displayName ?? "—"}
+              Proprietário: {state.members.find((m) => m.id === record.ownerMemberId)?.displayName ?? "Membro não encontrado"}
             </span>
             <Divisor vertical />
             {/* RN-PAI-15 — a regra vira título do dado, não parágrafo sob o cabeçalho. */}
@@ -194,6 +194,9 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
     </div>
   );
 }
+
+/** Frente D3 (U-064): a soma em dinheiro sem nenhum registro com moeda diz isso, e não um travessão. */
+const SEM_VALOR = "Sem valor";
 
 /** O Papel que não lê o recurso é "sem acesso" (T-15-56); qualquer outra falha é dita, não escondida. */
 function leituraDeFalha(erro: Error): WidgetReading {
@@ -316,7 +319,7 @@ function Ladrilho({
       ) : reading.kind === "moeda" ? (
         reading.byCurrency.length === 0 ? (
           <span className="ed-subtitulo app-numero mt-1 block" style={{ color: "var(--texto-4)" }}>
-            —
+            {SEM_VALOR}
           </span>
         ) : (
           // RN-PAI-13 — uma linha por moeda; nunca uma soma que não existe.
@@ -333,9 +336,15 @@ function Ladrilho({
             ))}
           </span>
         )
+      ) : reading.kind === "texto" ? (
+        // Frente D3 (U-064): o ladrilho sem número diz por quê ("Lendo os dados do CRM…", "Widget sem Fonte de dados."),
+        // no tamanho do texto, em vez de um travessão no lugar do número.
+        <span className="app-sm mt-1 block" style={{ color: "var(--texto-3)" }}>
+          {reading.content}
+        </span>
       ) : (
         <span className="ed-subtitulo app-numero mt-1 block" style={{ color: "var(--texto-4)" }}>
-          {semAcesso ? "Sem acesso" : "—"}
+          {semAcesso ? "Sem acesso" : "Vários valores"}
         </span>
       )}
 
@@ -394,7 +403,7 @@ function CorpoDoGrafico({ widget, reading, formatMoney, formatNumber }: { readon
       <p className="ed-subtitulo app-numero" style={{ color: "var(--texto)" }}>
         {reading.kind === "numero"
           ? formatNumber(reading.value)
-          : reading.byCurrency.map((entry) => formatMoney({ amount: entry.amount, currency: entry.currency })).join(" · ") || "—"}
+          : reading.byCurrency.map((entry) => formatMoney({ amount: entry.amount, currency: entry.currency })).join(" · ") || SEM_VALOR}
       </p>
     );
   }
@@ -423,7 +432,7 @@ function CorpoDoGrafico({ widget, reading, formatMoney, formatNumber }: { readon
       )}
       {reading.total > reading.shown ? (
         <p className="app-meta app-numero mt-3">
-          Mostrando {reading.shown} de {reading.total}.
+          Mostrando {formatNumber(reading.shown)} de {formatNumber(reading.total)}.
         </p>
       ) : null}
       <NotaDeParcial reading={reading} />

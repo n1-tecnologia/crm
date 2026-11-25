@@ -120,7 +120,7 @@ describe("Construtor de Agentes — criar pela tela (U-229)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Publicar e ativar" }));
     });
-    expect(await screen.findByText(/Agente ativado · versão 1/)).toBeTruthy();
+    expect(await screen.findByText(/Agente ativado · Versão 1/)).toBeTruthy();
     const nomes = chamadas().map((c) => c.nome);
     expect(nomes.indexOf("createAgent")).toBeGreaterThanOrEqual(0);
     expect(nomes.indexOf("ativarAgente")).toBeGreaterThan(nomes.indexOf("createAgent"));
@@ -168,7 +168,7 @@ describe("Construtor de Agentes — sair pelo menu com alteração (U-229)", () 
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Rascunho que não salvei" } });
     fireEvent.click(screen.getByRole("link", { name: "Personalizar" }));
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog", { name: "Sair sem salvar o agente?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "Sair sem salvar o Agente?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sair sem salvar" }));
     expect(push).toHaveBeenCalledWith("/ia/personalizar/agente");
   });
@@ -178,7 +178,7 @@ describe("Construtor de Agentes — sair pelo menu com alteração (U-229)", () 
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Rascunho que não salvei" } });
     fireEvent.click(screen.getByRole("button", { name: "CRM" }));
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog", { name: "Sair sem salvar o agente?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "Sair sem salvar o Agente?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continuar editando" }));
     expect(push).not.toHaveBeenCalled();
     expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("Rascunho que não salvei");
@@ -225,10 +225,10 @@ describe("Construtor de Agentes — o Voltar do navegador não perde o rascunho 
     cleanup();
     await montar();
     expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("Agente que ia se perder");
-    expect(screen.getByText("Recuperamos o que você preencheu neste agente e não salvou.")).toBeTruthy();
+    expect(screen.getByText("Recuperamos o que você preencheu neste Agente e não salvou.")).toBeTruthy();
     // Recuperado é alteração não salva: a guarda continua de pé.
     fireEvent.click(screen.getByRole("link", { name: "Personalizar" }));
-    expect(screen.getByRole("alertdialog", { name: "Sair sem salvar o agente?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "Sair sem salvar o Agente?" })).toBeTruthy();
   });
 
   it("“Descartar” volta o formulário ao branco e apaga a guarda", async () => {
@@ -238,7 +238,7 @@ describe("Construtor de Agentes — o Voltar do navegador não perde o rascunho 
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
     expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("");
     expect(window.sessionStorage.getItem(CHAVE)).toBeNull();
-    expect(screen.queryByText("Recuperamos o que você preencheu neste agente e não salvou.")).toBeNull();
+    expect(screen.queryByText("Recuperamos o que você preencheu neste Agente e não salvou.")).toBeNull();
   });
 
   it("“Sair sem salvar” apaga a guarda: o próximo Construtor abre em branco", async () => {
@@ -286,7 +286,7 @@ describe("Construtor de Agentes — a sombra da barra acompanha o conteúdo (U-1
       },
     );
     await montar();
-    const cabecalho = screen.getByRole("heading", { name: "Configurar agente" }).closest("header");
+    const cabecalho = screen.getByRole("heading", { name: "Configurar Agente" }).closest("header");
     const rolagem = cabecalho?.parentElement as HTMLElement;
     const doPainel = () => observadores.filter((o) => o.alvos.includes(rolagem));
     expect(doPainel().length).toBeGreaterThan(0);

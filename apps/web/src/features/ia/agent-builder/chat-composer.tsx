@@ -12,7 +12,7 @@ import { useState } from "react";
 export function ChatComposer({
   onSend,
   disabled = false,
-  placeholder = "Envie uma mensagem para testar o agente",
+  placeholder = "Envie uma mensagem para testar o Agente",
 }: {
   readonly onSend: (text: string) => void;
   readonly disabled?: boolean;
@@ -30,7 +30,7 @@ export function ChatComposer({
   return (
     <div className="flex h-[70px] w-[90%] items-center gap-2 rounded-[14px] border border-[var(--ab-borda-campo)] bg-[var(--ab-campo)] px-3">
       <label className="sr-only" htmlFor="preview-mensagem">
-        Mensagem para testar o agente
+        Mensagem para testar o Agente
       </label>
       <textarea
         id="preview-mensagem"

@@ -36,15 +36,18 @@ import {
   Select,
   StateSeal,
   Toast,
+  contagem,
+  formatarNumero,
 } from "@/features/shell/ui";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import { actorLabel } from "@n1/dominio/derive";
 import { membrosDoGrupo } from "@n1/dominio/derive-ferramentas";
 import { assignConversation, reopenConversation, resolveConversation, trashConversation } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
 import type { ActorRef } from "@n1/dominio/types";
 
-/** "1 membro", "12 membros": o número concorda com a palavra (era "membro(s)", segunda passada). */
-const contagemDeMembros = (n: number): string => `${n} ${n === 1 ? "membro" : "membros"}`;
+/** "1 membro", "12 membros", "1.234 membros": a contagem pt-BR (era "membro(s)", segunda passada; o milhar, U-064). */
+const contagemDeMembros = (n: number): string => contagem(n, "membro", "membros");
 
 export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: string }) {
   const state = useData((data) => data);
@@ -109,7 +112,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
           disabled={inTrash}
           disabledReason="Esta Conversa está na lixeira."
           options={[
-            { value: "", label: "Sem Atribuído" },
+            { value: "", label: NINGUEM_ATRIBUIDO },
             ...state.members.filter((member) => member.state === "ativo").map((member) => ({ value: member.id, label: member.displayName, detail: "Membro" })),
             ...state.agents.filter((agent) => agent.lifecycle === "ativo").map((agent) => ({ value: agent.id, label: agent.name, detail: "Agente" })),
           ]}
@@ -223,7 +226,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
           ) : (
             <EmptyState
               title="Conversa de grupo sem Grupo."
-              hint={`O grupo ${conversation.groupIdentifier?.name ?? ""} não está mais na plataforma; as Mensagens ficam na história.`}
+              hint={`O Grupo ${conversation.groupIdentifier?.name ?? ""} não está mais na plataforma; as Mensagens ficam na história.`}
             />
           )}
         </div>
@@ -250,8 +253,8 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
               <dl>
                 {[
                   { rotulo: "Canal", valor: canal?.nome ?? canais.nomeDoCanal(conversation.channelId) ?? "Canal" },
-                  { rotulo: "Fila", valor: queue?.name ?? "sem Fila" },
-                  ...(conversation.reopenCount > 0 ? [{ rotulo: "Reaberturas", valor: `${conversation.reopenCount}×` }] : []),
+                  { rotulo: "Fila", valor: queue?.name ?? "Sem Fila" },
+                  ...(conversation.reopenCount > 0 ? [{ rotulo: "Reaberturas", valor: `${formatarNumero(conversation.reopenCount)}×` }] : []),
                 ].map(({ rotulo, valor }) => (
                   <RecordRow key={rotulo} label={rotulo}>
                     {valor}
@@ -298,7 +301,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
               <RecordPanel title="Capacidades do Canal" icon={<Icone de={Radio} tamanho="sm" />}>
                 <dl>
                   <RecordRow label="Janela de resposta">
-                    {capabilities.responseWindowHours === undefined ? "sem janela" : `${capabilities.responseWindowHours}h`}
+                    {capabilities.responseWindowHours === undefined ? "sem janela" : `${capabilities.responseWindowHours} h`}
                   </RecordRow>
                   <RecordRow label="Reações">{capabilities.reactions ? "sim" : "não"}</RecordRow>
                   <RecordRow label="Grupos">{capabilities.groups ? "sim" : "não"}</RecordRow>

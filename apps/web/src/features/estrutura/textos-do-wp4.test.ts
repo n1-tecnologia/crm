@@ -31,6 +31,15 @@ describe("valorDoRegistro (escritor-A-31)", () => {
     expect(valorDoRegistro("alta", "America/Sao_Paulo")).toBe("alta");
   });
 
+  it("Fechamento · Frente D (portão): o travessão que o domínio grava no lugar do nada também é «vazio»", () => {
+    // "Tags alteradas" grava `antes || "—"` (operations/tasks.ts): o Feed dizia "(— → Urgente)".
+    expect(valorDoRegistro("—", "America/Sao_Paulo")).toBe("vazio");
+    expect(valorDoRegistro(" — ", "America/Sao_Paulo")).toBe("vazio");
+    expect(valorDoRegistro("   ", "America/Sao_Paulo")).toBe("vazio");
+    // O texto que só começa com o travessão é do usuário e fica.
+    expect(valorDoRegistro("— nota do usuário", "America/Sao_Paulo")).toBe("— nota do usuário");
+  });
+
   it("o instante vira dia e hora no fuso do Espaço", () => {
     expect(valorDoRegistro("2026-11-28T15:30:00.000Z", "America/Sao_Paulo")).toMatch(/^28\/11\/2026,? 12:30$/);
   });

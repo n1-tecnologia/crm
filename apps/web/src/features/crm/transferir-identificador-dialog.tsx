@@ -75,7 +75,7 @@ export function TransferirIdentificadorDialog({
       <div className="grid gap-3">
         {/* Em palavras de quem atende (escritor-C-12), e antes da busca: a lista de resultados nunca cobre o aviso. */}
         <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-          As <strong>próximas</strong> mensagens de {valor} vão para o Contato escolhido. As Conversas e as Mensagens já trocadas continuam com {nome}.
+          As <strong>próximas</strong> Mensagens de {valor} vão para o Contato escolhido. As Conversas e as Mensagens já trocadas continuam com {nome}.
         </p>
 
         <Field label="Contato de destino" hint="Só Contatos ativos aparecem na busca. Um Contato mesclado não recebe Identificadores.">

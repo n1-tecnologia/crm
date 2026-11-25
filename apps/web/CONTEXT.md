@@ -2660,3 +2660,218 @@ não reabre depois do envio, as setas das abas, a ordem dos cabeçalhos das fich
 estreita, as ações rápidas da lente e o «Filtros» da lente só foram provados no jsdom (a altura do rolador, o `::after` e a
 camada do topo são dublês). A única medida em navegador desta frente é a da tecla da Dica numa página de réplica com as regras
 dela (Chrome sem janela), não no app.
+
+## Fechamento · Frente D (U-064, redação)
+
+**O que é.** A varredura final de redação, em sete passos: a base (o helper de contagem e o sanitizador), a revisão dela,
+cinco frentes (D1 Configurações e Financeiro; D2 CRM; D3 IA, Ferramentas e Painéis; D4 Estrutura, Tarefa e páginas
+públicas; D5 casca, Início, Busca e design) e este portão, que fez as sobras que cruzavam frentes, alinhou a frase de cada
+situação em todo o `src` e pôs a sentinela. Nada fora de `apps/web` mudou.
+
+**A contagem.** `features/shell/contagem.ts` (sem imports): `contagem(valor, singular, plural, locale = "pt-BR")` ("1
+Tarefa", "19 Conversas", "33.835 registros", "0 Equipes"), `concordar(valor, singular, plural)` (só a palavra:
+`concordar(n, "está", "estão")`), `ehSingular(valor)` e `formatarNumero(valor, locale)`. Só 1 e -1 são singulares: o zero
+e o decimal vão no plural, ao contrário do `Intl.PluralRules("pt-BR")`, que põe 0 e 1,5 em "one". Dentro de componente,
+`useFormat().contagem` prende o número ao Locale do Espaço de Trabalho; `useFormat` mora em `features/shell/use-format` e
+fica fora do barril de propósito (puxaria o store e o domínio para as páginas públicas). O barril exporta `concordar`,
+`contagem`, `ehSingular` e `formatarNumero`; fora de componente (um `.ts` puro, um Server Component, já que o barril é "use
+client"), importe de `@/features/shell/contagem` ou de `format`, que os reexporta. As peças do design formatam o número
+sozinhas, sempre em pt-BR (`design/numero.ts`, `numeroNaTela`: o `design/` não importa de `features/`): `CabecalhoDeTela`
+e o `PageHeader` que o embrulha, `CabecalhoDePainel`, `ReguaDeSecao` e o `Section`, `RecordPanel`, o contador das `Abas`
+e o selo da `ColunaDeQuadro` (em `min-width`, cresce com o milhar). Quem quer o Locale do Espaço manda o texto pronto.
+
+**O sanitizador.** `features/shell/texto-do-dominio.ts` (importa só `./contagem`, seguro no servidor e nas páginas
+públicas) tira, na hora de mostrar, as duas marcas de quem escreveu a regra no texto que chega pronto do domínio e da api:
+`limparTextoDoDominio(texto)`, `limparMotivoDoDominio(motivo)` (aceita `undefined`), `recusaParaATela(resultado)` (o
+mesmo objeto quando nada muda) e `limparPluralDoDominio(texto)`, que resolve só o plural de máquina, sem tirar código, para
+o texto do domínio que carrega valor do usuário sem aspas. As regras: o código forte (`RN-`, `INV-`, `DO-`, `F14-D-05`,
+`D-15-12`, `D5-14`) e o parêntese vazio saem onde estiverem; o código curto (`(B35)`, `(D8)`, `(7.5.6)`, `(24, 12.1)`) só
+sai sozinho no parêntese e fechando a frase (antes de ".", ";", ":", "!", "?", "…" ou ")", ou no fim), porque antes de uma
+palavra ele é do usuário ("Sala (B12) é obrigatório." fica); o que tem cara de código mas é dado fica (a seção nunca tem
+zero à esquerda, o código de Categoria do Omie tem a forma `D.DD.DD`, inclusive o `9.99.99` de "A classificar", e
+`(2,5)` é decimal); o plural de máquina se resolve com número logo antes, em cadeia ("3 Tarefa(s) movida(s)" vira "3
+Tarefas movidas"), e sem número fica ("não encontrado(a)", "já estava(m)"); o que está entre aspas curvas, ou retas na
+mesma linha, é do usuário e não muda; o texto que era só código volta como chegou, para a recusa nunca sumir. O verbo sem
+marca não concorda ("1 Tarefa(s) são" vira "1 Tarefa são") e o travessão das frases do domínio não é trocado: a frase
+certa nasce no domínio. `semCodigoDeRegra`, `motivoSemCodigo` e `atividadesSemCodigo` (`sem-codigo.ts`) são o sanitizador
+inteiro com os nomes de antes. O barril exporta os quatro.
+
+**Onde o sanitizador já age** (embrulhar de novo é idempotente): o retorno de `run()` e de `runConfirmado()`, o
+`lastResult`, a refeita e o `semAcesso` do store; a `message` do `ErroDeApi`, limpa no construtor (o `codigo`, o `campo` e
+os `bloqueios` chegam crus para a lógica); o `useAvisos().report` da ficha, no erro e no sucesso; o `usePodeNoCrm` e o
+`useCicloDeVidaDoRegistro` do CRM; o `postarNaApi` das Server Actions do convite e da nova senha; o 403 da
+`sessao-provider`; e, desde o portão, o envio de anexo da Tarefa (`dados/anexos-da-tarefa.ts`: a frase da api e a recusa
+do domínio que a confirmação devolve). O `ErroDeApi` ganhou no portão `fraseDaApi`, a frase como a api a mandou: só para
+achar nela um texto literal antes de limpar. O painel do e-mail mascara a senha ecoada nela e só depois limpa
+(`limparTextoDoDominio(semASenha(falha.fraseDaApi, digitada))`); mascarar a frase já limpa deixava "Abc" de uma senha
+"Abc(B12)" à vista.
+
+O que a tela lê direto do domínio as frentes envolveram onde mostram: as derivações chamadas no render
+(`statusOptionRefusal`, `taskWriteRefusal`, `containerAdminRefusal`, `validarMovimento`, `recusaDeRestaurarAgente`, as
+recusas da IA e as validações do CRM), a recusa de criar Tarefa da página da Lista (`listWriteRefusal`, portão), o
+`value` do lote, o motivo de término e a saída do Passo das Execuções, o `sincronizacao.detalhe` das fichas de Grupo,
+Comunidade e Flow e a Saída de uma Execução de Ensaio (portão; a de uma Execução de verdade é o texto do Agente e fica
+crua). O texto do domínio guardado no estado que carrega valor do usuário passa só por `limparPluralDoDominio`: o antes e
+o depois do Registro de Equipe na Auditoria ("3 Membro(s)" vira "3 Membros", e "4 Membro(s), com Ana" guarda o nome no
+fim) e o `body` do modelo de Tarefa ("1 Checklist, 0 Subtarefas"), no diálogo "Nova Tarefa a partir de um modelo" e em
+Configurações › Templates (o `body` do modelo de Lista termina nos nomes do usuário). O resto do antes e do depois de um
+Registro fica cru: é valor do usuário.
+
+**O lado sem valor do Registro de Atividade.** `design/lado-do-registro.ts` (sem imports; `LADO_VAZIO`, `ladoSemValor` e
+`textoDoLado`, no barril desde o portão): ausente, vazio, só espaços ou o travessão que o domínio grava no lugar do nada
+("Tags alteradas", os Canais do Flow, o "E-mail do convite alterado") dizem "vazio", e sem valor dos dois lados a seta não
+aparece. Valem no Registro recolhido das fichas (`features/shell/ficha.tsx`, com `rotuloDoValor` para a chave da família:
+desde o portão, Grupo e Flow por `SINCRONIZACAO_LABEL` e a Comunidade pelo mapa dela, no feminino, com "ativa" e
+"arquivada"), no `ActivityTimeline`, na Auditoria e no Feed e na Linha do tempo da Tarefa (`valorDoRegistro`, portão).
+
+**A política do vazio.** A mesma situação, a mesma frase, em todo o `src`:
+- Linha "rótulo: valor" (`RecordRow`, `LinhaDeDado`, o "Proprietário: …" de uma linha de meta): a ausência em minúscula
+  ("não informado", "não definido", "nenhum", "desativado"). A leitura da api que não chegou diz "carregando…", e a que
+  falhou, "não foi possível ler agora". O termo do glossário guarda a maiúscula ("Membro não encontrado").
+- Valor sozinho (o cartão, a opção, o placeholder, a pílula, a `LinhaDeProp` da Tarefa, o detalhe que abre uma opção):
+  começa com maiúscula ("Sem prazo", "Sem vencimento", "Sem Responsável", "Ninguém atribuído", "Sem Fila", "Sem Status",
+  "Sem Papel", "Sem valor declarado", "Sem data", "Não definido").
+- No meio da frase, minúscula: "a Conversa nasce sem Fila", "as Conversas ficam sem ninguém atribuído", "Sem Checklist ·
+  sem Subtarefa", "05/12/2026 → sem vencimento".
+- A célula de uma tabela densa fica vazia para os olhos, com a frase só para o leitor de tela (o padrão Vazio, um
+  `sr-only`): as tabelas das Listas, da lente, dos Membros, das Notas fiscais, dos Produtos e dos Workflows, e a coluna
+  Mudança da Auditoria ("Sem antes e depois").
+- A linha que não tem o que mostrar some (U-202): "Entrou em" do Membro pendente, "Convidado por" sem quem convidou.
+- O id que não se resolve no estado diz "não encontrado", com o substantivo de quem se procurou: "Membro não encontrado",
+  "Agente não encontrado", "Coleção não encontrada", "Ferramenta não encontrada", "Habilidade não encontrada". Sem rótulo
+  ao lado, a frase leva o papel: "Proprietário não encontrado" (a peça do Painel), "aprovador não encontrado". Nunca "não
+  informado" (o Proprietário é obrigatório: a frase afirmaria um campo vazio), "indisponível" (é valor da Disponibilidade
+  do Agente, do Membro e da Habilidade, no glossário) nem "eliminado" (o Membro não é apagado). "Registro indisponível" e
+  "Contato indisponível" ficam para o `null` da api, que não diz se o registro não existe ou se falta permissão.
+- Nenhuma marca interna de vazio: a lente financeira (`counterpart`, `fornecedorDe`) e os resumos da Aprovação
+  (`resumoDaSolicitacao`, `resumoDaConta`) devolviam o travessão como valor interno, e cada tela o comparava para dizer o
+  vazio dela. Desde o portão devolvem o texto vazio: a célula diz "Sem cliente" ao leitor de tela, o cartão cai no
+  identificador e no Tipo, a linha do celular fica só com a data, e as Aprovações dizem "não informado" e "Valor não
+  informado".
+
+**O glossário fixado.**
+- Atribuído e Responsável: "Ninguém atribuído" (`NINGUEM_ATRIBUIDO`, em `features/crm/ninguem-atribuido.ts`, também na
+  ficha da Tarefa desde o portão) e "Sem Responsável"; "Membro não encontrado", "Agente não encontrado" e "Ninguém" são
+  `MEMBRO_NAO_ENCONTRADO`, `AGENTE_NAO_ENCONTRADO` e `NINGUEM` em `dados/crm/sessao.ts`.
+- O teto do Papel pelo nome: "teto Administrador", "teto Membro", "teto Convidado" e "Proprietário", num módulo só
+  (`features/configuracoes/nome-da-base.ts`: `NOME_DA_BASE`, `nomeDaBase`, `tetoDoPapel`).
+- "Memória do Usuário" e "Item de Memória"; "Coleção" (nunca "Base de conhecimento"); "Proprietário" (nunca "dono");
+  "administrador" (nunca "admin"); a Sessão de Chat não é "Conversa" ("Largura do Chat", "Chat estreito", "Chat largo"); a
+  Reunião sem "call", "lead" nem "Apontamento", e a nota dela é a nota do Contato ("Nota da Reunião"); "Campos
+  Personalizados"; nada de "contêiner" à vista (Espaço, Pasta, Lista).
+- Com maiúscula quando é a entidade: Conversa, Mensagem, Canal, Versão, Passo, Ensaio, Custo, Widget, Concessão,
+  Solicitação, Atividade, Recorrência, Observador, Item, Campo e Status, e "Configurações" quando nomeia a tela. Em
+  minúscula: comentário, nota, vínculo, consentimento, finalidade, prazo e lixeira (o estado; "Lixeira" é a aba das
+  listas).
+- O rótulo de controle e de opção começa com maiúscula ("Ao concluir", "Baixar", "Todas do grupo"); "ID" é sigla, em caixa
+  alta; a hora vai com espaço ("24 h"); "Título (A a Z)"; o produto é "N1 Digital".
+- O mesmo gesto, o mesmo nome: "Tentar de novo" e "Tente de novo"; "Limpar a busca" (desde o portão também no
+  `RecordList` e na Caixa de Entrada, que diziam "Limpar busca").
+- A Comunidade concorda no feminino (`SINCRONIZACAO_DA_COMUNIDADE_LABEL`, `ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL`).
+- Código do domínio por extenso: `RESULTADO_DO_PASSO_LABEL`, `MARCADOR_DA_REFERENCIA_LABEL` e `ENTRADA_DO_MODELO_LABEL`
+  (`features/ia/rotulos.ts`), `REPRESENTACAO_LABEL` (`features/ia/conhecimento/rotulos.ts`), `OPERADOR_DE_CONDICAO_LABEL`
+  (`features/ferramentas/rotulos.ts`), o status da execução do Financeiro por `EXECUTION_STATE_LABEL`, e o fuso e o idioma
+  do Espaço por `rotuloDoFuso` e `rotuloDoIdioma` ("Brasília (UTC-3)", "Português (Brasil)"; na Minha conta e, desde o
+  portão, na raiz das Configurações).
+
+**A sentinela.** `src/sem-travessao-na-interface.test.ts`, no molde de `sem-crm-antigo.test.ts`: lê os `.ts` e os `.tsx`
+de produção de `src` (fora os testes e os `.d.ts`) pela árvore do compilador do TypeScript, e não por regex no arquivo
+cru, e falha se um texto que pode chegar à tela (o literal de string, o pedaço de template, o texto JSX) tiver o travessão
+ou o plural de máquina grudado na palavra: "(s)", "(es)", "(is)", "(ns)", "(ões)", "(ais)" e, da mesma família, "(ães)"
+e "(m)"; ou abrindo o texto, quando a palavra veio de fora (`${rotulo}(s)`). Ficam de fora os comentários, os argumentos
+de `console.*`, o `String.raw` (o fonte de uma regex) e o caminho de import. As exceções são duas, as duas o travessão que
+o domínio grava e a web só compara: `design/lado-do-registro.ts` (o lado sem valor do Registro) e
+`features/tarefa-publica/tarefa-publica.tsx` (a projeção pública). A lista só encolhe: a exceção que não acha mais o seu
+literal, nas vezes que diz, derruba o teste. Um caso do próprio teste prova o leitor (o literal, o template e o texto JSX
+entram; o comentário, o console, o `String.raw` e o import não). A prova de que ela derruba foi feita no portão: um
+arquivo temporário em `src` com um texto JSX com travessão e um `title` com "Tarefa(s)" deixou o teste vermelho nas duas
+marcas, e o arquivo foi apagado. O código interno visível não é desta sentinela: o domínio o escreve e o sanitizador o
+tira na tela.
+
+**O que o portão fez.** Além do que está acima:
+- A frase única do id que não se resolve: o Proprietário na ficha do Agente, no editor de Automação (cabeçalho e
+  Atributos), na Coleção (cabeçalho e Acesso), no Painel (cabeçalho, e "Proprietário não encontrado" na peça) e na raiz
+  das Configurações; o Agente padrão; quem configurou a Fonte da Coleção; o "Convidado por" na Minha conta e na ficha do
+  Membro (que agora mostra a linha com "Membro não encontrado" em vez de escondê-la); o lado fixo dos diálogos de Concessão
+  (Agente, Ferramenta, Coleção, Habilidade), a Coleção na ficha do Documento e o Atribuído da Conversa na ficha da Tarefa
+  (era "Atribuído indisponível").
+- O vazio que abre o valor com maiúscula: "Sem valor declarado" e "Sem data" no cartão de Negócio (a mesma peça do cartão
+  de Tarefa), "Sem Status" na pílula da lente, "Todas do grupo" no marcador da lente, "Sem Papel" na transferência do
+  Agente.
+- "Tentar de novo" no extrato do Financeiro; "O serviço não está configurado neste ambiente: avise o time técnico." no
+  `postarNaApi`, que dizia o nome da variável de ambiente.
+- Testes novos: `src/sem-travessao-na-interface.test.ts`, `features/ia/nao-encontrado-nas-concessoes.test.tsx`,
+  `features/estrutura/criacao-recusada-sem-codigo.test.tsx` e `autenticacao/api-do-servidor.test.ts`; casos novos nos
+  testes de redação das Configurações, da IA, das Ferramentas, dos Painéis, dos Membros, da Minha conta, da lente
+  financeira, do quadro do Funil, do e-mail, dos anexos, do resumo da Tarefa conversacional, do modelo de Tarefa e do Feed.
+  O caso do modelo de Tarefa copia `state.templates` antes de salvar: o seed põe a mesma lista em todo `buildSeed()`.
+- Checagem de mutação: 49 trocas, uma por correção do portão; todas derrubaram o teste delas, e os arquivos voltaram
+  idênticos (sha1).
+
+**Decisões para o dono vetar.**
+- Base: só 1 e -1 no singular (o zero no plural, contra a CLDR); a `message` do `ErroDeApi` limpa no construtor (o
+  Sentry também a recebe sem o código); o `report` limpa também a frase de sucesso; a concordância em cadeia; o código
+  curto só fechando a frase (o nome sem aspas que termina num código curto ainda o perde: de 317 frases do domínio com
+  nome interpolado, 74); as aspas retas protegem como as curvas; "(D-14)" e "(R2)" ficam.
+- D1: o vazio da raiz das Configurações ("carregando…", "não foi possível ler agora"); as células densas com a frase só
+  para o leitor de tela; a linha "Entrou em" que some; "Escolha ao menos uma ação." em minúscula; os cabeçalhos do
+  Financeiro por extenso e os Workflows só com o número (o nome é o U-211); "Produtos" na coluna das Notas fiscais; "Sem
+  data de aprovação"; o Toast do Financeiro sem o "fetch failed" do Node.
+- D2: "Ninguém atribuído"; "prazo" em minúscula na Caixa; "Caixa de Entrada da equipe"; a nota da Reunião é a do Contato
+  e o botão é "Registrar nota" ao lado do motivo "antes de salvar" (unificar seria "Salvar nota"); "120 na Lixeira" com L
+  maiúsculo (nomeia a aba) ao lado de "está na lixeira"; "sem janela de resposta · sem Fila".
+- D3: "Sem valor" no ladrilho do Painel (a soma em dinheiro sem registro) e "Valor não informado" no cartão da
+  Aprovação; o ladrilho sem número mostra a frase da leitura; "Hoje é …" some sem o dono atual; "Chat estreito" e "Chat
+  largo"; o motivo de término de uma Execução passa pelo sanitizador (um motivo de Membro que fosse só um código curto
+  perderia o parêntese); o MB com uma casa ("3,0 MB").
+- D4: o vazio que é o valor inteiro abre com maiúscula; "Sem prazo" no cartão conversacional; "comentário" em minúscula;
+  "Informe os minutos, até 24 horas." no Rastrear tempo; "canais de atendimento" em minúscula até o domínio mudar a frase
+  dele; ficaram como estão, para o dono: "Timeline", "timeline" e "pipeline" nos painéis da Solicitação, o Ator
+  "sistema/Formulário", as aspas retas dos painéis do Financeiro, "somente leitura" ao lado de "só leitura", e "Abrir
+  formulário", "Copiar link do formulário" e "Link do formulário copiado." (os nomes do vídeo do Financeiro).
+- D5: os contadores do design sempre em pt-BR, sem o Locale do Espaço; o robô do Início com as maiúsculas do glossário;
+  "Aprovação" com maiúscula na Dica do trilho (o WP2 tinha decidido a minúscula); o SidePanel `semRespiro` abre no
+  primeiro controle (U-188) e a guarda só de desenvolvimento da Lei 2 (U-068).
+- Portão: a frase única do id que não se resolve no lugar do "não informado" (D3) e do "não encontrado" solto (D1), nas
+  telas listadas acima; "Aprovar solicitação" e "Rejeitar solicitação" ficam em minúscula, como "Enviar solicitação" do
+  Formulário público, que o vídeo do Financeiro procura (a D3 propôs a maiúscula); "o aprovador designado" em minúscula;
+  a Saída do Ensaio limpa e a da Execução de verdade crua; `useAvisosSemCodigo` (12 chamadores na IA e nas Ferramentas)
+  fica, redundante e inofensivo desde que o `report` limpa.
+
+**Ficou de fora, e por quê.**
+- No domínio (`packages/dominio`, só leitura para a web): o código nas frases (as recusas da IA, do CRM, das Ferramentas
+  e a gravação de `sincronizacao.detalhe`); o travessão nas frases (`statusOptionRefusal` em `operations/tasks.ts`,
+  `operations/configuration.ts:507` e `:733`, os avisos do "notificar" em `operations/automations.ts`, o Registro do Flow
+  em `ferramentas/flows.ts`); o plural de máquina que a web resolve na tela (`equipes.ts:114` a `:136`,
+  `planning.ts:270`, `ia/agentes.ts:527`); o verbo e o adjetivo sem marca ("1 Tarefa são deste Tipo"); o gênero ("não
+  encontrado(a)"); o número sem o milhar (`crm/funis.ts:265`, `crm/empresas.ts:223`, `crm/contatos.ts:236`, o limite de
+  5000 caracteres das notas e das Mensagens, os limites de Espaços e de Membros); "contêiner" nas recusas da Estrutura;
+  "abaixo dele" para a Pasta (`configuration.ts:58`); "Só A, B move" sem o "e" (`tasks.ts:1364`); o id cru do Membro em
+  `configuration.ts:507`; "canais de atendimento" e "item de checklist" em minúscula; `actorLabel` dizendo "Membro
+  eliminado" (`derive.ts:1076`); as frases de `crm/mensagens.ts` em minúscula; e o seed com código e travessão em textos
+  que o usuário edita (a descrição do Campo Centro de Custo, a da Lista de Solicitações, as das Automações R2 a R5), que a
+  web não reescreve porque são conteúdo; e o `buildSeed()` que reusa a mesma lista de Templates a cada chamada
+  (`seed.ts:726`, `templates: TEMPLATES`).
+- Na api (`apps/api`): "tente novamente" na falha das páginas públicas; `features/formulario-publico/textos.ts` diz igual
+  para a mesma falha.
+- Em `docs/` (só leitura): `docs/05-design-system/COMPONENTES.md` não registra o `numeroNaTela` das peças nem o foco
+  "controle" do SidePanel.
+- Fora do U-064: a alíquota sem nome acessível (`CampoDeAliquota`, na tabela de Produtos); o "Lançar" do Rastrear tempo
+  que liga com minutos decimais (`duracaoValida`, em `collaboration-editors.tsx`), que é comportamento.
+- Sem mudança, porque nunca chega à tela: o nome da variável de ambiente em `dados/transporte-publico.ts` (as páginas
+  públicas trocam a falha pela frase delas), em `dados/estado-inicial.ts` e em `features/financeiro/dados/leitura.ts`
+  (exceções de servidor). As frases da api do Financeiro não têm código hoje: se um dia tiverem, o lugar é o
+  `corpoDeErro` de `features/financeiro/dados/acoes.ts`.
+
+**O texto citado acima que mudou.** Valem as frases deste bloco onde os blocos anteriores citam as antigas: a linha 377
+("Sem Atribuído" é "Ninguém atribuído"); a 541 (o Funil padrão e os Contatos sem leitura dizem "carregando…" e, na falha,
+"não foi possível ler agora", não mais o travessão); a 964 ("6 Aprovações pendentes"); a 1132, a 1133 e a 1229 ("Maior
+atraso do prazo", "prazo de resposta", em minúscula); a 2110, a 2111, a 2162, a 2163, a 2202 e a 2204 ("Limpar a busca").
+
+**Sem prova no navegador.** Nenhuma tela desta frente foi aberta num navegador: o texto, o foco do SidePanel e a geometria
+dele foram provados no jsdom. Fica para a medida real o U-068: zerar o `window.__uiaCLS` antes de abrir uma Tarefa da
+mesma Lista, sem navegar, e ler depois de 2 s, a 1366 e a 1920 px.
+
+**O ambiente do portão.** O `node_modules` da raiz dos worktrees sumiu durante as frentes. O portão rodou com uma junção
+temporária fora do worktree, no rascunho da sessão, apontando para o `node_modules` do repositório principal, cujo
+`packages/dominio` é igual ao do worktree (só o `tsconfig.tsbuildinfo` difere), e a apagou no fim.

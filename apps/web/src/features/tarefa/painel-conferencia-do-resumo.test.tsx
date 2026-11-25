@@ -19,7 +19,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { buildSeed } from "@n1/dominio/seed";
 import { CP, decideProcessApproval, publicarResumoParaConferencia } from "@n1/dominio/operations";
-import type { DeParaDeLancamento } from "@n1/dominio/operations";
+import type { ConferenciaDoResumo, DeParaDeLancamento } from "@n1/dominio/operations";
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
 import type { ApprovalRequest, Task } from "@n1/dominio/types";
@@ -27,9 +27,12 @@ import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { makeFormatters } from "@/features/shell/format";
 import {
+  DialogoConferir,
+  DialogoPedirAjuste,
   PainelConferenciaDoResumo,
   PainelDeDecisaoDaTarefa,
   PilulaDaConferencia,
+  type ResumoDaConta,
 } from "./painel-conferencia-do-resumo";
 import AprovacoesPage from "@/app/(shell)/ia/aprovacoes/page";
 
@@ -287,7 +290,7 @@ describe("(e) a fila /ia/aprovacoes", () => {
   it("lista a Conferência pendente com o título e os campos da conta", () => {
     publicarResumo();
     comStore(CP.financeiroId, <AprovacoesPage />);
-    expect(screen.getByText("Conferir Resumo de pagamento — CP-111")).toBeTruthy();
+    expect(screen.getByText("Conferir Resumo de pagamento: CP-111")).toBeTruthy();
     expect(screen.getByText("Lançamento: TRIA · Impostos e taxas · 2.06.01")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Conferir" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pedir ajuste" })).toBeTruthy();
@@ -320,7 +323,7 @@ describe("(e) a fila /ia/aprovacoes", () => {
   it("quem não alcança a conta não vê a Conferência na fila", () => {
     publicarResumo();
     comStore("mem_rafael", <AprovacoesPage />);
-    expect(screen.queryByText("Conferir Resumo de pagamento — CP-111")).toBeNull();
+    expect(screen.queryByText(/^Conferir Resumo de pagamento/)).toBeNull();
   });
 
   it("uma Aprovação de Solicitação continua como hoje", () => {
@@ -339,7 +342,7 @@ describe("(e) a fila /ia/aprovacoes", () => {
     comStore(CP.financeiroId, <AprovacoesPage />);
     expect(screen.getByText("Solicitação de pagamento")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Aprovar solicitação" })).toBeTruthy();
-    expect(screen.getByText("Conferir Resumo de pagamento — CP-111")).toBeTruthy();
+    expect(screen.getByText("Conferir Resumo de pagamento: CP-111")).toBeTruthy();
   });
 });
 
@@ -382,5 +385,48 @@ describe("(f) a pílula ao lado do Status", () => {
       expect(container.textContent, task.id).toBe("");
       cleanup();
     }
+  });
+});
+
+/*
+ * Fechamento · Frente D4 (U-064), revisão. O que `resumoDaConta` não tem chega vazio (desde o portão da Frente D; antes,
+ * um travessão) e, no valor da linha, se diz "não informado", em minúscula, como no resumo da conta do popup e na fila
+ * /ia/aprovacoes, que abre estes mesmos diálogos. O resumo é montado à mão: tirar o vencimento da conta deixaria a
+ * Conferência desatualizada.
+ */
+describe("(g) o dado que falta nos diálogos (U-064)", () => {
+  const SEM_NADA: ResumoDaConta = { numero: "CP-111", valorTexto: "", fornecedor: "", vencimento: "" };
+  /** O valor da linha (`RecordRow`) de um rótulo: o `dd` que segue o `dt`. */
+  const valorDaLinha = (dialogo: HTMLElement, rotulo: string) => within(dialogo).getByText(rotulo).nextElementSibling?.textContent;
+
+  it("«Conferido, pode lançar» diz «não informado» no Fornecedor, no Valor e no Vencimento", () => {
+    const conferencia = publicarResumo() as ConferenciaDoResumo;
+    comStore(
+      CP.financeiroId,
+      <DialogoConferir open resumo={SEM_NADA} conferencia={conferencia} processando={false} onConfirm={() => {}} onCancel={() => {}} />,
+    );
+    const dialogo = screen.getByRole("alertdialog");
+    for (const rotulo of ["Fornecedor", "Valor", "Vencimento"]) expect(valorDaLinha(dialogo, rotulo)).toBe("não informado");
+    expect(dialogo.textContent ?? "").not.toContain("Não informado");
+  });
+
+  it("«Pedir ajuste» diz «não informado» no Valor", () => {
+    const conferencia = publicarResumo() as ConferenciaDoResumo;
+    comStore(
+      CP.financeiroId,
+      <DialogoPedirAjuste
+        open
+        resumo={SEM_NADA}
+        conferencia={conferencia}
+        processando={false}
+        motivo=""
+        onMotivoChange={() => {}}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const dialogo = screen.getByRole("alertdialog");
+    expect(valorDaLinha(dialogo, "Valor")).toBe("não informado");
+    expect(dialogo.textContent ?? "").not.toContain("Não informado");
   });
 });

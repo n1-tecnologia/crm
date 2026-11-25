@@ -88,7 +88,7 @@ import { diaDoVencimento, gruposDeTarefas, recortesDeTarefas, type GruposDeTaref
 import { Colunas } from "@/features/paineis/graficos";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { relogio } from "@n1/dominio/relogio";
-import { Button, ConditionMarker, EmptyState, Icone, Pilula, Segmentos, TextoTruncado, type Segmento } from "@/features/shell/ui";
+import { Button, ConditionMarker, EmptyState, Icone, Pilula, Segmentos, TextoTruncado, formatarNumero, type Segmento } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /**
@@ -486,7 +486,8 @@ function CabecaDoBloco({
       <h3 id={id} className="app-coluna" tabIndex={-1}>
         {titulo}
       </h3>
-      {contagem !== undefined ? <span className="app-meta app-numero">{contagem}</span> : null}
+      {/* Fechamento · Frente D5 (U-064): o número em pt-BR ("1.234"). */}
+      {contagem !== undefined ? <span className="app-meta app-numero">{formatarNumero(contagem)}</span> : null}
       <span className="inicio-bloco-linha" aria-hidden="true" />
       {acao}
     </div>
@@ -522,7 +523,7 @@ function Corte({
   if (total <= mostrando) return null;
   return (
     <p className="app-meta app-numero inicio-corte">
-      Mostrando {mostrando} de {total}.{" "}
+      {`Mostrando ${formatarNumero(mostrando)} de ${formatarNumero(total)}.`}{" "}
       <Link href={href} onNavigate={() => marcarSeMuda(href)} className="inicio-bloco-acao">
         {rotulo}
         <Icone de={ArrowRight} tamanho="xs" />
@@ -754,12 +755,14 @@ const JANELA: Record<
   ano: { descricao: "Últimos 12 meses", comparacao: "comparados ao período anterior, de mesma duração", anterior: "no período anterior", unidade: "por mês", rotulosACada: 1 },
 };
 
-// As cores por nome inteiro: a sentinela de tokens lê cada `var(--…)` literal.
-const METRICA: Record<MetricaDoResumo, { readonly rotulo: string; readonly cor: string }> = {
-  tarefasConcluidas: { rotulo: "Tarefas concluídas", cor: "var(--serie-1)" },
-  mensagensEnviadas: { rotulo: "Mensagens enviadas", cor: "var(--serie-2)" },
-  conversasResolvidas: { rotulo: "Conversas resolvidas", cor: "var(--serie-3)" },
-  negociosGanhos: { rotulo: "Negócios ganhos", cor: "var(--serie-4)" },
+// As cores por nome inteiro: a sentinela de tokens lê cada `var(--…)` literal. O artigo vai na frase da leitura que
+// falhou (Fechamento · Frente D5, U-064: "Não consegui ler os Negócios ganhos agora.", com o substantivo do domínio em
+// maiúscula, como "Não consegui ler as Mensagens agora." do bloco; antes o rótulo ia todo em minúscula).
+const METRICA: Record<MetricaDoResumo, { readonly rotulo: string; readonly artigo: "as" | "os"; readonly cor: string }> = {
+  tarefasConcluidas: { rotulo: "Tarefas concluídas", artigo: "as", cor: "var(--serie-1)" },
+  mensagensEnviadas: { rotulo: "Mensagens enviadas", artigo: "as", cor: "var(--serie-2)" },
+  conversasResolvidas: { rotulo: "Conversas resolvidas", artigo: "as", cor: "var(--serie-3)" },
+  negociosGanhos: { rotulo: "Negócios ganhos", artigo: "os", cor: "var(--serie-4)" },
 };
 
 /**
@@ -884,7 +887,7 @@ function Estatisticas({ state, memberId, agora }: { readonly state: DataState; r
           {leituraDaMetricaNoCrm(metrica) === "falhou" ? (
             <div className="inicio-grafico-vazio">
               <p className="app-base" style={{ color: "var(--aviso)" }}>
-                {`Não consegui ler ${METRICA[metrica].rotulo.toLocaleLowerCase("pt-BR")} agora.`}
+                {`Não consegui ler ${METRICA[metrica].artigo} ${METRICA[metrica].rotulo} agora.`}
               </p>
               <Button size="sm" onClick={relerEstatisticas}>
                 Tentar de novo

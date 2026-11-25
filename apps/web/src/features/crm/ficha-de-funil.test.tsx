@@ -174,8 +174,10 @@ describe("FichaDeFunil — leitura", () => {
     expect(linhas).toHaveLength(2);
     expect(linhas[0]?.textContent).toContain("Novo");
     expect(linhas[0]?.textContent).toContain("Probabilidade padrão 10%");
-    expect(linhas[0]?.textContent).toContain("2 abertos · 1 ganhos · 0 perdidos");
-    expect(linhas[0]?.textContent).toContain("1 arquivados");
+    // U-064: o singular só com 1 ("1 ganho", "1 arquivado"; era "1 ganhos"), o zero no plural.
+    expect(linhas[0]?.textContent).toContain("2 abertos · 1 ganho · 0 perdidos");
+    expect(linhas[0]?.textContent).toContain("1 arquivado");
+    expect(linhas[0]?.textContent).not.toMatch(/1 ganhos|1 arquivados/);
     expect(linhas[0]?.textContent).not.toContain("na Lixeira");
     expect(linhas[1]?.textContent).toContain("Proposta");
     expect(linhas[1]?.textContent).toContain("Probabilidade padrão 50%");
@@ -568,5 +570,16 @@ describe("FichaDeFunil, Fechamento · Frente C: o raro e o destrutivo no fim do 
     fireEvent.click(screen.getByRole("button", { name: "Ações de Vendas" }));
     const itens = screen.getAllByRole("menuitem").map((item) => item.querySelector(".item-menu-rotulo")?.textContent);
     expect(itens).toEqual(["Definir como padrão", "Migrar Negócios", "Arquivar", "Excluir"]);
+  });
+});
+
+describe("FichaDeFunil, Fechamento · Frente D2 (U-064): a contagem do cabeçalho e das Etapas", () => {
+  it("(D2-1) uma Etapa no singular, o milhar nos Negócios e a linha da Etapa no plural certo", async () => {
+    rotear(funil({}, [etapa("e1", 1, "Novo", 10, { abertos: 1234, ganhos: 1 })]));
+    const { container } = montar("mem_julia");
+
+    await vi.waitFor(() => expect(container.textContent).toContain("1 Etapa · 1.235 Negócios"));
+    expect(linhasDeEtapa()[0]?.textContent).toContain("1.234 abertos · 1 ganho · 0 perdidos");
+    expect(container.textContent).not.toMatch(/\b1234\b|\b1235\b|1 Etapas/);
   });
 });

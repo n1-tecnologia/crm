@@ -30,7 +30,7 @@ import { useState } from "react";
 import { useData } from "@/dados/store";
 import { actorLabel } from "@n1/dominio/derive";
 import type { Task } from "@n1/dominio/types";
-import { plural } from "@/features/shell/assuntos-do-trilho";
+import { APPROVAL_REASON_LABEL } from "@/features/shell/format";
 import { useNotificacoesDoMembro } from "@/features/shell/use-notificacoes";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -43,8 +43,10 @@ import {
   PageHeader,
   Section,
   TextoTruncado,
+  ehSingular,
   idDaAba,
   idDoPainel,
+  limparTextoDoDominio,
 } from "@/features/shell/ui";
 import { ICONE_DE_OBJETO, Selo, SeloDaTarefa } from "@/features/estrutura/icone-de-tipo";
 
@@ -117,7 +119,7 @@ export default function NotificacoesPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Notificações" meta={total > 0 ? plural(total, "aviso", "avisos") : undefined} />
+      <PageHeader title="Notificações" meta={total > 0 ? fmt.contagem(total, "aviso", "avisos") : undefined} />
 
       {total > 0 || carregando ? (
         <Abas
@@ -144,8 +146,11 @@ export default function NotificacoesPage() {
               <EmptyState
                 title="Nenhuma novidade."
                 hint={
+                  // Fechamento · Frente D5 (U-064): com uma só, a frase concorda ("A Tarefa vencida está…", nunca "As 1 … estão").
                   overdue.length > 0
-                    ? `As ${plural(overdue.length, "Tarefa vencida", "Tarefas vencidas")} estão na aba Vencidas.`
+                    ? ehSingular(overdue.length)
+                      ? "A Tarefa vencida está na aba Vencidas."
+                      : `As ${fmt.contagem(overdue.length, "Tarefa vencida", "Tarefas vencidas")} estão na aba Vencidas.`
                     : "Aparecem aqui Aprovações para você decidir, menções a você, Comentários em Tarefas que você acompanha, Conversas atribuídas, Tarefas bloqueadas e Execuções que falharam."
                 }
                 {...(overdue.length > 0
@@ -171,8 +176,9 @@ export default function NotificacoesPage() {
                           <TextoTruncado className="app-base text-[var(--texto)]">
                             {state.tools.find((t) => t.id === approval.object.toolId)?.name ?? approval.object.toolId}
                           </TextoTruncado>
+                          {/* Fechamento · Frente D5 (U-064): o motivo em palavras, como na tela de Aprovações (era a chave crua: "motivo permissao"). */}
                           <TextoTruncado className="app-sm text-[var(--texto-3)]">
-                            {`motivo ${approval.reason}${
+                            {`motivo: ${APPROVAL_REASON_LABEL[approval.reason] ?? approval.reason}${
                               approval.origin.kind === "agentExecution" ? ` · vence ${fmt.relative(approval.origin.deadline, now.getTime())}` : ""
                             }`}
                           </TextoTruncado>
@@ -242,7 +248,7 @@ export default function NotificacoesPage() {
                   ))}
                 </ul>
                 <p className="app-meta px-1 pt-2">
-                  Você acompanha estas Tarefas como observador. O aviso sai quando a conversa é resolvida, ou quando você deixa de acompanhar.
+                  Você acompanha estas Tarefas como Observador. O aviso sai quando a conversa é resolvida, ou quando você deixa de acompanhar.
                 </p>
               </Section>
             ) : null}
@@ -264,7 +270,7 @@ export default function NotificacoesPage() {
                 </ul>
                 {conversationsTotal > conversations.length ? (
                   <p className="app-meta app-numero px-1 pt-2">
-                    Mostrando {conversations.length} de {conversationsTotal}. As demais estão na Caixa de Entrada.
+                    {`Mostrando ${fmt.number(conversations.length)} de ${fmt.number(conversationsTotal)}. As demais estão na Caixa de Entrada.`}
                   </p>
                 ) : null}
               </Section>
@@ -279,8 +285,8 @@ export default function NotificacoesPage() {
                 {/* U-052: o resumo primeiro; a lista completa mora em Minhas Tarefas › Vencidas. */}
                 <p className="app-base px-1 pb-2" style={{ color: "var(--texto-2)" }}>
                   {overdue.length > vencidasAVista.length
-                    ? `Você tem ${plural(overdue.length, "Tarefa vencida", "Tarefas vencidas")}. Aqui estão as ${vencidasAVista.length} mais atrasadas.`
-                    : `Você tem ${plural(overdue.length, "Tarefa vencida", "Tarefas vencidas")}, da mais atrasada à mais recente.`}
+                    ? `Você tem ${fmt.contagem(overdue.length, "Tarefa vencida", "Tarefas vencidas")}. Aqui estão as ${fmt.number(vencidasAVista.length)} mais atrasadas.`
+                    : `Você tem ${fmt.contagem(overdue.length, "Tarefa vencida", "Tarefas vencidas")}, da mais atrasada à mais recente.`}
                 </p>
                 <ul className="cascata pilha-solta" data-chegada="foco">
                   {vencidasAVista.map((task) => (
@@ -307,7 +313,7 @@ export default function NotificacoesPage() {
                 {overdue.length > vencidasAVista.length ? (
                   <div className="flex flex-wrap items-center gap-3 px-1 pt-2">
                     <BotaoLink href="/estrutura/tarefas?recorte=vencidas" size="sm" variant="ghost">
-                      {`Ver as ${overdue.length} em Minhas Tarefas`}
+                      {`Ver as ${fmt.number(overdue.length)} em Minhas Tarefas`}
                     </BotaoLink>
                   </div>
                 ) : null}
@@ -347,7 +353,8 @@ export default function NotificacoesPage() {
                             {state.agents.find((a) => a.id === execution.agentId)?.name ?? "Agente"}
                           </TextoTruncado>
                           <TextoTruncado className="app-sm text-[var(--texto-3)]">
-                            {`${execution.terminationReason ?? "sem motivo registrado"} · ${fmt.relative(execution.startedAt, now.getTime())}`}
+                            {/* O motivo é a frase do domínio, lida direto: sem o código de regra nem o plural de máquina (U-064). */}
+                            {`${execution.terminationReason ? limparTextoDoDominio(execution.terminationReason) : "sem motivo registrado"} · ${fmt.relative(execution.startedAt, now.getTime())}`}
                           </TextoTruncado>
                         </span>
                       </Link>

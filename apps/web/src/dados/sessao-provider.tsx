@@ -20,7 +20,7 @@
 import { useMemo, type ReactNode } from "react";
 import { clienteDoNavegador } from "@/autenticacao/cliente-navegador";
 import { AceiteDoConvite } from "@/features/convite/aceite-do-convite";
-import { Painel } from "@/features/shell/ui";
+import { Painel, limparTextoDoDominio } from "@/features/shell/ui";
 import type { EstadoInicial } from "./estado-inicial";
 import { StoreProvider } from "./store";
 import { transporteHttp } from "./transporte";
@@ -52,8 +52,9 @@ export function SessaoProvider({
       <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
         <Painel solido className="w-full max-w-md p-6">
           <h1 className="ed-titulo">Sem acesso</h1>
+          {/* Fechamento · Frente D5 (U-064): a frase da api lida direto, sem o código de regra nem o plural de máquina. */}
           <p className="app-base mt-2" style={{ color: "var(--texto-2)" }}>
-            {inicial.motivo}
+            {limparTextoDoDominio(inicial.motivo)}
           </p>
           <form action="/sair" method="post" className="mt-6">
             <button type="submit" className="btn alvo-toque">Sair</button>

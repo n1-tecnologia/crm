@@ -125,3 +125,33 @@ describe("FeedDeAtividade — a linha (U-069, U-184)", () => {
     expect(feed.textContent).not.toContain("—");
   });
 });
+
+describe("Timeline da conta — o texto do domínio no Registro (U-064)", () => {
+  it("a ação e o detalhe saem sem o código de regra e com o plural resolvido; o antes e o depois ficam como foram gravados", () => {
+    const state = buildSeed();
+    const conta = state.tasks.find((t) => t.listId === CP.listId && t.lifecycle === "ativo")!;
+    state.activity.push(
+      registro({
+        id: "atv_dominio",
+        action: "Lista restaurada (RN-EST-09)",
+        detail: "2 Tarefa(s) voltaram com ela.",
+        objectId: conta.id,
+        at: "2020-01-01T10:00:00.000Z",
+      }),
+    );
+    const transporte: Transporte = {
+      gravar: vi.fn(),
+      hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+    };
+    const { container } = render(
+      <StoreProvider sessao={{ memberId: state.workspace.ownerMemberId }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+        <Timeline task={conta} fmt={makeFormatters(state.workspace.locale)} readOnly />
+      </StoreProvider>,
+    );
+    const texto = container.textContent ?? "";
+    expect(texto).toContain("Lista restaurada");
+    expect(texto).toContain("2 Tarefas voltaram com ela.");
+    expect(texto).not.toContain("(RN-EST-09)");
+    expect(texto).not.toContain("Tarefa(s)");
+  });
+});

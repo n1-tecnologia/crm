@@ -18,7 +18,7 @@ export function TabelaDeAprovacoes({ linhas }: { readonly linhas: ReadonlyArray<
   const fmt = useFormat();
 
   const columns: ReadonlyArray<Column<LinhaDeAprovacaoPendente>> = [
-    { key: "id", label: "Id", className: "app-meta", render: (item) => `SP-${item.id}` },
+    { key: "id", label: "ID", className: "app-meta", render: (item) => `SP-${item.id}` },
     { key: "fornecedor", label: "Fornecedor", render: (item) => item.fornecedor },
     { key: "status", label: "Status", render: (item) => item.status },
     { key: "previsao", label: "Previsão", render: (item) => fmt.relative(item.previsao) },
@@ -29,7 +29,7 @@ export function TabelaDeAprovacoes({ linhas }: { readonly linhas: ReadonlyArray<
       items={linhas}
       columns={columns}
       emptyTitle="Nenhuma solicitação pendente nesta vista legada."
-      emptyHint="Ela esvazia com o tempo à medida que o pipeline antigo se encerra. Decisões acontecem em Aprovações."
+      emptyHint="Ela esvazia com o tempo, à medida que o processo antigo se encerra. As decisões acontecem em Aprovações."
       emptyAction={
         <Link href="/ia/aprovacoes" className="underline" style={{ color: "var(--acento)" }}>
           Ir para Aprovações

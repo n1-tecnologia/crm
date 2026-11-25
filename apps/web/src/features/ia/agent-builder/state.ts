@@ -55,7 +55,8 @@ export const ACCESS_POINT_LABEL: Record<AccessPoint, string> = {
 export const KNOWLEDGE_KIND_LABEL: Record<KnowledgeKind, string> = {
   arquivo: "Arquivo",
   url: "URL",
-  base: "Base de conhecimento",
+  // Fechamento · Frente D3 (U-064): a "base" é uma Coleção (o glossário não tem "base de conhecimento").
+  base: "Coleção",
 };
 
 export type Section =
