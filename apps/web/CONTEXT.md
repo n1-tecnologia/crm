@@ -687,3 +687,120 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
 - A seção "Mensagens de modelo" da ficha lista todos os modelos do Canal (estado, o motivo da rejeição da Meta e o motivo de um
   aprovado ainda não ser enviável) e o botão "Sincronizar com a Meta" (só para quem pode conectar o Canal, só no oficial conectado
   de verdade). Nenhuma tela foi aberta num navegador, e nada disto falou com a Meta real.
+
+<!-- WP4 do pente fino (Estrutura): acrescentado no fim, sem mexer no que vem antes. -->
+
+**WP4: a Estrutura no pente fino (Espaço, Pasta, Lista, Tarefa, Minhas Tarefas, Visão geral, Lixeira).**
+
+- **O ciclo de vida de um contêiner mora em `useCicloDeVidaDoConteiner`** (`features/estrutura/ciclo-de-vida-do-conteiner.tsx`):
+  devolve a `primaria` do cabeçalho quando o estado PRÓPRIO não é ativo ("Desarquivar" ou "Restaurar", PADRÕES §1; ativo, não
+  há), o ⋯ ("Arquivar", só quando ativo: a volta não se repete nele), as destrutivas ("Enviar à lixeira") e os diálogos, que a
+  tela renderiza FORA do `PageHeader`. Arquivar um contêiner com algo dentro confirma e diz quanto sai da operação
+  (`oQueHaDentro`, `contagemDoQueHaDentro`, com Pastas e Subpastas contadas à parte); vazio, arquiva no clique. O aviso de
+  sucesso quantifica a cascata (§13: "Pasta arquivada. 3 Listas e 47 Tarefas ficaram arquivadas.", "... foram junto." na
+  lixeira). O contêiner pode chegar indefinido (a página da Lista chama o gancho antes do retorno de "não encontrada"). O
+  painel "Ciclo de vida" das Configurações (`identidade-e-ciclo-de-vida.tsx`) usa o mesmo gancho: os dois lugares nunca
+  divergem. `itensNaLixeiraSob` conta o que a Lixeira mostra recortada por um contêiner (ele, se está na lixeira, e o que
+  mora abaixo dele em qualquer nível, só o que quem olha alcança): é o número do link "Ver N itens deste Espaço (desta
+  Pasta) na lixeira", um `BotaoLink variant="link"` para `/configuracoes/lixeira?origem=<id>`.
+- **Cabeçalhos de Espaço, Pasta e Lista com `AcoesDoCabecalho`.** "Configurações" é atalho de ícone (o link continua com o
+  nome "Configurações"), o "Criar" sólido (menu Lista/Pasta ou Lista/Subpasta; "Nova Lista" na Subpasta), ou a volta quando
+  o estado próprio não é ativo, e o ⋯ "Ações": Acessos e o ciclo de vida no Espaço; Acessos, Mover para…, "Habilitar
+  sprints…" e o ciclo de vida na Pasta; na Lista, "Copiar link do formulário", "Guia do Financeiro" (como antes), Acessos,
+  "Nova Tarefa de modelo" (fora da conversacional), "Salvar como modelo" e, por último, "Mover para…". A Lista arquivada ou
+  na lixeira ganha a volta como primária pelo mesmo gancho (`kind: "list"`), mas não ganhou Arquivar/Enviar à lixeira no ⋯
+  (o plano só pede Espaço e Pasta). O ⋯ "Ações" segue logo depois do link "Configurações" e "Abrir formulário" é
+  secundária: o vídeo do Financeiro continua achando tudo pelos mesmos nomes. "De modelo" saiu da barra de criação.
+- **As Listas do Financeiro (a lente) ficam como eram**, porque são de outro pacote do pente fino: "Configurações" (com o
+  texto) e "Acessos" à vista entre as secundárias, "De modelo" na barra da conta (`CampoDeCriacao.aoCriarDeModelo`, só a
+  lente o passa) e o ⋯ com o link do formulário, o Guia, "Salvar como modelo" e "Mover para…". O popup da Conta
+  (`ContaDrawer`) não repete "Abrir em página cheia" no ⋯ da ficha: ele já tem o link no rodapé.
+- **O "não encontrado" é um só** (`features/estrutura/nao-encontrado.tsx`): o título diz o que faltou ("Pasta não
+  encontrada"), a frase é a mesma ("pode ter sido eliminada de vez, depois do prazo da lixeira, ou você não tem acesso", sem
+  distinguir os dois, B38; o que está NA lixeira abre, com o selo e a faixa, e não chega aqui) e há "Visão geral" (ou
+  "Minhas Tarefas") e "Buscar". Some "Registro" e "Contêiner não encontrado".
+- **A página da Lista.** A Visualização aberta vai ao endereço (`?visao=`); o estado local continua desenhando e um `?visao=`
+  que muda por fora o reconduz. Os avisos são `Toast`, filhos DIRETOS do `CorpoDeTela` (o `sticky` só anda dentro do pai: num
+  invólucro da altura do aviso ele rolava junto e nascia fora da vista); o de sucesso expira, o de erro fica. A recusa que o
+  servidor devolve DEPOIS do aviso verde aparece no lugar dele, só para um gesto DESTA tela que ainda espera o servidor (o
+  molde do `tentativaAtual` de `painel-aprovacao.tsx`): `espera` é o instante do aviso verde do gesto (-1, para a recusa no
+  mesmo milissegundo contar) e acaba quando `usePendentes()` chega a zero sem recusa; o `lastResult` só conta se trouxer a
+  marca `doServidor` do store. "recusa" (o servidor rodou e disse não) vira "O servidor recusou a última alteração e ela foi
+  desfeita: …"; "falha" (rede, conflito, corpo, a refeita que caiu), "A última alteração foi desfeita: …". A recusa LOCAL, de
+  qualquer componente (o arrasto do Quadro, o popup da Tarefa, a árvore), nunca acende a faixa, e a desta tela passa por
+  `mostrarErro`, que encerra a espera. Dispensar a recusa leva o aviso verde junto. O instante sai de uma função do módulo
+  (`agora`), porque o `reportar` vai como prop `report` e o React Compiler acusaria `Date.now()` nele. O Quadro de uma Lista
+  vazia desenha as colunas (cada uma com o "+"), e a barra de Visualizações espera a primeira Tarefa. Arrastar no Quadro, e
+  no Quadro conversacional, avisa para onde a Tarefa foi, e soltar na própria coluna não grava. O ⋯ da linha da tabela tem
+  "Mover para outra Lista…" (o `MoveTaskDialog` pela URL, o da ficha) e a seção "Mudar Status", um item por Status só com o
+  nome, o motivo do desligado na dica (`ItemDeMenu.motivoNaDica`); "Mover para" ficou só para mudar de lugar. O estado da
+  Conversa (aberta, pendente, resolvida) mora sob o Status da linha, em toda largura; a célula do Canal ficou só com o Canal
+  (o selo do provedor a partir de @6xl). O "Limpar" da barra de Visualizações devolve o foco ao "Filtros"; na lente
+  financeira, ao da barra da lente (`ViewBar.aoFocarFiltros`). O lote só abre o painel "Resultado do lote" quando há o que
+  contar além do "foram" (`resumoDoLote` dá a linha do aviso).
+- **O store marca a origem da recusa** (`dados/store.ts`, WP4): `lastResult.doServidor` é "recusa" quando o servidor rodou a
+  gravação e disse não, "falha" quando ela não se confirmou por outro motivo do lado de lá; a recusa local do domínio (e o
+  aceite) não traz a marca, e a falha de `GET /estado` também não (não é a recusa de uma gravação). `usePendentes()` expõe
+  quantas gravações ainda esperam o servidor. Quem só lê `lastResult.ok` e `lastResult.error` não muda.
+- **A Pasta com sprints** (`sprint-panel.tsx`): cada sprint aparece UMA vez, na régua "Sprints" (no lugar da "Listas"), com o
+  período (ou "sem período"), as abertas, o selo "arquivado" da fechada e, na ativa, o ⋯ "Fechar sprint…"
+  (`useFechamentoDeSprint`); o painel lateral guarda só o modo (a duração, "Nova sprint", "Desabilitar sprints"). A
+  confirmação nomeia a próxima pela regra de `closeSprint` (`proximaSprint`: a primeira ativa e datada que começa depois; a
+  Lista sem período nunca é a seguinte). Os avisos vão ao Toast da página (o painel some ao desabilitar), e o foco vai ao
+  nome da sprint fechada ou ao ⋯ "Ações" da Pasta, porque o botão que o tinha sai da tela no mesmo gesto.
+- **Configurações.** A aba Geral fica montada (escondida) nas outras abas, e Status, Campos e Tipos de Tarefa também, depois
+  da primeira visita: trocar de aba não perde o que se digitava. "Alterações não salvas." fica ao lado do Salvar, medido
+  contra a mesma base do rascunho (um Espaço sem cor não abre "alterado"). O formulário de Identidade não remonta mais
+  quando o registro muda: segue o registro CAMPO A CAMPO (`rebasearRascunho`: o que ninguém mexeu aqui acompanha, o mexido
+  fica, e o mexido aqui e lá avisa "Este Espaço mudou enquanto você editava: confira antes de salvar."), e o Salvar manda só
+  o que difere do registro, para nunca regravar o valor velho por cima do que outro Membro gravou. Campos e Tipos de Tarefa
+  mostram uma lista só (os definidos aqui, e os herdados numa régua própria); a contagem dos Tipos conta o padrão da
+  plataforma onde ele nasce (`contagemDosTipos`, em `cabecalho-do-aspecto.tsx`: diverge de `contagemAcumulada`, que o deixa
+  de fora). A aba Status de quem herda mostra os Status herdados, só leitura. "Já definido em" mostra 5 e um "Ver mais".
+  Subir e Descer de cada Status moram no ⋯, onde todo item tem ícone e o "Remover" vem depois do separador. As frases não
+  falam em "contêiner" nem em "Concessão".
+- **Acessos** diz quem vê hoje (`memberReachesContainer` por Membro ativo, com o Papel e "acesso direto") antes de oferecer
+  dar acesso.
+- **A Tarefa.** Na lixeira, a faixa "Esta Tarefa está na lixeira" tem "Restaurar", o ⋯ troca "Enviar à lixeira" por
+  "Restaurar da lixeira" (os dois desligados, com o motivo, para quem não escreve na Tarefa) e enviar à lixeira dá um aviso
+  com "Desfazer". O estado que vem de cima diz QUEM está assim (`causaDoEstado`: a Tarefa-mãe, a Lista, a Subpasta, a Pasta ou
+  o Espaço, com o link para ele e a Lixeira recortada), na faixa e no motivo do "Enviar à lixeira" desligado. "Usar fluxo
+  manual" só aparece onde o Campo "Integração manual" alcança a Lista (`fluxoManualSeAplica`), e o cartão de Aprovação sem
+  aprovação não é mais desenhado. Checklists, Subtarefas, Dependências e Recorrência vazias mostram só a régua e o "+";
+  Vínculos vazios, só a régua. A `LinhaDeProp` se chama "<rótulo> <valor>" e, no Campo obrigatório, "obrigatório" no fim
+  (`aria-labelledby`), apaga o vazio (`vazio`, que se diz "Vazio" também nos Campos; o Progresso diz "sem Checklist"), leva
+  o foco ao CONTROLE de entrada do editor ao abrir (o seletor, o campo, o interruptor; nunca o "Remover" de um chip nem o
+  "Iniciar cronômetro"; sem controle, o "Pronto") e o devolve à linha ao fechar por "Pronto" ou Esc, e corta texto com o
+  title (ou quebra em `linhas`, os Campos de texto em 3). O diálogo do popup se chama pelo título da Tarefa
+  (`SidePanel.nomeAcessivel`), e o topo visível continua "Tarefa" (o título é o `<h1>` da ficha). "Abrir em página cheia"
+  mora no ⋯ do popup da Lista (`TarefaCompleta.paginaCheiaNoMenu`, que o `TaskPanel` passa), com ícone próprio (não o do
+  "Tela cheia"); todo item do ⋯ tem ícone. O filtro da Atividade é o `ActionMenu`. O valor de antes/depois do Registro sai
+  formatado (`valorDoRegistro`). A nova Subtarefa nasce com o Tipo da mãe (`SeletorDeTipoDeTarefa padrao`). O cronômetro
+  aberto conta os segundos.
+- **Minhas Tarefas** se chama "Minhas Tarefas" (como o menu e a barra global), abre em "Abertas" (o número da barra global),
+  grava `?recorte=` no endereço e conta o recorte aberto ("N Tarefas"; com busca, "N de M neste recorte"). "Hoje" são as
+  abertas que vencem hoje, com ou sem hora (antes, só a agenda com hora), pela MESMA derivação do atalho "Para hoje" do
+  Início: `vencemHoje` (`features/estrutura/vencem-hoje.ts`), sobre os recortes do domínio, até ele ganhar esse recorte. O
+  atalho leva à aba com o mesmo número, e o detalhe fala do próximo horário, dos que já passaram ou, sem hora, "sem hora
+  marcada". Ganhou busca pelo título e ordem; perdeu a coluna "Estado".
+- **A Lixeira** tem busca, filtro por família, "Mostrar mais" (50 por vez) e o recorte `?origem=<id>` (o contêiner e o que
+  veio de dentro dele, com o recorte à vista e "Ver toda a lixeira"); "Restaurar" leva o nome do registro no nome acessível
+  e a frase da família vai na Dica; "Eliminar agora" mora no ⋯ da linha da Tarefa, a única família que elimina antes do
+  prazo (nas outras não há ⋯: seria um menu de um item morto); a linha restaurada fica no lugar ("Restaurado/Restaurada",
+  com "Abrir"), mas a régua e o "Mostrando N de M" contam só o que segue na lixeira; o aviso traz "Abrir" e, nas famílias
+  do store, "Desfazer".
+- **Mudanças no design** (`design/components.tsx`): as setas e o Enter do campo de busca do `Select` e do `MultiSelect`
+  andam e escolhem na lista (`BuscaDeOpcoes aoTeclar`), o campo aponta a lista e a opção ativa (`aria-controls`,
+  `aria-activedescendant`), a busca que filtra devolve o destaque à primeira opção (e `useListKeys` nunca deixa o destaque
+  fora da lista), e escolher com o foco no painel devolve o foco ao gatilho; o campo inteiro do `MultiSelect` abre a lista (um
+  clique no "x" de um chip continua sendo do chip). Props novas, sem mudar quem não as usa: `ItemDeMenu.motivoNaDica`,
+  `ConfirmDialog.semConfirmar` (um botão só no rodapé, o `cancelLabel`: o link público que quem não administra não vê) e
+  `SidePanel.nomeAcessivel`.
+- **O caminho dos diálogos por URL** (`useCreateContainerDialog`, `useMoveTaskDialog`) é lido na hora do gesto, não no
+  render: logo depois de uma navegação o endereço do navegador ainda é o da página anterior, e o "Criar" do Espaço mandava
+  para a última Lista visitada.
+- **Ficou de fora, de propósito:** o tamanho do cartão do Quadro (o "quadro padrão" do dono, 2026-09-23), o robô sobre a
+  última linha e sobre o véu dos diálogos, o realce do menu na página da Tarefa e a árvore (casca, WP2), e o seletor de
+  Contato que abre vazio no diálogo da Tarefa conversacional (`features/crm/seletor-de-registro.tsx`). **Pendente do
+  domínio:** a recusa de criar Espaço (`mayBuild` e o limite) não é exportada como derivação, então a Visão geral repete as
+  frases à mão; e "vencem hoje" (com ou sem hora) ainda não é um recorte de `recortesDeTarefas`.

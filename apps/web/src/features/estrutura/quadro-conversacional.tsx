@@ -35,11 +35,14 @@ export function QuadroConversacional({
   seletorDeTipo,
   criacaoRecusada,
   onMais,
+  report,
 }: {
   readonly state: DataState;
   readonly tasks: readonly Task[];
   readonly definitions: readonly StatusDefinition[];
   readonly onError: (message: string | null) => void;
+  /** O aviso do arraste que gravou (WP4, escritor-A-22): a Tarefa e para onde foi. A recusa segue por `onError`. */
+  readonly report?: (result: { ok: boolean; error?: string }, message: string) => void;
   readonly openTask: (taskId: string) => void;
   /** O "+" da coluna (e a coluna vazia): a Tarefa nasce naquele Status. */
   readonly onCreateInGroup?: (title: string, statusId: string, taskTypeId?: string) => boolean;
@@ -58,9 +61,14 @@ export function QuadroConversacional({
 
   const drop = (statusId: string) => {
     if (!dragging) return;
-    const result = run((data, memberId) => changeTaskStatus(data, memberId, dragging, statusId));
-    onError(result.ok ? null : result.error);
+    const arrastada = tasks.find((task) => task.id === dragging);
+    const destino = definitions.find((definition) => definition.id === statusId);
     setDragging(null);
+    // Soltar na própria coluna não muda nada: nada a gravar, nada a avisar.
+    if (!arrastada || arrastada.statusId === statusId) return;
+    const result = run((data, memberId) => changeTaskStatus(data, memberId, arrastada.id, statusId));
+    if (result.ok && report) report(result, `“${arrastada.title}” foi para ${destino?.name ?? "outro Status"}.`);
+    else onError(result.ok ? null : result.error);
   };
 
   return (

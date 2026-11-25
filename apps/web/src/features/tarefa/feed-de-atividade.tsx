@@ -17,7 +17,7 @@ import { Bell, ChevronRight, ListFilter, Search, X } from "lucide-react";
 import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
 import type { ActivityRecord, ActorRef } from "@n1/dominio/types";
 import { AlteracaoDeDescricao } from "@/features/tarefa/alteracao-de-descricao";
-import { Icone } from "@/features/shell/ui";
+import { ActionMenu, Icone } from "@/features/shell/ui";
 
 export type FiltroDaAtividade = "tudo" | "comentarios" | "atividade";
 
@@ -66,30 +66,11 @@ export function CabecalhoDaAtividade({
   readonly acao?: ReactNode;
 }) {
   const [buscando, setBuscando] = useState(busca !== "");
-  const [menuAberto, setMenuAberto] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (buscando) campo.current?.focus();
   }, [buscando]);
-
-  // O menu do filtro fecha ao clicar fora ou apertar Esc.
-  useEffect(() => {
-    if (!menuAberto) return;
-    const fora = (event: MouseEvent) => {
-      if (menu.current && !menu.current.contains(event.target as Node)) setMenuAberto(false);
-    };
-    const esc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuAberto(false);
-    };
-    document.addEventListener("mousedown", fora);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", fora);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [menuAberto]);
 
   return (
     <div className="shrink-0" style={{ borderBottom: "1px solid var(--linha)", background: "var(--superficie-1)" }}>
@@ -113,50 +94,25 @@ export function CabecalhoDaAtividade({
           </button>
           <span
             className="app-sm app-numero inline-flex items-center gap-1 px-1.5"
-            title={`${observadores} Observador(es) nesta Tarefa`}
+            title={observadores === 1 ? "1 Observador nesta Tarefa" : `${observadores} Observadores nesta Tarefa`}
             style={{ color: observadores > 0 ? "var(--sucesso)" : "var(--texto-3)" }}
           >
             <Icone de={Bell} tamanho="sm" />
             {observadores}
           </span>
-          <div ref={menu} className="relative">
-            <button
-              type="button"
-              className="btn-icone btn-icone-nu"
-              aria-label={`Filtrar a Atividade: ${ROTULO_DO_FILTRO[filtro]}`}
-              title={`Filtrar: ${ROTULO_DO_FILTRO[filtro]}`}
-              aria-haspopup="menu"
-              aria-expanded={menuAberto}
-              onClick={() => setMenuAberto((aberto) => !aberto)}
-              style={filtro !== "tudo" ? { color: "var(--acento)" } : undefined}
-            >
-              <Icone de={ListFilter} tamanho="sm" />
-            </button>
-            {menuAberto ? (
-              <div
-                role="menu"
-                className="absolute right-0 top-full z-20 mt-1 grid min-w-44 gap-0.5 rounded-[var(--r-painel)] p-1"
-                style={{ background: "var(--superficie-1)", border: "1px solid var(--linha)", boxShadow: "var(--sombra-suspensa)" }}
-              >
-                {(Object.keys(ROTULO_DO_FILTRO) as FiltroDaAtividade[]).map((opcao) => (
-                  <button
-                    key={opcao}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={filtro === opcao}
-                    className="app-base rounded-[var(--r-controle)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--superficie-hover)]"
-                    style={{ color: filtro === opcao ? "var(--acento)" : "var(--texto)" }}
-                    onClick={() => {
-                      onFiltro(opcao);
-                      setMenuAberto(false);
-                    }}
-                  >
-                    {ROTULO_DO_FILTRO[opcao]}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          {/* WP4 — o filtro é o `ActionMenu` do sistema (camada do topo, setas, Esc, foco de volta ao
+              gatilho), não mais um menu feito à mão que ficava preso no aside e não andava por teclado. */}
+          <ActionMenu
+            label={`Filtrar a Atividade: ${ROTULO_DO_FILTRO[filtro]}`}
+            dica={`Filtrar: ${ROTULO_DO_FILTRO[filtro]}`}
+            gatilhoClassName={filtro !== "tudo" ? "btn-icone btn-icone-nu text-[var(--acento)]" : "btn-icone btn-icone-nu"}
+            trigger={<Icone de={ListFilter} tamanho="sm" />}
+            items={(Object.keys(ROTULO_DO_FILTRO) as FiltroDaAtividade[]).map((opcao) => ({
+              label: ROTULO_DO_FILTRO[opcao],
+              selecionado: filtro === opcao,
+              onSelect: () => onFiltro(opcao),
+            }))}
+          />
           {acao}
         </div>
       </div>
@@ -195,9 +151,29 @@ export function CabecalhoDaAtividade({
 /** Quantas linhas ficam à mostra no fim quando o miolo está recolhido. */
 const VISIVEIS_NO_FIM = 3;
 
-function textoDaLinha(record: ActivityRecord, nome: string, delegado: string | undefined): string {
+/**
+ * Um valor de antes/depois como se lê (WP4, escritor-A-31): o dia civil "2026-11-28" vira "28/11/2026",
+ * o instante vira dia e hora no fuso do Espaço, e o ausente é "vazio" (era um travessão solto). O resto
+ * passa como veio do registro.
+ */
+export function valorDoRegistro(valor: string | undefined, timeZone: string): string {
+  if (valor === undefined || valor === "") return "vazio";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    const [ano, mes, dia] = valor.split("-");
+    return `${dia}/${mes}/${ano}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(valor) && !Number.isNaN(Date.parse(valor))) {
+    return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(valor));
+  }
+  return valor;
+}
+
+function textoDaLinha(record: ActivityRecord, nome: string, delegado: string | undefined, timeZone: string): string {
   // D-10: a descrição não derrama no meio da frase; "Ver alteração" a expande.
-  const antesDepois = !ehAlteracaoDeDescricao(record) && (record.before || record.after) ? ` (${record.before ?? "—"} → ${record.after ?? "—"})` : "";
+  const antesDepois =
+    !ehAlteracaoDeDescricao(record) && (record.before || record.after)
+      ? ` (${valorDoRegistro(record.before, timeZone)} → ${valorDoRegistro(record.after, timeZone)})`
+      : "";
   return `${nome}${delegado ? ` em nome de ${delegado}` : ""} ${record.action}${antesDepois}`;
 }
 
@@ -248,7 +224,7 @@ export function FeedDeAtividade({
       const seguro = record.actor.kind === "integration" ? { ...record, before: undefined, after: undefined } : record;
       return {
         record,
-        texto: textoDaLinha(seguro, authorLabel(record.actor), record.delegate ? authorLabel(record.delegate) : undefined),
+        texto: textoDaLinha(seguro, authorLabel(record.actor), record.delegate ? authorLabel(record.delegate) : undefined, timeZone),
       };
     })
     .filter((linha) => termo === "" || normalizarBusca(linha.texto).includes(termo));

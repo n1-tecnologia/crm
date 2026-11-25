@@ -24,7 +24,7 @@ import { valorDaConta } from "@/features/estrutura/financeiro/lens";
 import { useNomesDosClientes } from "@/features/estrutura/financeiro/use-nomes-dos-clientes";
 import { PRIORITY_LABEL } from "@/features/shell/format";
 import { CartaoDeQuadro, RostoDeIcone, type CampoDoCartao } from "@/features/shell/quadro";
-import { ActorAvatar, ConditionMarker, Icone, Pilula, StateSeal } from "@/features/shell/ui";
+import { ActorAvatar, ConditionMarker, Icone, Pilula, StateSeal, TextoTruncado } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 export function CartaoDeTarefa({
@@ -66,10 +66,11 @@ export function CartaoDeTarefa({
         icone: membros.length > 1 ? Users : UserIcon,
         rotulo: membros.length > 1 ? "Responsáveis" : "Responsável",
         avatar: <ActorAvatar kind="member" name={primeiro.displayName} {...(primeiro.photoFileId ? { photoFileId: primeiro.photoFileId } : {})} />,
-        valor: membros.length > 1 ? `${primeiro.displayName} +${membros.length - 1}` : primeiro.displayName,
+        // trabalho-43 — o nome cortado ganha o title com ele inteiro.
+        valor: <TextoTruncado>{membros.length > 1 ? `${primeiro.displayName} +${membros.length - 1}` : primeiro.displayName}</TextoTruncado>,
       }
     : task.assignees.length > 0
-      ? { icone: Users, rotulo: "Responsáveis", valor: `${task.assignees.length} responsável(is)` }
+      ? { icone: Users, rotulo: "Responsáveis", valor: task.assignees.length === 1 ? "1 responsável" : `${task.assignees.length} responsáveis` }
       : { icone: UserIcon, rotulo: "Responsável", valor: "Sem Responsável", vazio: true };
 
   // O progresso: as Subtarefas, senão o Checklist.
@@ -100,7 +101,13 @@ export function CartaoDeTarefa({
           lavado={vencida ? "var(--erro-lavado)" : bloqueada ? "var(--aviso-lavado)" : doTipo.lavado}
         />
       }
-      titulo={task.title}
+      // escritor-A-20 / trabalho-43 — o título quebra em até duas linhas e, cortado, ganha o title com o nome
+      // inteiro: em uma linha só, todos os cartões viravam "[TESTE UI] Tar…", iguais entre si.
+      titulo={
+        <TextoTruncado linhas={2} titulo={task.title}>
+          {task.title}
+        </TextoTruncado>
+      }
       subtitulo={subtitulo}
       selo={task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} /> : undefined}
       pilulas={

@@ -15,7 +15,8 @@ import { SWRConfig } from "swr";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import { conferirJanelaDeEstatisticas, type EstatisticasDoCrm, type LeadAAtenderDoCrm, type PanoramaDoCrm } from "@n1/dominio/crm/inicio";
 import { qualificacoesDeLead } from "@n1/dominio/derive-resumo";
-import { diaCivilNoFuso } from "@n1/dominio/recortes-de-tarefas";
+import { diaCivilNoFuso, recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
+import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { buildSeed } from "@n1/dominio/seed";
 import { conversaAntigaDeTeste } from "@/testes/crm-antigo-de-teste";
 import { StoreProvider } from "@/dados/store";
@@ -116,8 +117,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function montar() {
+async function montar(ajustar?: (dados: ReturnType<typeof buildSeed>) => void) {
   const dados = buildSeed();
+  ajustar?.(dados);
   // O seed não cria mais Contato nem Conversa (15-31): a Conversa não lida do modelo antigo, que o Início NÃO lê, é posta aqui.
   dados.conversations.push(conversaAntigaDeTeste({ id: "cnv_sdr_1", atribuidaA: THIAGO, title: "Iallas, Full Face Avançado" }));
   const transporte: Transporte = {
@@ -144,6 +146,28 @@ const bloco = (titulo: string): HTMLElement => {
   if (!secao) throw new Error(`bloco ${titulo} sem seção`);
   return secao;
 };
+
+describe("Início › Para hoje (WP4, trabalho-28)", () => {
+  it("conta a Tarefa que vence hoje sem hora: o MESMO número da aba «Hoje» de Minhas Tarefas, para onde leva", async () => {
+    let esperado = 0;
+    let soComHora = 0;
+    await montar((dados) => {
+      const fuso = dados.workspace.locale.timezone;
+      const tarefa = dados.tasks.find((t) => t.parentTaskId === undefined && t.lifecycle === "ativo" && t.listId === "lst_prospeccao")!;
+      tarefa.assignees = [{ kind: "member", id: THIAGO }];
+      tarefa.dueDate = { form: "civilDay", value: diaCivilNoFuso(new Date(), fuso) };
+      const recortes = recortesDeTarefas(dados, THIAGO, new Date());
+      esperado = vencemHoje(recortes, fuso, new Date()).length;
+      soComHora = recortes.hoje.length;
+    });
+    // A agenda só com hora (a conta de antes) deixaria a Tarefa do dia inteiro de fora.
+    expect(esperado).toBe(soComHora + 1);
+
+    const atalho = screen.getByText("Para hoje", { selector: "span" }).closest("a") as HTMLAnchorElement;
+    expect(atalho.getAttribute("href")).toBe("/estrutura/tarefas?recorte=hoje");
+    expect(atalho.textContent).toContain(String(esperado));
+  });
+});
 
 describe("Início › Leads a atender (15-23, tracer)", () => {
   it("lista os Leads que a api devolveu, com o motivo e o link certo, e pede só as Qualificações Lead do Catálogo", async () => {

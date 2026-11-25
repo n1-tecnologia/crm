@@ -7,7 +7,8 @@
  * que este Membro alcança antes de chegar aqui.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Bookmark, SlidersHorizontal } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
   deleteView,
@@ -22,6 +23,7 @@ import {
   Button,
   ConfirmDialog,
   Field,
+  Icone,
   Painel,
   Select,
   TextInput,
@@ -49,6 +51,7 @@ export function ViewBar({
   onOpenView,
   report,
   panelOpen,
+  aoFocarFiltros,
 }: {
   readonly listId: string;
   readonly filters: ViewFilters;
@@ -68,6 +71,11 @@ export function ViewBar({
   readonly report: Report;
   /** Quando a tela controla o painel de filtros por fora (barra financeira), o botão próprio some. */
   readonly panelOpen?: boolean;
+  /**
+   * Onde o foco vai depois do "Limpar" quando o "Filtros" não mora aqui (`panelOpen` vem de fora): a
+   * tela aponta o dela. Sem isto, o "Limpar" sumia com o foco e ele caía no <body> (trabalho-40).
+   */
+  readonly aoFocarFiltros?: () => void;
 }) {
   const run = useRun();
   const state = useData((data) => data);
@@ -78,6 +86,7 @@ export function ViewBar({
   const [erro, setErro] = useState<string | null>(null);
   const [excluindo, setExcluindo] = useState<string | null>(null);
   const [abertoLocal, setAbertoLocal] = useState(false);
+  const botaoDosFiltros = useRef<HTMLButtonElement>(null);
   const aberto = panelOpen ?? abertoLocal;
   const setAberto = (v: boolean | ((prev: boolean) => boolean)) =>
     setAbertoLocal(v);
@@ -281,21 +290,30 @@ export function ViewBar({
             </span>
           );
         })}
+        {/* WP4 (escritor-A-27) — a barra tem uma altura só: todo botão aqui é pequeno, e "Salvar
+            Visualização" é fantasma, porque é uma ação secundária desta faixa. */}
         {panelOpen === undefined ? (
-          <Button onClick={() => setAberto((v) => !v)} aria-expanded={aberto}>
+          <Button ref={botaoDosFiltros} size="sm" icon={<Icone de={SlidersHorizontal} tamanho="xs" />} onClick={() => setAberto((v) => !v)} aria-expanded={aberto}>
             {aberto
               ? "Ocultar filtros"
               : `Filtros${ativos > 0 ? ` (${ativos})` : ""}`}
           </Button>
         ) : null}
-        <Button onClick={() => setSalvando(true)}>Salvar Visualização</Button>
+        <Button size="sm" icon={<Icone de={Bookmark} tamanho="xs" />} onClick={() => setSalvando(true)}>
+          Salvar Visualização
+        </Button>
         {ativos > 0 || sortBy ? (
           <Button
+            size="sm"
             variant="ghost"
             onClick={() => {
               onFilters(FILTRO_VAZIO);
               onSort(undefined);
               onOpenView(null);
+              // trabalho-40 — o "Limpar" some ao limpar: o foco vai para os Filtros, não para o <body>. Sem o
+              // botão daqui (a barra financeira controla o painel), para o Filtros que a tela apontar.
+              if (botaoDosFiltros.current) botaoDosFiltros.current.focus();
+              else aoFocarFiltros?.();
             }}
           >
             Limpar
@@ -408,6 +426,8 @@ export function ViewBar({
                 }}
                 placeholder="ordem da Lista"
                 options={[
+                  // trabalho-39 — voltar à ordem da Lista é uma escolha, não só o estado de partida.
+                  { value: "", label: "Ordem da Lista" },
                   { value: "dueDate:asc", label: "Vencimento (mais cedo)" },
                   { value: "dueDate:desc", label: "Vencimento (mais tarde)" },
                   {

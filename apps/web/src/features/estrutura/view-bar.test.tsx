@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { saveView, setDefaultView } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
@@ -132,5 +132,24 @@ describe("ViewBar — as salvas de tipo indisponível somem e voltam (D-06)", ()
 
     rerender(arvore(TODAS));
     expect(chip("Meu calendário")?.textContent).toContain("padrão");
+  });
+});
+
+describe("ViewBar — o «Limpar» não deixa o foco cair no <body> (WP4, trabalho-40)", () => {
+  it("com o Filtros daqui, o foco vai a ele", () => {
+    const { estado } = comTresSalvas();
+    render(barra(estado, TODAS, { filters: { priority: "alta" } }).arvore(TODAS));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Filtros/ }));
+  });
+
+  it("com o painel controlado por fora (a lente financeira), o foco vai ao Filtros que a tela aponta", () => {
+    const { estado } = comTresSalvas();
+    const aoFocarFiltros = vi.fn();
+    render(barra(estado, TODAS, { filters: { priority: "alta" }, panelOpen: true, aoFocarFiltros }).arvore(TODAS));
+    // O Filtros não mora aqui: a barra financeira controla o painel.
+    expect(screen.queryByRole("button", { name: /^Filtros/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar" }));
+    expect(aoFocarFiltros).toHaveBeenCalledTimes(1);
   });
 });

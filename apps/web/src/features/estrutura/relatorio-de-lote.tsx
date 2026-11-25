@@ -58,40 +58,49 @@ export function RelatorioDeLotePainel({
 
   return (
     <Painel>
-      <CabecalhoDePainel titulo="Resultado do lote" contagem={`${relatorio.solicitadas} solicitada(s)`} />
+      <CabecalhoDePainel titulo="Resultado do lote" contagem={relatorio.solicitadas === 1 ? "1 solicitada" : `${relatorio.solicitadas} solicitadas`} />
       <div className="p-3 grid gap-3">
         {erroDoServidor ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
-            O servidor recusou depois: {erroDoServidor} — o relatório abaixo é o valor calculado localmente pelo
-            domínio no momento do clique.
+            O servidor recusou depois: {erroDoServidor}. O relatório abaixo é o valor calculado localmente no momento do
+            clique.
           </p>
         ) : null}
 
+        {/* WP4 (escritor-A-23) — só os números que não são zero, com o plural certo. */}
         <div className="flex flex-wrap items-center gap-2">
-          <Pilula tom="sucesso" comPonto>
-            {relatorio.alteradas} alterada(s)
-          </Pilula>
-          <Pilula cor="var(--texto-4)" comPonto>
-            {relatorio.jaEstavam} já estava(m)
-          </Pilula>
-          <Pilula tom="erro" comPonto>
-            {relatorio.recusadas} recusada(s)
-          </Pilula>
-          <Pilula tom="aviso" comPonto>
-            {relatorio.parciais} parcial(is)
-          </Pilula>
+          {relatorio.alteradas > 0 ? (
+            <Pilula tom="sucesso" comPonto>
+              {relatorio.alteradas === 1 ? "1 alterada" : `${relatorio.alteradas} alteradas`}
+            </Pilula>
+          ) : null}
+          {relatorio.jaEstavam > 0 ? (
+            <Pilula cor="var(--texto-4)" comPonto>
+              {relatorio.jaEstavam === 1 ? "1 já estava" : `${relatorio.jaEstavam} já estavam`}
+            </Pilula>
+          ) : null}
+          {relatorio.recusadas > 0 ? (
+            <Pilula tom="erro" comPonto>
+              {relatorio.recusadas === 1 ? "1 recusada" : `${relatorio.recusadas} recusadas`}
+            </Pilula>
+          ) : null}
+          {relatorio.parciais > 0 ? (
+            <Pilula tom="aviso" comPonto>
+              {relatorio.parciais === 1 ? "1 parcial" : `${relatorio.parciais} parciais`}
+            </Pilula>
+          ) : null}
         </div>
 
-        {relatorio.alteradas > 0 ? (
+        {relatorio.alteradas > 0 && relatorio.ocorrenciasCriadas > 0 ? (
           <p className="app-base" style={{ color: "var(--texto-2)" }}>
-            {relatorio.ocorrenciasCriadas} ocorrência(s) do mês seguinte criada(s).
+            {relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada." : `${relatorio.ocorrenciasCriadas} ocorrências do mês seguinte criadas.`}
           </p>
         ) : null}
 
         {relatorio.jaEstavam > 0 ? (
           <p className="app-base" style={{ color: "var(--texto-3)" }}>
-            {relatorio.jaEstavam} já estava(m) em “{nomeDoStatus}” — nada foi alterado nelas: statusId, Registro e
-            Automações de entrada não foram regravados.
+            {relatorio.jaEstavam === 1 ? "1 já estava" : `${relatorio.jaEstavam} já estavam`} em “{nomeDoStatus}”: nada foi alterado nelas, e o
+            Registro e as Automações de entrada não foram regravados.
           </p>
         ) : null}
 

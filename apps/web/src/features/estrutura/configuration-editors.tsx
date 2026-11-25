@@ -7,7 +7,7 @@
  * tela desliga com o motivo — o clique nunca é o primeiro a saber.
  */
 
-import { ArrowDown, ArrowUp, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, ListChecks, Pencil, Plus, Trash2, UserCheck } from "lucide-react";
 import { useId, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
@@ -111,6 +111,13 @@ export function StatusSetEditor({
 
   const definicoes = [...set.definitions].sort((a, b) => a.order - b.order);
   const membros = state.members.filter((m) => m.state !== "removido");
+  // A palavra do nível, para as frases não falarem em "contêiner" (WP4, escritor-A-38).
+  const nivel =
+    containerType === "space"
+      ? { este: "Este Espaço" }
+      : containerType === "list"
+        ? { este: "Esta Lista" }
+        : { este: state.folders.find((f) => f.id === containerId)?.parentType === "folder" ? "Esta Subpasta" : "Esta Pasta" };
   const abrirRegra = (statusId: string) => {
     const atuais = definicoes.find((d) => d.id === statusId)?.entryAllowedMemberIds ?? [];
     setQuemMove(atuais.length > 0 ? "escolhidos" : "qualquer");
@@ -148,12 +155,12 @@ export function StatusSetEditor({
     confirmando === "sobrescrever" ? (
       <ConfirmDialog
         open
-        title="Sobrescrever o Conjunto de Status aqui?"
-        description={`Este contêiner passa a definir o próprio Conjunto, começando como cópia do de ${definedAtName}. As Tarefas não mudam de Status. Mudanças feitas em ${definedAtName} deixam de chegar aqui; dá para voltar a herdar enquanto toda Tarefa couber no Conjunto herdado.`}
+        title="Ter Status próprios aqui?"
+        description={`${nivel.este} passa a ter os próprios Status, começando como cópia dos de ${definedAtName}. As Tarefas não mudam de Status. Mudanças feitas em ${definedAtName} deixam de chegar aqui; dá para voltar a herdar enquanto toda Tarefa couber nos Status herdados.`}
         confirmLabel="Sobrescrever"
         onConfirm={() => {
           if (containerType !== "space") {
-            report(run((data, me) => overrideStatusSet(data, me, containerType, containerId)), "Conjunto de Status sobrescrito aqui.");
+            report(run((data, me) => overrideStatusSet(data, me, containerType, containerId)), "Agora este nível tem Status próprios.");
           }
           setConfirmando(null);
         }}
@@ -163,12 +170,12 @@ export function StatusSetEditor({
       <ConfirmDialog
         open
         title="Voltar a herdar o Conjunto de Status?"
-        description="Os Status definidos aqui deixam de existir e o contêiner passa a seguir o de cima. Só é possível enquanto toda Tarefa abaixo estiver em um Status que também existe no Conjunto herdado."
+        description={`Os Status definidos aqui deixam de existir e ${nivel.este.toLocaleLowerCase("pt-BR")} volta a seguir os de cima. Só é possível enquanto toda Tarefa abaixo estiver num Status que também existe nos de cima.`}
         confirmLabel="Voltar a herdar"
         destructive
         onConfirm={() => {
           if (containerType !== "space") {
-            report(run((data, me) => inheritStatusSet(data, me, containerType, containerId)), "O contêiner voltou a herdar o Conjunto de Status.");
+            report(run((data, me) => inheritStatusSet(data, me, containerType, containerId)), "Voltou a herdar os Status de cima.");
           }
           setConfirmando(null);
         }}
@@ -177,12 +184,14 @@ export function StatusSetEditor({
     ) : null;
 
   if (!own) {
+    // A aba mostra QUAIS Status valem aqui, só leitura (WP4, escritor-A-14): sem isso, era preciso
+    // abrir o nível de cima para saber.
     return (
-      <div className="grid gap-2">
+      <div className="grid gap-3">
         {dialogoDeModo}
         <p className="app-base" style={{ color: "var(--texto-3)" }}>
-          Este contêiner herda o Conjunto de {definedAtName}. Para ter Status próprios, sobrescreva: começa
-          como cópia do herdado e as Tarefas não mudam de Status.
+          {nivel.este} usa os Status de {definedAtName}. Para ter Status próprios, sobrescreva aqui: começa como cópia destes, e as Tarefas
+          não mudam de Status.
         </p>
         {containerType !== "space" ? (
           <span>
@@ -191,6 +200,19 @@ export function StatusSetEditor({
             </Button>
           </span>
         ) : null}
+        <ul className="pilha-solta" aria-label={`Status de ${definedAtName}`}>
+          {definicoes.map((definition) => (
+            <li key={definition.id} className="item-solto" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
+              <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: definition.color }} />
+              <span className="app-base min-w-0 flex-1 truncate" title={definition.name} style={{ color: "var(--texto)" }}>
+                {definition.name}
+              </span>
+              <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
+                {STATUS_CATEGORY_LABEL[definition.category] ?? definition.category}
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }
@@ -209,7 +231,7 @@ export function StatusSetEditor({
         title={`Remover o Status “${aRemover?.name ?? ""}”?`}
         description={
           emUso > 0
-            ? `${emUso} Tarefa(s) estão nele e precisam de um destino. Cada uma ganha um Registro de Atividade.`
+            ? `${emUso === 1 ? "1 Tarefa está nele e precisa" : `${emUso} Tarefas estão nele e precisam`} de um destino. Cada uma ganha um Registro de Atividade.`
             : "Nenhuma Tarefa está neste Status."
         }
         confirmLabel="Remover"
@@ -354,7 +376,7 @@ export function StatusSetEditor({
                   </span>
                   <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
                     {STATUS_CATEGORY_LABEL[definition.category] ?? definition.category}
-                    {tarefasEm[definition.id] ? ` · ${tarefasEm[definition.id]} Tarefa(s)` : ""}
+                    {tarefasEm[definition.id] ? ` · ${tarefasEm[definition.id]} ${tarefasEm[definition.id] === 1 ? "Tarefa" : "Tarefas"}` : ""}
                   </span>
                   <label className="sr-only" htmlFor={`${ids}-cor-${definition.id}`}>
                     Cor de {definition.name}
@@ -373,31 +395,15 @@ export function StatusSetEditor({
                     }
                     className="size-7 cursor-pointer rounded-[var(--r-caixa)] border-0 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-45"
                   />
-                  <button
-                    type="button"
-                    onClick={() => mover(definition.id, -1)}
-                    aria-label={`Subir ${definition.name}`}
-                    title={bloqueio ?? (indice === 0 ? "Já é o primeiro." : `Subir ${definition.name}`)}
-                    disabled={indice === 0 || bloqueio !== undefined}
-                    className="btn-icone btn-icone-nu"
-                  >
-                    <Icone de={ArrowUp} tamanho="xs" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => mover(definition.id, 1)}
-                    aria-label={`Descer ${definition.name}`}
-                    title={bloqueio ?? (indice === definicoes.length - 1 ? "Já é o último." : `Descer ${definition.name}`)}
-                    disabled={indice === definicoes.length - 1 || bloqueio !== undefined}
-                    className="btn-icone btn-icone-nu"
-                  >
-                    <Icone de={ArrowDown} tamanho="xs" />
-                  </button>
+                  {/* Subir e Descer moram no ⋯ (WP4, trabalho-36): ordenar é raro, e as duas setas
+                      sempre à vista eram mais controles do que conteúdo na linha. Todo item tem ícone
+                      (os rótulos alinham), e o Remover vem depois do separador das destrutivas. */}
                   <ActionMenu
                     label={`Ações de ${definition.name}`}
                     items={[
                       {
                         label: "Renomear",
+                        icone: Pencil,
                         onSelect: () => {
                           setNomeEditado(definition.name);
                           setEditando(definition.id);
@@ -405,18 +411,34 @@ export function StatusSetEditor({
                         ...(bloqueio ? { disabledReason: bloqueio } : {}),
                       },
                       {
+                        label: "Subir",
+                        icone: ArrowUp,
+                        onSelect: () => mover(definition.id, -1),
+                        ...((bloqueio ?? (indice === 0 ? "Já é o primeiro." : undefined)) ? { disabledReason: bloqueio ?? "Já é o primeiro." } : {}),
+                      },
+                      {
+                        label: "Descer",
+                        icone: ArrowDown,
+                        onSelect: () => mover(definition.id, 1),
+                        ...((bloqueio ?? (indice === definicoes.length - 1 ? "Já é o último." : undefined)) ? { disabledReason: bloqueio ?? "Já é o último." } : {}),
+                      },
+                      {
                         label: "Quem pode mover para cá",
+                        icone: UserCheck,
                         onSelect: () => abrirRegra(definition.id),
                         ...(bloqueio ? { disabledReason: bloqueio } : {}),
                       },
                       {
                         label: "Requisitos de entrada e saída",
+                        icone: ListChecks,
                         onSelect: () => setRequisitosDe(definition.id),
                         ...(bloqueio ? { disabledReason: bloqueio } : {}),
                       },
                       {
                         label: "Remover",
+                        icone: Trash2,
                         destructive: true,
+                        separador: true,
                         onSelect: () => setRemovendo(definition.id),
                         ...(bloqueio ?? naoRemove ? { disabledReason: bloqueio ?? naoRemove ?? "" } : {}),
                       },
@@ -514,6 +536,11 @@ export function FieldDefinitionsEditor({
   const proprias = state.fieldDefinitions.filter(
     (d) => d.target === "task" && d.lifecycle === "ativo" && d.definedAtType === containerType && d.definedAtId === containerId,
   );
+  // Os de cima moram em "Campos herdados", logo abaixo: o vazio daqui aponta para lá em vez de repetir a lista.
+  const acima = containerPath(state, containerType, containerId).slice(0, -1);
+  const temHerdados = state.fieldDefinitions.some(
+    (d) => d.target === "task" && d.lifecycle === "ativo" && d.definedAtId !== undefined && acima.some((n) => n.id === d.definedAtId),
+  );
   const selecao = novo.type === "singleSelect" || novo.type === "multiSelect";
   const aArquivar = state.fieldDefinitions.find((d) => d.id === arquivando);
   const valoresDe = (definitionId: string) => state.tasks.filter((t) => t.fieldValues.some((v) => v.definitionId === definitionId)).length;
@@ -529,7 +556,7 @@ export function FieldDefinitionsEditor({
       <ConfirmDialog
         open={arquivando !== null}
         title={`Arquivar o Campo “${aArquivar?.name ?? ""}”?`}
-        description={`Ele some das Listas deste caminho; ${valoresDe(arquivando ?? "")} Tarefa(s) preservam o valor gravado, só leitura. Dá para restaurá-lo depois em Configurações › Campos.`}
+        description={`Ele some das Listas deste caminho; ${valoresDe(arquivando ?? "") === 1 ? "1 Tarefa preserva" : `${valoresDe(arquivando ?? "")} Tarefas preservam`} o valor gravado, só leitura. Dá para restaurá-lo depois em Configurações › Campos.`}
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
@@ -542,7 +569,7 @@ export function FieldDefinitionsEditor({
       <ReadOnlyNote reason={bloqueio} />
 
       {proprias.length === 0 ? (
-        <EmptyState compact title="Nenhum Campo definido neste nível." hint="Os herdados aparecem na lista acumulada." />
+        <EmptyState compact title="Nenhum Campo definido neste nível." hint={temHerdados ? "Os que vêm de cima estão em Campos herdados, logo abaixo." : "Campos criados num nível de cima também aparecem aqui."} />
       ) : (
         <ul className="pilha-solta">
           {proprias.map((definition) => {
@@ -808,6 +835,16 @@ export function TaskTypesEditor({
   const [removendo, setRemovendo] = useState<string | null>(null);
 
   const proprios = state.taskTypes.filter((t) => t.definedAtType === containerType && t.definedAtId === containerId);
+  // Os que chegam de cima (o Tipo padrão da plataforma, que nasce no Espaço, inclusive): só leitura, com a origem.
+  const caminho = containerPath(state, containerType, containerId);
+  const acima = caminho.slice(0, -1);
+  const herdados = state.taskTypes.filter((t) => acima.some((n) => n.id === t.definedAtId));
+  const nomeDaOrigem = (definedAtId: string) => {
+    const no = acima.find((n) => n.id === definedAtId);
+    if (!no) return "";
+    const palavra = no.type === "space" ? "Espaço" : no.type === "list" ? "Lista" : state.folders.find((f) => f.id === no.id)?.parentType === "folder" ? "Subpasta" : "Pasta";
+    return `${palavra} ${no.name}`;
+  };
   const emUso = (taskTypeId: string) => state.tasks.filter((t) => t.taskTypeId === taskTypeId).length;
   const aRemover = proprios.find((t) => t.id === removendo);
 
@@ -828,7 +865,7 @@ export function TaskTypesEditor({
       <ReadOnlyNote reason={bloqueio} />
 
       {proprios.length === 0 ? (
-        <EmptyState compact title="Nenhum Tipo definido neste nível." hint="Os herdados aparecem na lista acumulada." />
+        <EmptyState compact title="Nenhum Tipo definido neste nível." hint={herdados.length > 0 ? "Os que vêm de cima estão em Tipos herdados, logo abaixo." : "Tipos criados num nível de cima também aparecem aqui."} />
       ) : (
         <ul className="pilha-solta">
           {proprios.map((taskType) => {
@@ -836,7 +873,7 @@ export function TaskTypesEditor({
             const naoRemove = taskType.isPlatformDefault
               ? "O Tipo padrão da plataforma não pode ser removido."
               : usos > 0
-                ? `${usos} Tarefa(s) são deste Tipo. Troque o Tipo delas antes.`
+                ? `${usos === 1 ? "1 Tarefa é" : `${usos} Tarefas são`} deste Tipo. Troque o Tipo ${usos === 1 ? "dela" : "delas"} antes.`
                 : undefined;
             return (
               <li key={taskType.id} className="item-solto flex-wrap" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
@@ -864,7 +901,7 @@ export function TaskTypesEditor({
                       {taskType.name}
                     </span>
                     <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
-                      {taskType.isPlatformDefault ? "padrão da plataforma" : `${usos} Tarefa(s)`}
+                      {taskType.isPlatformDefault ? "padrão da plataforma" : `${usos} ${usos === 1 ? "Tarefa" : "Tarefas"}`}
                     </span>
                     <ActionMenu
                       label={`Ações de ${taskType.name}`}
@@ -917,6 +954,26 @@ export function TaskTypesEditor({
           Criar
         </Button>
       </form>
+
+      {herdados.length > 0 ? (
+        <section aria-labelledby={`tipos-herdados-${containerId}`} className="grid gap-2">
+          <h3 id={`tipos-herdados-${containerId}`} className="rotulo">
+            Tipos herdados
+          </h3>
+          <ul className="pilha-solta">
+            {herdados.map((taskType) => (
+              <li key={taskType.id} className="item-solto" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
+                <span className="app-base min-w-0 flex-1 truncate" title={taskType.name} style={{ color: "var(--texto)" }}>
+                  {taskType.name}
+                </span>
+                <span className="app-meta shrink-0">
+                  {taskType.isPlatformDefault ? "padrão da plataforma · " : ""}de {nomeDaOrigem(taskType.definedAtId)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

@@ -171,7 +171,7 @@ describe("InterruptorDeBloqueio — aspecto que substitui com sobrescrita abaixo
     expect(screen.getByText("Volte a herdar neles para poder bloquear.")).toBeTruthy();
   });
 
-  it("o describedBy do interruptor aponta para a lista e a lista rola dentro de max-h-48", () => {
+  it("o describedBy do interruptor aponta para a lista, que não rola por dentro (WP4, trabalho-34)", () => {
     const { estado, dono, espacoId } = cadeia();
     const clientes = createFolder(estado, dono, { name: "Clientes", parentType: "space", parentId: espacoId });
     if (!clientes.ok) throw new Error(clientes.error);
@@ -182,8 +182,27 @@ describe("InterruptorDeBloqueio — aspecto que substitui com sobrescrita abaixo
     expect(descricao?.textContent).toContain("Já definido em:");
     expect(descricao?.textContent).toContain("Volte a herdar neles para poder bloquear.");
     const lista = within(descricao as HTMLElement).getByRole("list");
-    expect(lista.className).toContain("max-h-48");
-    expect(lista.className).toContain("overflow-y-auto");
+    // A caixa de rolagem própria escondia metade dos nomes sem barra à vista: agora a lista cresce na página.
+    expect(lista.className).not.toContain("max-h-48");
+    expect(lista.className).not.toContain("overflow-y-auto");
+  });
+
+  it("com mais de cinco abaixo, mostra os cinco primeiros e um «Ver mais» que abre o resto na própria página", () => {
+    const { estado, dono, espacoId } = cadeia();
+    for (let i = 1; i <= 7; i++) {
+      const lista = createList(estado, dono, { name: `Lista ${String(i).padStart(2, "0")}`, parentType: "space", parentId: espacoId });
+      if (!lista.ok) throw new Error(lista.error);
+      expect(overrideStatusSet(estado, dono, "list", lista.value.id).ok).toBe(true);
+    }
+    montar({ tipo: "space", id: espacoId, aspecto: "statusSet" }, estado);
+
+    const descricao = document.getElementById(interruptor().getAttribute("aria-describedby") ?? "") as HTMLElement;
+    expect(within(descricao).getAllByRole("link")).toHaveLength(5);
+    const verMais = within(descricao).getByRole("button", { name: "Ver mais 2" });
+    expect(verMais.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(verMais);
+    expect(within(descricao).getAllByRole("link")).toHaveLength(7);
+    expect(within(descricao).getByRole("button", { name: "Mostrar menos" }).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("um link por contêiner: Pasta, Subpasta e Lista, cada um para as Configurações dele na mesma aba", () => {

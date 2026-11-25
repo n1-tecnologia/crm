@@ -1,35 +1,79 @@
 "use client";
 
+/**
+ * A VISÃO GERAL da Estrutura: os Espaços que quem olha alcança.
+ *
+ * WP4 (trabalho-26): o título é o do item de menu ("Visão geral"), a contagem
+ * é só o número, o nome leva a cor do Espaço (a mesma da árvore), o cabeçalho
+ * tem "Novo Espaço", e a coluna "Estado" só aparece quando algum Espaço não
+ * está ativo: vazia em todas as linhas, ela parecia dado faltando.
+ */
+
+import { Plus } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import { memberReachesContainer } from "@n1/dominio/derive";
-import { CorpoDeTela, PageHeader, StateSeal } from "@/features/shell/ui";
-import { RecordList } from "@/features/shell/record-list";
+import type { Space } from "@n1/dominio/types";
+import { AcoesDoCabecalho, CorpoDeTela, PageHeader, StateSeal } from "@/features/shell/ui";
+import { RecordList, type Column } from "@/features/shell/record-list";
+import { useCreateContainerDialog } from "@/features/estrutura/create-container-dialog";
 
 export default function EspacosPage() {
   const state = useData((data) => data);
   const { memberId } = useSession();
+  const { openCreate } = useCreateContainerDialog();
   // B38 — um Espaço privado sem concessão não existe para quem não o alcança.
   const items = state.spaces
     .filter((s) => s.lifecycle !== "naLixeira" && memberReachesContainer(state, memberId, "space", s.id))
     .sort((a, b) => a.order - b.order);
+  const algumInativo = items.some((s) => s.lifecycle !== "ativo");
+  // As recusas de `createSpace` que a tela já sabe, antes do clique (§10): quem não cria Espaço vê o porquê,
+  // e o limite do Espaço de Trabalho atingido desliga o botão em vez de errar no diálogo. As frases da pessoa
+  // e do Papel são as do domínio, sem o jargão "contêiner"; a do limite é a mesma dele. O domínio continua
+  // sendo a barreira (ele não exporta a recusa como derivação: as frases ficam em sincronia à mão).
+  const membro = state.members.find((m) => m.id === memberId);
+  const limiteDeEspacos = state.workspace.limits.spaces;
+  const naoCria =
+    !membro || membro.state !== "ativo"
+      ? "Só um Membro ativo cria Espaço."
+      : state.roles.find((r) => r.id === membro.roleId)?.base === "convidado"
+        ? "Um Convidado não cria Espaço: ele vê só o que foi compartilhado com ele."
+        : state.spaces.filter((s) => s.lifecycle !== "naLixeira").length >= limiteDeEspacos
+          ? `O limite de ${limiteDeEspacos} Espaços do Espaço de Trabalho foi atingido.`
+          : undefined;
+
+  const colunas: Column<Space>[] = [
+    {
+      key: "name",
+      label: "Nome",
+      render: (item) => (
+        <span className="inline-flex items-center gap-2">
+          {/* A cor é dado do Espaço (a mesma da árvore), não do sistema. */}
+          {item.color ? <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} /> : null}
+          {item.name}
+        </span>
+      ),
+    },
+    { key: "descricao", label: "Descrição", render: (item) => item.description ?? "—" },
+    { key: "pastas", label: "Pastas", render: (item) => state.folders.filter((f) => f.parentId === item.id && f.lifecycle === "ativo").length },
+    { key: "listas", label: "Listas diretas", render: (item) => state.lists.filter((l) => l.parentId === item.id && l.lifecycle === "ativo").length },
+    { key: "privado", label: "Privado", render: (item) => (item.isPrivate ? "sim" : "não") },
+    ...(algumInativo ? [{ key: "estado", label: "Estado", render: (item: Space) => <StateSeal state={item.lifecycle} /> }] : []),
+  ];
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Espaços" meta={`${items.length} ${items.length === 1 ? "Espaço" : "Espaços"}`} />
+      <PageHeader
+        title="Visão geral"
+        meta={`${items.length} ${items.length === 1 ? "Espaço" : "Espaços"}`}
+        actions={<AcoesDoCabecalho primaria={{ rotulo: "Novo Espaço", icone: Plus, onClick: () => openCreate("espaco"), ...(naoCria ? { desligadoPor: naoCria } : {}) }} />}
+      />
       <CorpoDeTela semRespiro>
         <RecordList
           items={items}
           hrefOf={(item) => `/estrutura/espacos/${item.id}`}
           emptyTitle="Nenhum Espaço ainda."
           emptyHint="Um Espaço delimita uma área de trabalho com status, campos e permissões próprios."
-          columns={[
-            { key: "name", label: "Nome", render: (item) => item.name },
-            { key: "descricao", label: "Descrição", render: (item) => item.description ?? "—" },
-            { key: "pastas", label: "Pastas", render: (item) => state.folders.filter((f) => f.parentId === item.id && f.lifecycle === "ativo").length },
-            { key: "listas", label: "Listas diretas", render: (item) => state.lists.filter((l) => l.parentId === item.id && l.lifecycle === "ativo").length },
-            { key: "privado", label: "Privado", render: (item) => item.isPrivate ? "sim" : "não" },
-            { key: "estado", label: "Estado", render: (item) => <StateSeal state={item.lifecycle} /> },
-          ]}
+          columns={colunas}
         />
       </CorpoDeTela>
     </div>

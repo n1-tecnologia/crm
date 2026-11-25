@@ -42,8 +42,13 @@ afterEach(() => {
 });
 
 async function montar(espacoId: string, memberId = THIAGO) {
+  // O servidor aceita o que a cópia aceitou (os gestos do ⋯ gravam de verdade nos testes do WP4).
   const transporte: Transporte = {
-    gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+    gravar: vi.fn(async (pedido) => ({
+      tipo: "estado" as const,
+      resultado: pedido.resultado,
+      estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" },
+    })),
     hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
   };
   const params = Promise.resolve({ espaco: espacoId });
@@ -126,11 +131,15 @@ describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
     expect(destino.searchParams.get("criar")).toBe(`pasta:space:${COMERCIAL}`);
   });
 
-  it("Espaço arquivado não tem «Criar», mas mostra o selo", async () => {
+  it("Espaço arquivado não tem «Criar», mas mostra o selo e tem «Desarquivar» como primária (PADRÕES §1)", async () => {
     expect(archiveContainer(state, THIAGO, "space", COMERCIAL).ok).toBe(true);
     await montar(COMERCIAL);
     expect(screen.queryByRole("button", { name: /Criar neste Espaço/ })).toBeNull();
     expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivado")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Desarquivar" })).toBeTruthy();
+    // A volta é a primária: o ⋯ não a repete.
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
+    expect(screen.queryByRole("menuitem", { name: "Desarquivar" })).toBeNull();
   });
 
   it("um Espaço privado ganha o selo «Privado» ao lado do título, não uma linha de atributos", async () => {
@@ -142,6 +151,8 @@ describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
   it("Espaço inexistente mostra «Espaço não encontrado.»", async () => {
     await montar("spc_nao_existe");
     expect(screen.getByText("Espaço não encontrado.")).toBeTruthy();
+    // O que está NA lixeira abre (com o selo): a frase não manda procurar lá o que foi eliminado de vez.
+    expect(screen.getByText("Ele pode ter sido eliminado de vez, depois do prazo da lixeira, ou você não tem acesso.")).toBeTruthy();
   });
 
   it("só mostra as Pastas que o Membro alcança", async () => {
@@ -167,6 +178,83 @@ function espacoCom(nome: string, listas: number, pastas: number): string {
   return espaco.value.id;
 }
 
+describe("Página do Espaço — o cabeçalho com AcoesDoCabecalho e o ciclo de vida no ⋯ (WP4)", () => {
+  const abrirAcoes = () => fireEvent.click(screen.getByRole("button", { name: "Ações" }));
+  const itensDoMenu = () => screen.getAllByRole("menuitem").map((i) => i.querySelector("span.block")?.textContent ?? "");
+
+  it("Configurações é um atalho de ícone (o link continua com o nome) e Acessos mora no ⋯, com Arquivar e, no fim, Enviar à lixeira", async () => {
+    await montar(COMERCIAL);
+
+    const configuracoes = screen.getByRole("link", { name: "Configurações" });
+    expect(configuracoes.getAttribute("href")).toBe(`/estrutura/espacos/${COMERCIAL}/configuracoes`);
+    expect(configuracoes.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Acessos" })).toBeNull();
+
+    abrirAcoes();
+    expect(itensDoMenu()).toEqual(["Acessos", "Arquivar", "Enviar à lixeira"]);
+    expect(screen.getByRole("menuitem", { name: "Enviar à lixeira" }).getAttribute("data-destrutivo")).toBe("true");
+  });
+
+  it("Arquivar um Espaço com conteúdo pede confirmação e diz quanto sai da operação (trabalho-33)", async () => {
+    await montar(COMERCIAL);
+    abrirAcoes();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
+
+    const dialogo = screen.getByRole("alertdialog", { name: /Arquivar o Espaço/ });
+    expect(dialogo.textContent).toMatch(/Listas/);
+    expect(dialogo.textContent).toMatch(/Tarefas/);
+    // Nada foi gravado antes de confirmar.
+    expect(state.spaces.find((s) => s.id === COMERCIAL)?.lifecycle).toBe("ativo");
+
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Arquivar" }));
+    });
+    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivado")).toBeTruthy();
+    // PADRÕES §13 — o aviso quantifica a cascata, e as Subpastas contam à parte das Pastas.
+    const aviso = screen.getByText(/^Espaço arquivado\. /);
+    expect(aviso.textContent).toMatch(/ficaram arquivadas\.$/);
+    expect(aviso.textContent).toMatch(/Subpastas?/);
+  });
+
+  it("Enviar à lixeira confirma antes, e um Espaço vazio arquiva no clique, sem diálogo", async () => {
+    const id = espacoCom("Sem nada", 0, 0);
+    await montar(id);
+    abrirAcoes();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Enviar à lixeira" }));
+    expect(screen.getByRole("alertdialog", { name: /Enviar o Espaço “Sem nada” à lixeira/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    abrirAcoes();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivado")).toBeTruthy();
+  });
+
+  it("uma Lista na lixeira não aparece entre as Listas nem na contagem, e um link leva à Lixeira (trabalho-30)", async () => {
+    const id = espacoCom("Com lixo", 2, 0);
+    const [primeira] = state.lists.filter((l) => l.parentId === id);
+    primeira!.lifecycle = "naLixeira";
+    await montar(id);
+
+    expect(screen.getByText("1 Lista · 0 Pastas")).toBeTruthy();
+    expect(screen.queryByText(primeira!.name)).toBeNull();
+    // A Lixeira abre recortada por este Espaço: o link cumpre o "deste Espaço".
+    expect(screen.getByRole("link", { name: "Ver 1 item deste Espaço na lixeira" }).getAttribute("href")).toBe(`/configuracoes/lixeira?origem=${id}`);
+  });
+
+  it("um Espaço na lixeira tem «Restaurar» como primária, e o ⋯ não oferece «Enviar à lixeira»", async () => {
+    const id = espacoCom("Descartado", 1, 0);
+    state.spaces.find((s) => s.id === id)!.lifecycle = "naLixeira";
+    await montar(id);
+
+    expect(screen.getByRole("button", { name: "Restaurar" })).toBeTruthy();
+    abrirAcoes();
+    expect(screen.queryByRole("menuitem", { name: "Enviar à lixeira" })).toBeNull();
+  });
+});
+
 describe("Página do Espaço — Painéis, vazios e plural (2.1.9)", () => {
   it("sem Painel ancorado, nem a régua «Painéis» nem a dica aparecem", async () => {
     await montar(COMERCIAL);
@@ -184,12 +272,15 @@ describe("Página do Espaço — Painéis, vazios e plural (2.1.9)", () => {
     expect(painel?.textContent).toContain("Operações");
   });
 
-  it("um Espaço sem Lista nem Pasta mostra um só estado vazio, com «Nova Lista» abrindo o diálogo", async () => {
+  it("um Espaço sem Lista nem Pasta mostra um só estado vazio, com «Nova Lista» e «Nova Pasta» em contorno (WP4, escritor-A-04)", async () => {
     const id = espacoCom("Vazio", 0, 0);
     await montar(id);
 
     expect(screen.getByText("Este Espaço está vazio.")).toBeTruthy();
-    expect(screen.getByText("Crie uma Lista ou uma Pasta pelo botão Criar.")).toBeTruthy();
+    expect(screen.getByText("Crie uma Lista para começar, ou uma Pasta para agrupar Listas.")).toBeTruthy();
+    // Um só sólido na tela: o «Criar» do cabeçalho. Os do vazio são de contorno.
+    expect(screen.getByRole("button", { name: "Nova Lista" }).className).not.toContain("btn-solido");
+    expect(screen.getByRole("button", { name: "Nova Pasta" }).className).not.toContain("btn-solido");
     // Um só aviso: nenhuma das duas réguas, nem as linhas de grupo vazio.
     expect(screen.queryByText("Nenhuma Lista.")).toBeNull();
     expect(screen.queryByText("Nenhuma Pasta.")).toBeNull();

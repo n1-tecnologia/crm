@@ -207,7 +207,7 @@ export function NovaTarefaConversacionalDialog({
     <ConfirmDialog
       open={open}
       title="Nova Tarefa"
-      description="Escolha o Contato e o Canal — a Tarefa nasce com a conversa dele."
+      description="Escolha o Contato e o Canal: a Tarefa nasce com a conversa dele."
       confirmLabel="Criar"
       wide
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
@@ -302,7 +302,7 @@ export function NovaTarefaConversacionalDialog({
               />
             )}
           </Field>
-          <Field label="Título" hint={`Opcional. Vazio, fica “${nomeDoContato || "o nome do Contato"}”.`}>
+          <Field label="Título" hint={nomeDoContato ? `Opcional. Se ficar vazio, o título será “${nomeDoContato}”.` : "Opcional. Se ficar vazio, o título será o nome do Contato."}>
             {(id) => <TextInput id={id} value={titulo} onChange={setTitulo} placeholder="Por exemplo: Enviar cronograma" />}
           </Field>
           {tipos.length > 1 ? (

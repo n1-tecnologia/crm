@@ -11,9 +11,10 @@
  * Só LÊ e LEVA — não altera nada nem inventa conceito (PRD I.1). Cada número
  * vem de UMA derivação que outra tela também usa, para os números nunca
  * discordarem:
- *  - Tarefas abertas: `tarefasAbertasDoMembro` (a da barra global); Vencidas
- *    e Para hoje: os recortes de Minhas Tarefas (`recortesDeTarefas`) — cada
- *    atalho leva ao recorte com o MESMO número.
+ *  - Tarefas abertas: `tarefasAbertasDoMembro` (a da barra global); Vencidas:
+ *    o recorte de Minhas Tarefas (`recortesDeTarefas`); Para hoje: `vencemHoje`
+ *    (`features/estrutura/vencem-hoje.ts`), a conta da aba "Hoje" (o que vence
+ *    hoje, com ou sem hora) — cada atalho leva ao recorte com o MESMO número.
  *  - Leads a atender: `GET /crm/inicio/leads-a-atender` (`useLeadsAAtender`) —
  *    Contatos de que sou Proprietário com a Qualificação "Lead" (lead é
  *    Qualificação, não entidade: DO-CON-05) ainda sem contato ou esperando
@@ -71,6 +72,7 @@ import { useEstatisticasDoCrm, useLeadsAAtender } from "@/dados/crm/inicio";
 import { reduzido } from "@/design/movimento";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { ICONE_DE_OBJETO, Selo, SeloDaTarefa } from "@/features/estrutura/icone-de-tipo";
+import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { diaDoVencimento, gruposDeTarefas, recortesDeTarefas, type GruposDeTarefas } from "@n1/dominio/recortes-de-tarefas";
 import { Colunas } from "@/features/paineis/graficos";
 import { marcarSeMuda } from "@/features/shell/navegacao";
@@ -150,9 +152,13 @@ export function ResumoDoInicio() {
       ? `em ${fmt.civilDate(vencidaMaisAntiga.value)}`
       : fmt.relative(vencidaMaisAntiga.value, agora.getTime())
     : null;
-  // A agenda de hoje: o próximo horário que ainda não passou, ou quantos já passaram.
-  const proximaDeHoje = recortes.hoje.find((task) => !isOverdue(state, task, agora));
-  const jaPassaram = recortes.hoje.length - recortes.hoje.filter((task) => !isOverdue(state, task, agora)).length;
+  // "Para hoje" é a aba "Hoje" de Minhas Tarefas (`vencemHoje`, WP4): as abertas que vencem hoje, com ou
+  // sem hora. O detalhe fala da agenda com hora (o próximo horário, ou quantos já passaram) e, sem ela, do
+  // dia inteiro.
+  const paraHoje = vencemHoje(recortes, fuso, agora);
+  const comHora = paraHoje.filter((task) => task.dueDate?.form === "instant");
+  const proximaDeHoje = comHora.find((task) => !isOverdue(state, task, agora));
+  const jaPassaram = comHora.filter((task) => isOverdue(state, task, agora)).length;
   const horaDe = (instante: string) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso }).format(new Date(instante));
   const dataDeHoje = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: fuso }).format(agora);
   const hoje = dataDeHoje.charAt(0).toLocaleUpperCase("pt-BR") + dataDeHoje.slice(1);
@@ -188,14 +194,16 @@ export function ResumoDoInicio() {
       cor: "var(--aviso)",
       lavado: "var(--aviso-lavado)",
       rotulo: "Para hoje",
-      valor: recortes.hoje.length,
-      // O detalhe fala do MESMO conjunto do número (a agenda de hoje, com hora).
+      valor: paraHoje.length,
+      // O detalhe fala do MESMO conjunto do número: o que vence hoje, com hora ou no dia inteiro.
       detalhe:
         proximaDeHoje && proximaDeHoje.dueDate
           ? `próxima às ${horaDe(proximaDeHoje.dueDate.value)}`
           : jaPassaram > 0
             ? `${fmt.number(jaPassaram)} já ${jaPassaram === 1 ? "passou" : "passaram"}`
-            : "nenhum horário hoje",
+            : paraHoje.length > 0
+              ? "sem hora marcada"
+              : "nada vence hoje",
     },
     {
       chave: "leads",

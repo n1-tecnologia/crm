@@ -189,7 +189,7 @@ function LinhaDeTipo({
     ? quantas === 0
       ? `Marque as contas de ${rotulo} por onde esta Lista atende.`
       : `${quantas} ${quantas === 1 ? "conta marcada" : "contas marcadas"}.`
-    : `Atender por ${rotulo}.`;
+    : "Ligue para escolher as contas.";
   // A linha não desliga se levaria embora o último canal da Lista.
   const motivoDeDesligar = ligada && ultimoNaoSai && quantas === 1 ? ULTIMO_CANAL : undefined;
   const travada = motivo ?? motivoDeDesligar;

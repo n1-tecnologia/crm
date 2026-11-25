@@ -409,10 +409,22 @@ function BuscaDeOpcoes({
   query,
   onChange,
   campoRef,
+  aoTeclar,
+  listaId,
+  ativaId,
 }: {
   readonly query: string;
   readonly onChange: (q: string) => void;
   readonly campoRef: RefObject<HTMLInputElement | null>;
+  /**
+   * As setas e o Enter do campo de busca andam e escolhem na lista (WP4, escritor-A-26): o foco
+   * fica na busca depois de abrir, e sem isto o teclado não chegava a opção nenhuma. Espaço, Home
+   * e End continuam sendo do texto.
+   */
+  readonly aoTeclar?: (event: React.KeyboardEvent) => void;
+  /** A lista que a busca governa e a opção ativa nela: o leitor de tela ouve a opção que as setas destacam, com o foco aqui. */
+  readonly listaId?: string;
+  readonly ativaId?: string;
 }) {
   return (
     <div className="relative" style={{ borderBottom: "1px solid var(--linha)" }}>
@@ -421,6 +433,11 @@ function BuscaDeOpcoes({
         ref={campoRef}
         value={query}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter") aoTeclar?.(event);
+        }}
+        aria-controls={listaId}
+        aria-activedescendant={ativaId}
         placeholder="Buscar"
         aria-label="Buscar opção"
         className="app-base w-full bg-transparent py-2 pl-9 pr-3 outline-none"
@@ -488,15 +505,24 @@ export function Select({
   const choose = (index: number) => {
     const option = shown[index];
     if (!option || option.disabledReason !== undefined) return;
+    // Escolher com o foco DENTRO do painel (na busca, pelo Enter; numa opção, pelo clique) fecha o
+    // painel com o foco nele: sem isto o foco caía no <body> e, num diálogo, o leitor perdia o lugar.
+    const dentro = painel.current?.contains(document.activeElement) ?? false;
     onChange(option.value);
     setOpen(false);
     setQuery("");
+    if (dentro) gatilho.current?.focus({ preventScroll: true });
   };
   // A opção das SETAS rola à vista (só a lista: a página e o diálogo ficam). O
   // ponteiro também troca a ativa, mas nunca rola: a lista andaria sob ele.
   const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, shown.length, choose, (index) =>
     garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
   );
+  // A busca filtra: o destaque volta à primeira opção, senão ele apontaria para uma que não existe mais.
+  const buscar = (q: string) => {
+    setQuery(q);
+    setActiveIndex(0);
+  };
 
   return (
     <div ref={root} className="relative min-w-0">
@@ -535,7 +561,16 @@ export function Select({
           className={cn("flutuante surgir-rapido overflow-hidden", naCamadaDoTopo ? "flutuante-ancorado" : "absolute z-20 mt-1 w-full")}
           style={{ minWidth: "12rem" }}
         >
-          {searchable ? <BuscaDeOpcoes query={query} onChange={setQuery} campoRef={busca} /> : null}
+          {searchable ? (
+            <BuscaDeOpcoes
+              query={query}
+              onChange={buscar}
+              campoRef={busca}
+              aoTeclar={onKeyDown}
+              listaId={listId}
+              {...(shown.length > 0 ? { ativaId: `${listId}-${activeIndex}` } : {})}
+            />
+          ) : null}
           <ul ref={lista} id={listId} role="listbox" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">
@@ -633,10 +668,24 @@ export function MultiSelect({
     // Só as setas rolam a lista (o ponteiro troca a ativa sem rolar).
     (index) => garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
   );
+  // A busca filtra: o destaque volta à primeira opção, senão ele apontaria para uma que não existe mais.
+  const buscar = (q: string) => {
+    setQuery(q);
+    setActiveIndex(0);
+  };
 
   return (
     <div ref={root} className="relative min-w-0">
-      <div ref={campo} className="campo flex h-auto min-h-[var(--controle-h)] flex-wrap items-center gap-1 py-1">
+      {/* WP4 (escritor-A-30) — o campo inteiro abre a lista, não só a seta: um clique num chip (o "x")
+          continua sendo do chip. */}
+      <div
+        ref={campo}
+        className="campo flex h-auto min-h-[var(--controle-h)] flex-wrap items-center gap-1 py-1"
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest("button")) return;
+          setOpen(true);
+        }}
+      >
         {values.length === 0 ? (
           <span className="app-base px-0.5" style={{ color: "var(--texto-4)" }}>
             {placeholder}
@@ -680,7 +729,14 @@ export function MultiSelect({
             naCamadaDoTopo ? "flutuante-ancorado" : cn("absolute z-20 w-full", abrirParaCima ? "bottom-full mb-1" : "mt-1"),
           )}
         >
-          <BuscaDeOpcoes query={query} onChange={setQuery} campoRef={busca} />
+          <BuscaDeOpcoes
+            query={query}
+            onChange={buscar}
+            campoRef={busca}
+            aoTeclar={onKeyDown}
+            listaId={listId}
+            {...(shown.length > 0 ? { ativaId: `${listId}-${activeIndex}` } : {})}
+          />
           <ul ref={lista} id={listId} role="listbox" aria-multiselectable="true" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">Nenhuma opção corresponde a “{query}”.</li>
@@ -797,6 +853,7 @@ export function ConditionMarker({
 
 export function SidePanel({
   title,
+  nomeAcessivel,
   open,
   onClose,
   children,
@@ -806,6 +863,11 @@ export function SidePanel({
   semRespiro = false,
 }: {
   readonly title: string;
+  /**
+   * O nome do diálogo para o leitor de tela, quando não é o título visível: o popup da Tarefa mostra
+   * "Tarefa" no topo (o título dela já é o `<h1>` da ficha, logo abaixo) e se chama pelo título dela.
+   */
+  readonly nomeAcessivel?: string;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -858,7 +920,7 @@ export function SidePanel({
         ref={panel}
         role="dialog"
         aria-modal={saindo ? undefined : "true"}
-        aria-label={title}
+        aria-label={nomeAcessivel ?? title}
         tabIndex={-1}
         className={cn("flutuante surgir relative flex w-full flex-col overflow-hidden", cheio && "rounded-none")}
         style={
@@ -923,6 +985,7 @@ export function ConfirmDialog({
   wide = false,
   extraLargo = false,
   focoInicial = "campo",
+  semConfirmar = false,
   children,
 }: {
   readonly open: boolean;
@@ -950,6 +1013,11 @@ export function ConfirmDialog({
    * confirmar desligado, vale o padrão).
    */
   readonly focoInicial?: "campo" | "confirmar";
+  /**
+   * O diálogo só informa: o rodapé tem um botão só, o `cancelLabel` ("Fechar"). Dois botões que fazem
+   * a mesma coisa (um "Fechar" e um "Cancelar") deixavam a pessoa procurando a diferença.
+   */
+  readonly semConfirmar?: boolean;
   readonly children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -1002,19 +1070,21 @@ export function ConfirmDialog({
         <div className="flex items-center justify-between gap-2 px-5 py-4" style={{ borderTop: "1px solid var(--linha)" }}>
           <span className="min-w-0">{footerStart}</span>
           <span className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" onClick={onCancel}>
+            <Button variant={semConfirmar ? "secondary" : "ghost"} onClick={onCancel}>
               {cancelLabel}
             </Button>
-            <Button
-              ref={confirmar}
-              variant={destructive ? "danger" : "primary"}
-              onClick={onConfirm}
-              disabled={confirmDisabledReason !== undefined}
-              carregando={confirmCarregando}
-              {...(confirmDisabledReason ? { disabledReason: confirmDisabledReason } : {})}
-            >
-              {confirmLabel}
-            </Button>
+            {semConfirmar ? null : (
+              <Button
+                ref={confirmar}
+                variant={destructive ? "danger" : "primary"}
+                onClick={onConfirm}
+                disabled={confirmDisabledReason !== undefined}
+                carregando={confirmCarregando}
+                {...(confirmDisabledReason ? { disabledReason: confirmDisabledReason } : {})}
+              >
+                {confirmLabel}
+              </Button>
+            )}
           </span>
         </div>
       </div>
@@ -1172,6 +1242,12 @@ export interface ItemDeMenu {
   readonly destructive?: boolean;
   /** Desligado (aria-disabled: focável e na navegação por setas), com o porquê embaixo do rótulo. */
   readonly disabledReason?: string;
+  /**
+   * O porquê do desligado vai só na dica (o `title`) e na descrição do leitor de tela, não em bloco
+   * embaixo do rótulo: numa seção de escolhas parecidas (os Status de uma Tarefa), o bloco de cada
+   * uma enchia o menu com a mesma frase.
+   */
+  readonly motivoNaDica?: boolean;
   /** O ícone à esquerda do rótulo (sempre pelo `Icone`, nunca emoji). */
   readonly icone?: LucideIcon;
   /**
@@ -1383,10 +1459,17 @@ function ItemDoMenu({ item, separar, aoEscolher }: { readonly item: ItemDeMenu; 
             <span className="block">{item.label}</span>
             {item.detalhe ? <span className="app-meta block">{item.detalhe}</span> : null}
             {item.disabledReason ? (
-              // Fora do nome (aria-hidden), mas lido como descrição pelo aria-describedby.
-              <span id={idDoMotivo} aria-hidden="true" className="app-meta block">
-                {item.disabledReason}
-              </span>
+              item.motivoNaDica ? (
+                // Só na dica: escondido, mas lido como descrição pelo aria-describedby.
+                <span id={idDoMotivo} hidden>
+                  {item.disabledReason}
+                </span>
+              ) : (
+                // Fora do nome (aria-hidden), mas lido como descrição pelo aria-describedby.
+                <span id={idDoMotivo} aria-hidden="true" className="app-meta block">
+                  {item.disabledReason}
+                </span>
+              )
             ) : null}
           </span>
           {item.selecionado ? <Icone de={Check} tamanho="xs" className="shrink-0" style={{ color: "var(--acento)" }} /> : null}
@@ -1865,9 +1948,10 @@ function useListKeys(
   readonly onKeyDown: (event: React.KeyboardEvent) => void;
 } {
   // Derived during render: an effect that only mirrors `open` into state would
-  // cause a cascading render for nothing.
+  // cause a cascading render for nothing. A lista que encolheu (a busca filtrou)
+  // nunca deixa o destaque fora dela.
   const [highlight, setHighlight] = useState({ forOpen: false, index: 0 });
-  const activeIndex = highlight.forOpen === open ? highlight.index : 0;
+  const activeIndex = highlight.forOpen === open ? Math.min(highlight.index, Math.max(0, count - 1)) : 0;
   const put = (index: number) => setHighlight({ forOpen: open, index });
   const irPeloTeclado = (index: number) => {
     put(index);

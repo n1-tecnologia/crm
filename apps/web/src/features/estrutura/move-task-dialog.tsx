@@ -31,18 +31,21 @@ export function useMoveTaskDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  // O caminho lido NA HORA do gesto (WP4): no primeiro render depois de uma navegação, o endereço do
+  // navegador ainda é o da página anterior, e um caminho lido no render mandaria para ela.
+  const caminhoAgora = () => (typeof window === "undefined" ? "" : window.location.pathname);
 
   return {
     movingTaskId: query.get(MOVE_TASK_PARAM),
     openMove: (taskId) => {
       const next = new URLSearchParams(query.toString());
       next.set(MOVE_TASK_PARAM, taskId);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeMove: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(MOVE_TASK_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
@@ -134,7 +137,7 @@ export function MoveTaskDialog({
       title={`Mover “${task.title}”`}
       description={
         tree.length > 1
-          ? `A Tarefa e as suas ${tree.length - 1} Subtarefa(s) mudam de Lista juntas.`
+          ? `A Tarefa e ${tree.length - 1 === 1 ? "a Subtarefa dela mudam" : `as ${tree.length - 1} Subtarefas dela mudam`} de Lista juntas.`
           : "A Tarefa muda de Lista."
       }
       confirmLabel="Mover"
@@ -167,7 +170,7 @@ export function MoveTaskDialog({
         {needsMapping && to ? (
           <div>
             <p className="app-sm mb-1.5" style={{ color: "var(--texto-3)" }}>
-              Os Conjuntos de Status diferem. Cada Status em uso precisa de um destino — é a{" "}
+              As Listas têm Status diferentes. Cada Status em uso precisa de um destino: é a{" "}
               <strong>categoria</strong>, não o nome, que decide se a Tarefa está encerrada.
             </p>
             <div className="grid gap-2">
@@ -181,10 +184,10 @@ export function MoveTaskDialog({
                 return (
                   <Field
                     key={statusId}
-                    label={`${origin?.name ?? statusId} · ${count} Tarefa(s) → destino`}
+                    label={`${origin?.name ?? statusId} · ${count === 1 ? "1 Tarefa" : `${count} Tarefas`} → destino`}
                     {...(categoryChanges
                       ? {
-                          hint: `${count} Tarefa(s) passam de ${origin?.category} para ${chosen.category}${
+                          hint: `${count === 1 ? "1 Tarefa passa" : `${count} Tarefas passam`} de ${origin?.category} para ${chosen.category}${
                             chosen.category === "concluido" ? " e geram o evento de conclusão" : ""
                           }.`,
                         }
@@ -217,8 +220,8 @@ export function MoveTaskDialog({
 
         {affectedValues > 0 ? (
           <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            {affectedValues} Valor(es) de Campo serão arquivados dentro dos registros: as Definições não
-            alcançam o destino. Nada é descartado — voltam a valer se a Tarefa retornar.
+            {affectedValues === 1 ? "1 valor de Campo será arquivado" : `${affectedValues} valores de Campo serão arquivados`} dentro dos registros: os
+            Campos não existem na Lista de destino. Nada é descartado: voltam a valer se a Tarefa retornar.
           </p>
         ) : null}
 

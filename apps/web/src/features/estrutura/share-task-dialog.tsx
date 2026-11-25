@@ -4,6 +4,14 @@
  * Fase 4 — link público de uma Tarefa. Criar gera um segredo; revogar o
  * invalida na hora. O que o link mostra (comentários, anexos) é decidido ao
  * criar e fica gravado no compartilhamento.
+ *
+ * WP4 (escritor-B-07): com o link gerado, o rodapé é "Revogar link" à esquerda,
+ * "Fechar" e "Copiar link" — sem o "Cancelar", que não cancelava nada, e sem o
+ * "Gerar link" virar "Fechar" no mesmo lugar (um clique duplo fechava o diálogo).
+ * Quem não administra a Lista e abre um link já ativo não vê o link (não há o que
+ * copiar): o rodapé tem um botão só, "Fechar" (`semConfirmar`), e não dois que
+ * fazem a mesma coisa. O título acompanha o menu: "Compartilhar por link" antes,
+ * "Link público" depois.
  */
 
 import { useState } from "react";
@@ -41,22 +49,34 @@ export function ShareTaskDialog({
   const ativo = task.publicShare?.active ? task.publicShare : undefined;
   // Fase 9, 1.1.3: quem não administra a Lista recebe o segredo como "" — nunca se monta /p/ sem segredo.
   const link = ativo && linkVisivel(ativo.secret) ? `${typeof window === "undefined" ? "" : window.location.origin}/p/${ativo.secret}` : "";
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      report({ ok: false, error: "Não foi possível copiar: selecione o link e copie manualmente." }, "");
+    }
+  };
 
   return (
     <>
       <ConfirmDialog
         open={open && !revogando}
-        title="Compartilhar por link"
+        title={ativo ? "Link público" : "Compartilhar por link"}
         description={
           ativo
             ? "Quem tiver o link vê a Tarefa só leitura, sem entrar. Revogar o link fecha o acesso na hora."
             : "Gera um link que abre esta Tarefa só leitura para quem não é Membro. Escolha o que o link mostra."
         }
-        confirmLabel={ativo ? "Fechar" : "Gerar link"}
+        // Sem o link à mostra (quem não administra a Lista), não há o que copiar: um botão só, "Fechar".
+        confirmLabel={ativo ? (copiado ? "Copiado" : "Copiar link") : "Gerar link"}
+        {...(ativo ? { cancelLabel: "Fechar" } : {})}
+        {...(ativo && !link ? { semConfirmar: true } : {})}
         {...(!ativo && permitido ? { confirmDisabledReason: permitido } : {})}
         onConfirm={() => {
           if (ativo) {
-            onClose();
+            if (link) void copiar();
             return;
           }
           const result = run((data, me) => shareTaskPublicly(data, me, task.id, { showsComments: comentarios, showsAttachments: anexos }));
@@ -87,19 +107,6 @@ export function ShareTaskDialog({
               <>
                 <p className="identificador break-all rounded-[var(--r-controle)] px-3 py-2" style={{ border: "1px solid var(--linha)", background: "var(--superficie-2)", color: "var(--texto)" }}>{link}</p>
                 <span className="flex flex-wrap gap-2">
-                  <Button
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(link);
-                        setCopiado(true);
-                        window.setTimeout(() => setCopiado(false), 2000);
-                      } catch {
-                        report({ ok: false, error: "Não foi possível copiar: selecione o link e copie manualmente." }, "");
-                      }
-                    }}
-                  >
-                    {copiado ? "Copiado" : "Copiar link"}
-                  </Button>
                   <a href={link} target="_blank" rel="noreferrer" className="app-base inline-flex items-center underline" style={{ color: "var(--acento)" }}>
                     Abrir em nova aba
                   </a>

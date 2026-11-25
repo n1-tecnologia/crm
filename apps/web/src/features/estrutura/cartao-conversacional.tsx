@@ -30,7 +30,7 @@ import { useData } from "@/dados/store";
 import { SeloDoProvedor } from "@/features/crm/selo-do-provedor";
 import { iconeDoTipoNoQuadro } from "@/features/estrutura/icone-de-tipo";
 import { CartaoDeQuadro } from "@/features/shell/quadro";
-import { ActorAvatar, Esqueleto, Icone, Pilula } from "@/features/shell/ui";
+import { ActorAvatar, Esqueleto, Icone, Pilula, TextoTruncado } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** O rosto do Contato quando só se sabe o nome: as iniciais no círculo da marca (o resumo não traz foto). O nome vem escrito ao lado, por isso o rosto é decorativo. */
@@ -169,7 +169,8 @@ export function CartaoConversacional({
           <RostoDoContato nome={resumo.contato?.nome ?? "Contato indisponível"} />
         )
       }
-      titulo={resumo === undefined ? <Esqueleto largura="9rem" altura="1.1rem" /> : (resumo.contato?.nome ?? "Contato indisponível")}
+      // WP4 — o nome e o título da Tarefa cortados ganham o title com o texto inteiro (trabalho-43).
+      titulo={resumo === undefined ? <Esqueleto largura="9rem" altura="1.1rem" /> : <TextoTruncado linhas={2}>{resumo.contato?.nome ?? "Contato indisponível"}</TextoTruncado>}
       subtitulo={
         empresa ? (
           <span className="inline-flex max-w-full items-center gap-1.5">
@@ -184,7 +185,7 @@ export function CartaoConversacional({
           {/* O quê: a Tarefa, com o ícone do Tipo (a call, numa Reunião). */}
           <Pilula tom="neutro" contorno className="max-w-full">
             <Icone de={doTipo.icone} tamanho="xs" style={{ color: doTipo.cor }} />
-            <span className="min-w-0 truncate">{task.title}</span>
+            <TextoTruncado>{task.title}</TextoTruncado>
           </Pilula>
           {canal ? <PilulasDoCanal canal={canal} /> : null}
           <PilulaDaQualificacao qualificacaoId={resumo?.qualificacaoId ?? null} />
@@ -195,7 +196,7 @@ export function CartaoConversacional({
         resumo === undefined
           ? { icone: MessageSquare, rotulo: "Última mensagem", valor: <Esqueleto largura="70%" altura="1rem" />, vazio: true }
           : ultimaMensagem
-            ? { icone: MessageSquare, rotulo: "Última mensagem", valor: ultimaMensagem.trecho, complemento: fmt.relative(ultimaMensagem.criadoEm) }
+            ? { icone: MessageSquare, rotulo: "Última mensagem", valor: <TextoTruncado>{ultimaMensagem.trecho}</TextoTruncado>, complemento: fmt.relative(ultimaMensagem.criadoEm) }
             : { icone: MessageSquare, rotulo: "Última mensagem", valor: "Sem mensagem trocada ainda.", vazio: true }
       }
       rodape={[
@@ -204,7 +205,7 @@ export function CartaoConversacional({
               icone: UserIcon,
               rotulo: "Responsável",
               avatar: <ActorAvatar kind="member" name={responsavelNome} {...(responsavelFotoId ? { photoFileId: responsavelFotoId } : {})} />,
-              valor: responsavelNome,
+              valor: <TextoTruncado>{responsavelNome}</TextoTruncado>,
             }
           : { icone: UserIcon, rotulo: "Responsável", valor: "Sem Responsável", vazio: true },
         { icone: CalendarClock, rotulo: "Prazo", valor: task.dueDate ? fmt.taskDate(task.dueDate) : "sem data", vazio: !task.dueDate },

@@ -9,19 +9,25 @@
  * administra o contêiner concede ou revoga, e a última concessão `administrar`
  * de um contêiner privado não se revoga. A tela mostra o motivo no botão
  * desligado, nunca decide sozinha.
+ *
+ * WP4 (escritor-A-38, trabalho-32): o diálogo diz QUEM vê hoje (os Membros que
+ * alcançam o contêiner, pelo Papel, pela herança ou por acesso direto) antes de
+ * oferecer dar acesso, e fala sem "Concessão" nem "contêiner". A pergunta é a
+ * mesma do domínio (`memberReachesContainer`): a tela não deriva acesso à mão.
  */
 
 import { useState } from "react";
 import type { Grant } from "@n1/dominio";
-import { containerAdminRefusal, containerPath, type PathNode } from "@n1/dominio/derive";
+import { containerAdminRefusal, containerPath, memberReachesContainer, type PathNode } from "@n1/dominio/derive";
 import { ACOES_DE_ACESSO, type AcaoDeAcesso, type SujeitoDeAcesso } from "@n1/dominio/operations/acessos";
 import { concederAcesso, revogarAcesso } from "@n1/dominio/operations";
 import { useData, useRun, useSession } from "@/dados/store";
-import { Button, EmptyState, Field, Segmentos, Select, SidePanel, Toast } from "@/features/shell/ui";
+import { Button, EmptyState, Field, Pilula, Segmentos, Select, SidePanel, Toast } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 
 const ROTULO_DO_TIPO: Readonly<Record<PathNode["type"], string>> = { space: "Espaço", folder: "Pasta", list: "Lista" };
 const NESTE: Readonly<Record<PathNode["type"], string>> = { space: "neste Espaço", folder: "nesta Pasta", list: "nesta Lista" };
+const ESTE: Readonly<Record<PathNode["type"], string>> = { space: "este Espaço", folder: "esta Pasta", list: "esta Lista" };
 const ROTULO_DO_SUJEITO: Readonly<Record<SujeitoDeAcesso, string>> = { member: "Membro", team: "Equipe", role: "Papel" };
 const ROTULO_DA_ACAO: Readonly<Record<string, string>> = {
   ver: "Ver",
@@ -70,10 +76,22 @@ export function AcessosDoConteinerDialog({
   const conteiner = containerPath(state, type, id).at(-1);
   const recusa = memberId ? containerAdminRefusal(state, memberId, type, id) : "Sem sessão.";
   const concessoes = state.grants.filter((g) => g.resourceId === id && g.resourceType === type);
+  const papelDe = (roleId: string) => state.roles.find((r) => r.id === roleId)?.name;
+  // Quem vê hoje: a mesma pergunta que toda tela faz antes de desenhar (memberReachesContainer).
+  const quemVe = state.members
+    .filter((m) => m.state === "ativo" && memberReachesContainer(state, m.id, type, id))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, "pt-BR"));
+  const temAcessoDireto = (membroId: string) => concessoes.some((g) => g.subjectKind === "member" && g.subjectId === membroId);
 
   const opcoes =
     sujeito === "member"
-      ? state.members.filter((m) => m.state !== "removido").map((m) => ({ value: m.id, label: m.displayName }))
+      ? state.members
+          .filter((m) => m.state !== "removido")
+          .map((m) => {
+            const papel = papelDe(m.roleId);
+            // O Papel ao lado do nome: dois Membros de nome parecido (ou só o e-mail) se distinguem.
+            return { value: m.id, label: m.displayName, ...(papel ? { detail: papel } : {}) };
+          })
       : sujeito === "team"
         ? state.teams.map((t) => ({ value: t.id, label: t.name }))
         : state.roles.map((r) => ({ value: r.id, label: r.name }));
@@ -101,9 +119,30 @@ export function AcessosDoConteinerDialog({
         ) : null}
 
         <section>
-          <h3 className="rotulo">Concessões {NESTE[type]}</h3>
+          <h3 className="rotulo">
+            Quem vê {ESTE[type]} · {quemVe.length}
+          </h3>
+          {quemVe.length === 0 ? (
+            <p className="app-meta mt-2">Nenhum Membro ativo vê {ESTE[type]} agora.</p>
+          ) : (
+            <ul className="pilha-solta mt-2" aria-label={`Quem vê ${ESTE[type]}`}>
+              {quemVe.map((membro) => (
+                <li key={membro.id} className="item-solto" data-estatico="true">
+                  <span className="app-base min-w-0 flex-1 truncate" title={membro.displayName} style={{ color: "var(--texto)" }}>
+                    {membro.displayName}
+                  </span>
+                  {temAcessoDireto(membro.id) ? <Pilula tom="acento">acesso direto</Pilula> : null}
+                  <span className="app-meta shrink-0">{papelDe(membro.roleId) ?? "sem Papel"}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section>
+          <h3 className="rotulo">Acessos dados {NESTE[type]}</h3>
           {concessoes.length === 0 ? (
-            <EmptyState compact title="Nenhuma Concessão aqui." hint="Quem alcança vem do Papel ou de uma Concessão num contêiner acima." />
+            <EmptyState compact title="Ninguém recebeu acesso direto aqui." hint="Quem vê, vê pelo Papel ou por um acesso dado num nível de cima." />
           ) : (
             <ul className="pilha-solta mt-2">
               {concessoes.map((grant) => (
@@ -119,11 +158,11 @@ export function AcessosDoConteinerDialog({
               ))}
             </ul>
           )}
-          <p className="app-meta mt-2">Uma Concessão vale para tudo o que está dentro deste contêiner.</p>
+          <p className="app-meta mt-2">Um acesso dado aqui vale também para tudo o que está dentro.</p>
         </section>
 
         <section className="grid gap-3">
-          <h3 className="rotulo">Conceder acesso</h3>
+          <h3 className="rotulo">Dar acesso</h3>
           <Segmentos
             rotulo="Conceder a"
             opcoes={(["member", "team", "role"] as const).map((valor) => ({ valor, rotulo: ROTULO_DO_SUJEITO[valor] }))}

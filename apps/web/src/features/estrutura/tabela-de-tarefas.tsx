@@ -6,8 +6,8 @@
  * régua (chevron, a caixa do Status, a contagem, o "+"), as linhas com as
  * colunas que importam (Tarefa, Responsável, Vencimento, Prioridade, Tipo,
  * Status — e, na Lista conversacional, Contato e Canal), as ações rápidas que
- * aparecem no hover à esquerda do "…", e o menu com "Mover para…" cada
- * Status — com a mesma confirmação.
+ * aparecem no hover à esquerda do "…", e o menu com "Mover para outra Lista…" e
+ * a seção "Mudar Status", um item por Status, com a mesma confirmação.
  *
  * Um grupo sem Tarefa não aparece, a não ser que o filtro o escolha ou que o
  * compositor esteja aberto nele. A linha inteira abre a Tarefa; um clique que
@@ -36,16 +36,19 @@ import { useIdsNaoConfirmados, useRun, useSession } from "@/dados/store";
 import { useRecente } from "@/features/shell/recente";
 import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
 import {
+  effectiveLifecycleOfTask,
   isBlocked,
   isOverdue,
   isTerminalCategory,
   statusCategory,
   taskWriteRefusal,
 } from "@n1/dominio/derive";
+import { useMoveTaskDialog } from "@/features/estrutura/move-task-dialog";
 import type { DataState } from "@n1/dominio/state";
 import type { Priority, StatusDefinition, Task, ViewFilters } from "@n1/dominio/types";
 import { useResumoDaTarefa } from "@/dados/crm/tarefas-conversacionais";
-import { PilulaDaQualificacao, PilulaDoEstadoDaConversa, PilulasDoCanal, RostoDoContato } from "@/features/estrutura/cartao-conversacional";
+import { PilulaDaQualificacao, PilulaDoEstadoDaConversa, RostoDoContato } from "@/features/estrutura/cartao-conversacional";
+import { SeloDoProvedor } from "@/features/crm/selo-do-provedor";
 import { PRIORITY_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -57,6 +60,7 @@ import {
   Icone,
   Pilula,
   StateSeal,
+  TextoTruncado,
 } from "@/features/shell/ui";
 import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
 import { iconeDeTipo } from "@/features/estrutura/icone-de-tipo";
@@ -75,9 +79,9 @@ export function CelulaDoContato({ taskId }: { readonly taskId: string }) {
         <span className="grid gap-0.5">
           <span className="inline-flex items-center gap-1.5" style={{ color: "var(--texto)" }}>
             <RostoDoContato nome={contato.nome} tamanho="normal" />
-            <span className="max-w-[14ch] truncate">{contato.nome}</span>
+            <TextoTruncado className="max-w-[14ch]">{contato.nome}</TextoTruncado>
           </span>
-          {empresa ? <span className="app-meta max-w-[18ch] truncate">{empresa.nome}</span> : null}
+          {empresa ? <TextoTruncado className="app-meta max-w-[18ch]">{empresa.nome}</TextoTruncado> : null}
           {resumo?.qualificacaoId ? (
             <span className="flex flex-wrap items-center gap-1">
               <PilulaDaQualificacao qualificacaoId={resumo.qualificacaoId} />
@@ -91,7 +95,12 @@ export function CelulaDoContato({ taskId }: { readonly taskId: string }) {
   );
 }
 
-/** C35 / 14-15 — o Canal da linha (nome e selo do provedor), do resumo da api; e o estado da Conversa (D-15-05). */
+/**
+ * C35 / 14-15 — o Canal da linha, do resumo da api. WP4 (trabalho-49): numa tabela de largura média o Canal é UM
+ * selo (o nome); o selo do provedor só aparece com folga (@6xl). O estado da Conversa (D-15-05) mudou para a célula
+ * do Status (`EstadoDaConversaNaLinha`): três selos por linha faziam a Lista conversacional passar da tela em 1366 px,
+ * e escondê-lo abaixo de @6xl o tirava da linha justo nessa largura.
+ */
 export function CelulaDoCanal({ taskId }: { readonly taskId: string }) {
   const resumo = useResumoDaTarefa(taskId);
   const canal = resumo?.canal;
@@ -99,14 +108,24 @@ export function CelulaDoCanal({ taskId }: { readonly taskId: string }) {
     <td className="hidden @4xl:table-cell">
       {canal ? (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <PilulasDoCanal canal={canal} />
-          <PilulaDoEstadoDaConversa conversa={resumo?.conversa ?? null} />
+          <Pilula tom="neutro" className="max-w-[16ch]">
+            <TextoTruncado>{canal.nome}</TextoTruncado>
+          </Pilula>
+          <span className="hidden items-center gap-1.5 @6xl:inline-flex">
+            <SeloDoProvedor canal={canal} />
+          </span>
         </span>
       ) : (
         <span style={{ color: "var(--texto-4)" }}>—</span>
       )}
     </td>
   );
+}
+
+/** O estado da Conversa da linha (aberta, pendente, resolvida), na célula do Status: em toda largura, sob o Status. */
+export function EstadoDaConversaNaLinha({ taskId }: { readonly taskId: string }) {
+  const resumo = useResumoDaTarefa(taskId);
+  return <PilulaDoEstadoDaConversa conversa={resumo?.conversa ?? null} />;
 }
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
@@ -171,10 +190,13 @@ export function TabelaDeTarefas({
   const now = useMemo(() => new Date(), []);
   const [fechados, setFechados] = useState<ReadonlySet<string>>(new Set());
   const [criandoEm, setCriandoEm] = useState<string | null>(null);
+  // "Mover para outra Lista…" do ⋯ da linha: o mesmo diálogo da ficha, hospedado pela página da Lista.
+  const { openMove } = useMoveTaskDialog();
   const [confirmando, setConfirmando] = useState<{
     taskId: string;
     statusId: string;
-    label: string;
+    /** O nome do Status de destino. */
+    nome: string;
   } | null>(null);
 
   const alternar = (grupo: string) =>
@@ -206,9 +228,10 @@ export function TabelaDeTarefas({
     .find((d) => isTerminalCategory(d.category));
   const motivoDoMais = onMais ? undefined : onCreateInGroup ? criacaoRecusada : (criacaoRecusada ?? "Esta Lista não recebe Tarefas novas.");
 
-  const mover = (task: Task, statusId: string, label: string) => {
+  // Mudar de Status (não de lugar: "Mover para outra Lista…" é outro gesto). O aviso é o mesmo do arraste no Quadro.
+  const mudarStatus = (task: Task, statusId: string, nome: string) => {
     const r = run((data, me) => changeTaskStatus(data, me, task.id, statusId));
-    report(r, `“${task.title}”: ${label}.`);
+    report(r, `“${task.title}” foi para ${nome}.`);
   };
   const aConfirmar = confirmando ? tasks.find((t) => t.id === confirmando.taskId) : undefined;
   const escondeControle = "button, a, input, select, textarea, [role=menu], [role=listbox]";
@@ -216,18 +239,21 @@ export function TabelaDeTarefas({
   const colunas = conversacional ? 10 : 8;
 
   return (
-    <div className="@container">
+    <>
+      {/* O diálogo mora FORA do `@container` (Lei 2): `container-type` faz do invólucro o bloco de
+          contenção do `fixed`, e o diálogo ficaria preso nele em vez de cobrir a tela. */}
       <ConfirmDialog
         open={confirmando !== null}
-        title={`${confirmando?.label ?? ""}: “${aConfirmar?.title ?? ""}”?`}
+        title={`Mudar o Status de “${aConfirmar?.title ?? ""}” para “${confirmando?.nome ?? ""}”?`}
         description={`${aConfirmar?.dueDate ? `Vence ${fmt.taskDate(aConfirmar.dueDate)}. ` : ""}A mudança de Status passa pelas regras da Lista e fica na Atividade.`}
-        confirmLabel={confirmando?.label ?? "Confirmar"}
+        confirmLabel={confirmando ? `Mudar para “${confirmando.nome}”` : "Confirmar"}
         onConfirm={() => {
-          if (confirmando && aConfirmar) mover(aConfirmar, confirmando.statusId, confirmando.label.toLocaleLowerCase("pt-BR"));
+          if (confirmando && aConfirmar) mudarStatus(aConfirmar, confirmando.statusId, confirmando.nome);
           setConfirmando(null);
         }}
         onCancel={() => setConfirmando(null)}
       />
+      <div className="@container">
       <table className="tabela">
         <thead>
           <tr>
@@ -350,6 +376,13 @@ export function TabelaDeTarefas({
                             ? "Já está neste Status."
                             : statusOptionRefusal(state, memberId, task, statusId);
                   const podeConcluir = motivoDe(terminal?.id);
+                  const motivoDeMover = salvando
+                    ? MOTIVO_SALVANDO
+                    : !escreve
+                      ? "Você não altera esta Tarefa."
+                      : effectiveLifecycleOfTask(state, task.id) !== "ativo"
+                        ? "Uma Tarefa arquivada ou na lixeira é somente leitura."
+                        : undefined;
                   const selecionada = selected?.has(task.id) ?? false;
                   const prioridade = PRIORITY_ICON[task.priority];
                   return (
@@ -421,13 +454,13 @@ export function TabelaDeTarefas({
                         {membro ? (
                           <span className="inline-flex items-center gap-1.5" style={{ color: "var(--texto)" }}>
                             <ActorAvatar kind="member" name={membro.displayName} {...(membro.photoFileId ? { photoFileId: membro.photoFileId } : {})} />
-                            <span className="max-w-[12ch] truncate">{membro.displayName}</span>
+                            <TextoTruncado className="max-w-[12ch]">{membro.displayName}</TextoTruncado>
                             {task.assignees.length > 1 ? <span className="app-meta app-numero">+{task.assignees.length - 1}</span> : null}
                           </span>
                         ) : agente ? (
                           <span className="inline-flex items-center gap-1.5" style={{ color: "var(--texto)" }}>
                             <ActorAvatar kind="agent" name={agente.name} />
-                            <span className="max-w-[12ch] truncate">{agente.name}</span>
+                            <TextoTruncado className="max-w-[12ch]">{agente.name}</TextoTruncado>
                           </span>
                         ) : (
                           <span style={{ color: "var(--texto-4)" }}>—</span>
@@ -449,7 +482,7 @@ export function TabelaDeTarefas({
                         ) : null}
                       </td>
                       <td className="hidden @5xl:table-cell">
-                        <span className="app-sm inline-flex items-center gap-1" style={{ color: "var(--texto-3)" }} title={PRIORITY_LABEL[task.priority]}>
+                        <span className="app-sm inline-flex items-center gap-1 whitespace-nowrap" style={{ color: "var(--texto-3)" }} title={PRIORITY_LABEL[task.priority]}>
                           <Icone de={prioridade.icone} tamanho="xs" style={{ color: prioridade.cor }} />
                           {PRIORITY_LABEL[task.priority]}
                         </span>
@@ -461,9 +494,19 @@ export function TabelaDeTarefas({
                         </span>
                       </td>
                       <td>
-                        <Pilula cor={definition.color} className="whitespace-nowrap">
-                          {definition.name}
-                        </Pilula>
+                        {conversacional ? (
+                          // A Conversa tem estado próprio (D-15-05): vai junto do Status, um embaixo do outro.
+                          <span className="inline-flex flex-col items-start gap-1">
+                            <Pilula cor={definition.color} className="whitespace-nowrap">
+                              {definition.name}
+                            </Pilula>
+                            <EstadoDaConversaNaLinha taskId={task.id} />
+                          </span>
+                        ) : (
+                          <Pilula cor={definition.color} className="whitespace-nowrap">
+                            {definition.name}
+                          </Pilula>
+                        )}
                       </td>
                       <td style={{ paddingInline: "var(--e-1)" }}>
                         <span className="flex items-center justify-end gap-0.5">
@@ -473,14 +516,18 @@ export function TabelaDeTarefas({
                           <span className="invisible hidden items-center gap-0.5 group-focus-within:visible group-hover:visible @5xl:flex">
                             <QuickAction label="Abrir detalhes" onClick={() => openTask(task.id)} icone={ExternalLink} {...(salvando ? { disabledReason: MOTIVO_SALVANDO } : {})} />
                             <QuickAction
-                              label={terminal ? `Mover para “${terminal.name}”` : "Concluir"}
-                              onClick={() => terminal && setConfirmando({ taskId: task.id, statusId: terminal.id, label: `Mover para “${terminal.name}”` })}
+                              label={terminal ? `Mudar para “${terminal.name}”` : "Concluir"}
+                              onClick={() => terminal && setConfirmando({ taskId: task.id, statusId: terminal.id, nome: terminal.name })}
                               icone={CheckCircle2}
                               {...(podeConcluir ? { disabledReason: podeConcluir } : {})}
                             />
                           </span>
+                          {/* trabalho-41 — os Status ficam numa seção "Mudar Status", só com o nome (o motivo do
+                              desligado vai na dica, não em bloco); "Mover para outra Lista…" muda de LUGAR, o
+                              verbo que a ficha e o cabeçalho usam para isso. */}
                           <ActionMenu
                             label={`Mais opções de ${task.title}`}
+                            menuClassName="w-72"
                             items={[
                               { label: "Abrir detalhes", onSelect: () => openTask(task.id), ...(salvando ? { disabledReason: MOTIVO_SALVANDO } : {}) },
                               {
@@ -488,14 +535,22 @@ export function TabelaDeTarefas({
                                 onSelect: () => router.push(`/estrutura/tarefas/${task.id}`),
                                 ...(salvando ? { disabledReason: MOTIVO_SALVANDO } : {}),
                               },
+                              {
+                                label: "Mover para outra Lista…",
+                                onSelect: () => openMove(task.id),
+                                ...(motivoDeMover ? { disabledReason: motivoDeMover } : {}),
+                              },
                               ...definitions
                                 .filter((d) => d.id !== task.statusId)
                                 .sort((a, b) => a.order - b.order)
-                                .map((d) => {
+                                .map((d, i) => {
                                   const motivo = salvando ? MOTIVO_SALVANDO : escreve ? statusOptionRefusal(state, memberId, task, d.id) : "Você não altera esta Tarefa.";
                                   return {
-                                    label: `Mover para “${d.name}”`,
-                                    onSelect: () => setConfirmando({ taskId: task.id, statusId: d.id, label: `Mover para “${d.name}”` }),
+                                    label: d.name,
+                                    chave: `status-${d.id}`,
+                                    onSelect: () => setConfirmando({ taskId: task.id, statusId: d.id, nome: d.name }),
+                                    motivoNaDica: true,
+                                    ...(i === 0 ? { secao: "Mudar Status" } : {}),
                                     ...(motivo ? { disabledReason: motivo } : {}),
                                   };
                                 }),
@@ -512,7 +567,8 @@ export function TabelaDeTarefas({
         })}
       </table>
       {tasks.length === 0 ? <EmptyState compact title={`${rotulo === "Tarefa" ? "Nenhuma Tarefa" : `Nenhum ${rotulo}`} passa por este filtro.`} /> : null}
-    </div>
+      </div>
+    </>
   );
 }
 
