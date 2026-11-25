@@ -30,10 +30,12 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   Bell,
+  BookUser,
   Briefcase,
   Building2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Contact,
   Folder as FolderIcon,
   Handshake,
@@ -41,15 +43,26 @@ import {
   Inbox as InboxIcon,
   LayoutDashboard,
   LayoutGrid,
+  LayoutTemplate,
   Layers,
+  Library,
   ListTodo,
   MessageSquare,
+  Plug,
   Plus,
+  ScrollText,
   Settings,
+  Settings2,
+  ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Split,
-  Target,
+  Tag,
+  TextCursorInput,
+  Trash2,
+  UserCog,
   Users,
+  UsersRound,
   Workflow,
   Wrench,
   type LucideIcon,
@@ -59,13 +72,15 @@ import { Icone } from "@/design/icone";
 import { CarregadorDeIcones } from "@/design/carregador";
 import { EsqueletoDeTela } from "@/design/esqueletos";
 import { ASSUNTO_FINANCEIRO, vePastaFinanceiro } from "@/features/financeiro/navegacao-financeiro";
-import { ehConvidado, veAssuntoIa } from "@/features/shell/assuntos-do-trilho";
+import { aprovacoesPendentes, ehConvidado, plural, veAssuntoIa } from "@/features/shell/assuntos-do-trilho";
+import { tituloDaRota, type TelaDoTitulo } from "./titulo-da-aba";
+import { BotaoDeIcone, Dica } from "./ui";
 import { GuiaDoFinanceiro } from "@/features/financeiro/guia/guia-do-financeiro-dialogo";
 import { BarraDeRota } from "./barra-de-rota";
 import { CascataDeNavegacao, Chegada } from "./chegada";
 import { limpar, marcarSeMuda, useAlvo, useNavegando, useNavegar } from "./navegacao";
 import { PendenciaDoLink } from "./pendencia-do-link";
-import { BarraGlobal } from "./barra-global";
+import { BarraGlobal, MINHAS_TAREFAS_HREF } from "./barra-global";
 import { useHidratado } from "./hidratado";
 import { RoboFlutuante } from "./robo-flutuante";
 import { chaveDeChegada, formaDe } from "./rotas";
@@ -113,7 +128,7 @@ type Tela = {
 };
 
 type Assunto = {
-  readonly chave: "trabalho" | "crm" | "ia" | "ferramentas" | "paineis" | "financeiro";
+  readonly chave: "trabalho" | "crm" | "ia" | "ferramentas" | "paineis" | "financeiro" | "configuracoes";
   readonly rotulo: string;
   readonly icone: LucideIcon;
   /** O assunto "Trabalho" desenha a árvore de Espaços abaixo das telas. */
@@ -142,13 +157,22 @@ const ASSUNTOS: ReadonlyArray<Assunto> = [
       { href: "/", rotulo: "Início", icone: Home },
       { href: "/notificacoes", rotulo: "Notificações", icone: Bell },
       { href: "/estrutura", rotulo: "Visão geral", icone: LayoutGrid },
-      { href: "/estrutura/tarefas", rotulo: "Minhas Tarefas", icone: ListTodo, prefixo: true },
+      /*
+        WP2: abre no recorte "Abertas" (as atribuídas a mim fora de categoria
+        terminal, vencidas primeiro), o mesmo número da barra global; antes caía
+        em "Atribuídas a mim", com as fechadas de anos atrás no topo. E acende só
+        na própria lista, no recorte que abre (em "Todas que eu vejo" não é
+        "Minhas Tarefas"): a página cheia de uma Tarefa acende a Lista dela na
+        árvore, não "Minhas Tarefas" (de onde a pessoa não veio).
+      */
+      { href: MINHAS_TAREFAS_HREF, rotulo: "Minhas Tarefas", icone: ListTodo },
     ],
   },
   {
     chave: "crm",
     rotulo: "CRM",
-    icone: Contact,
+    // WP2: um ícone só do assunto (o cartão de contatos); o `Contact` é o da tela Contatos.
+    icone: BookUser,
     telas: [
       { href: "/crm/caixa-de-entrada", rotulo: "Caixa de Entrada", icone: InboxIcon, prefixo: true },
       { href: "/crm/contatos", rotulo: "Contatos", icone: Contact, prefixo: true },
@@ -162,16 +186,23 @@ const ASSUNTOS: ReadonlyArray<Assunto> = [
   {
     chave: "ia",
     rotulo: "IA",
-    icone: MessageSquare,
+    // WP2: o brilho é da IA; o balão (`MessageSquare`) é o de Conversa no resto do app.
+    icone: Sparkles,
     comChat: true,
     telas: [
       { href: "/ia/chat", rotulo: "Chat", icone: MessageSquare },
       /*
         Tudo que configura a IA mora em Personalizar, com o próprio submenu:
         Agentes, Habilidades, Automação, Conhecimento, Integrações, Plugins.
-        Aprovações continua alcançável pelas Notificações, na barra global.
       */
       { href: "/ia/personalizar/agente", rotulo: "Personalizar", icone: SlidersHorizontal, prefixo: true },
+      /*
+        WP2: Aprovações ganha lugar no menu, com o número do selo do trilho (as
+        pendentes que o Membro alcança, `aprovacoesPendentes`). Antes só se
+        chegava pelo endereço ou pelas Notificações, e a rota acendia
+        "Personalizar".
+      */
+      { href: "/ia/aprovacoes", rotulo: "Aprovações", icone: ClipboardCheck, prefixo: true },
     ],
   },
   {
@@ -194,9 +225,55 @@ const ASSUNTOS: ReadonlyArray<Assunto> = [
   ASSUNTO_FINANCEIRO,
 ];
 
+/**
+ * WP2 — Configurações ganha o próprio painel. Antes, em `/configuracoes/*` o
+ * painel continuava o do Trabalho (Início, Espaços…) e o trilho dizia
+ * "Trabalho" como página atual; ir de Equipes a Papéis pedia voltar à raiz. As
+ * seções são as da página `/configuracoes` (a mesma ordem), menos a Caixa de
+ * Entrada, que mora no CRM. Não é um quadrado do trilho: é o link do pé dele.
+ */
+const ASSUNTO_CONFIGURACOES: Assunto = {
+  chave: "configuracoes",
+  rotulo: "Configurações",
+  icone: Settings,
+  raiz: "/configuracoes",
+  telas: [
+    { href: "/configuracoes", rotulo: "Espaço de Trabalho", icone: Settings2 },
+    { href: "/configuracoes/membros", rotulo: "Membros", icone: UserCog, prefixo: true },
+    { href: "/configuracoes/equipes", rotulo: "Equipes", icone: UsersRound, prefixo: true },
+    { href: "/configuracoes/papeis", rotulo: "Papéis", icone: ShieldCheck, prefixo: true },
+    { href: "/configuracoes/tags", rotulo: "Tags", icone: Tag, prefixo: true },
+    { href: "/configuracoes/campos", rotulo: "Campos", icone: TextCursorInput, prefixo: true },
+    { href: "/configuracoes/catalogos", rotulo: "Catálogos", icone: Library, prefixo: true },
+    { href: "/configuracoes/templates", rotulo: "Templates", icone: LayoutTemplate, prefixo: true },
+    { href: "/configuracoes/integracoes", rotulo: "Integrações", icone: Plug, prefixo: true },
+    { href: "/configuracoes/lixeira", rotulo: "Lixeira", icone: Trash2, prefixo: true },
+    { href: "/configuracoes/auditoria", rotulo: "Auditoria", icone: ScrollText, prefixo: true },
+  ],
+};
+
+/**
+ * As telas que dão nome à aba do navegador (`titulo-da-aba.ts`): as do painel
+ * de todos os assuntos e as que não têm item no painel.
+ */
+const TELAS_DO_TITULO: ReadonlyArray<TelaDoTitulo> = [
+  ...ASSUNTOS.flatMap((assunto) => assunto.telas),
+  ...ASSUNTO_CONFIGURACOES.telas,
+  { href: "/buscar", rotulo: "Buscar" },
+  { href: "/minha-conta", rotulo: "Minha conta" },
+  { href: "/ia/personalizar", rotulo: "Personalizar" },
+  { href: "/ia/agentes", rotulo: "Agentes" },
+  { href: "/ia/habilidades", rotulo: "Habilidades" },
+  { href: "/ia/automacoes", rotulo: "Automações" },
+  { href: "/ia/conhecimento", rotulo: "Conhecimento" },
+  { href: "/ia/execucoes", rotulo: "Execuções" },
+  { href: "/crm/reunioes", rotulo: "Reuniões" },
+  { href: "/crm/caixa-de-entrada/configuracoes", rotulo: "Configurações da Caixa de Entrada" },
+];
+
 /** O quadrado do trilho que uma rota acende: um assunto, ou o de Configurações. */
 function chaveDoTrilho(pathname: string): string {
-  return pathname.startsWith("/configuracoes") ? "configuracoes" : assuntoDe(pathname).chave;
+  return assuntoDe(pathname).chave;
 }
 
 /** A rota manda no trilho, nunca o clique: chegar por link acende o certo. */
@@ -206,10 +283,12 @@ function assuntoDe(pathname: string): Assunto {
   if (pathname.startsWith("/ferramentas")) return ASSUNTOS[3]!;
   if (pathname.startsWith("/paineis")) return ASSUNTOS[4]!;
   if (pathname.startsWith("/financeiro")) return ASSUNTOS[5]!;
+  if (pathname === "/configuracoes" || pathname.startsWith("/configuracoes/")) return ASSUNTO_CONFIGURACOES;
   return ASSUNTOS[0]!;
 }
 
-const IA_PERSONALIZAR = ["/ia/agentes", "/ia/habilidades", "/ia/automacoes", "/ia/conhecimento", "/ia/aprovacoes"];
+// WP2: `/ia/aprovacoes` saiu daqui; tem item próprio no painel.
+const IA_PERSONALIZAR = ["/ia/agentes", "/ia/habilidades", "/ia/automacoes", "/ia/conhecimento"];
 
 function telaAtiva(pathname: string, tela: Tela, busca: URLSearchParams | null): boolean {
   if (tela.href === "/ia/personalizar/agente") {
@@ -217,7 +296,9 @@ function telaAtiva(pathname: string, tela: Tela, busca: URLSearchParams | null):
   }
   if (tela.comParametro !== undefined && busca?.get(tela.comParametro) !== "1") return false;
   if (tela.semParametro !== undefined && busca?.get(tela.semParametro) === "1") return false;
-  const caminho = tela.href.split("?")[0] ?? tela.href;
+  const [caminho = tela.href, consulta] = tela.href.split("?");
+  // WP2: a tela cujo endereço leva parâmetros só acende com eles na URL (Minhas Tarefas é o recorte "Abertas", não "Todas que eu vejo").
+  if (consulta && [...new URLSearchParams(consulta)].some(([chave, valor]) => busca?.get(chave) !== valor)) return false;
   if (tela.prefixo) return pathname === caminho || pathname.startsWith(caminho + "/");
   return pathname === caminho;
 }
@@ -273,23 +354,43 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
       <RoboFlutuante />
       {/* O Guia do Financeiro abre na entrada (até 3 vezes) e segue montado entre as telas: "Ir para lá" não o perde. */}
       {hidratado ? <GuiaDoFinanceiro /> : null}
+      <TituloDaAba pathname={pathname} />
     </div>
   );
 }
 
 /**
- * O RÓTULO DE GRUPO do painel: uma faixa baixa, em caixa, que divide um grupo
- * de itens do próximo ("Trabalho", "Espaços", "Sessões") — como a etiqueta de
- * um separador, não um título gritado. A ação do grupo (o "+" de Espaços)
- * mora dentro dela.
+ * WP2 — o título da aba diz a tela ("Contas a pagar · N1 Digital"). Um filho
+ * que não desenha nada: é ele que lê o estado (o nome do registro), e não a
+ * casca inteira, que assim não redesenha a cada revisão. Ao sair (troca de tela
+ * ou da casca), devolve o título de antes, mas só se ninguém o trocou no meio:
+ * a página pública que chega com o próprio título fica com ele.
  */
-function RotuloDeGrupo({ children, acao }: { readonly children: React.ReactNode; readonly acao?: React.ReactNode }) {
+function TituloDaAba({ pathname }: { readonly pathname: string }) {
+  const titulo = useData((data) => tituloDaRota(pathname, data, TELAS_DO_TITULO, assuntoDe(pathname).rotulo));
+  useEffect(() => {
+    const antes = document.title;
+    document.title = titulo;
+    return () => {
+      if (document.title === titulo) document.title = antes;
+    };
+  }, [titulo]);
+  return null;
+}
+
+/**
+ * O RÓTULO DE GRUPO do painel: uma faixa baixa que divide um grupo de itens do
+ * próximo ("Trabalho", "Espaços", "Sessões") — como a etiqueta de um separador,
+ * não um título gritado. A ação do grupo (o "+" de Espaços) mora dentro dela.
+ *
+ * WP2: sem caixa. Com borda, fundo e cantos de controle, o rótulo parecia um
+ * campo ou um botão, e não faz nada ao clicar. Agora é texto, alinhado ao
+ * ícone das linhas.
+ */
+function RotuloDeGrupo({ children, acao }: { readonly children: string; readonly acao?: React.ReactNode }) {
   return (
-    <div
-      className="mb-1 flex items-center gap-1 rounded-[var(--r-controle)] pl-3 pr-1"
-      style={{ height: "var(--controle-h-sm)", background: "var(--superficie-2)", border: "1px solid var(--linha)" }}
-    >
-      <span className="ed-secao min-w-0 flex-1 truncate">{children}</span>
+    <div className="mb-1 flex items-center gap-1 pl-3 pr-1" style={{ minHeight: "var(--controle-h-sm)" }}>
+      <p className="ed-secao min-w-0 flex-1 truncate">{children}</p>
       {acao}
     </div>
   );
@@ -302,7 +403,11 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
   const alvo = useAlvo();
   const trilho = useRef<HTMLElement>(null);
   const luz = useRef<HTMLSpanElement>(null);
-  const pendingApprovals = useData((data) => data.approvals.filter((a) => a.decision === undefined).length);
+  const painel = useRef<HTMLElement>(null);
+  const abrirMenu = useRef<HTMLButtonElement>(null);
+  const recolherMenu = useRef<HTMLButtonElement>(null);
+  const focarAposAlternar = useRef(false);
+  const idDoPainel = useId();
   /*
     A contagem do sino no painel é a MESMA da barra global e da tela: o hook
     `useNotificacoesDoMembro` (derivado filtrado por Membro, com as Conversas
@@ -310,6 +415,12 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
     "hoje" (o que venceu) e o HTML do servidor não pode trazer número nenhum.
   */
   const { memberId } = useSession();
+  /*
+    WP2: o selo do assunto IA é o das Aprovações pendentes que o Membro alcança
+    (o mesmo número do item "Aprovações" do painel e do cabeçalho da tela), e a
+    Dica e o leitor de tela dizem o que ele conta.
+  */
+  const pendingApprovals = useData((data) => aprovacoesPendentes(data, memberId).length);
   const hidratado = useHidratado();
   const { total: totalDeNotificacoes } = useNotificacoesDoMembro();
   const notificacoes = hidratado ? totalDeNotificacoes : 0;
@@ -347,6 +458,35 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
     el.style.opacity = "1";
   }, [chaveDaLuz]);
 
+  /*
+    WP2 — recolher e abrir o menu trocam de botão (um mora no cabeçalho do
+    painel, o outro na faixa recolhida): o foco segue para o botão que ficou,
+    em vez de cair no <body> e mandar quem usa teclado recomeçar do topo. Só
+    no gesto do TECLADO (Enter ou Espaço: o clique chega com `detail` 0): o
+    foco posto pelo script depois de um clique do mouse abriria a Dica do
+    outro botão longe do ponteiro, e ela ficaria aberta até outro clique.
+  */
+  const alternarMenu = (evento: React.MouseEvent<HTMLButtonElement>) => {
+    focarAposAlternar.current = evento.detail === 0;
+    onRecolher();
+  };
+  useEffect(() => {
+    if (!focarAposAlternar.current) return;
+    focarAposAlternar.current = false;
+    (recolhido ? abrirMenu : recolherMenu).current?.focus();
+  }, [recolhido]);
+
+  /*
+    WP2 — o painel rola com a barra fina do sistema (era `sem-barra`: 1.800 px
+    de árvore em 720 sem sinal nenhum de que havia mais), e a linha da tela
+    aberta vem para a vista quando o endereço muda: o Espaço recém-criado no fim
+    da árvore aparece em vez de ficar escondido lá embaixo.
+  */
+  useEffect(() => {
+    const ativa = painel.current?.querySelector<HTMLElement>('[aria-current="page"], [data-ativo="true"]');
+    ativa?.scrollIntoView?.({ block: "nearest" });
+  }, [pathname, assunto.chave]);
+
   return (
     <div className="flex h-full shrink-0">
       {/* ── Etapa 1: o trilho de assuntos ── */}
@@ -357,84 +497,98 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
         style={{ width: "var(--trilha-w)", borderRight: "1px solid var(--linha)", background: "var(--page)" }}
       >
         <span ref={luz} className="trilho-luz" aria-hidden="true" style={{ opacity: 0, top: 0 }} />
-        <Link
-          href="/"
-          aria-label="N1 Digital — início"
-          className="mb-1 flex items-center justify-center rounded-[var(--r-painel)]"
-          style={{ width: "var(--item-trilha)", height: "var(--item-trilha)" }}
-        >
-          <BrandMark size={22} />
-        </Link>
+        {/*
+          WP2 — as Dicas do trilho abrem AO LADO e deixam o ponteiro passar
+          (`atravessavel`). Embaixo, a 4 px do quadrado seguinte (o `gap-1` e a
+          folga do flutuante medem o mesmo), o balão cobria o vizinho, segurava
+          o ponteiro e o clique nele só fechava a dica. Ao lado ele cai sobre o
+          painel, e o clique ali chega ao item do painel.
+        */}
+        <Dica texto="Ir ao Início" textoEhONome lado="direita" atravessavel>
+          <Link
+            href="/"
+            aria-label="N1 Digital, ir ao Início"
+            className="mb-1 flex items-center justify-center rounded-[var(--r-painel)]"
+            style={{ width: "var(--item-trilha)", height: "var(--item-trilha)" }}
+          >
+            <BrandMark size={22} />
+          </Link>
+        </Dica>
 
         <span className="mb-1 h-px w-7" style={{ background: "var(--linha)" }} aria-hidden />
 
         {assuntosVisiveis.map((a) => {
           const ativo = a.chave === assunto.chave;
           const contador = a.chave === "ia" ? pendingApprovals : 0;
+          // WP2: o número do selo diz o que conta, na Dica e ao leitor de tela (era um "6" mudo).
+          const oQueConta = contador > 0 ? plural(contador, "aprovação pendente", "aprovações pendentes") : undefined;
           // O botão clicado pulsa (com a carência de 150ms) até a rota chegar.
           const pendenteAqui = !ativo && alvoCaminho !== null && chaveDoTrilho(alvoCaminho) === a.chave;
           return (
-            <button
-              key={a.chave}
-              type="button"
-              data-trilho={a.chave}
-              onClick={() => navegar(a.raiz ?? a.telas[0]!.href)}
-              aria-label={a.rotulo}
-              aria-current={ativo ? "page" : undefined}
-              aria-busy={pendenteAqui || undefined}
-              title={a.rotulo}
-              className="flutua relative flex items-center justify-center rounded-[var(--r-painel)]"
-              style={{
-                width: "var(--item-trilha)",
-                height: "var(--item-trilha)",
-                background: ativo ? "var(--acento-lavado)" : "transparent",
-                color: ativo ? "var(--acento)" : "var(--texto-3)",
-                border: `1px solid ${ativo ? "var(--linha-acento)" : "transparent"}`,
-              }}
-            >
-              <Icone de={a.icone} className={pendenteAqui ? "pulso" : undefined} style={pendenteAqui ? { animationDelay: "var(--dur-1)" } : undefined} />
-              {contador > 0 ? (
-                <span
-                  className="app-xs app-numero absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1"
-                  style={{ background: "var(--acento)", color: "var(--sobre-acento)" }}
-                >
-                  {contador}
-                </span>
-              ) : null}
-            </button>
+            <Dica key={a.chave} texto={a.rotulo} textoEhONome lado="direita" atravessavel {...(oQueConta ? { detalhe: oQueConta } : {})}>
+              <button
+                type="button"
+                data-trilho={a.chave}
+                onClick={() => navegar(a.raiz ?? a.telas[0]!.href)}
+                aria-label={a.rotulo}
+                aria-current={ativo ? "page" : undefined}
+                aria-busy={pendenteAqui || undefined}
+                className="flutua relative flex items-center justify-center rounded-[var(--r-painel)]"
+                style={{
+                  width: "var(--item-trilha)",
+                  height: "var(--item-trilha)",
+                  background: ativo ? "var(--acento-lavado)" : "transparent",
+                  color: ativo ? "var(--acento)" : "var(--texto-3)",
+                  border: `1px solid ${ativo ? "var(--linha-acento)" : "transparent"}`,
+                }}
+              >
+                <Icone de={a.icone} className={pendenteAqui ? "pulso" : undefined} style={pendenteAqui ? { animationDelay: "var(--dur-1)" } : undefined} />
+                {contador > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="app-xs app-numero absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1"
+                    style={{ background: "var(--acento)", color: "var(--sobre-acento)" }}
+                  >
+                    {contador}
+                  </span>
+                ) : null}
+              </button>
+            </Dica>
           );
         })}
 
         <span className="flex-1" />
 
-        <Link
-          href="/configuracoes"
-          data-trilho="configuracoes"
-          onNavigate={() => marcarSeMuda("/configuracoes")}
-          aria-label="Configurações"
-          title="Configurações"
-          className="flutua flex items-center justify-center rounded-[var(--r-painel)]"
-          style={{
-            width: "var(--item-trilha)",
-            height: "var(--item-trilha)",
-            background: pathname.startsWith("/configuracoes") ? "var(--acento-lavado)" : "transparent",
-            color: pathname.startsWith("/configuracoes") ? "var(--acento)" : "var(--texto-3)",
-            border: `1px solid ${pathname.startsWith("/configuracoes") ? "var(--linha-acento)" : "transparent"}`,
-          }}
-        >
-          <Icone de={Settings} />
-        </Link>
+        {/* WP2: Configurações tem painel próprio; aqui é a "página atual" quando a rota é dela (antes o trilho dizia Trabalho). */}
+        <Dica texto="Configurações" textoEhONome lado="direita" atravessavel>
+          <Link
+            href="/configuracoes"
+            data-trilho="configuracoes"
+            onNavigate={() => marcarSeMuda("/configuracoes")}
+            aria-label="Configurações"
+            aria-current={assunto.chave === "configuracoes" ? "page" : undefined}
+            className="flutua flex items-center justify-center rounded-[var(--r-painel)]"
+            style={{
+              width: "var(--item-trilha)",
+              height: "var(--item-trilha)",
+              background: assunto.chave === "configuracoes" ? "var(--acento-lavado)" : "transparent",
+              color: assunto.chave === "configuracoes" ? "var(--acento)" : "var(--texto-3)",
+              border: `1px solid ${assunto.chave === "configuracoes" ? "var(--linha-acento)" : "transparent"}`,
+            }}
+          >
+            <Icone de={Settings} />
+          </Link>
+        </Dica>
       </nav>
 
       {/* ── Etapa 2: o painel do assunto — some quando recolhido ── */}
       {recolhido ? (
         <div className="flex shrink-0 flex-col items-center py-2" style={{ borderRight: "1px solid var(--linha)", background: "var(--page)" }}>
-          <button type="button" onClick={onRecolher} aria-label="Abrir o menu" title="Abrir o menu" className="btn-icone btn-icone-nu">
-            <Icone de={ChevronRight} tamanho="xs" />
-          </button>
+          <BotaoDeIcone ref={abrirMenu} icone={ChevronRight} rotulo="Abrir o menu" ladoDaDica="baixo" expandido={false} onClick={alternarMenu} />
         </div>
       ) : (
       <aside
+        id={idDoPainel}
         aria-label="Navegação"
         className="flex flex-col"
         style={{ width: "var(--painel-nav-w)", borderRight: "1px solid var(--linha)", background: "var(--page)" }}
@@ -443,24 +597,31 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
           <span className="app-md min-w-0 flex-1 truncate px-2" style={{ color: "var(--texto)" }}>
             {workspace}
           </span>
-          <button type="button" onClick={onRecolher} aria-label="Recolher o menu" title="Recolher o menu" className="btn-icone btn-icone-nu">
-            <Icone de={ChevronLeft} tamanho="xs" />
-          </button>
+          <BotaoDeIcone
+            ref={recolherMenu}
+            icone={ChevronLeft}
+            rotulo="Recolher o menu"
+            ladoDaDica="baixo"
+            expandido
+            controla={idDoPainel}
+            onClick={alternarMenu}
+          />
         </div>
 
-        {/* Chaveado pelo assunto: o painel esmaece e as telas caem em cascata na troca. */}
-        <CascataDeNavegacao key={assunto.chave} className="sem-barra min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {/* Chaveado pelo assunto: o painel esmaece e as telas caem em cascata na troca. A barra é a fina do sistema (WP2). */}
+        <CascataDeNavegacao ref={painel} key={assunto.chave} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           <RotuloDeGrupo>{assunto.rotulo}</RotuloDeGrupo>
           {assunto.telas.map((t) => {
             const ativo = telaAtiva(pathname, t, busca);
-            const contador = t.href === "/notificacoes" ? notificacoes : 0;
+            const contador = t.href === "/notificacoes" ? notificacoes : t.href === "/ia/aprovacoes" ? pendingApprovals : 0;
+            // WP2: o leitor de tela ouve o que o número conta ("88 avisos"), sem o "item(ns)" nem o travessão de antes.
+            const oQueConta = t.href === "/notificacoes" ? plural(contador, "aviso", "avisos") : plural(contador, "pendente", "pendentes");
             return (
               <Link
                 key={t.href}
                 href={t.href}
                 onNavigate={() => marcarSeMuda(t.href)}
                 aria-current={ativo ? "page" : undefined}
-                {...(contador > 0 ? { title: `${t.rotulo} — ${contador} item(ns)` } : {})}
                 className="app-base flex items-center gap-2 rounded-[var(--r-controle)] px-3 transition-colors hover:bg-[var(--superficie-hover)]"
                 style={{
                   height: "var(--item-nav-h)",
@@ -473,10 +634,15 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
                 <PendenciaDoLink className="min-w-0 flex-1 truncate">{t.rotulo}</PendenciaDoLink>
                 {contador > 0 ? (
                   <>
-                    <span key={contador} className="app-xs app-numero surgir-rapido rounded-full px-1.5" style={{ background: "var(--acento)", color: "var(--sobre-acento)" }}>
+                    <span
+                      key={contador}
+                      aria-hidden="true"
+                      className="app-xs app-numero surgir-rapido rounded-full px-1.5"
+                      style={{ background: "var(--acento)", color: "var(--sobre-acento)" }}
+                    >
                       {contador}
                     </span>
-                    <span className="sr-only"> — {contador} item(ns)</span>
+                    <span className="sr-only">{`, ${oQueConta}`}</span>
                   </>
                 ) : null}
               </Link>
@@ -485,20 +651,7 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
 
           {assunto.comArvore ? (
             <div className="mt-4 pt-3" style={{ borderTop: "1px solid var(--linha-sutil)" }}>
-              <RotuloDeGrupo
-                acao={
-                  <button
-                    type="button"
-                    onClick={() => openCreate("espaco")}
-                    aria-label="Novo Espaço"
-                    title="Novo Espaço"
-                    className="grid size-6 place-items-center rounded-[var(--r-controle)] transition-colors hover:bg-[var(--superficie-hover)]"
-                    style={{ color: "var(--texto-4)" }}
-                  >
-                    <Icone de={Plus} tamanho="xs" />
-                  </button>
-                }
-              >
+              <RotuloDeGrupo acao={<BotaoDeIcone tamanho="xs" icone={Plus} rotulo="Novo Espaço" onClick={() => openCreate("espaco")} />}>
                 Espaços
               </RotuloDeGrupo>
               <StructureTree showArchived={showArchived} openCreate={openCreate} openMover={openMover} onErro={setNoticeErro} onAviso={setNotice} />
@@ -583,6 +736,10 @@ function StructureTree({
   const { spaces } = data;
   // A3/A4: enquanto uma reordenação grava, a árvore fica ocupada e nenhum segundo comando de ordem sai.
   const [gravando, setGravando] = useState(false);
+  // WP2: na página cheia de uma Tarefa, a árvore acende a Lista dela (a mesma da trilha), uma busca só por render.
+  const pathname = usePathname();
+  const tarefaAberta = TAREFA_EM_PAGINA_CHEIA.exec(pathname)?.[1];
+  const listaDaTarefaAberta = tarefaAberta ? (data.tasks.find((t) => t.id === tarefaAberta)?.listId ?? null) : null;
 
   const visibleList = (list: List): boolean => {
     if (list.lifecycle === "naLixeira") return false;
@@ -668,22 +825,33 @@ function StructureTree({
 
   return (
     <OrdemDaArvoreContext.Provider value={{ ocupado: gravando, irmaos, reordenar, arrastar: arrasto.propsDaLinha }}>
-      <ul aria-busy={gravando || undefined} {...arrasto.propsDaArvore}>
-        {visibleSpaces.map((space) => (
-          <TreeSpace
-            key={space.id}
-            space={space}
-            inert={isGuest}
-            foldersUnder={foldersUnder}
-            listsUnder={listsUnder}
-            openCreate={openCreate}
-            openMover={openMover}
-          />
-        ))}
-      </ul>
+      <ListaDaTarefaAbertaContext.Provider value={listaDaTarefaAberta}>
+        <ul aria-busy={gravando || undefined} {...arrasto.propsDaArvore}>
+          {visibleSpaces.map((space) => (
+            <TreeSpace
+              key={space.id}
+              space={space}
+              inert={isGuest}
+              foldersUnder={foldersUnder}
+              listsUnder={listsUnder}
+              openCreate={openCreate}
+              openMover={openMover}
+            />
+          ))}
+        </ul>
+      </ListaDaTarefaAbertaContext.Provider>
     </OrdemDaArvoreContext.Provider>
   );
 }
+
+/** A página cheia de uma Tarefa (`/estrutura/tarefas/<id>`), não a lista de Minhas Tarefas. */
+const TAREFA_EM_PAGINA_CHEIA = /^\/estrutura\/tarefas\/([^/]+)/;
+
+/**
+ * WP2 — a Lista da Tarefa aberta em página cheia, que a árvore acende como "você
+ * está aqui" (a trilha da página diz Espaço › Pasta › Lista). `null` fora dela.
+ */
+const ListaDaTarefaAbertaContext = createContext<Id | null>(null);
 
 type TipoDoGrupo = "space" | "folder" | "list";
 
@@ -704,7 +872,29 @@ const OrdemDaArvoreContext = createContext<OrdemDaArvore | null>(null);
 /** O motivo dos itens de comando enquanto uma reordenação grava (T-10-51). */
 const MOTIVO_GRAVANDO = "Gravando a ordem…";
 
-type ItemDeLinha = { readonly label: string; readonly onSelect: () => void; readonly disabledReason?: string };
+type ItemDeLinha = { readonly label: string; readonly onSelect: () => void; readonly disabledReason?: string; readonly separador?: boolean };
+
+/**
+ * WP2 — o menu "⋯" de uma linha da Estrutura: "Configurações" do contêiner
+ * primeiro (o ⋯ do Espaço tinha só «Subir» e «Descer», e as configurações só se
+ * achavam abrindo a página), depois as ações dele (`acoes`: «Mover para…») e,
+ * depois de um separador, a ordem. Vazio para o Convidado e para a linha
+ * salvando, como antes (sem "⋯").
+ */
+function useMenuDaLinha(
+  href: string,
+  acoes: ReadonlyArray<ItemDeLinha>,
+  ordem: ReadonlyArray<ItemDeLinha>,
+  inert: boolean,
+): ReadonlyArray<ItemDeLinha> {
+  const [navegar] = useNavegar();
+  if (inert) return [];
+  return [
+    { label: "Configurações", onSelect: () => navegar(`${href}/configuracoes`) },
+    ...acoes,
+    ...ordem.map((item, indice) => (indice === 0 ? { ...item, separador: true } : item)),
+  ];
+}
 
 /**
  * «Subir» e «Descer» da linha (D-08, D-09, A6): trocam o item com o vizinho
@@ -771,11 +961,14 @@ function TreeSpace({
   readonly openMover: (id: Id) => void;
 }) {
   const [open, setOpen] = useState(true);
+  const pathname = usePathname();
   // D-15: o Espaço que o servidor ainda não confirmou aparece, mas não leva a lugar nenhum nem se mexe.
   const salvando = useIdsNaoConfirmados().has(space.id);
   const childFolders = foldersUnder(space.id);
   const directLists = listsUnder(space.id);
-  const menu = useMenuDeOrdem("space", space.id, null, inert || salvando);
+  const href = `/estrutura/espacos/${space.id}`;
+  const ordem = useMenuDeOrdem("space", space.id, null, inert || salvando);
+  const menu = useMenuDaLinha(href, [], ordem, inert || salvando);
   const temFilhos = childFolders.length + directLists.length > 0;
   const arrastar = useArrastoDaLinha({ tipo: "space", id: space.id, aberto: open, temFilhosVisiveis: temFilhos, abrir: () => setOpen(true) }, inert || salvando);
 
@@ -786,12 +979,15 @@ function TreeSpace({
         open={open}
         onToggle={() => setOpen((value) => !value)}
         hasChildren={temFilhos}
-        href={inert || salvando ? undefined : `/estrutura/espacos/${space.id}`}
+        href={inert || salvando ? undefined : href}
         no={space.id}
         salvando={salvando}
         label={space.name}
-        icon={<span className="size-2 rounded-sm" style={{ backgroundColor: space.color ?? "var(--cor-dom-estrutura)" }} />}
+        icon={<span className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: space.color ?? "var(--cor-dom-estrutura)" }} />}
         privateContainer={space.isPrivate}
+        rotuloPrivado="Espaço privado"
+        active={pathname === href}
+        atual={pathname === href}
         archived={space.lifecycle === "arquivado"}
         creatable={
           inert || salvando
@@ -842,7 +1038,7 @@ function TreeShortcut({ shortcut, depth }: { readonly shortcut: SpaceShortcut; r
         hasChildren={false}
         href={href}
         label={shortcut.name}
-        icon={<InboxIcon className="size-3.5 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />}
+        icon={<Icone de={InboxIcon} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
         active={active}
       />
     </li>
@@ -889,10 +1085,9 @@ function TreeFolder({
   const pathname = usePathname();
   // D-15: a Pasta que o servidor ainda não confirmou aparece, mas não leva a lugar nenhum nem se mexe.
   const salvando = useIdsNaoConfirmados().has(folder.id);
-  const menu = [
-    ...useMenuDeMover("folder", folder.id, inert || salvando ? undefined : openMover),
-    ...useMenuDeOrdem("folder", folder.id, { type: folder.parentType, id: folder.parentId }, inert || salvando),
-  ];
+  const mover = useMenuDeMover("folder", folder.id, inert || salvando ? undefined : openMover);
+  const ordem = useMenuDeOrdem("folder", folder.id, { type: folder.parentType, id: folder.parentId }, inert || salvando);
+  const menu = useMenuDaLinha(enderecos.pasta(folder), mover, ordem, inert || salvando);
   // A3.4 — a Subfolder never expands into another Subfolder.
   const subfolders = folder.parentType === "space" ? foldersUnder(folder.id) : [];
   const childLists = listsUnder(folder.id);
@@ -913,9 +1108,11 @@ function TreeFolder({
         no={folder.id}
         salvando={salvando}
         active={pathname === enderecos.pasta(folder)}
+        atual={pathname === enderecos.pasta(folder)}
         label={folder.name}
-        icon={<FolderIcon className="size-3.5 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />}
+        icon={<Icone de={FolderIcon} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
         privateContainer={folder.isPrivate}
+        rotuloPrivado={folder.parentType === "folder" ? "Subpasta privada" : "Pasta privada"}
         archived={folder.lifecycle === "arquivado"}
         creatable={
           inert || salvando
@@ -976,14 +1173,15 @@ function TreeList({
 }) {
   const pathname = usePathname();
   const [navegar] = useNavegar();
+  // WP2: a Tarefa aberta em página cheia é desta Lista: a linha acende (sem dizer que é a página atual).
+  const daTarefaAberta = useContext(ListaDaTarefaAbertaContext) === list.id;
   // D-15: a Lista que o servidor ainda não confirmou aparece, mas não leva a lugar nenhum nem se mexe.
   const salvando = useIdsNaoConfirmados().has(list.id);
-  const menu = [
-    ...useMenuDeMover("list", list.id, inert || salvando ? undefined : openMover),
-    ...useMenuDeOrdem("list", list.id, { type: list.parentType, id: list.parentId }, inert || salvando),
-  ];
-  const arrastar = useArrastoDaLinha({ tipo: "list", id: list.id, paiTipo: list.parentType, paiId: list.parentId, aberto: true, temFilhosVisiveis: false }, inert || salvando);
   const href = enderecos.lista(list);
+  const mover = useMenuDeMover("list", list.id, inert || salvando ? undefined : openMover);
+  const ordem = useMenuDeOrdem("list", list.id, { type: list.parentType, id: list.parentId }, inert || salvando);
+  const menu = useMenuDaLinha(href, mover, ordem, inert || salvando);
+  const arrastar = useArrastoDaLinha({ tipo: "list", id: list.id, paiTipo: list.parentType, paiId: list.parentId, aberto: true, temFilhosVisiveis: false }, inert || salvando);
   const novo = enderecos.novoNaLista ?? {
     // Dentro de uma Lista o que se cria é Tarefa, e o campo dela já vive na
     // tela da Lista: o "+" leva até ele em vez de abrir um segundo.
@@ -1000,16 +1198,12 @@ function TreeList({
         salvando={salvando}
         label={list.name}
         // C35 — a Lista conversacional se lê na árvore: o balão no lugar da lista de tarefas.
-        icon={
-          list.modeloDeTarefa === "conversacional" ? (
-            <MessageSquare className="size-3.5 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />
-          ) : (
-            <ListTodo className="size-3.5 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />
-          )
-        }
+        icon={<Icone de={list.modeloDeTarefa === "conversacional" ? MessageSquare : ListTodo} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
         privateContainer={list.isPrivate}
+        rotuloPrivado="Lista privada"
         archived={list.lifecycle === "arquivado"}
-        active={pathname === href}
+        active={pathname === href || daTarefaAberta}
+        atual={pathname === href}
         creatable={
           list.lifecycle === "ativo" && !salvando
             ? [{ label: novo.rotulo, onSelect: () => navegar(novo.href(list)) }]
@@ -1082,10 +1276,11 @@ function ChatTree({
       key={session.id}
       depth={1}
       label={session.title}
-      icon={<span className="size-3.5 shrink-0" aria-hidden="true" />}
+      icon={null}
       href={`/ia/chat/${session.id}`}
       hasChildren={false}
       active={session.id === activeId}
+      atual={session.id === activeId}
       menu={[
         ...folders
           .filter((folder) => folder.id !== session.folderId)
@@ -1114,13 +1309,14 @@ function ChatTree({
               <TreeRow
                 depth={1}
                 label={folder.name}
-                icon={<FolderIcon className="size-3.5 shrink-0 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />}
+                icon={<Icone de={FolderIcon} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
                 open={aberta(folder.id)}
                 onToggle={() => toggle(folder.id)}
                 hasChildren
                 menu={[
                   { label: "Renomear", onSelect: () => openRename(folder) },
-                  { label: "Excluir pasta", destructive: true, onSelect: () => openDelete(folder) },
+                  // §1: a destrutiva no fim, depois do separador, em vermelho.
+                  { label: "Excluir pasta", destructive: true, separador: true, onSelect: () => openDelete(folder) },
                 ]}
               />
               {aberta(folder.id)
@@ -1138,15 +1334,16 @@ function ChatTree({
             </div>
           );
         })}
-        {/* Como o "Novo projeto" do ChatGPT: a pasta nasce onde ela vai morar. */}
+        {/* Como o "Novo projeto" do ChatGPT: a pasta nasce onde ela vai morar. WP2: na altura das linhas (era um alvo de 20 px). */}
         <div className="flex items-center">
           <span className="w-6 shrink-0" style={{ marginLeft: "12px" }} />
           <button
             type="button"
             onClick={openCreate}
             className="app-base flex min-w-0 flex-1 items-center gap-2 rounded-[var(--r-controle)] px-2 text-[var(--texto-3)] transition-colors hover:bg-[var(--superficie-hover)] hover:text-[var(--texto)]"
+            style={{ minHeight: "var(--item-nav-h)" }}
           >
-            <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+            <Icone de={Plus} tamanho="xs" />
             <span className="truncate">Nova pasta</span>
           </button>
         </div>
@@ -1156,21 +1353,30 @@ function ChatTree({
           <span id={idDasSoltas} className="app-coluna">
             Chats
           </span>
-          <Link
-            href="/ia/chat"
-            aria-label="Novo chat"
-            title="Novo chat"
-            className="chat-arvore-novo"
-            onNavigate={() => marcarSeMuda("/ia/chat")}
-            onClick={() => {
-              // Já na home do Chat, não há para onde ir: o "+" põe o cursor no campo.
-              if (pathname === "/ia/chat") document.getElementById("comeco-do-chat")?.focus();
-            }}
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-          </Link>
+          {/* À esquerda, sobre o rótulo "Chats" (texto): embaixo, o balão cobria o «⋯» da primeira Sessão (WP2). */}
+          <Dica texto="Novo chat" textoEhONome lado="esquerda">
+            <Link
+              href="/ia/chat"
+              aria-label="Novo chat"
+              className="chat-arvore-novo"
+              onNavigate={() => marcarSeMuda("/ia/chat")}
+              onClick={() => {
+                // Já na home do Chat, não há para onde ir: o "+" põe o cursor no campo.
+                if (pathname === "/ia/chat") document.getElementById("comeco-do-chat")?.focus();
+              }}
+            >
+              <Icone de={Plus} tamanho="xs" />
+            </Link>
+          </Dica>
         </div>
-        {loose.map((session) => sessionRow(session))}
+        {loose.length > 0 ? (
+          loose.map((session) => sessionRow(session))
+        ) : (
+          // WP2: o grupo sem nada solto diz isso, em vez de ficar em branco sob o título.
+          <p className="app-meta py-1" style={{ paddingLeft: "calc(var(--e-3) + var(--e-6) + var(--e-2))" }}>
+            {sessions.length === 0 ? "Nenhum chat ainda." : "Nenhum chat fora de pasta."}
+          </p>
+        )}
       </div>
     </div>
   );

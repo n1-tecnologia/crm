@@ -37,10 +37,25 @@
  *    de uma tabela) sobe acima dele. Acha-se o rolador pelo que está sob o
  *    centro do robô, subindo pelos ancestrais. O que não rola não ganha nada
  *    — senão uma tela de altura cheia passaria a rolar.
- *  - com um diálogo por cima do robô (o véu o cobre), a medida não roda:
- *    nada muda por baixo do véu.
- * A medida roda num quadro de animação quando o `<main>` muda (mutação ou
- * tamanho), quando uma doca muda de tamanho e quando a janela muda.
+ *  - WP2 — um CONTROLE sob o robô (o "⋯" de uma linha no meio da lista, o
+ *    "Mostrar mais" de uma tela que não rola, o "Responder por" da Conversa):
+ *    o robô SAI DA FRENTE (`data-sai-da-frente`: esmaece e deixa de receber o
+ *    clique) até o canto ficar livre de novo — na rolagem, no fim da lista (a
+ *    reserva), numa tela curta. A reserva sozinha só servia ao fim de uma tela
+ *    que rola; no meio dela, ou numa tela que não rola, o robô cobria o "⋯" da
+ *    linha e o clique levava ao Início. Texto solto sob ele não conta (é o caso
+ *    de toda peça flutuante); o que recebe clique ou foco, sim. Com o ponteiro
+ *    ou o foco no próprio robô, ele fica (a pessoa quer ele). Voltando, ele só
+ *    esmaece: o "pop" de chegada toca uma vez por montagem (`data-chegou`).
+ *  - com um DIÁLOGO aberto (`[aria-modal="true"]` em qualquer lugar), o robô
+ *    também sai da frente (WP2): o diálogo que mora dentro de um contexto de
+ *    empilhamento mais baixo (o do cabeçalho sticky) não o cobria com o véu, e
+ *    um clique nele levava ao Início no meio de uma concessão de acesso. E
+ *    nada muda por baixo do diálogo (doca, reserva).
+ * A medida roda num quadro de animação quando a página muda (mutação no
+ * `<body>`, inclusive o `aria-modal` que liga e desliga), quando o `<main>`,
+ * uma doca ou o miolo do rolador mudam de tamanho, na rolagem (de qualquer
+ * rolador, na captura) e quando a janela muda.
  *
  * Só depois da hidratação, junto com o miolo da tela (antes, o esqueleto).
  */
@@ -62,6 +77,65 @@ const FOLGA = 12;
 const RECUO = "--robo-flutuante-recuo";
 const ELEVACAO = "--robo-flutuante-elevacao";
 const RESERVA = "data-reserva-do-robo";
+/** O robô fora da frente (um controle por baixo, ou um diálogo aberto): esmaece e não recebe clique. */
+export const SAI_DA_FRENTE = "data-sai-da-frente";
+/**
+ * O "pop" de chegada já tocou nesta montagem (posto no `animationend` dele): as
+ * voltas seguintes (o controle saiu de baixo, o diálogo fechou) só esmaecem, sem
+ * a escala. Sem isto, tirar o `data-sai-da-frente` devolvia o nome da animação
+ * e ela recomeçava do zero a cada rolagem e a cada revisão.
+ */
+export const CHEGOU = "data-chegou";
+
+/**
+ * O que é "usável" sob o robô: o que recebe clique ou foco. Um texto solto não
+ * conta; a linha inteira que é um link (Notificações), sim.
+ */
+export const USAVEL =
+  'a[href], button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="combobox"], [role="slider"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Os pontos do círculo do robô em que se procura um controle: o centro, oito no
+ * anel de 70% do raio e quatro perto da borda. Um "⋯" de 32 px que entra só pela
+ * borda do círculo (500 a 900 px² de sobreposição, medidos na auditoria) cai em
+ * algum deles; o canto da caixa, fora do círculo, não conta (o clique ali já
+ * passa ao que está embaixo).
+ */
+export function pontosDoCirculo(centroX: number, centroY: number, raio: number): ReadonlyArray<readonly [number, number]> {
+  const pontos: Array<readonly [number, number]> = [[centroX, centroY]];
+  for (let i = 0; i < 8; i += 1) {
+    const angulo = (i * Math.PI) / 4;
+    pontos.push([centroX + Math.cos(angulo) * raio * 0.7, centroY + Math.sin(angulo) * raio * 0.7]);
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const angulo = (i * Math.PI) / 2 + Math.PI / 4;
+    pontos.push([centroX + Math.cos(angulo) * raio * 0.92, centroY + Math.sin(angulo) * raio * 0.92]);
+  }
+  return pontos;
+}
+
+/**
+ * Há um controle sob o robô? Em cada ponto, o PRIMEIRO elemento que não é do
+ * robô (o que está logo abaixo dele na pilha) — ou um ancestral dele — tem de
+ * ser usável. O que é do robô e o que não recebe ponteiro não entram na pilha.
+ */
+export function controleSob(
+  robo: Element,
+  pontos: ReadonlyArray<readonly [number, number]>,
+  pilhaNoPonto: (x: number, y: number) => readonly Element[],
+): boolean {
+  for (const [x, y] of pontos) {
+    const debaixo = pilhaNoPonto(x, y).find((el) => !robo.contains(el));
+    const usavel = debaixo?.closest(USAVEL);
+    if (usavel && usavel !== document.body && !usavel.contains(robo)) return true;
+  }
+  return false;
+}
+
+/** Há um diálogo modal aberto (o robô não é um). */
+function haDialogoAberto(robo: Element): boolean {
+  return [...document.querySelectorAll('[aria-modal="true"]')].some((dialogo) => !dialogo.contains(robo));
+}
 
 /**
  * O rolador sob o robô: o primeiro ancestral (inclusive) que rola na vertical
@@ -93,10 +167,16 @@ export function RoboFlutuante() {
     let quadro = 0;
     const tamanhos = new ResizeObserver(() => agendar());
     const docas = () => Array.from(document.querySelectorAll<HTMLElement>(".doca-do-robo"));
+    const sairDaFrente = (sai: boolean) => botao.toggleAttribute(SAI_DA_FRENTE, sai);
 
     function medir() {
       quadro = 0;
       if (!botao || !main) return;
+      // Um diálogo aberto: o robô sai da frente e nada muda por baixo do véu.
+      if (haDialogoAberto(botao)) {
+        sairDaFrente(true);
+        return;
+      }
       const raiz = document.documentElement;
       const largura = raiz.clientWidth;
       const altura = raiz.clientHeight;
@@ -123,7 +203,9 @@ export function RoboFlutuante() {
       // cima (o véu antes dele na pilha): a medida não roda, e nada muda por
       // baixo do véu. A caminho da nova altura, o robô ainda não está no
       // ponto: segue.
-      const pilha = document.elementsFromPoint(largura - margem - lado / 2, altura - margem - elevacao - lado / 2);
+      const centroX = largura - margem - lado / 2;
+      const centroY = altura - margem - elevacao - lado / 2;
+      const pilha = document.elementsFromPoint(centroX, centroY);
       if (pilha.findIndex((el) => botao.contains(el)) > 0) return;
       for (const doca of docas()) {
         const recuo = recuos.get(doca);
@@ -142,21 +224,40 @@ export function RoboFlutuante() {
         const reservaAtual = rolador.hasAttribute(RESERVA) ? parseFloat(getComputedStyle(rolador, "::after").height) || 0 : 0;
         rolador.toggleAttribute(RESERVA, rolador.scrollHeight - reservaAtual > rolador.clientHeight + 1);
       }
+      // WP2 — um controle sob o círculo (onde ele vai ficar): o robô sai da frente.
+      // Com o ponteiro ou o foco nele, fica: é ele que a pessoa quer.
+      const comAPessoa = botao.matches(":hover") || botao === document.activeElement;
+      sairDaFrente(!comAPessoa && controleSob(botao, pontosDoCirculo(centroX, centroY, lado / 2), (x, y) => document.elementsFromPoint(x, y)));
     }
     function agendar() {
       if (!quadro) quadro = requestAnimationFrame(medir);
     }
 
+    // A página inteira: o `<main>` muda com a tela, e o diálogo pode morar fora dele (o Guia, o Criar da barra lateral).
     const mudancas = new MutationObserver(agendar);
-    mudancas.observe(main, { childList: true, subtree: true });
+    mudancas.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal"] });
     tamanhos.observe(main);
     window.addEventListener("resize", agendar);
+    document.addEventListener("scroll", agendar, { capture: true, passive: true });
+    // O ponteiro ou o foco que saem do robô: ele volta a conferir o que tem por baixo.
+    botao.addEventListener("pointerleave", agendar);
+    botao.addEventListener("blur", agendar);
+    // A chegada tocou até o fim (a do próprio robô, não a de um filho): não toca de novo nesta montagem.
+    const aoChegar = (evento: Event) => {
+      if (evento.target === botao) botao.setAttribute(CHEGOU, "");
+    };
+    botao.addEventListener("animationend", aoChegar);
     agendar();
     return () => {
       cancelAnimationFrame(quadro);
       mudancas.disconnect();
       tamanhos.disconnect();
       window.removeEventListener("resize", agendar);
+      document.removeEventListener("scroll", agendar, { capture: true });
+      botao.removeEventListener("pointerleave", agendar);
+      botao.removeEventListener("blur", agendar);
+      botao.removeEventListener("animationend", aoChegar);
+      botao.removeAttribute(SAI_DA_FRENTE);
       for (const doca of docas()) doca.style.removeProperty(RECUO);
       for (const marcado of document.querySelectorAll(`[${RESERVA}]`)) marcado.removeAttribute(RESERVA);
     };

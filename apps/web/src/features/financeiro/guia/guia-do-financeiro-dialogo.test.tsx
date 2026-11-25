@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { CP, CR } from "@n1/dominio/operations/financeiro";
 import type { Ordens } from "@n1/dominio";
@@ -11,8 +11,10 @@ import { abrirGuiaDoFinanceiro, GuiaDoFinanceiro } from "./guia-do-financeiro-di
 import { chaveDaEntrada, chaveDoProgresso, passosPara } from "./guia-do-financeiro";
 
 const push = vi.fn();
+// WP2: o guia só abre sozinho na área do Financeiro; os casos de sempre rodam numa tela dela.
+const { rota } = vi.hoisted(() => ({ rota: { atual: "/financeiro" } }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
+  usePathname: () => rota.atual,
   useRouter: () => ({ replace: vi.fn(), push }),
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -35,13 +37,22 @@ const transporte: Transporte = {
   hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não usado neste teste." })),
 };
 
-function montar(memberId: string) {
-  const estado = buildSeed();
-  return render(
-    <StoreProvider sessao={{ memberId }} estadoInicial={{ data: estado, revisao: 1, ordens: ordens(estado) }} transporte={transporte}>
+const estadoDoTeste = buildSeed();
+
+/** O guia como na casca: a tela aberta (um `<main>` com o título) ao lado dele. */
+function arvore(memberId: string) {
+  return (
+    <StoreProvider sessao={{ memberId }} estadoInicial={{ data: estadoDoTeste, revisao: 1, ordens: ordens(estadoDoTeste) }} transporte={transporte}>
+      <main>
+        <h1>Tela aberta</h1>
+      </main>
       <GuiaDoFinanceiro />
-    </StoreProvider>,
+    </StoreProvider>
   );
+}
+
+function montar(memberId: string) {
+  return render(arvore(memberId));
 }
 
 const MARI = CP.financeiroId;
@@ -56,8 +67,56 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   push.mockClear();
+  rota.atual = "/financeiro";
 });
 afterEach(() => cleanup());
+
+describe("GuiaDoFinanceiro — WP2: só abre sozinho na área do Financeiro", () => {
+  it.each(["/", "/crm/caixa-de-entrada", "/ia/agentes", "/estrutura/espacos/spc_com"])("em %s não abre sozinho e não conta a vez", (caminho) => {
+    rota.atual = caminho;
+    montar(MARI);
+    expect(screen.queryByText("Como funciona o Financeiro")).toBeNull();
+    expect(window.localStorage.getItem(chaveDoProgresso(MARI))).toBeNull();
+    expect(window.sessionStorage.getItem(chaveDaEntrada(MARI))).toBeNull();
+  });
+
+  it("fora da área não abre; ao chegar ao Financeiro na mesma sessão, abre e conta a vez", async () => {
+    rota.atual = "/crm/caixa-de-entrada";
+    const tela = montar(MARI);
+    expect(screen.queryByText("Como funciona o Financeiro")).toBeNull();
+
+    rota.atual = `/estrutura/listas/${CP.listId}`;
+    tela.rerender(arvore(MARI));
+    expect(await screen.findByText("Como funciona o Financeiro")).toBeTruthy();
+    expect(progresso()).toEqual({ vezes: 1, dispensado: false });
+  });
+
+  it("o foco entra em «Ver o passo a passo», nunca em «Não mostrar mais»", () => {
+    montar(MARI);
+    expect(document.activeElement?.textContent).toBe("Ver o passo a passo");
+  });
+
+  it("o vídeo tem nome acessível", () => {
+    montar(MARI);
+    expect(document.querySelector("video")?.getAttribute("aria-label")).toBe("Vídeo: como funciona o Financeiro");
+  });
+
+  it("fechado pelo «Fechar» o guia que abriu sozinho, o foco vai ao título da tela, não ao <body>", async () => {
+    montar(MARI);
+    // O «Fechar» do rodapé (o do canto é o X, com o mesmo nome).
+    fireEvent.click(screen.getAllByRole("button", { name: "Fechar" }).at(-1)!);
+    const titulo = screen.getByRole("heading", { name: "Tela aberta", hidden: true });
+    await waitFor(() => expect(document.activeElement).toBe(titulo));
+    expect(titulo.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("fechado pelo Esc, idem", async () => {
+    montar(MARI);
+    fireEvent.keyDown(document, { key: "Escape" });
+    const titulo = screen.getByRole("heading", { name: "Tela aberta", hidden: true });
+    await waitFor(() => expect(document.activeElement).toBe(titulo));
+  });
+});
 
 describe("GuiaDoFinanceiro — abre na entrada, até 3 vezes", () => {
   it("na primeira entrada abre com o vídeo e conta a vez", async () => {
@@ -130,5 +189,22 @@ describe("GuiaDoFinanceiro — do vídeo ao passo a passo", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(screen.getByText(/Guia do Financeiro · passo 2 de \d/)).toBeTruthy();
+  });
+
+  it("WP2: fechado pelo «Fechar o guia» do aviso encolhido (o botão só de ícone do sistema), o foco vai ao título da tela, não ao <body>", async () => {
+    montar(MARI);
+    fireEvent.click(screen.getByRole("button", { name: "Ver o passo a passo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Próximo" }));
+    const segundo = passosPara(buildSeed(), MARI)[1]!;
+    fireEvent.click(screen.getByRole("button", { name: segundo.destino!.rotulo }));
+    const aviso = screen.getByRole("region", { name: "Guia do Financeiro" });
+    const fechar = within(aviso).getByRole("button", { name: "Fechar o guia" });
+    // O `BotaoDeIcone`: o quadrado do sistema, sem `title` (a Dica faz o papel).
+    expect(fechar.className).toContain("btn-icone");
+    act(() => fechar.focus());
+    fireEvent.click(fechar);
+    expect(screen.queryByRole("region", { name: "Guia do Financeiro" })).toBeNull();
+    const titulo = screen.getByRole("heading", { name: "Tela aberta" });
+    await waitFor(() => expect(document.activeElement).toBe(titulo));
   });
 });

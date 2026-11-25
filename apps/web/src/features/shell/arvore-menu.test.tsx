@@ -49,16 +49,19 @@ vi.mock("next/navigation", async () => {
       ouvintes.delete(ouvinte);
     };
   };
+  // Um só `push` para todos os roteadores: o teste do «Configurações» da linha confere para onde ele leva.
+  const push = vi.fn();
   return {
     usePathname: () => "/estrutura/espacos/spc_com",
     useRouter: () => ({
       replace: (url: string) => definir(new URLSearchParams(url.split("?")[1] ?? "")),
-      push: vi.fn(),
+      push,
       prefetch: vi.fn(),
     }),
     useSearchParams: () => React.useSyncExternalStore(assinar, () => atuais, () => atuais),
     __params: () => atuais,
     __definir: definir,
+    __push: push,
   };
 });
 
@@ -338,25 +341,44 @@ describe("Subir e Descer — o traçador: «Descer» na primeira Lista da Pasta 
     expect(item("Descer").getAttribute("title")).toBe("Já está no fim.");
   });
 
-  it("as linhas de Espaço têm só «Subir» e «Descer»; as de Pasta, Subpasta e Lista têm «Mover para…», «Subir» e «Descer», nessa ordem", async () => {
+  it("WP2: as linhas de Espaço têm «Configurações», «Subir» e «Descer»; as de Pasta, Subpasta e Lista têm «Configurações», «Mover para…», «Subir» e «Descer», nessa ordem", async () => {
     const { pasta: P, alfa } = pastaComTresListas();
     const sub = pasta("Sub A", P, "folder");
     await abrirArvore();
     await waitFor(() => expect(temLinha(alfa)).toBe(true));
 
-    expect(nomes(abrirMenuDaLinha("spc_com"))).toEqual(["Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha("spc_com"))).toEqual(["Configurações", "Subir", "Descer"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     cleanup();
     await abrirArvore();
-    expect(nomes(abrirMenuDaLinha(P))).toEqual(["Mover para…", "Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha(P))).toEqual(["Configurações", "Mover para…", "Subir", "Descer"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     cleanup();
     await abrirArvore();
-    expect(nomes(abrirMenuDaLinha(sub))).toEqual(["Mover para…", "Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha(sub))).toEqual(["Configurações", "Mover para…", "Subir", "Descer"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     cleanup();
     await abrirArvore();
-    expect(nomes(abrirMenuDaLinha(alfa))).toEqual(["Mover para…", "Subir", "Descer"]);
+    expect(nomes(abrirMenuDaLinha(alfa))).toEqual(["Configurações", "Mover para…", "Subir", "Descer"]);
+  });
+
+  it("WP2: «Configurações» da linha leva às configurações do contêiner; a ordem vem depois de um separador", async () => {
+    const { pasta: P, alfa } = pastaComTresListas();
+    const nav = (await import("next/navigation")) as unknown as { __push: ReturnType<typeof vi.fn> };
+    nav.__push.mockClear();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+
+    abrirMenuDaLinha(alfa);
+    // O separador é um hairline antes de «Subir» (a ordem é outro grupo).
+    expect(item("Subir").closest("li")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+    fireEvent.click(item("Configurações"));
+    expect(nav.__push).toHaveBeenCalledWith(`/estrutura/listas/${alfa}/configuracoes`);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    abrirMenuDaLinha(P);
+    fireEvent.click(item("Configurações"));
+    expect(nav.__push).toHaveBeenCalledWith(`/estrutura/pastas/${P}/configuracoes`);
   });
 
   it("«Descer» no Espaço Comercial manda os Espaços que o Membro alcança, com `pai: null`, e a árvore mostra a ordem nova", async () => {
@@ -513,17 +535,71 @@ describe("Subir e Descer — a fatia visível, a falha e a gravação (EST-06, T
 
 describe("A árvore em telas sem hover (A7)", () => {
   it("o «+» e o «⋯» de cada linha ficam sempre visíveis sob `(hover: none)`", async () => {
-    const { alfa } = pastaComTresListas();
+    const { pasta: P, alfa } = pastaComTresListas();
     await abrirArvore();
     await waitFor(() => expect(temLinha(alfa)).toBe(true));
 
-    const mais = within(linha(alfa)).getByRole("button", { name: `Criar dentro de Alfa` }).closest("span.shrink-0");
+    // WP2: o «+» da Lista cria UMA coisa (a Tarefa): é um botão direto, não um menu de uma linha.
+    const mais = within(linha(alfa)).getByRole("button", { name: "Criar Tarefa em Alfa" }).closest("span.shrink-0");
     const acoes = within(linha(alfa)).getByRole("button", { name: "Ações de Alfa" }).closest("span.shrink-0");
-    for (const envoltorio of [mais, acoes]) {
+    // A Pasta cria Lista ou Subpasta: segue sendo menu.
+    const maisDaPasta = within(linha(P)).getByRole("button", { name: "Criar dentro de Origem A" }).closest("span.shrink-0");
+    for (const envoltorio of [mais, acoes, maisDaPasta]) {
       expect(envoltorio?.className).toContain("[@media(hover:none)]:opacity-100");
       // Continua escondido sem hover nem foco quando há ponteiro.
       expect(envoltorio?.className).toContain("opacity-0");
+      // WP2: e sem largura em repouso (`.arvore-acao`): o nome usa a linha toda.
+      expect(envoltorio?.className).toContain("arvore-acao");
     }
+  });
+});
+
+describe("WP2 — a linha da árvore", () => {
+  it("o nome é TextoTruncado (o título inteiro quando corta), o ícone mora numa caixa fixa e o cadeado diz «privada» ao leitor de tela", async () => {
+    const { alfa } = pastaComTresListas();
+    // Privada, com a concessão direta de quem olha (B38a: sem ela a Lista nem aparece).
+    state.lists.find((l) => l.id === alfa)!.isPrivate = true;
+    state.grants.push({
+      id: "gr_teste_privada",
+      workspaceId: state.workspace.id,
+      subjectKind: "member",
+      subjectId: THIAGO,
+      action: "ver",
+      resourceType: "list",
+      resourceId: alfa,
+      scope: "subarvore",
+      origin: "compartilhamento",
+      grantedBy: THIAGO,
+      grantedAt: new Date().toISOString(),
+    });
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+
+    const link = document.getElementById(`arvore-no-${alfa}`)!;
+    expect(link.querySelector(".texto-truncado")?.textContent).toBe("Alfa");
+    expect(link.textContent).toContain(", Lista privada");
+    // O desenho do ícone vem pelo `Icone` (traço 1,5), dentro de uma caixa que não encolhe.
+    const caixa = link.firstElementChild as HTMLElement;
+    expect(caixa.className).toContain("shrink-0");
+    expect(caixa.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.5");
+  });
+
+  it("o «+» direto da Lista leva à nova Tarefa da própria Lista", async () => {
+    const { alfa } = pastaComTresListas();
+    const nav = (await import("next/navigation")) as unknown as { __push: ReturnType<typeof vi.fn> };
+    nav.__push.mockClear();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(alfa)).toBe(true));
+
+    fireEvent.click(within(linha(alfa)).getByRole("button", { name: "Criar Tarefa em Alfa" }));
+    expect(nav.__push).toHaveBeenCalledWith(`/estrutura/listas/${alfa}?nova-tarefa=1`);
+  });
+
+  it("o Espaço aberto é a página atual na árvore (aria-current; WP2: antes nenhuma linha da árvore o tinha)", async () => {
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    expect(document.getElementById("arvore-no-spc_com")?.getAttribute("aria-current")).toBe("page");
+    expect(document.getElementById("arvore-no-spc_ops")?.getAttribute("aria-current")).toBeNull();
   });
 });
 

@@ -13,10 +13,17 @@
  * Início cair direto no recorte que a fez existir. "Abertas" (2026-09-24) é
  * o recorte do atalho "Tarefas abertas" do Início: as atribuídas a mim fora de
  * categoria terminal — a mesma conta da barra global (`tarefasAbertasDoMembro`).
+ *
+ * WP2 — o recorte É o do endereço, a cada desenho (não só na montagem): os
+ * links da casca com `?recorte=` (Minhas Tarefas no painel e na barra, "+ N em
+ * Todas que eu vejo", "Ver as N em Minhas Tarefas") funcionam também de dentro
+ * desta tela, que o Next não remonta quando só a busca muda. Trocar de aba
+ * grava o `?recorte=` (`router.replace`, sem rolar), e a aba troca na hora,
+ * antes de o endereço chegar.
  */
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useData, useSession } from "@/dados/store";
 import { effectiveLifecycleOfTask, isOverdue, statusCategory, statusDefinition } from "@n1/dominio/derive";
 import { recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
@@ -39,15 +46,33 @@ const RECORTES: ReadonlyArray<{ readonly value: Recorte; readonly label: string 
 /** O nome do parâmetro que a Início e a barra global usam para abrir num recorte. */
 const PARAMETRO_DO_RECORTE = "recorte";
 
+/** O recorte que o endereço pede; sem pedido (ou um desconhecido), "Atribuídas a mim". */
+function recorteDoEndereco(pedido: string | null): Recorte {
+  return RECORTES.find((r) => r.value === pedido)?.value ?? "minhas";
+}
+
 export default function TarefasPage() {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const fmt = useFormat();
+  const router = useRouter();
   const query = useSearchParams();
-  const [recorte, setRecorte] = useState<Recorte>(() => {
-    const pedido = query.get(PARAMETRO_DO_RECORTE);
-    return RECORTES.find((r) => r.value === pedido)?.value ?? "minhas";
-  });
+  const pedido = query.get(PARAMETRO_DO_RECORTE);
+  /*
+    A aba escolhida vale até o endereço mudar: ela troca na hora, e quando o
+    `?recorte=` que ela gravou chega (ou outro link muda o endereço), quem
+    manda volta a ser o endereço. O ajuste é no render (o padrão do
+    `usePresenca`), sem efeito copiando o endereço para o estado.
+  */
+  const [escolha, setEscolha] = useState<{ readonly noEndereco: string | null; readonly recorte: Recorte } | null>(null);
+  if (escolha !== null && escolha.noEndereco !== pedido) setEscolha(null);
+  const recorte = escolha !== null && escolha.noEndereco === pedido ? escolha.recorte : recorteDoEndereco(pedido);
+  const trocarRecorte = (proximo: Recorte) => {
+    setEscolha({ noEndereco: pedido, recorte: proximo });
+    const parametros = new URLSearchParams(query.toString());
+    parametros.set(PARAMETRO_DO_RECORTE, proximo);
+    router.replace(`/estrutura/tarefas?${parametros.toString()}`, { scroll: false });
+  };
   const [now] = useState(() => new Date());
 
   // A conta dos recortes (e a ordem de cada um) mora em `recortesDeTarefas`,
@@ -84,7 +109,7 @@ export default function TarefasPage() {
         rotulo="Recorte das Tarefas"
         abas={RECORTES.map((opcao) => ({ chave: opcao.value, rotulo: opcao.label, contador: contagem[opcao.value] }))}
         ativa={recorte}
-        aoTrocar={(chave) => setRecorte(chave as Recorte)}
+        aoTrocar={(chave) => trocarRecorte(chave as Recorte)}
       />
 
       <CorpoDeTela semRespiro>

@@ -207,7 +207,8 @@ describe("a árvore — a Lista nova aparece 'salvando', sem link, e ganha o lin
     expect(salvando.getAttribute("aria-busy")).toBe("true");
     expect(salvando.getAttribute("title")).toBe("Salvando…");
     const linha = linhaInteira(salvando);
-    expect(within(linha).queryByRole("button", { name: /Criar dentro de/ })).toBeNull();
+    // WP2: o «+» é «Criar dentro de …» (menu) ou «Criar Tarefa em …» (um item só): o padrão pega os dois.
+    expect(within(linha).queryByRole("button", { name: /^Criar / })).toBeNull();
     expect(within(linha).queryByRole("button", { name: /Ações de/ })).toBeNull();
     expect(linha.getAttribute("draggable")).toBeNull();
 
@@ -252,7 +253,7 @@ describe("a árvore — a Lista nova aparece 'salvando', sem link, e ganha o lin
     const salvando = await waitFor(() => linhaSalvando("Pasta recém-criada"));
     expect(screen.queryByRole("link", { name: /Pasta recém-criada/ })).toBeNull();
     const linha = linhaInteira(salvando);
-    expect(within(linha).queryByRole("button", { name: /Criar dentro de/ })).toBeNull();
+    expect(within(linha).queryByRole("button", { name: /^Criar / })).toBeNull();
     expect(within(linha).queryByRole("button", { name: /Ações de/ })).toBeNull();
 
     await act(async () => {
@@ -277,7 +278,7 @@ describe("a árvore — a Lista nova aparece 'salvando', sem link, e ganha o lin
     const salvando = await waitFor(() => linhaSalvando("Espaço recém-criado"));
     expect(screen.queryByRole("link", { name: /Espaço recém-criado/ })).toBeNull();
     const linha = linhaInteira(salvando);
-    expect(within(linha).queryByRole("button", { name: /Criar dentro de/ })).toBeNull();
+    expect(within(linha).queryByRole("button", { name: /^Criar / })).toBeNull();
     expect(within(linha).queryByRole("button", { name: /Ações de/ })).toBeNull();
 
     await act(async () => {

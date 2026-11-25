@@ -687,3 +687,148 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
 - A seção "Mensagens de modelo" da ficha lista todos os modelos do Canal (estado, o motivo da rejeição da Meta e o motivo de um
   aprovado ainda não ser enviável) e o botão "Sincronizar com a Meta" (só para quem pode conectar o Canal, só no oficial conectado
   de verdade). Nenhuma tela foi aberta num navegador, e nada disto falou com a Meta real.
+
+
+## WP2 · casca e navegação (pente fino de UI)
+
+Acrescentado no fim pelo pacote WP2. Usa as peças do WP1 (`Dica`, `BotaoDeIcone`, `TextoTruncado`, `focoInicial`).
+
+**O trilho.** Cada quadrado tem a `Dica` (não mais `title`), que abre AO LADO (`lado="direita"`) e deixa o ponteiro passar
+(`atravessavel`, abaixo): embaixo, a 4 px do quadrado seguinte (o `gap-1` e a `--flutuante-folga` medem o mesmo), o balão cobria
+o vizinho, segurava o ponteiro e o clique nele só fechava a dica. Vale para a marca, os assuntos e o pé Configurações. Os ícones
+são únicos: CRM é `BookUser` (o `Contact` é da tela
+Contatos), IA é `Sparkles` (o balão é de Conversa), e no Financeiro o "Dashboard" virou **Resumo** com `Gauge` e Workflows ganhou
+`Route` (`LayoutDashboard` é dos Painéis e `Workflow` dos Flows). O selo da IA conta `aprovacoesPendentes`
+(`features/shell/assuntos-do-trilho.ts`): as pendentes que o Membro ALCANÇA (`alcancaAAprovacao`, a regra numa cópia só: a tela
+de `/ia/aprovacoes` a usa nas pendentes e nas decididas, e um teste compara o cabeçalho dela com o selo). A Conferência do Resumo
+de uma conta que ele não vê fica fora; antes o trilho contava todas as do Espaço e mostrava um "6" que a tela
+não tinha. A Dica e o leitor de tela dizem o que ele conta ("6 aprovações pendentes"), e o painel da IA ganhou o item
+**Aprovações** com o mesmo número (`/ia/aprovacoes` deixou de acender "Personalizar"). **Configurações tem painel próprio**
+(`ASSUNTO_CONFIGURACOES` em `app-shell.tsx`, as seções da página `/configuracoes` menos a Caixa de Entrada, que é do CRM): em
+`/configuracoes/*` o painel lista as seções, a atual acende e o link do pé do trilho é a página atual (o trilho dizia "Trabalho").
+
+**O painel.** O rótulo de grupo ("Trabalho", "Espaços", "Sessões") é texto, sem caixa (parecia um campo). O painel rola com a
+barra fina do sistema (era `sem-barra`) e, a cada troca de endereço, a linha atual (`[aria-current="page"]` ou
+`[data-ativo="true"]`) vem à vista com `scrollIntoView({ block: "nearest" })`: o Espaço recém-criado no fim da árvore aparece.
+Recolher e abrir o menu são dois `BotaoDeIcone` com `aria-expanded` (o de recolher com `aria-controls` no painel) e, no gesto do
+TECLADO (o clique com `detail` 0: Enter ou Espaço), o foco segue para o botão que ficou. No clique do mouse, não: o foco posto
+pelo script abriria a Dica do outro botão longe do ponteiro, e ela ficaria aberta. "Minhas Tarefas" (painel e barra) leva a
+`/estrutura/tarefas?recorte=abertas` (`MINHAS_TAREFAS_HREF`, as abertas atribuídas a mim, vencidas primeiro; antes caía em
+"Atribuídas a mim", com as fechadas de anos atrás no topo) e acende SÓ na lista e só no recorte que abre (a tela do painel cujo
+endereço leva parâmetros, `telaAtiva`, e o item da barra, `ehAPaginaDoItem`, só acendem com todos eles na URL: em "Todas que eu
+vejo" não é Minhas Tarefas). A página cheia de uma Tarefa acende na árvore a
+Lista dela (`ListaDaTarefaAbertaContext`, `data-ativo` sem `aria-current`), como a trilha da página. O "Nova pasta" do Chat tem a
+altura das linhas (era um alvo de 20 px) e o grupo "Chats" vazio diz isso ("Nenhum chat ainda." ou "Nenhum chat fora de
+pasta."). A Dica do «+» de "Novo chat" abre à esquerda, sobre o rótulo "Chats" (texto): embaixo, cobria o «⋯» da primeira Sessão.
+
+**O recorte de `/estrutura/tarefas` É o do endereço**, a cada desenho (era lido só na montagem): o Next não remonta a página
+quando só a busca muda, e os links com `?recorte=` (Minhas Tarefas, "+ N em Todas que eu vejo", "Ver as N em Minhas Tarefas")
+não faziam nada de dentro da própria tela. Trocar de aba grava o `?recorte=` (`router.replace`, `scroll: false`); a aba troca na
+hora e, quando o endereço muda, ele volta a mandar (o ajuste é no render, sem efeito).
+
+**O título da aba** é `tituloDaRota` (`features/shell/titulo-da-aba.ts`, puro, testado): "Contas a pagar · N1 Digital". Nome do
+registro para Espaço, Pasta, Lista, Tarefa e Sessão de Chat (do store) e "Configurações de X"; para o resto, o rótulo da tela do
+painel de caminho mais longo que casa (`TELAS_DO_TITULO`), ou o do assunto. As fichas do CRM novo ficam no nome da tela
+("Contatos"): o nome vem da api e a aba não espera por ele. A casca escreve `document.title` por efeito e, ao sair, devolve o de
+antes só se ninguém o trocou no meio (a página pública chega com o próprio título).
+
+**A linha da árvore** (`linha-da-arvore.tsx`). O nome é `TextoTruncado`; o ícone mora numa caixa do tamanho do `--icone-xs`
+(nunca encolhe, os nomes do mesmo nível alinham; os desenhos vêm pelo `Icone`, traço 1,5); o cadeado é o `Icone` com o texto em
+`sr-only` (`rotuloPrivado`: "Lista privada", "Pasta privada", "Subpasta privada", "Espaço privado"). O «+» e o «⋯» **não reservam
+largura em repouso** (`.arvore-acao`, bloco WP2 de `componentes.css`: `max-width: 0` e o corte só em repouso; abrem no hover da
+`.arvore-linha`, no `:focus-within`, com `[data-flutuante]` dentro, o menu ou a dica, e sempre em `(hover: none)`). As classes
+`opacity-0`/`[@media(hover:none)]:opacity-100` do A7 continuam. Um «+» de um item só (a Tarefa da Lista, a Lista da Subpasta) é
+um botão direto, "Criar Tarefa em X"; com mais de um, o menu "Criar dentro de X". Os dois são o quadrado de 24 px do sistema
+(`btn-icone-xs`) e a linha tem a altura das telas do painel (`--item-nav-h`). O «⋯» de Espaço, Pasta e Lista abre com
+**"Configurações"** (`useMenuDaLinha`: navega para `<contêiner>/configuracoes`), depois «Mover para…» e, depois de um separador,
+«Subir» e «Descer»; o Convidado e a linha salvando seguem sem «⋯». A pasta do Chat põe "Excluir pasta" depois de um separador.
+A linha do Espaço, da Pasta e da Lista abertas passou a ter `aria-current` (WP2; antes nenhuma linha da árvore o tinha), e a
+Lista da Tarefa aberta em página cheia acende só com `data-ativo`.
+
+**A barra global.** A pílula da busca tem nome ("Buscar em tudo") e a Dica com a tecla "/"; em `/buscar` ela não aparece (a
+página tem o campo, já com o foco). O número de Minhas Tarefas continua sendo o das vencidas e a Dica diz o que ele conta
+(`detalheDeMinhasTarefas`, curto para caber numa linha: "86 das 135 Tarefas abertas estão vencidas.", "Sua única Tarefa aberta
+está vencida."). O número é desenho
+(`aria-hidden`); o nome do link leva o que ele conta depois de uma vírgula ("Notificações, 88 avisos"), sem o "item(ns)" nem o
+travessão de antes; `plural` escreve o número em pt-BR ("1.234 avisos"). A pílula e a tecla "/" passam a `--texto-3` (o
+`--texto-4` dava 4,37:1, bloco WP2 de `controles.css`). **As Dicas da barra deixam o ponteiro passar** (`atravessavel`): embaixo
+dela moram as ações do cabeçalho da tela. A de Minhas Tarefas abre à esquerda, no vão entre a busca e as pendências; a do sino é
+uma linha só (o nome; o número já está no nome do link) e abre embaixo, porque nenhum lado está livre (Minhas Tarefas à
+esquerda, a conta à direita). O avatar da conta não tem balão: o nome do Membro é o rótulo (o `dica` do `ActionMenu` virava um
+`title` nativo ao lado das Dicas do sistema).
+**O "/" procura primeiro a busca DA TELA**: um campo dentro do `<main>` com o atributo `data-atalho-busca`
+(`ATALHO_DA_BUSCA_DA_TELA` em `barra-global.tsx`) recebe o foco em vez de a tecla levar à busca global, se estiver ligado e à
+vista (`buscaDaTela`: `checkVisibility`; onde o navegador não a tem, vale o foco pegar, conferido por `document.activeElement`).
+Escondido ou sem pegar o foco, a tecla segue para `/buscar` (nunca é engolida). Com a busca da tela à vista, a pílula deixa de
+anunciar a tecla (sem `atalho` na Dica, sem o `<kbd>`, sem `aria-keyshortcuts`; `useTelaTemBusca`, um `useSyncExternalStore`
+sobre o `<main>`). **A tela que declara `data-atalho-busca` declara também `aria-keyshortcuts="/"` no próprio campo** (quem a
+tecla foca é quem a anuncia; o WP3, na Caixa de Entrada, é o primeiro).
+
+**O robô flutuante SAI DA FRENTE** (`robo-flutuante.tsx`). A reserva no fim do que rola só servia ao fim de uma tela que rola; no
+meio dela, ou numa tela que não rola, o robô cobria o "⋯" da última linha e o "Mostrar mais", e o clique levava ao Início. Agora,
+a cada quadro de rolagem (captura no `document`), de mutação no `<body>` (com o `aria-modal` que liga e desliga) e de tamanho, ele
+procura um CONTROLE sob o círculo (`controleSob`: em 13 pontos do círculo, `pontosDoCirculo`, o primeiro elemento abaixo dele ou
+um ancestral casa com `USAVEL`: link, botão, campo, papéis de controle, `tabindex`). Achou: `data-sai-da-frente`, e o robô esmaece,
+larga o clique e some (`visibility` no fim do esmaecer). Texto solto não conta. Com o
+ponteiro ou o foco nele, ele fica. **Com qualquer diálogo modal aberto ele também sai da frente**: o diálogo que mora dentro de um
+contexto de empilhamento mais baixo (o do cabeçalho sticky) não o cobria com o véu, e um clique nele saía da tela no meio de uma
+concessão de acesso. Docas, reserva e elevação seguem como eram. **O "pop" de chegada toca uma vez por montagem**: no
+`animationend` do próprio robô ele marca `data-chegou` (`CHEGOU`), e `.robo-flutuante[data-chegou]` e
+`[data-sai-da-frente]` têm `animation: none` (bloco WP2 de `componentes.css`). As voltas seguintes só esmaecem. Sem a marca, tirar
+o `data-sai-da-frente` devolvia o nome da animação e ela recomeçava do zero a cada rolagem e a cada revisão (lei 4).
+
+**O Guia do Financeiro** abre sozinho só na ÁREA do Financeiro (`ehAreaDoFinanceiro`: `/financeiro/*`, a Pasta Financeiro e as
+Listas dos passos, com as telas de dentro delas); a "entrada" passa a ser a primeira chegada à área na sessão (as mesmas chaves de
+`localStorage`/`sessionStorage`, então a gravação do vídeo, que o dispensa por elas, não muda). Antes ele abria por cima do CRM,
+da IA e do Início. O foco entra em "Ver o passo a passo" (`focoInicial="confirmar"`), nunca em "Não mostrar mais"; fechado o guia
+que abriu sozinho (o vídeo, os passos ou o aviso encolhido, cujo "Fechar o guia" sai da página com o foco), o foco vai ao `h1` do
+`<main>` (com `tabindex="-1"`), não ao `<body>`. O vídeo tem nome ("Vídeo: como funciona
+o Financeiro"), o anel de foco global (`:focus-visible`: só o teclado acende, não o clique nos controles nativos) e cabe na janela
+(`.guia-video`, `--guia-video-folga`); a descrição deixou de prometer "a tela de
+verdade" (a gravação é de um Espaço de demonstração, com outro nome: regravar é de `ferramentas/video-do-financeiro/`). O aviso
+encolhido é centrado por margem, sem `translate` em repouso, e o X dele é o `BotaoDeIcone` ("Fechar o guia", sem `title`).
+**A jornada do Financeiro** (`scripts/jornada-financeiro.mjs`) entra num contexto novo do Playwright, sem `localStorage`, e a
+primeira ida à Lista abre o guia com o véu (antes ele abria em "/" e a Lista não o reabria): um `addLocatorHandler` fecha o diálogo
+"Como funciona o Financeiro" pelo «Fechar» do rodapé sempre que ele aparece no caminho de uma ação.
+
+**"Servidor indisponível"** (`features/shell/servidor-indisponivel.tsx`, que o `layout.tsx` do grupo `(shell)` mostra quando
+`GET /estado` não responde): a ação principal é **"Tentar de novo"** (recarrega a página; gira e engole o segundo clique) e
+"Sair da conta" fica discreto, com cara de link, no mesmo `POST /sair`. Era o único botão.
+
+**`/minha-conta`** sem o "Trocar de Membro" (link para `/entrar`) e sem a frase do protótipo; o selo do Proprietário não repete o
+do Papel de mesmo nome; o vazio é dito em palavras (com o Papel ausente, "Papel" e "Papel de sistema" dizem "não informado").
+**`/buscar`**: cada resultado tem a nota do casamento
+(`features/shell/busca-global.ts`, `notaDoCasamento`) e as famílias do STORE vêm pela melhor nota (quem tem o termo no nome antes
+de quem casou pela descrição). As do CRM (`chegamDepois`) ficam no fim, na ordem de sempre: a api responde depois do primeiro
+desenho, e um grupo com nota melhor que entrasse acima empurraria o que já está à vista (o clique que mirava o primeiro
+resultado abriria outro). Dentro de cada família do CRM a nota ordena por lote (`ordenarEmLotes`: a página de início e cada "Ver
+mais"), e os que já estavam à vista não se movem quando a página maior chega. O termo acende pela CSS Custom Highlight API
+(`::highlight(busca-termo)`, sem mexer no texto; o estilo
+vai numa `<style>` que a página põe uma vez, porque o lightningcss do build não conhece o pseudo-elemento e avisaria), com os
+índices do próprio texto (`ocorrencias` procura no original, sem baixar a caixa: "İ" vira "i̇" e deslizaria a faixa); a Tarefa
+mostra o identificador e o Status; "Ver mais N" no lugar de "Refine o termo" (no CRM pede à api uma página maior, até
+`LIMITES_CRM.paginaMaxima`; no store, sem teto, e um teto ali deixava o botão sem efeito depois de 200), com o foco no primeiro
+resultado novo quando ele aparece (o botão some no último lote); o cabeçalho diz "34 resultados em Tarefas e Listas", com os
+números em pt-BR ("Mostrando 10 de 1.234."); a opção dos inativos também vai ao endereço
+(`?inativos=1`); o X nativo do campo saiu e entrou o "Limpar a busca" do sistema. **`/notificacoes`**: as vencidas vêm da mais
+atrasada para a mais recente, a seção mostra as 10 mais atrasadas com "Ver as N em Minhas Tarefas"
+(`?recorte=vencidas`), quem comentou é dito por `actorLabel` (era "Alguém" para Automação e Integração) e o cabeçalho conta em
+"avisos". Toda linha corta com o texto inteiro no `title` (`TextoTruncado`: Aprovações, menções, comentários, Conversas,
+vencidas, bloqueadas e Execuções). O número do sino não mudou (T51: o mesmo da barra, do painel e da tela).
+
+**As peças do WP1 que o WP2 estendeu** (acréscimos, nada do que existia mudou de comportamento):
+
+- `calcularPosicao` ganhou os lados **"direita" e "esquerda"** (`LadoDoFlutuante`; a conta é `calcularAoLado`, testada em
+  `design/posicao-ao-lado.test.ts`): fica no lado pedido se couber, vira para o outro se lá couber, e senão limita à janela; ao
+  lado, `alinhar` vale na vertical ("centro" centra e não vira; "inicio" e "fim" viram). A ponte da Dica ao lado é horizontal
+  (bloco WP2 de `controles.css`). Para a Dica numa pilha vertical de alvos.
+- `Dica atravessavel`: o balão tem `pointer-events: none` (`.dica[data-atravessavel]`) e o clique sobre ele chega ao controle de
+  baixo. Continua pairável (WCAG 1.4.13): fica aberto enquanto o ponteiro está sobre o balão ou na ponte até o gatilho, medido pela
+  posição (`sobreADica`, num `pointermove` do documento só enquanto ele está à vista), e fecha no primeiro movimento fora e em
+  qualquer clique fora do gatilho. A Dica comum (sem a prop) segura o ponteiro, como antes. Testes em
+  `design/dica-atravessavel.test.tsx`.
+
+**Decisões do WP2 para o dono vetar:** o guia abrir sozinho só no Financeiro (o pedido de 2026-10-02 era "quando a Mari entrar
+na conta"); o robô sumir enquanto há um controle sob ele (o canto continua dele quando está livre); "Resumo" no lugar de
+"Dashboard"; "Workflows" e "Extratos do Marcos" com o nome do sistema de antes; as Notificações com as 10 vencidas mais
+atrasadas à vista.

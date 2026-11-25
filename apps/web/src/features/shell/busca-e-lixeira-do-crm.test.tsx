@@ -17,14 +17,17 @@ import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import type { EmpresaResumo } from "@n1/dominio/crm/empresas";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
 import { buildSeed } from "@n1/dominio/seed";
+import { memberSeesTask } from "@n1/dominio/derive";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import BuscarPage from "@/app/(shell)/buscar/page";
 import LixeiraPage from "@/app/(shell)/configuracoes/lixeira/page";
 
-const { obterSessao, parametros } = vi.hoisted(() => ({
+const { obterSessao, parametros, substituir } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
   parametros: { atual: new URLSearchParams() },
+  // Um só `replace` para todos os roteadores: os casos do WP2 conferem o endereço que a tela grava.
+  substituir: vi.fn(),
 }));
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
@@ -33,7 +36,7 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/buscar",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: substituir, push: vi.fn() }),
   useSearchParams: () => parametros.atual,
 }));
 
@@ -106,23 +109,29 @@ function resposta(status: number, corpo: unknown): Response {
 let fetchMock: ReturnType<typeof vi.fn>;
 /** O que a api devolve por recurso e estado; o que não está aqui volta vazio. */
 let paginas: Partial<Record<`${Recurso}:${string}`, Pagina>>;
+/** Uma resposta que só sai quando o caso quiser (a api que responde depois do primeiro desenho). */
+let atrasos: Partial<Record<Recurso, Promise<void>>>;
 let recusas: Partial<Record<Recurso, { status: number; error: string }>>;
 /** Respostas das gravações (`POST /contatos/<id>/restaurar`…), por "METODO caminho". */
 let gravacoes: Record<string, () => Response>;
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_API_URL = "http://api";
+  substituir.mockClear();
   obterSessao.mockReset();
   obterSessao.mockResolvedValue({ data: { session: { access_token: "tok" } } });
   parametros.atual = new URLSearchParams();
   paginas = {};
   recusas = {};
   gravacoes = {};
+  atrasos = {};
   fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
     const endereco = new URL(url);
     const gravacao = gravacoes[`${init.method ?? "GET"} ${endereco.pathname}`];
     if (gravacao) return gravacao();
     const recurso = endereco.pathname.slice(1) as Recurso;
+    const atraso = atrasos[recurso];
+    if (atraso) await atraso;
     const recusa = recusas[recurso];
     if (recusa) return resposta(recusa.status, { ok: false, error: recusa.error });
     const pagina = paginas[`${recurso}:${endereco.searchParams.get("estado") ?? "ativo"}`] ?? { itens: [], total: 0 };
@@ -199,7 +208,7 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     expect(chamadas()).toEqual([]);
   });
 
-  it("o total da api conta, não a página: mostra 10 de 14", async () => {
+  it("o total da api conta, não a página: mostra 10 de 14, e «Ver mais» pede à api uma página maior (WP2)", async () => {
     parametros.atual = new URLSearchParams("q=Ana");
     paginas["contatos:ativo"] = {
       itens: Array.from({ length: 10 }, (_, i) => contato(`ctt_${i}`, `Ana ${i}`)),
@@ -208,7 +217,28 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
 
     await montar(<BuscarPage />);
 
-    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 14. Refine o termo para ver o restante.")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 14.")).toBeTruthy());
+    // Era "Refine o termo para ver o restante." sem botão nenhum.
+    expect(screen.queryByText(/Refine o termo/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Ver mais 4" }));
+    });
+    await vi.waitFor(() =>
+      expect(chamadas().some((u) => u.pathname === "/contatos" && u.searchParams.get("limite") === "30")).toBe(true),
+    );
+  });
+
+  it("WP2: o cabeçalho conta sem «(s)», e quem tem o termo no nome vem antes de quem casou pelo resto", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    paginas["contatos:ativo"] = { itens: [contato("ctt_x", "Maria"), contato("ctt_ana", "Ana Souza")], total: 2 };
+
+    await montar(<BuscarPage />);
+
+    await vi.waitFor(() => expect(screen.getByText("Ana Souza")).toBeTruthy());
+    const nomes = [...document.querySelectorAll('a[href^="/crm/contatos/"]')].map((a) => a.querySelector(".texto-truncado")?.textContent);
+    expect(nomes).toEqual(["Ana Souza", "Maria"]);
+    expect(screen.getByText(/^\d+ resultados? em /)).toBeTruthy();
+    expect(screen.queryByText(/resultado\(s\)|família\(s\)/)).toBeNull();
   });
 
   it("arquivados e na lixeira só são consultados quando a pessoa marca a opção", async () => {
@@ -223,7 +253,7 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     expect(screen.queryByText("Ana Descartada")).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByLabelText("Incluir arquivados e na lixeira"));
+      fireEvent.click(screen.getByLabelText("Incluir arquivados e itens da lixeira"));
     });
 
     await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
@@ -247,6 +277,130 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     await montar(<BuscarPage />);
 
     await vi.waitFor(() => expect(screen.getByText(/Seu Papel não lê Contatos\./)).toBeTruthy());
+  });
+});
+
+/** O seed com `n` Tarefas a mais, todas numa Lista que o Thiago alcança, com o título de `titulo(i)`. */
+function comTarefas(n: number, titulo: (i: number) => string) {
+  const estado = buildSeed();
+  const base = estado.tasks.find((t) => t.lifecycle === "ativo" && memberSeesTask(estado, THIAGO, t.id))!;
+  for (let i = 0; i < n; i += 1) estado.tasks.push({ ...base, id: `tsk_wp2_${i}`, title: titulo(i), readableId: `WP2-${i}` });
+  return estado;
+}
+
+/** As famílias na ordem da tela. */
+const familiasNaTela = (): string[] => [...document.querySelectorAll<HTMLElement>("ul[data-familia]")].map((ul) => ul.dataset.familia ?? "");
+
+describe("Busca › WP2: o endereço, o «Limpar a busca», o «Ver mais» e a ordem estável", () => {
+  it("a opção dos inativos é LIDA do endereço (?inativos=1): já chega marcada e as consultas de arquivados e lixeira saem", async () => {
+    parametros.atual = new URLSearchParams("q=Ana&inativos=1");
+    await montar(<BuscarPage />);
+    expect((screen.getByLabelText("Incluir arquivados e itens da lixeira") as HTMLInputElement).checked).toBe(true);
+    await vi.waitFor(() => expect(chamadas().some((u) => u.pathname === "/contatos" && u.searchParams.get("estado") === "na_lixeira")).toBe(true));
+  });
+
+  it("e ESCRITA no endereço: marcar grava ?inativos=1 sem rolar; desmarcar tira", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    await montar(<BuscarPage />);
+    const opcao = screen.getByLabelText("Incluir arquivados e itens da lixeira");
+    await act(async () => {
+      fireEvent.click(opcao);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar?q=Ana&inativos=1", { scroll: false });
+    await act(async () => {
+      fireEvent.click(opcao);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar?q=Ana", { scroll: false });
+  });
+
+  it("«Limpar a busca» limpa o termo do endereço e devolve o foco ao campo", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    await montar(<BuscarPage />);
+    const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Limpar a busca" }));
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar", { scroll: false });
+    expect(document.activeElement).toBe(campo);
+  });
+
+  it("no store, «Ver mais» passa de 200 (o teto da api é só do CRM): as 230 Tarefas aparecem todas", async () => {
+    parametros.atual = new URLSearchParams("q=Zebrafinch");
+    await montar(<BuscarPage />, comTarefas(230, (i) => `Zebrafinch ${String(i).padStart(3, "0")}`));
+    expect(screen.getByText("Mostrando 10 de 230.")).toBeTruthy();
+    for (let vez = 0; vez < 20 && screen.queryByRole("button", { name: /^Ver mais/ }); vez += 1) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^Ver mais/ }));
+      });
+    }
+    expect(screen.queryByRole("button", { name: /^Ver mais/ })).toBeNull();
+    expect(screen.queryByText(/^Mostrando/)).toBeNull();
+    expect(document.querySelectorAll('ul[data-familia="Tarefas"] > li')).toHaveLength(230);
+  });
+
+  it("o último «Ver mais» some com o botão, e o foco vai ao primeiro resultado novo (não ao <body>)", async () => {
+    parametros.atual = new URLSearchParams("q=Zebrafinch");
+    await montar(<BuscarPage />, comTarefas(25, (i) => `Zebrafinch ${String(i).padStart(2, "0")}`));
+    const verMais = screen.getByRole("button", { name: "Ver mais 15" });
+    act(() => verMais.focus());
+    await act(async () => {
+      fireEvent.click(verMais);
+    });
+    expect(screen.queryByRole("button", { name: /^Ver mais/ })).toBeNull();
+    const decimoPrimeiro = document.querySelector('ul[data-familia="Tarefas"] > li:nth-child(11) a');
+    expect(decimoPrimeiro?.textContent).toContain("Zebrafinch 10");
+    expect(document.activeElement).toBe(decimoPrimeiro);
+  });
+
+  it("no CRM, o «Ver mais» vai até o teto da api (200) e o número do botão nunca promete além dele", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    paginas["contatos:ativo"] = { itens: Array.from({ length: 200 }, (_, i) => contato(`ctt_${i}`, `Ana ${i}`)), total: 500 };
+    await montar(<BuscarPage />);
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 500.")).toBeTruthy());
+    const rotulos: string[] = [];
+    for (let vez = 0; vez < 15 && screen.queryByRole("button", { name: /^Ver mais/ }); vez += 1) {
+      const botao = screen.getByRole("button", { name: /^Ver mais/ });
+      rotulos.push(botao.textContent ?? "");
+      await act(async () => {
+        fireEvent.click(botao);
+      });
+    }
+    // 10 → 30 → … → 190 de 20 em 20, e o último lote é de 10 (o que falta até 200).
+    expect(rotulos.at(-1)).toBe("Ver mais 10");
+    expect(rotulos.slice(0, -1).every((r) => r === "Ver mais 20")).toBe(true);
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 200 de 500.")).toBeTruthy());
+    expect(screen.getByText("Refine o termo para ver o restante.")).toBeTruthy();
+    expect(chamadas().some((u) => u.pathname === "/contatos" && u.searchParams.get("limite") === "200")).toBe(true);
+    expect(chamadas().some((u) => u.pathname === "/contatos" && Number(u.searchParams.get("limite")) > 200)).toBe(false);
+  });
+
+  it("os números grandes saem no formato do pt-BR («Mostrando 10 de 1.234.»)", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    paginas["contatos:ativo"] = { itens: Array.from({ length: 10 }, (_, i) => contato(`ctt_${i}`, `Ana ${i}`)), total: 1234 };
+    await montar(<BuscarPage />);
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 1.234.")).toBeTruthy());
+    // O cabeçalho soma o CRM com o que o seed tem de "ana" (semana, Mariana…): passa de mil, com o ponto.
+    expect(screen.getByText(/^\d{1,3}(\.\d{3})+ resultados em /)).toBeTruthy();
+  });
+
+  it("a resposta do CRM que chega DEPOIS do primeiro desenho entra abaixo do que já está à vista, mesmo com nota melhor", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    let soltar = () => {};
+    atrasos.contatos = new Promise<void>((pronto) => {
+      soltar = pronto;
+    });
+    paginas["contatos:ativo"] = { itens: [contato("ctt_ana", "Ana")], total: 1 };
+    await montar(<BuscarPage />, comTarefas(3, (i) => `Ana, retorno ${i}`));
+    expect(familiasNaTela()[0]).toBe("Tarefas");
+    const primeiroLink = document.querySelector('ul[data-familia="Tarefas"] a');
+
+    await act(async () => {
+      soltar();
+    });
+    await vi.waitFor(() => expect(familiasNaTela()).toContain("Contatos"));
+    // O Contato "Ana" (o nome É o termo, nota 0) entrou abaixo das Tarefas (nota 1), que não saíram do lugar.
+    expect(familiasNaTela().indexOf("Tarefas")).toBeLessThan(familiasNaTela().indexOf("Contatos"));
+    expect(document.querySelector('ul[data-familia="Tarefas"] a')).toBe(primeiroLink);
   });
 });
 

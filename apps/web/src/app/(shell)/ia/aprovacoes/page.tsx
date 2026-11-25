@@ -31,8 +31,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
-import { executionChainOf, memberSeesTask, statusDefinition } from "@n1/dominio/derive";
+import { executionChainOf, statusDefinition } from "@n1/dominio/derive";
 import { conferenciaDoResumo, decideApproval } from "@n1/dominio/operations";
+import { alcancaAAprovacao, aprovacoesPendentes } from "@/features/shell/assuntos-do-trilho";
 import { APPROVAL_REASON_LABEL, EFFECT_CLASS_LABEL, RESOURCE_TYPE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -136,14 +137,11 @@ export default function AprovacoesPage() {
   const mayDecideProcesso = (approval: ApprovalRequest): boolean =>
     approval.approverMemberId === memberId || isAdminLevel;
 
-  // Uma Conferência do Resumo só existe na fila de quem alcança a conta.
-  const alcanca = (approval: ApprovalRequest): boolean =>
-    approval.origin.kind !== "processTask" ||
-    approval.origin.processStep !== "resumo" ||
-    memberSeesTask(state, memberId, approval.origin.taskId);
-  const pending = state.approvals.filter((approval) => approval.decision === undefined && alcanca(approval));
+  // Uma Conferência do Resumo só existe na fila de quem alcança a conta. A regra
+  // é a do selo do trilho e do item do painel (WP2: uma cópia só, `alcancaAAprovacao`).
+  const pending = aprovacoesPendentes(state, memberId);
   const decided = [...state.approvals]
-    .filter((approval) => approval.decision !== undefined && alcanca(approval))
+    .filter((approval) => approval.decision !== undefined && alcancaAAprovacao(state, memberId, approval))
     .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
   const mine = pending.filter((approval) => approval.approverMemberId === memberId);
   const others = pending.filter((approval) => approval.approverMemberId !== memberId);

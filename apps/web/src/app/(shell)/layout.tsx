@@ -5,7 +5,7 @@ import { carregarEstadoInicial } from "@/dados/estado-inicial";
 import { SessaoProvider } from "@/dados/sessao-provider";
 import { EsqueletoDaCasca } from "@/design/esqueletos";
 import { AppShell } from "@/features/shell/app-shell";
-import { Painel } from "@/features/shell/ui";
+import { ServidorIndisponivel } from "@/features/shell/servidor-indisponivel";
 
 /**
  * Every route inside this group renders within the shell (MAPA §2).
@@ -37,21 +37,8 @@ export default async function ShellLayout({ children }: { readonly children: Rea
   // e esta chamada, por exemplo) — mesmo destino de não estar autenticado.
   if (inicial.tipo === "semSessao") redirect("/entrar");
 
-  if (inicial.tipo === "indisponivel") {
-    return (
-      <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
-        <Painel solido className="w-full max-w-md p-6">
-          <h1 className="ed-titulo">Servidor indisponível</h1>
-          <p className="app-base mt-2" style={{ color: "var(--texto-2)" }}>
-            A interface não conseguiu falar com o servidor da plataforma. Tente de novo em instantes.
-          </p>
-          <form action="/sair" method="post" className="mt-6">
-            <button type="submit" className="btn alvo-toque">Sair</button>
-          </form>
-        </Painel>
-      </main>
-    );
-  }
+  // WP2: "Tentar de novo" é a ação principal; "Sair da conta" fica discreto (era o único botão).
+  if (inicial.tipo === "indisponivel") return <ServidorIndisponivel />;
 
   /**
    * A fronteira envolve o SHELL INTEIRO, não só o conteúdo: a barra lateral

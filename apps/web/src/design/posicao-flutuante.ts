@@ -20,7 +20,12 @@
 
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-export type LadoDoFlutuante = "baixo" | "cima";
+/**
+ * "direita" e "esquerda" (WP2) são da Dica numa PILHA VERTICAL de alvos (o
+ * trilho): embaixo, o balão cobriria o vizinho de baixo e engoliria o clique
+ * nele. Ao lado, `alinhar` vale na vertical (ver `calcularAoLado`).
+ */
+export type LadoDoFlutuante = "baixo" | "cima" | "direita" | "esquerda";
 /** "centro" é da Dica: não vira, só limita. */
 export type AlinhamentoDoFlutuante = "inicio" | "fim" | "centro";
 /** "ancora": a largura do gatilho (Select, MultiSelect). */
@@ -72,9 +77,11 @@ const limitar = (v: number, min: number, max: number): number => Math.min(Math.m
  * com `alturaMaxima` e rolagem por dentro. Com menos de `alturaMinima` dos dois
  * lados (janela minúscula, teclado virtual), cobre o gatilho, inteiro na janela.
  * Na horizontal, apoia na borda pedida; se estoura, vira para a outra (se ela
- * couber); por fim, limita à margem da janela.
+ * couber); por fim, limita à margem da janela. Os lados "direita" e "esquerda"
+ * (a Dica do trilho) têm a conta própria, `calcularAoLado`.
  */
 export function calcularPosicao(p: PedidoDePosicao): Posicao {
+  if (p.lado === "direita" || p.lado === "esquerda") return calcularAoLado(p);
   const j = {
     top: p.janela.top + p.margem,
     left: p.janela.left + p.margem,
@@ -86,7 +93,7 @@ export function calcularPosicao(p: PedidoDePosicao): Posicao {
 
   const espaco = (l: LadoDoFlutuante): number => Math.max(0, l === "baixo" ? j.bottom - (a.bottom + p.folga) : a.top - p.folga - j.top);
   const outro: LadoDoFlutuante = p.lado === "baixo" ? "cima" : "baixo";
-  let lado = p.lado;
+  let lado: LadoDoFlutuante = p.lado;
   if (espaco(lado) < h0 && (espaco(outro) >= h0 || espaco(outro) > espaco(lado))) lado = outro;
   const disponivel = espaco(lado);
   const junto = (altura: number): number => (lado === "baixo" ? a.bottom + p.folga : a.top - p.folga - altura);
@@ -119,6 +126,47 @@ export function calcularPosicao(p: PedidoDePosicao): Posicao {
     lado,
     alinhado,
     alturaMaxima: altura < h0 ? altura : undefined,
+  };
+}
+
+/**
+ * WP2 — AO LADO do gatilho ("direita" ou "esquerda"): a Dica de um quadrado do
+ * trilho, que embaixo cairia sobre o quadrado seguinte. Na horizontal, fica no
+ * lado pedido se couber; vai ao oposto se lá couber (ou se lá houver mais
+ * espaço); senão limita à janela, cobrindo o gatilho (último recurso). Na
+ * vertical, `alinhar` "centro" centra no gatilho e não vira; "inicio" apoia no
+ * topo e "fim" na base, e viram como na horizontal dos lados de cima e de
+ * baixo. Inteiro na janela; mais alto que ela, ganha `alturaMaxima`.
+ */
+function calcularAoLado(p: PedidoDePosicao): Posicao {
+  const j = {
+    top: p.janela.top + p.margem,
+    left: p.janela.left + p.margem,
+    right: p.janela.left + p.janela.width - p.margem,
+    bottom: p.janela.top + p.janela.height - p.margem,
+  };
+  const a = { top: p.ancora.top, left: p.ancora.left, right: p.ancora.left + p.ancora.width, bottom: p.ancora.top + p.ancora.height };
+  const w = Math.min(p.natural.width, Math.max(0, j.right - j.left));
+
+  const espaco = (l: LadoDoFlutuante): number => Math.max(0, l === "direita" ? j.right - (a.right + p.folga) : a.left - p.folga - j.left);
+  const outro: LadoDoFlutuante = p.lado === "direita" ? "esquerda" : "direita";
+  let lado = p.lado;
+  if (espaco(lado) < w && (espaco(outro) >= w || espaco(outro) > espaco(lado))) lado = outro;
+  const left = lado === "direita" ? a.right + p.folga : a.left - p.folga - w;
+
+  const h = Math.min(p.natural.height, Math.max(0, j.bottom - j.top));
+  const naBorda = (al: AlinhamentoDoFlutuante): number =>
+    al === "inicio" ? a.top : al === "fim" ? a.bottom - h : (a.top + a.bottom - h) / 2;
+  let alinhado = p.alinhar;
+  if (alinhado === "inicio" && naBorda("inicio") + h > j.bottom && naBorda("fim") >= j.top) alinhado = "fim";
+  else if (alinhado === "fim" && naBorda("fim") < j.top && naBorda("inicio") + h <= j.bottom) alinhado = "inicio";
+
+  return {
+    top: Math.round(limitar(naBorda(alinhado), j.top, j.bottom - h)),
+    left: Math.round(limitar(left, j.left, j.right - w)),
+    lado,
+    alinhado,
+    alturaMaxima: h < p.natural.height ? h : undefined,
   };
 }
 

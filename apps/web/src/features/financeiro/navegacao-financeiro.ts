@@ -11,13 +11,13 @@
 import {
   AlertTriangle,
   ClipboardCheck,
-  LayoutDashboard,
+  Gauge,
   ListTree,
   Package,
   Receipt,
+  Route,
   Upload,
   Wallet,
-  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { memberReachesContainer } from "@n1/dominio/derive";
@@ -34,18 +34,25 @@ type Tela = {
 };
 
 /**
- * As oito leituras, na ordem que o Financeiro já conhece. O Dashboard é a
- * raiz do assunto (`/financeiro`) e fica SEM `prefixo` — com `prefixo` ele
- * casaria todas as sub-rotas, o mesmo cuidado que o shell já registra para
- * `/ia/personalizar`.
+ * As oito leituras, na ordem que o Financeiro já conhece. O Resumo (o
+ * "Dashboard" do sistema de antes, renomeado no WP2: o resto do produto fala
+ * português) é a raiz do assunto (`/financeiro`) e fica SEM `prefixo` — com
+ * `prefixo` ele casaria todas as sub-rotas, o mesmo cuidado que o shell já
+ * registra para `/ia/personalizar`.
+ *
+ * Cada tela tem um ícone só dela (WP2): o Resumo é o medidor (a grade de
+ * painel é dos Painéis) e os Workflows, a rota (o fluxo é dos Flows das
+ * Ferramentas). "Workflows" e "Extratos do Marcos" seguem com o nome do
+ * sistema de antes, que é o que o Financeiro conhece (D4-13): renomear é
+ * decisão do dono, junto com o título das duas telas.
  */
 export const TELAS_DO_FINANCEIRO: ReadonlyArray<Tela> = [
-  { href: "/financeiro", rotulo: "Dashboard", icone: LayoutDashboard },
+  { href: "/financeiro", rotulo: "Resumo", icone: Gauge },
   { href: "/financeiro/notas-fiscais", rotulo: "Notas fiscais", icone: Receipt, prefixo: true },
   { href: "/financeiro/produtos", rotulo: "Produtos", icone: Package, prefixo: true },
   { href: "/financeiro/plano-contas", rotulo: "Plano de contas", icone: ListTree, prefixo: true },
   { href: "/financeiro/extratos", rotulo: "Extratos do Marcos", icone: Upload, prefixo: true },
-  { href: "/financeiro/workflows", rotulo: "Workflows", icone: Workflow, prefixo: true },
+  { href: "/financeiro/workflows", rotulo: "Workflows", icone: Route, prefixo: true },
   { href: "/financeiro/problemas", rotulo: "Problemas", icone: AlertTriangle, prefixo: true },
   { href: "/financeiro/aprovacoes-pendentes", rotulo: "Aprovações pendentes", icone: ClipboardCheck, prefixo: true },
 ];

@@ -38,24 +38,55 @@
  * sem termo, o campo recebe o foco sozinho (as letras tecladas em seguida caem
  * nele). Chegando com `?q=` (recarga, link compartilhado) o foco fica onde o
  * navegador o pôs — nada rouba a leitura de um resultado.
+ *
+ * WP2 (a auditoria da busca por "Contas"):
+ *  - cada resultado tem uma nota de casamento (`features/shell/busca-global.ts`)
+ *    e as famílias do store vêm pela melhor nota: quem tem o termo no NOME vem
+ *    antes de quem casou só pela descrição (as Listas "Contas a pagar" antes
+ *    das dez Tarefas que só citavam contas). As do CRM chegam depois (a api
+ *    responde depois do primeiro desenho) e ficam no fim, na ordem de sempre:
+ *    nunca entram acima do que já está à vista;
+ *  - o termo acende no nome (CSS Custom Highlight, sem mexer no texto);
+ *  - a Tarefa mostra o identificador e o Status;
+ *  - "Ver mais" no lugar de "Refine o termo para ver o restante" (no CRM, pede
+ *    à api uma página maior, até o teto dela; no store, sem teto). Os que já
+ *    estavam à vista ficam onde estavam e os novos entram no fim; o foco vai ao
+ *    primeiro novo (o botão some no último lote, e o foco cairia no `<body>`);
+ *  - os textos sem "(s)" nem jargão, os números no formato do pt-BR, a opção
+ *    dos inativos também no endereço (`?inativos=1`) e um "Limpar a busca" do
+ *    sistema no lugar do X nativo.
  */
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
-import { memberReachesContainer, memberSeesTask } from "@n1/dominio/derive";
-import type { EstadoCrm } from "@n1/dominio/crm/comum";
+import { memberReachesContainer, memberSeesTask, statusDefinition } from "@n1/dominio/derive";
+import { LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum";
 import type { ContatoResumo } from "@n1/dominio/crm/contatos";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import type { EmpresaResumo } from "@n1/dominio/crm/empresas";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
+import type { Task } from "@n1/dominio/types";
 import { useContatos } from "@/dados/crm/contatos";
 import { useConversas } from "@/dados/crm/conversas";
 import { useEmpresas } from "@/dados/crm/empresas";
 import { useNegocios } from "@/dados/crm/negocios";
-import { BarraDeFiltros, CorpoDeTela, EmptyState, Icone, PageHeader, Section, StateSeal, Toast } from "@/features/shell/ui";
+import { NUMERO_DA_BUSCA, notaDoCasamento, ocorrencias, ordenarPorCasamento, resumoDaBusca } from "@/features/shell/busca-global";
+import {
+  BarraDeFiltros,
+  BotaoDeIcone,
+  Button,
+  CorpoDeTela,
+  EmptyState,
+  Icone,
+  PageHeader,
+  Section,
+  StateSeal,
+  TextoTruncado,
+  Toast,
+} from "@/features/shell/ui";
 
 interface Hit {
   readonly id: string;
@@ -63,11 +94,24 @@ interface Hit {
   readonly title: string;
   readonly detail: string;
   readonly lifecycle: string;
+  /** Quão bem casou com o termo (0 o nome é o termo; 4 só o conteúdo): ordena os resultados e as famílias. */
+  readonly nota: number;
+  /** A Tarefa do resultado: o Status é lido só para as que aparecem. */
+  readonly tarefa?: Task;
 }
 
 const MIN_QUERY = 2;
-/** Quantos resultados cada grupo lista (e pede à api). */
+/** Quantos resultados cada grupo lista (e pede à api) de início. */
 const POR_GRUPO = 10;
+/** Quantos a mais cada "Ver mais" traz. */
+const MAIS_POR_VEZ = 20;
+/** O parâmetro do endereço da opção "Incluir arquivados e itens da lixeira". */
+const PARAMETRO_INATIVOS = "inativos";
+/** As famílias que vêm da api (o resto é do store). */
+type FamiliaDoCrm = "Contatos" | "Empresas" | "Negócios" | "Conversas";
+const FAMILIAS_DO_CRM: ReadonlySet<string> = new Set<FamiliaDoCrm>(["Contatos", "Empresas", "Negócios", "Conversas"]);
+/** As do CRM chegam depois do primeiro desenho: no fim, e os resultados por lote (a página de início e cada "Ver mais"). */
+const ORDEM_DA_TELA = { chegamDepois: FAMILIAS_DO_CRM, lotes: { primeiro: POR_GRUPO, depois: MAIS_POR_VEZ } } as const;
 
 /** O vocabulário do selo (`StateSeal`) para o `estado` das tabelas do CRM. */
 const SELO_DO_ESTADO: Readonly<Record<EstadoCrm, string>> = { ativo: "ativo", arquivado: "arquivado", na_lixeira: "naLixeira" };
@@ -97,33 +141,57 @@ function reunir<T>(consultas: readonly ConsultaDoCrm<T>[], paraHit: (item: T) =>
   };
 }
 
+/** O nome do realce do termo (CSS Custom Highlight API). */
+const REALCE = "busca-termo";
+
+/**
+ * O estilo do realce, posto UMA vez no documento. Não mora em `estilos/`: o
+ * lightningcss do build ainda não conhece `::highlight()` e avisaria a cada
+ * build. Só tokens, como em qualquer folha do app.
+ */
+function garantirEstiloDoRealce(): void {
+  if (document.head.querySelector("style[data-realce-da-busca]")) return;
+  const estilo = document.createElement("style");
+  estilo.dataset.realceDaBusca = "";
+  estilo.textContent = `::highlight(${REALCE}) { background-color: var(--acento-lavado); color: var(--texto); }`;
+  document.head.appendChild(estilo);
+}
+
+/** Quantos itens cada família do CRM pede à api: o de início, ou o que "Ver mais" pediu. */
+interface LimitesDoCrm {
+  readonly contatos: number;
+  readonly empresas: number;
+  readonly negocios: number;
+  readonly conversas: number;
+}
+
 /**
  * Contatos, Empresas, Negócios e Conversas pelas rotas REST. A consulta de `ativo` liga com o termo
  * pronto; as de `arquivado` e `na_lixeira` só com a opção marcada. Conversa não tem `arquivado`.
  */
-function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
+function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean, limites: LimitesDoCrm) {
   const q = termo.trim();
   const ligaInativos = pronta && comInativos;
   const pausadoAtivo = { pausado: !pronta };
   const pausadoInativo = { pausado: !ligaInativos };
   const contatos = [
-    useContatos({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useContatos({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo),
-    useContatos({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
+    useContatos({ q, limite: limites.contatos }, pausadoAtivo),
+    useContatos({ q, estado: "arquivado", limite: limites.contatos }, pausadoInativo),
+    useContatos({ q, estado: "na_lixeira", limite: limites.contatos }, pausadoInativo),
   ];
   const empresas = [
-    useEmpresas({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useEmpresas({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo),
-    useEmpresas({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
+    useEmpresas({ q, limite: limites.empresas }, pausadoAtivo),
+    useEmpresas({ q, estado: "arquivado", limite: limites.empresas }, pausadoInativo),
+    useEmpresas({ q, estado: "na_lixeira", limite: limites.empresas }, pausadoInativo),
   ];
   const negocios = [
-    useNegocios({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useNegocios({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo),
-    useNegocios({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
+    useNegocios({ q, limite: limites.negocios }, pausadoAtivo),
+    useNegocios({ q, estado: "arquivado", limite: limites.negocios }, pausadoInativo),
+    useNegocios({ q, estado: "na_lixeira", limite: limites.negocios }, pausadoInativo),
   ];
   const conversas = [
-    useConversas({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useConversas({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
+    useConversas({ q, limite: limites.conversas }, pausadoAtivo),
+    useConversas({ q, estado: "na_lixeira", limite: limites.conversas }, pausadoInativo),
   ];
   const ligas = (indice: number) => (indice === 0 ? pronta : ligaInativos);
   const consulta = <T,>(resposta: { data: { itens: T[]; total: number } | undefined; isLoading: boolean; error: Error | undefined }, indice: number): ConsultaDoCrm<T> => ({
@@ -141,6 +209,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         title: contato.nomeDeExibicao,
         detail: [contato.emailPrincipal, contato.telefonePrincipal].filter(Boolean).join(" · "),
         lifecycle: SELO_DO_ESTADO[contato.estado],
+        nota: notaDoCasamento(q, contato.nomeDeExibicao),
       }),
     ),
     empresas: reunir(
@@ -151,6 +220,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         title: empresa.nomeDeExibicao,
         detail: empresa.dominioPrincipal ?? empresa.documentoPrincipal ?? "",
         lifecycle: SELO_DO_ESTADO[empresa.estado],
+        nota: notaDoCasamento(q, empresa.nomeDeExibicao),
       }),
     ),
     negocios: reunir(
@@ -161,6 +231,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         title: negocio.titulo,
         detail: [negocio.contato?.nome, negocio.empresa?.nome].filter(Boolean).join(" · "),
         lifecycle: SELO_DO_ESTADO[negocio.estado],
+        nota: notaDoCasamento(q, negocio.titulo),
       }),
     ),
     conversas: reunir(
@@ -171,6 +242,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         title: conversa.titulo,
         detail: conversa.contatoNome ?? "",
         lifecycle: SELO_DO_ESTADO[conversa.estado],
+        nota: notaDoCasamento(q, conversa.titulo),
       }),
     ),
   };
@@ -182,24 +254,59 @@ export default function BuscarPage() {
   const router = useRouter();
   const params = useSearchParams();
   const query = params.get("q") ?? "";
-  const [includeInactive, setIncludeInactive] = useState(false);
+  // WP2: a opção também mora no endereço (`?inativos=1`), como o termo: recarregar ou compartilhar não a perde.
+  const [includeInactive, setIncludeInactive] = useState(() => params.get(PARAMETRO_INATIVOS) === "1");
+  // O que "Ver mais" já pediu, por família; vale para o termo em que foi pedido (outro termo volta ao começo).
+  const [mais, setMais] = useState<{ readonly termo: string; readonly limites: Readonly<Record<string, number>> }>({ termo: "", limites: {} });
   const campo = useRef<HTMLInputElement>(null);
+  const resultados = useRef<HTMLDivElement>(null);
   // Só no navegador (efeito), e só sem termo: quem já está no campo não sente nada.
   useEffect(() => {
     if (query === "") campo.current?.focus();
   }, [query]);
 
-  const setQuery = (value: string) => {
+  const trocarEndereco = (mudar: (proximos: URLSearchParams) => void) => {
     const next = new URLSearchParams(params.toString());
-    if (value) next.set("q", value);
-    else next.delete("q");
+    mudar(next);
     router.replace(next.size > 0 ? `/buscar?${next}` : "/buscar", { scroll: false });
+  };
+  const setQuery = (value: string) =>
+    trocarEndereco((next) => {
+      if (value) next.set("q", value);
+      else next.delete("q");
+    });
+  const alternarInativos = (marcado: boolean) => {
+    setIncludeInactive(marcado);
+    trocarEndereco((next) => {
+      if (marcado) next.set(PARAMETRO_INATIVOS, "1");
+      else next.delete(PARAMETRO_INATIVOS);
+    });
   };
 
   const term = query.trim().toLowerCase();
   const ready = term.length >= MIN_QUERY;
 
-  const crm = useBuscaNoCrm(query, ready, includeInactive);
+  const limites = mais.termo === term ? mais.limites : {};
+  const limiteDe = (familia: string): number => limites[familia] ?? POR_GRUPO;
+  /*
+    O primeiro resultado que um "Ver mais" pediu, para o foco ir a ele quando
+    aparecer (no CRM, só depois da resposta da api). Um ref, não estado: é
+    escrito no clique e lido no efeito do desenho seguinte.
+  */
+  const focoNoNovo = useRef<{ readonly termo: string; readonly familia: string; readonly indice: number } | null>(null);
+  const verMais = (familia: string, mostrados: number) => {
+    focoNoNovo.current = { termo: term, familia, indice: mostrados };
+    // O teto da api (`paginaMaxima`) é só do CRM: o store não tem página, e um teto ali deixava o botão sem efeito.
+    const proximo = limiteDe(familia) + MAIS_POR_VEZ;
+    setMais({ termo: term, limites: { ...limites, [familia]: FAMILIAS_DO_CRM.has(familia) ? Math.min(proximo, LIMITES_CRM.paginaMaxima) : proximo } });
+  };
+
+  const crm = useBuscaNoCrm(query, ready, includeInactive, {
+    contatos: limiteDe("Contatos"),
+    empresas: limiteDe("Empresas"),
+    negocios: limiteDe("Negócios"),
+    conversas: limiteDe("Conversas"),
+  });
 
   const keep = (lifecycle: string): boolean => includeInactive || lifecycle === "ativo";
   const matches = (...fields: ReadonlyArray<string | undefined>): boolean =>
@@ -207,119 +314,187 @@ export default function BuscarPage() {
 
   const groups: ReadonlyArray<{ readonly label: string; readonly hits: readonly Hit[]; readonly total?: number }> = !ready
     ? []
-    : [
-        {
-          label: "Tarefas",
-          hits: state.tasks
-            .filter((task) => memberSeesTask(state, memberId, task.id))
-            .filter((task) => keep(task.lifecycle) && matches(task.title, task.readableId, task.description))
-            .map((task) => ({
-              id: task.id,
-              href: `/estrutura/tarefas/${task.id}`,
-              title: task.title,
-              detail: state.lists.find((l) => l.id === task.listId)?.name ?? "",
-              lifecycle: task.lifecycle,
-            })),
-        },
-        {
-          label: "Listas",
-          hits: state.lists
-            .filter((list) => memberReachesContainer(state, memberId, "list", list.id))
-            .filter((list) => keep(list.lifecycle) && matches(list.name, list.description))
-            .map((list) => ({
-              id: list.id,
-              href: `/estrutura/listas/${list.id}`,
-              title: list.name,
-              detail: list.description ?? "",
-              lifecycle: list.lifecycle,
-            })),
-        },
-        { label: "Contatos", hits: crm.contatos.hits, total: crm.contatos.total },
-        { label: "Empresas", hits: crm.empresas.hits, total: crm.empresas.total },
-        { label: "Negócios", hits: crm.negocios.hits, total: crm.negocios.total },
-        { label: "Conversas", hits: crm.conversas.hits, total: crm.conversas.total },
-        {
-          label: "Documentos",
-          hits: state.documents
-            .filter(
-              (document) =>
-                keep(document.lifecycle) && matches(document.title, document.metadata.summary),
-            )
-            .map((document) => ({
-              id: document.id,
-              href: `/ia/conhecimento/documentos/${document.id}`,
-              title: document.title,
-              detail: state.collections.find((c) => c.id === document.collectionId)?.name ?? "",
-              lifecycle: document.lifecycle,
-            })),
-        },
-        {
-          label: "Agentes",
-          hits: state.agents
-            .filter((agent) => keep(agent.lifecycle) && matches(agent.name, agent.description))
-            .map((agent) => ({
-              id: agent.id,
-              href: `/ia/agentes/${agent.id}`,
-              title: agent.name,
-              detail: agent.description ?? "",
-              lifecycle: agent.lifecycle,
-            })),
-        },
-        {
-          label: "Automações",
-          hits: state.automations
-            .filter((automation) => keep(automation.lifecycle) && matches(automation.name))
-            .map((automation) => ({
-              id: automation.id,
-              href: `/ia/automacoes/${automation.id}`,
-              title: automation.name,
-              detail: automation.description ?? "",
-              lifecycle: automation.lifecycle,
-            })),
-        },
-      ].filter((group) => group.hits.length > 0);
+    : ordenarPorCasamento(
+        [
+          {
+            label: "Tarefas",
+            hits: state.tasks
+              .filter((task) => memberSeesTask(state, memberId, task.id))
+              .filter((task) => keep(task.lifecycle) && matches(task.title, task.readableId, task.description))
+              .map((task) => ({
+                id: task.id,
+                href: `/estrutura/tarefas/${task.id}`,
+                title: task.title,
+                detail: [task.readableId, state.lists.find((l) => l.id === task.listId)?.name].filter(Boolean).join(" · "),
+                lifecycle: task.lifecycle,
+                // O identificador digitado inteiro ("N1-123") é o casamento mais preciso que há.
+                nota: task.readableId?.toLowerCase() === term ? 0 : notaDoCasamento(term, task.title),
+                tarefa: task,
+              })),
+          },
+          {
+            label: "Listas",
+            hits: state.lists
+              .filter((list) => memberReachesContainer(state, memberId, "list", list.id))
+              .filter((list) => keep(list.lifecycle) && matches(list.name, list.description))
+              .map((list) => ({
+                id: list.id,
+                href: `/estrutura/listas/${list.id}`,
+                title: list.name,
+                detail: list.description ?? "",
+                lifecycle: list.lifecycle,
+                nota: notaDoCasamento(term, list.name),
+              })),
+          },
+          { label: "Contatos", hits: crm.contatos.hits, total: crm.contatos.total },
+          { label: "Empresas", hits: crm.empresas.hits, total: crm.empresas.total },
+          { label: "Negócios", hits: crm.negocios.hits, total: crm.negocios.total },
+          { label: "Conversas", hits: crm.conversas.hits, total: crm.conversas.total },
+          {
+            label: "Documentos",
+            hits: state.documents
+              .filter(
+                (document) =>
+                  keep(document.lifecycle) && matches(document.title, document.metadata.summary),
+              )
+              .map((document) => ({
+                id: document.id,
+                href: `/ia/conhecimento/documentos/${document.id}`,
+                title: document.title,
+                detail: state.collections.find((c) => c.id === document.collectionId)?.name ?? "",
+                lifecycle: document.lifecycle,
+                nota: notaDoCasamento(term, document.title),
+              })),
+          },
+          {
+            label: "Agentes",
+            hits: state.agents
+              .filter((agent) => keep(agent.lifecycle) && matches(agent.name, agent.description))
+              .map((agent) => ({
+                id: agent.id,
+                href: `/ia/agentes/${agent.id}`,
+                title: agent.name,
+                detail: agent.description ?? "",
+                lifecycle: agent.lifecycle,
+                nota: notaDoCasamento(term, agent.name),
+              })),
+          },
+          {
+            label: "Automações",
+            hits: state.automations
+              .filter((automation) => keep(automation.lifecycle) && matches(automation.name))
+              .map((automation) => ({
+                id: automation.id,
+                href: `/ia/automacoes/${automation.id}`,
+                title: automation.name,
+                detail: automation.description ?? "",
+                lifecycle: automation.lifecycle,
+                nota: notaDoCasamento(term, automation.name),
+              })),
+          },
+        ].filter((group) => group.hits.length > 0),
+        ORDEM_DA_TELA,
+      );
 
   const countOf = (group: { readonly hits: readonly Hit[]; readonly total?: number }): number => group.total ?? group.hits.length;
   const total = groups.reduce((sum, group) => sum + countOf(group), 0);
   const consultando = ready && [crm.contatos, crm.empresas, crm.negocios, crm.conversas].some((grupo) => grupo.carregando);
   const recusaDoCrm = ready ? [crm.contatos, crm.empresas, crm.negocios, crm.conversas].find((grupo) => grupo.erro !== undefined)?.erro : undefined;
 
+  /*
+    O termo aceso nos nomes (CSS Custom Highlight API): a faixa é pintada por
+    cima do texto, que fica inteiro no DOM (o leitor de tela e a busca da
+    página leem o nome de sempre). Sem a API, nada muda. Roda a cada desenho:
+    os nomes mudam com o termo, com "Ver mais" e com a resposta do CRM.
+  */
+  useEffect(() => {
+    const registro = typeof CSS !== "undefined" ? CSS.highlights : undefined;
+    if (!registro || typeof Highlight !== "function") return;
+    garantirEstiloDoRealce();
+    const faixas: Range[] = [];
+    if (ready) {
+      for (const nome of resultados.current?.querySelectorAll<HTMLElement>("[data-busca-titulo] .texto-truncado") ?? []) {
+        const texto = nome.firstChild;
+        if (!(texto instanceof Text)) continue;
+        // Os índices vêm do próprio texto (não do texto em minúsculas), então nunca passam do fim dele.
+        for (const { inicio, fim } of ocorrencias(texto.data, term)) {
+          const faixa = document.createRange();
+          faixa.setStart(texto, inicio);
+          faixa.setEnd(texto, fim);
+          faixas.push(faixa);
+        }
+      }
+    }
+    registro.set(REALCE, new Highlight(...faixas));
+    return () => {
+      registro.delete(REALCE);
+    };
+  });
+
+  /*
+    O foco do "Ver mais": quando o primeiro resultado novo aparece, o foco vai
+    ao link dele, se ainda estava no rodapé da família (o botão) ou caiu no
+    `<body>` (o botão sumiu no último lote). Quem já foi a outro lugar fica lá.
+  */
+  useEffect(() => {
+    const pedido = focoNoNovo.current;
+    if (!pedido) return;
+    if (pedido.termo !== term) {
+      focoNoNovo.current = null;
+      return;
+    }
+    const lista = [...(resultados.current?.querySelectorAll<HTMLElement>("ul[data-familia]") ?? [])].find((ul) => ul.dataset.familia === pedido.familia);
+    const link = lista?.children[pedido.indice]?.querySelector<HTMLElement>("a[href]");
+    if (!link) return;
+    focoNoNovo.current = null;
+    const ativo = document.activeElement;
+    if (!ativo || ativo === document.body || ativo.closest("[data-rodape-da-familia]") !== null) link.focus();
+  });
+
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        title="Buscar"
-        meta={ready && total > 0 ? `${total} resultado(s) em ${groups.length} família(s)` : undefined}
-      />
+      <PageHeader title="Buscar" meta={ready && total > 0 ? resumoDaBusca(total, groups.map((group) => group.label)) : undefined} />
 
       {/* O termo e o recorte vivem na barra de filtros, onde o sistema põe a busca. */}
       <BarraDeFiltros>
-        <label className="relative min-w-0 flex-1" style={{ maxWidth: "32rem" }}>
-          <span className="sr-only">Termo</span>
-          <Icone
-            de={Search}
-            tamanho="xs"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-            style={{ color: "var(--texto-4)" }}
-          />
-          <input
-            ref={campo}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Nome, identificador legível, conteúdo"
-            className="campo pl-9"
-            style={{ height: "var(--controle-h-sm)" }}
-          />
-        </label>
+        <div className="relative min-w-0 flex-1" style={{ maxWidth: "32rem" }}>
+          <label className="block">
+            <span className="sr-only">Termo da busca</span>
+            <Icone de={Search} tamanho="xs" className="pointer-events-none absolute inset-y-0 left-3 my-auto" style={{ color: "var(--texto-4)" }} />
+            <input
+              ref={campo}
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Nome, identificador (N1-123) ou conteúdo"
+              className="campo campo-de-busca pl-9"
+              style={{ height: "var(--controle-h-sm)", paddingRight: query ? "var(--controle-h-sm)" : undefined }}
+            />
+          </label>
+          {/* O X do sistema no lugar do nativo (branco, fora dos ícones): limpa e devolve o foco ao campo. */}
+          {query ? (
+            <span className="absolute inset-y-0 right-1 flex items-center">
+              <BotaoDeIcone
+                tamanho="xs"
+                icone={X}
+                rotulo="Limpar a busca"
+                onClick={() => {
+                  setQuery("");
+                  campo.current?.focus();
+                }}
+              />
+            </span>
+          ) : null}
+        </div>
         <label className="app-base flex items-center gap-2 text-[var(--texto)]">
           <input
             type="checkbox"
             checked={includeInactive}
-            onChange={(event) => setIncludeInactive(event.target.checked)}
+            onChange={(event) => alternarInativos(event.target.checked)}
             className="accent-[var(--acento)]"
             style={{ width: "var(--caixa-tam)", height: "var(--caixa-tam)" }}
           />
-          Incluir arquivados e na lixeira
+          Incluir arquivados e itens da lixeira
         </label>
       </BarraDeFiltros>
 
@@ -342,34 +517,55 @@ export default function BuscarPage() {
             hint={
               includeInactive
                 ? "Nenhum registro visível para você corresponde a este termo."
-                : "Registros arquivados e na lixeira estão fora desta busca. Marque a opção acima para incluí-los."
+                : "Os arquivados e os itens da lixeira ficam fora desta busca. Marque a opção acima para incluí-los."
             }
           />
         ) : (
-          groups.map((group) => (
-            <Section key={group.label} title={group.label} count={countOf(group)}>
-              <ul className="cascata pilha-solta">
-                {group.hits.slice(0, POR_GRUPO).map((hit) => (
-                  <li key={hit.id}>
-                    <Link href={hit.href} className="item-solto" data-bloco="true">
-                      <span className="flex items-center gap-2">
-                        <span className="app-md truncate text-[var(--texto)]">{hit.title}</span>
-                        <StateSeal state={hit.lifecycle} />
-                      </span>
-                      {hit.detail ? (
-                        <span className="app-sm block truncate text-[var(--texto-3)]">{hit.detail}</span>
-                      ) : null}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              {countOf(group) > POR_GRUPO ? (
-                <p className="app-meta app-numero px-1 pt-2">
-                  Mostrando {POR_GRUPO} de {countOf(group)}. Refine o termo para ver o restante.
-                </p>
-              ) : null}
-            </Section>
-          ))
+          <div ref={resultados}>
+            {groups.map((group) => {
+              const limite = limiteDe(group.label);
+              const mostrados = group.hits.slice(0, limite);
+              const restantes = countOf(group) - mostrados.length;
+              // No CRM, a api já cortou na página pedida; o teto dela é o teto do "Ver mais" (e o número do botão não promete além dele).
+              const proximoLote = FAMILIAS_DO_CRM.has(group.label) ? Math.min(MAIS_POR_VEZ, LIMITES_CRM.paginaMaxima - limite) : MAIS_POR_VEZ;
+              const podeVerMais = restantes > 0 && proximoLote > 0;
+              return (
+                <Section key={group.label} title={group.label} count={countOf(group)}>
+                  <ul className="cascata pilha-solta" data-familia={group.label}>
+                    {mostrados.map((hit) => {
+                      const status = hit.tarefa ? statusDefinition(state, hit.tarefa.listId, hit.tarefa.statusId)?.name : undefined;
+                      const detalhe = [hit.detail, status].filter(Boolean).join(" · ");
+                      return (
+                        <li key={hit.id}>
+                          <Link href={hit.href} className="item-solto" data-bloco="true">
+                            <span className="flex min-w-0 items-center gap-2" data-busca-titulo>
+                              <TextoTruncado className="app-md text-[var(--texto)]">{hit.title}</TextoTruncado>
+                              <StateSeal state={hit.lifecycle} />
+                            </span>
+                            {detalhe ? <TextoTruncado className="app-sm text-[var(--texto-3)]">{detalhe}</TextoTruncado> : null}
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {restantes > 0 ? (
+                    <div className="flex flex-wrap items-center gap-3 px-1 pt-2" data-rodape-da-familia={group.label}>
+                      <p className="app-meta app-numero">
+                        {`Mostrando ${NUMERO_DA_BUSCA.format(mostrados.length)} de ${NUMERO_DA_BUSCA.format(countOf(group))}.`}
+                      </p>
+                      {podeVerMais ? (
+                        <Button size="sm" variant="ghost" onClick={() => verMais(group.label, mostrados.length)}>
+                          {`Ver mais ${NUMERO_DA_BUSCA.format(Math.min(proximoLote, restantes))}`}
+                        </Button>
+                      ) : (
+                        <p className="app-meta">Refine o termo para ver o restante.</p>
+                      )}
+                    </div>
+                  ) : null}
+                </Section>
+              );
+            })}
+          </div>
         )}
       </CorpoDeTela>
     </div>

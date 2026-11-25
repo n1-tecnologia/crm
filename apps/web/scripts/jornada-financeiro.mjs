@@ -207,6 +207,18 @@ const VISIVEL = process.env.JORNADA_VISIVEL === "1";
 const navegador = await chromium.launch({ headless: !VISIVEL, slowMo: VISIVEL ? 120 : 0 });
 const pagina = await navegador.newPage({ viewport: { width: 1600, height: 1000 } });
 pagina.setDefaultTimeout(30_000);
+/*
+ * O Guia do Financeiro abre sozinho na PRIMEIRA chegada à área do Financeiro
+ * da sessão (WP2; antes abria em "/", na entrada, e a ida à Lista não o
+ * reabria). O contexto da jornada nasce sem `localStorage`, então a primeira
+ * ida à Lista de Contas a pagar ou a receber abre o vídeo com o véu, e o
+ * clique em "+ Nova conta" ficava esperando até estourar o tempo. O Playwright
+ * fecha o diálogo sempre que ele aparecer no caminho de uma ação (o «Fechar» do
+ * rodapé; o do canto é o X, com o mesmo nome).
+ */
+await pagina.addLocatorHandler(pagina.getByRole("alertdialog", { name: "Como funciona o Financeiro" }), async (guia) => {
+  await guia.getByRole("button", { name: "Fechar", exact: true }).last().click();
+});
 
 /**
  * Espera a gravação que o gesto provoca (`POST /operacoes/<nome>`) e confere

@@ -2593,3 +2593,87 @@
   }
 
 }
+
+/* ══ WP2 · casca e navegação ═════════════════════════════════════════════════
+   Acrescentado no fim pelo pacote WP2 do pente fino (trilho, painel, árvore,
+   barra global, robô flutuante, Guia do Financeiro, Buscar). Nada acima foi
+   reordenado; as regras novas entram na mesma camada, depois das antigas. */
+@layer components {
+  /* As ações da linha da árvore («+» e «⋯», `features/shell/linha-da-arvore.tsx`)
+     NÃO RESERVAM LARGURA em repouso: eram 56 px invisíveis em toda linha, e o
+     nome cortava com espaço sobrando ("Contas a ..." e "Contas a r..." ficavam
+     iguais). Ocupam lugar só quando aparecem: no hover da linha, no foco do
+     teclado, com o menu ou a dica deles aberta e sempre em tela sem hover. O
+     corte só existe em repouso e nunca hospeda diálogo (o menu é da camada do
+     topo e, aberto, solta o corte). */
+  .arvore-acao {
+    max-width: 0;
+    overflow: hidden;
+  }
+  .arvore-linha:hover .arvore-acao,
+  .arvore-acao:focus-within,
+  .arvore-acao:has([data-flutuante]) {
+    max-width: none;
+    overflow: visible;
+  }
+  @media (hover: none) {
+    .arvore-acao {
+      max-width: none;
+      overflow: visible;
+    }
+  }
+
+  /* O robô flutuante SAI DA FRENTE (`features/shell/robo-flutuante.tsx`): com
+     um controle sob ele ou um diálogo aberto, esmaece e deixa de receber o
+     clique. A visibilidade apaga no fim do esmaecer e acende no começo da
+     volta. O "pop" de chegada toca UMA vez por montagem: o robô marca
+     `data-chegou` no fim dele, e daí em diante as voltas só esmaecem. Sem a
+     animação também enquanto ele está fora antes de chegar (ela sobreporia a
+     opacidade e o robô piscaria ao montar sobre um controle): a primeira volta
+     é a chegada. Tirar `animation: none` devolve o nome da animação, e ela
+     recomeçaria do zero a cada rolagem e a cada revisão (lei 4). */
+  .robo-flutuante {
+    transition:
+      bottom var(--dur-2) var(--easing),
+      transform var(--dur-2) var(--easing),
+      box-shadow var(--dur-2) var(--easing),
+      border-color var(--dur-2) var(--easing),
+      opacity var(--dur-2) var(--easing),
+      visibility var(--dur-2);
+  }
+  .robo-flutuante[data-sai-da-frente] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .robo-flutuante[data-chegou],
+  .robo-flutuante[data-sai-da-frente] {
+    animation: none;
+  }
+
+  /* O vídeo do Guia do Financeiro CABE na janela: a altura vem da janela menos
+     o cabeçalho, o rodapé e os respiros do diálogo (`--guia-video-folga`), e a
+     largura segue a proporção 16:10. Em 1366×768 o vídeo tinha 612 px num
+     corpo de 580, e a legenda saía cortada. O anel de foco é o global
+     (`:focus-visible`, em tokens.css): só o foco de TECLADO acende, nunca o
+     clique do mouse nos controles nativos (era um `:focus-within` a mais). */
+  .guia-video {
+    display: block;
+    width: min(100%, calc((100vh - var(--guia-video-folga)) * 1.6));
+    aspect-ratio: 16 / 10;
+    margin-inline: auto;
+    background: var(--superficie-2);
+    border: 1px solid var(--linha);
+    border-radius: var(--r-painel);
+  }
+
+  /* (O realce do termo nos resultados de `/buscar`, `::highlight(busca-termo)`,
+     não mora aqui: o lightningcss do build ainda não conhece o pseudo-elemento
+     e avisaria a cada build. A página o põe por conta própria, uma vez.) */
+  /* O campo de `/buscar` tem o próprio "Limpar a busca" (o X do sistema): o
+     X nativo do `type="search"`, branco e fora dos ícones, sai. */
+  .campo-de-busca::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
