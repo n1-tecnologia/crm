@@ -16,6 +16,17 @@
  * encerrados (e os Contatos continuam existindo), e restaurar da lixeira pede o
  * Contato admin — pré-preenchido com o último admin encerrado.
  *
+ * O PENTE FINO (WP5): o cabeçalho é o `AcoesDoCabecalho` com o ciclo de vida
+ * (`useCicloDeVidaDoRegistro`): "Restaurar" à vista só fora do `ativo`, e no ⋯
+ * "Ações de {nome}" o "Arquivar" e, no fim, em vermelho, "Excluir". Excluir
+ * confere antes o que impede (`ConferenciaDaEmpresa`: Negócio aberto e filial,
+ * RN-EMP-09/10). No popup a ficha é o único título (`SidePanel bare`) e o
+ * cabeçalho traz "Abrir página cheia" e, por último, no canto, "Fechar"
+ * (crm-44: eram dois títulos e dois jeitos de ampliar). Cada Identificador tem
+ * um ⋯ com Remover no fim, que pede confirmação e guarda a recusa dentro do
+ * diálogo; Salvar e Descartar só aparecem com mudança por salvar, e Descartar
+ * remonta o editor. As recusas dos Vínculos sobem para o aviso desta ficha.
+ *
  * A ficha recebe o `EmpresaDetalhada` pronto (a página lê por `useEmpresa`) e
  * toda gravação passa pelas mutações de `dados/crm/empresas.ts`, que revalidam
  * `/empresas` e `/contatos` — o dado novo volta pela mesma prop. Quem barra de
@@ -27,7 +38,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Maximize2, X } from "lucide-react";
 import type { CamposAdicionais, Endereco } from "@n1/dominio/crm/comum";
 import {
   FRASE_EMPRESA_SEM_ADMIN,
@@ -52,16 +64,23 @@ import {
   restaurarEmpresa,
 } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
+import { ConfirmacaoComRecusa, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
+import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
 import { EditorDeCamposAdicionais } from "@/features/crm/editor-de-campos-adicionais";
 import { EditorDeEnderecos } from "@/features/crm/editor-de-enderecos";
 import { ADMIN_VAZIO, BlocoDoContatoAdmin, MOTIVO_SEM_ADMIN, type ValoresDoAdmin } from "@/features/crm/formulario-de-empresa";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
+import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
 import { NegociosDoRegistro } from "@/features/crm/negocios-do-registro";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
 import { VinculosDaEmpresa } from "@/features/crm/vinculos-da-empresa";
+import { marcarChegada } from "@/features/shell/recente";
 import {
+  AcoesDoCabecalho,
+  ActionMenu,
+  BotaoDeIcone,
   Button,
   ConfirmDialog,
   CorpoDeTela,
@@ -77,6 +96,7 @@ import {
   TextArea,
   TextInput,
   Toast,
+  type ItemDeMenu,
 } from "@/features/shell/ui";
 
 type Empresa = EmpresaDetalhada["empresa"];
@@ -295,11 +315,14 @@ function SecaoDeIdentificadores({
   somenteLeitura,
   motivo,
   agir,
+  avisar,
 }: {
   readonly detalhado: EmpresaDetalhada;
   readonly somenteLeitura: boolean;
   readonly motivo: string | undefined;
   readonly agir: Agir;
+  /** O aviso de sucesso da ficha (a remoção confirmada no diálogo, que guarda a própria recusa). */
+  readonly avisar: (texto: string) => void;
 }) {
   const { empresa, identificadores } = detalhado;
   const [adicionando, setAdicionando] = useState(false);
@@ -307,7 +330,31 @@ function SecaoDeIdentificadores({
   const [valor, setValor] = useState("");
   const [pais, setPais] = useState("BR");
   const [erro, setErro] = useState<string | undefined>(undefined);
-  const desligado = motivo ? { disabled: true, disabledReason: motivo } : {};
+  const [removendo, setRemovendo] = useState<IdentificadorDeEmpresa | null>(null);
+  const abrir = useRef<HTMLButtonElement>(null);
+  const campo = useRef<HTMLSpanElement>(null);
+  const idDoFormulario = useId();
+  // Depois de remover, a linha some com o ⋯ que abriu o diálogo: o foco vai ao "Adicionar Identificador" (C7).
+  const focarAdicionar = useRef(false);
+
+  // O formulário que abre leva o foco ao valor; fechar devolve o foco a quem o abriu.
+  useEffect(() => {
+    if (adicionando) campo.current?.querySelector("input")?.focus();
+  }, [adicionando]);
+
+  // Roda depois de o diálogo fechar e devolver o foco ao ⋯ (que já saiu da tela).
+  useEffect(() => {
+    if (removendo !== null || !focarAdicionar.current) return;
+    focarAdicionar.current = false;
+    abrir.current?.focus();
+  }, [removendo]);
+
+  const fecharFormulario = () => {
+    setAdicionando(false);
+    setValor("");
+    setErro(undefined);
+    abrir.current?.focus();
+  };
 
   const adicionar = async () => {
     const paisAparado = pais.trim().toUpperCase();
@@ -320,10 +367,18 @@ function SecaoDeIdentificadores({
     setErro(undefined);
     // O servidor normaliza e é a autoridade; a tela mandou só o que a pessoa digitou.
     const deuCerto = await agir(() => adicionarIdentificadorDeEmpresa(empresa.id, entrada), "Identificador adicionado.");
-    if (deuCerto) {
-      setValor("");
-      setAdicionando(false);
-    }
+    if (deuCerto) fecharFormulario();
+  };
+
+  /** Tornar principal e, no fim, separado e em vermelho, Remover (com confirmação). */
+  const acoesDe = (identificador: IdentificadorDeEmpresa): ItemDeMenu[] => {
+    const comMotivo = motivo ? { disabledReason: motivo } : {};
+    return [
+      ...(identificador.principal
+        ? []
+        : [{ label: "Tornar principal", onSelect: () => void agir(() => editarIdentificadorDeEmpresa(empresa.id, identificador.id, { principal: true })), ...comMotivo }]),
+      { label: "Remover", destructive: true, separador: true, onSelect: () => setRemovendo(identificador), ...comMotivo },
+    ];
   };
 
   const linha = (identificador: IdentificadorDeEmpresa) => (
@@ -335,30 +390,13 @@ function SecaoDeIdentificadores({
       </span>
       {identificador.principal ? <Pilula tom="info">principal</Pilula> : null}
       {identificador.verificado ? <Pilula tom="sucesso">verificado</Pilula> : null}
-      {somenteLeitura ? null : (
-        <span className="flex items-center gap-1">
-          {identificador.principal ? null : (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void agir(() => editarIdentificadorDeEmpresa(empresa.id, identificador.id, { principal: true }))}
-              {...desligado}
-            >
-              Tornar principal
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => void agir(() => removerIdentificadorDeEmpresa(empresa.id, identificador.id), "Identificador removido.")}
-            {...desligado}
-          >
-            Remover
-          </Button>
-        </span>
-      )}
+      {somenteLeitura ? null : <ActionMenu label={`Ações de ${identificador.valor}`} items={acoesDe(identificador)} />}
     </li>
   );
+
+  const motivoDeAdicionar = valor.trim() === "" ? "Digite o valor do Identificador." : undefined;
+  // Com o formulário aberto o botão da seção não o fecha (fechava e descartava o que foi digitado): quem fecha é o Cancelar.
+  const motivoDoBotao = motivo ?? (adicionando ? FORMULARIO_JA_ABERTO : undefined);
 
   return (
     <Section
@@ -366,14 +404,21 @@ function SecaoDeIdentificadores({
       count={identificadores.length}
       action={
         somenteLeitura ? undefined : (
-          <Button size="sm" onClick={() => setAdicionando((aberto) => !aberto)} {...desligado}>
+          <Button
+            ref={abrir}
+            size="sm"
+            onClick={() => setAdicionando(true)}
+            aria-expanded={adicionando}
+            {...(adicionando ? { "aria-controls": idDoFormulario } : {})}
+            {...(motivoDoBotao ? { disabled: true, disabledReason: motivoDoBotao } : {})}
+          >
             Adicionar Identificador
           </Button>
         )
       }
     >
       {adicionando && !somenteLeitura ? (
-        <Painel className="mb-3 grid gap-3 p-4 sm:grid-cols-[12rem_1fr_6rem_auto] sm:items-end">
+        <Painel id={idDoFormulario} className="mb-3 grid gap-3 p-4 sm:grid-cols-[12rem_1fr_6rem_auto] sm:items-end">
           <Field label="Tipo">
             {(id) => (
               <Select
@@ -385,16 +430,33 @@ function SecaoDeIdentificadores({
             )}
           </Field>
           <Field label="Valor do Identificador" {...(erro ? { error: erro } : {})}>
-            {(id) => <TextInput id={id} value={valor} onChange={setValor} invalid={erro !== undefined} />}
+            {(id) => (
+              <span ref={campo} className="contents">
+                <TextInput
+                  id={id}
+                  value={valor}
+                  onChange={(texto) => {
+                    setValor(texto);
+                    setErro(undefined);
+                  }}
+                  invalid={erro !== undefined}
+                />
+              </span>
+            )}
           </Field>
           {tipo === "documento_fiscal" ? (
             <Field label="País">{(id) => <TextInput id={id} value={pais} onChange={setPais} />}</Field>
           ) : (
             <span aria-hidden="true" />
           )}
-          <Button variant="primary" onClick={() => void adicionar()}>
-            Adicionar
-          </Button>
+          <span className="flex items-center gap-2">
+            <Button variant="ghost" onClick={fecharFormulario}>
+              Cancelar
+            </Button>
+            <Button variant="primary" onClick={() => void adicionar()} {...(motivoDeAdicionar ? { disabled: true, disabledReason: motivoDeAdicionar } : {})}>
+              Adicionar
+            </Button>
+          </span>
         </Painel>
       ) : null}
       {identificadores.length === 0 ? (
@@ -404,7 +466,49 @@ function SecaoDeIdentificadores({
           <ul>{identificadores.map(linha)}</ul>
         </Painel>
       )}
+      {removendo ? (
+        // A recusa (404 do que outra aba já removeu, 403, rede) fica DENTRO do diálogo, não no aviso atrás do véu.
+        <ConfirmacaoComRecusa
+          titulo={`Remover ${removendo.valor}?`}
+          descricao="O Identificador sai desta Empresa. Dá para adicioná-lo de novo depois."
+          rotuloDoConfirmar="Remover Identificador"
+          rotuloEmEspera="Removendo…"
+          destrutiva
+          falhaPadrao="Não foi possível remover o Identificador. Tente de novo."
+          executar={() => removerIdentificadorDeEmpresa(empresa.id, removendo.id)}
+          aoConcluir={() => {
+            focarAdicionar.current = true;
+            setRemovendo(null);
+            avisar(`${removendo.valor} removido.`);
+          }}
+          aoFechar={() => setRemovendo(null)}
+        />
+      ) : null}
     </Section>
+  );
+}
+
+/** Salvar e Descartar só aparecem quando há o que salvar: seção sem mudança não tem botão solto (escritor-C-22). */
+function BarraDeSalvar({
+  rotulo,
+  motivo,
+  onSalvar,
+  onDescartar,
+}: {
+  readonly rotulo: string;
+  readonly motivo: string | undefined;
+  readonly onSalvar: () => void;
+  readonly onDescartar: () => void;
+}) {
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <Button variant="primary" size="sm" onClick={onSalvar} {...(motivo ? { disabled: true, disabledReason: motivo } : {})}>
+        {rotulo}
+      </Button>
+      <Button variant="ghost" size="sm" onClick={onDescartar}>
+        Descartar
+      </Button>
+    </div>
   );
 }
 
@@ -421,12 +525,14 @@ function SecaoDeEnderecos({
 }) {
   const [rascunho, setRascunho] = useState<readonly Endereco[]>(empresa.enderecos);
   const [erro, setErro] = useState<string | undefined>(undefined);
+  // Descartar REMONTA o editor (a chave): o erro interno dele sai junto com o rascunho.
+  const [versao, setVersao] = useState(0);
   const sujo = JSON.stringify(rascunho) !== JSON.stringify(empresa.enderecos);
-  const porQueNao = motivo ?? erro ?? (sujo ? undefined : "Nada para salvar.");
 
   return (
     <Section title="Endereços" count={rascunho.length}>
       <EditorDeEnderecos
+        key={versao}
         valor={rascunho}
         onChange={(lista, frase) => {
           setRascunho(lista);
@@ -434,17 +540,18 @@ function SecaoDeEnderecos({
         }}
         disabled={somenteLeitura || motivo !== undefined}
       />
-      {somenteLeitura ? null : (
-        <div className="mt-3">
-          <Button
-            variant="primary"
-            onClick={() => void agir(() => editarEmpresa(empresa.id, { enderecos: [...rascunho] }), "Alterações salvas.")}
-            {...(porQueNao ? { disabled: true, disabledReason: porQueNao } : {})}
-          >
-            Salvar endereços
-          </Button>
-        </div>
-      )}
+      {!somenteLeitura && sujo ? (
+        <BarraDeSalvar
+          rotulo="Salvar endereços"
+          motivo={motivo ?? erro}
+          onSalvar={() => void agir(() => editarEmpresa(empresa.id, { enderecos: [...rascunho] }), "Alterações salvas.")}
+          onDescartar={() => {
+            setRascunho(empresa.enderecos);
+            setErro(undefined);
+            setVersao((atual) => atual + 1);
+          }}
+        />
+      ) : null}
     </Section>
   );
 }
@@ -462,12 +569,15 @@ function SecaoDeCamposAdicionais({
 }) {
   const [rascunho, setRascunho] = useState<CamposAdicionais>(empresa.camposAdicionais);
   const [erro, setErro] = useState<string | undefined>(undefined);
+  // O editor guarda as LINHAS dele (iniciadas uma vez só): Descartar o remonta (a chave), senão o campo
+  // continuava mostrando o valor descartado e a próxima edição o devolvia ao rascunho.
+  const [versao, setVersao] = useState(0);
   const sujo = JSON.stringify(rascunho) !== JSON.stringify(empresa.camposAdicionais);
-  const porQueNao = motivo ?? erro ?? (sujo ? undefined : "Nada para salvar.");
 
   return (
     <Section title="Campos adicionais" count={Object.keys(rascunho).length}>
       <EditorDeCamposAdicionais
+        key={versao}
         valor={rascunho}
         onChange={(campos, frase) => {
           setRascunho(campos);
@@ -475,17 +585,18 @@ function SecaoDeCamposAdicionais({
         }}
         disabled={somenteLeitura || motivo !== undefined}
       />
-      {somenteLeitura ? null : (
-        <div className="mt-3">
-          <Button
-            variant="primary"
-            onClick={() => void agir(() => editarEmpresa(empresa.id, { camposAdicionais: rascunho }), "Alterações salvas.")}
-            {...(porQueNao ? { disabled: true, disabledReason: porQueNao } : {})}
-          >
-            Salvar campos adicionais
-          </Button>
-        </div>
-      )}
+      {!somenteLeitura && sujo ? (
+        <BarraDeSalvar
+          rotulo="Salvar campos adicionais"
+          motivo={motivo ?? erro}
+          onSalvar={() => void agir(() => editarEmpresa(empresa.id, { camposAdicionais: rascunho }), "Alterações salvas.")}
+          onDescartar={() => {
+            setRascunho(empresa.camposAdicionais);
+            setErro(undefined);
+            setVersao((atual) => atual + 1);
+          }}
+        />
+      ) : null}
     </Section>
   );
 }
@@ -517,6 +628,7 @@ export function FichaDeEmpresa({
   detalhado,
   modo,
   onFechar,
+  avisarNaLista,
 }: {
   readonly empresaId: string;
   readonly detalhado: EmpresaDetalhada;
@@ -524,6 +636,8 @@ export function FichaDeEmpresa({
   readonly modo: "pagina" | "popup";
   /** Fechar o popup (também depois de excluir de vez). */
   readonly onFechar?: () => void;
+  /** No popup: o aviso que a lista atrás mostra quando a ficha some (a exclusão permanente). */
+  readonly avisarNaLista?: (texto: string) => void;
 }) {
   const { empresa } = detalhado;
   const router = useRouter();
@@ -531,24 +645,37 @@ export function FichaDeEmpresa({
   const motivoDeEscrita = usePodeNoCrm("editar", "empresa");
   const [editando, setEditando] = useState(false);
   const [restaurando, setRestaurando] = useState(false);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // O aviso da ficha é um só: o das seções (o "Negócio criado." com "Abrir Negócio", os Vínculos) também vem para cá.
+  const [aviso, setAviso] = useState<{ readonly texto: string; readonly acao?: ReactNode } | null>(null);
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
+  // A saída de uma recusa dos Vínculos (o "Trocar admin" do `ULTIMO_ADMIN`), no mesmo aviso da ficha.
+  const [acaoDaRecusa, setAcaoDaRecusa] = useState<ReactNode>(null);
 
   const nome = nomeDeExibicaoDaEmpresa(empresa);
   const ativa = empresa.estado === "ativo";
 
+  const recusar = (erro: ErroDeApi | null, acao?: ReactNode) => {
+    setRecusa(erro);
+    setAcaoDaRecusa(erro ? (acao ?? null) : null);
+  };
+
   const agir: Agir = async (acao, sucesso, aoRecusar) => {
-    setRecusa(null);
+    recusar(null);
     setAviso(null);
     try {
       await acao();
-      if (sucesso) setAviso(sucesso);
+      if (sucesso) setAviso({ texto: sucesso });
       return true;
     } catch (falha) {
       const erro = comoErroDeApi(falha, "Não foi possível concluir a ação. Tente de novo.");
-      if (!aoRecusar?.(erro)) setRecusa(erro);
+      if (!aoRecusar?.(erro)) recusar(erro);
       return false;
     }
+  };
+
+  const avisar = (texto: string, acao?: ReactNode) => {
+    recusar(null);
+    setAviso({ texto, ...(acao ? { acao } : {}) });
   };
 
   const restaurar = () => {
@@ -564,6 +691,33 @@ export function FichaDeEmpresa({
     });
   };
 
+  const ciclo = useCicloDeVidaDoRegistro({
+    tipo: "empresa",
+    estado: empresa.estado,
+    rotulo: nome,
+    motivoSemPermissao: motivoDeEscrita,
+    avisoDaLixeira: AVISO_DA_LIXEIRA,
+    onArquivar: () => void agir(() => arquivarEmpresa(empresaId), `${nome} arquivada.`),
+    onRestaurar: restaurar,
+    enviarParaLixeira: () => enviarEmpresaParaLixeira(empresaId),
+    aoEnviarParaLixeira: () => avisar(`${nome} foi para a Lixeira.`),
+    excluirPermanentemente: () => excluirEmpresaPermanentemente(empresaId),
+    aoExcluirPermanentemente: () => {
+      // A ficha some e o aviso fica com a lista (escritor-C-14): no popup, a lista atrás o mostra; na página, ele
+      // viaja com a navegação até a Lixeira.
+      const texto = `${nome} excluída permanentemente.`;
+      if (modo === "popup" && onFechar) {
+        avisarNaLista?.(texto);
+        onFechar();
+        return;
+      }
+      marcarChegada("/crm/empresas", texto);
+      router.push("/crm/empresas?estado=na_lixeira");
+    },
+    conferirLixeira: (aoConferir) => <ConferenciaDaEmpresa empresaId={empresaId} acao="lixeira" aoConferir={aoConferir} />,
+    conferirExclusao: (aoConferir) => <ConferenciaDaEmpresa empresaId={empresaId} acao="permanente" aoConferir={aoConferir} />,
+  });
+
   const desligado = motivoDeEscrita ? { disabled: true, disabledReason: motivoDeEscrita } : {};
 
   const corpo = (
@@ -573,31 +727,34 @@ export function FichaDeEmpresa({
         seal={<StateSeal state={seloDoEstado(empresa.estado)} />}
         meta={`Proprietário: ${nomeDoMembro(empresa.proprietarioId)}`}
         actions={
-          <AcoesDeCicloDeVida
-            estado={empresa.estado}
-            rotulo={nome}
-            motivoSemPermissao={motivoDeEscrita}
-            avisoDaLixeira={AVISO_DA_LIXEIRA}
-            onArquivar={() => void agir(() => arquivarEmpresa(empresaId), `${nome} arquivada.`)}
-            onRestaurar={restaurar}
-            onEnviarParaLixeira={() => void agir(() => enviarEmpresaParaLixeira(empresaId), `${nome} foi para a Lixeira.`)}
-            onExcluirPermanentemente={async () => {
-              if (await agir(() => excluirEmpresaPermanentemente(empresaId))) {
-                if (modo === "popup" && onFechar) onFechar();
-                else router.push("/crm/empresas");
-              }
-            }}
-          />
+          <>
+            <AcoesDoCabecalho
+              // No popup, um título só (o do registro) e um jeito só de ampliar (crm-44): a página cheia.
+              atalhos={modo === "popup" ? [{ rotulo: "Abrir página cheia", icone: Maximize2, href: `/crm/empresas/${empresaId}` }] : []}
+              {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
+              menu={ciclo.menu}
+              destrutivas={ciclo.destrutivas}
+              rotuloDoMenu={`Ações de ${nome}`}
+            />
+            {/* O Fechar é o ÚLTIMO controle, no canto, como em todo popup: quem vai ao canto para fechar não abre o ⋯. */}
+            {modo === "popup" ? <BotaoDeIcone rotulo="Fechar" icone={X} tamanho="sm" onClick={onFechar ?? (() => undefined)} /> : null}
+          </>
         }
       />
+      {/* Os diálogos do cabeçalho moram fora dele (sticky com z-index, Lei 2). */}
+      {ciclo.dialogos}
+      {editando ? <DialogoDeEdicao detalhado={detalhado} onFechar={() => setEditando(false)} agir={agir} /> : null}
+      {restaurando ? <DialogoDeRestauracao detalhado={detalhado} onFechar={() => setRestaurando(false)} avisar={avisar} /> : null}
 
       <CorpoDeTela>
-        {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)} {...(aviso.acao ? { acao: aviso.acao } : {})}>
+              {aviso.texto}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => recusar(null)} {...(acaoDaRecusa ? { acao: acaoDaRecusa } : {})} />
+        </AvisosFlutuantes>
 
         <Section
           title="Dados"
@@ -609,20 +766,18 @@ export function FichaDeEmpresa({
             ) : undefined
           }
         >
+          {/* O Proprietário fica no cabeçalho (PADRÕES §1), uma vez só (escritor-C-22). */}
           <Painel className="p-4">
             <dl>
               <LinhaDeDado rotulo="Nome fantasia">{empresa.nomeFantasia ?? "—"}</LinhaDeDado>
               <LinhaDeDado rotulo="Razão social">{empresa.razaoSocial ?? "—"}</LinhaDeDado>
               <LinhaDeDado rotulo="Origem">{empresa.origem ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Proprietário">{nomeDoMembro(empresa.proprietarioId)}</LinhaDeDado>
               <LinhaDeDado rotulo="Descrição">{empresa.descricao ?? "—"}</LinhaDeDado>
             </dl>
           </Painel>
         </Section>
-        {editando ? <DialogoDeEdicao detalhado={detalhado} onFechar={() => setEditando(false)} agir={agir} /> : null}
-        {restaurando ? <DialogoDeRestauracao detalhado={detalhado} onFechar={() => setRestaurando(false)} avisar={setAviso} /> : null}
 
-        <SecaoDeIdentificadores detalhado={detalhado} somenteLeitura={!ativa} motivo={motivoDeEscrita} agir={agir} />
+        <SecaoDeIdentificadores detalhado={detalhado} somenteLeitura={!ativa} motivo={motivoDeEscrita} agir={agir} avisar={avisar} />
         <SecaoDeEnderecos
           key={`enderecos-${JSON.stringify(empresa.enderecos)}`}
           empresa={empresa}
@@ -637,29 +792,18 @@ export function FichaDeEmpresa({
           motivo={motivoDeEscrita}
           agir={agir}
         />
-        <VinculosDaEmpresa detalhado={detalhado} podeEditar={ativa} motivo={motivoDeEscrita} avisar={setAviso} />
+        <VinculosDaEmpresa detalhado={detalhado} podeEditar={ativa} motivo={motivoDeEscrita} avisar={avisar} recusar={recusar} />
         <SecaoDeMatrizEFiliais detalhado={detalhado} />
-        <NegociosDoRegistro empresa={{ id: empresaId, nome }} />
+        <NegociosDoRegistro empresa={{ id: empresaId, nome }} avisar={avisar} />
       </CorpoDeTela>
     </div>
   );
 
   if (modo === "pagina") return corpo;
 
+  // O popup sem a barra própria (`bare`): o cabeçalho da ficha é o único título, e traz o Fechar e a página cheia.
   return (
-    <SidePanel
-      title="Empresa"
-      open
-      onClose={onFechar ?? (() => undefined)}
-      semRespiro
-      footer={
-        <span className="flex flex-1 items-center justify-end">
-          <Link href={`/crm/empresas/${empresaId}`} className="btn btn-fantasma btn-sm">
-            Abrir página cheia
-          </Link>
-        </span>
-      }
-    >
+    <SidePanel title={nome} open onClose={onFechar ?? (() => undefined)} semRespiro bare>
       {corpo}
     </SidePanel>
   );

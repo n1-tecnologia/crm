@@ -687,3 +687,111 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
 - A seção "Mensagens de modelo" da ficha lista todos os modelos do Canal (estado, o motivo da rejeição da Meta e o motivo de um
   aprovado ainda não ser enviável) e o botão "Sincronizar com a Meta" (só para quem pode conectar o Canal, só no oficial conectado
   de verdade). Nenhuma tela foi aberta num navegador, e nada disto falou com a Meta real.
+
+## WP5 do pente fino: fichas e quadros do CRM
+
+**O ciclo de vida no ⋯ (`features/crm/ciclo-de-vida.tsx`).** `useCicloDeVidaDoRegistro` substituiu o
+`AcoesDeCicloDeVida`: devolve as PEÇAS do cabeçalho (`primaria`, `menu`, `destrutivas`, `dialogos`) e a ficha as entrega ao
+`AcoesDoCabecalho` com as dela, no ⋯ "Ações de {nome}". A primária "Restaurar" só existe fora do `ativo`; "Arquivar" vai ao
+⋯; "Excluir" (ou "Excluir permanentemente" na Lixeira) é a destrutiva, no fim, depois do separador, em vermelho. Contato
+põe "Mesclar com…" antes; Funil, "Definir como padrão" e "Migrar Negócios"; o Negócio tem "Marcar como ganho" como
+primária e "Marcar como perdido" como secundária (encerrado, "Reabrir"). Os `dialogos` moram FORA do `PageHeader`
+(sticky com z-index, Lei 2). O impedimento conhecido antes do clique (§10) desliga o item com a frase do domínio
+(`motivoParaNaoArquivar`, `motivoParaNaoEnviarParaLixeira`, `motivoParaNaoExcluirPermanentemente`): o Funil padrão e o
+Funil com Negócios (`fraseFunilComNegocios`, `fraseFunilComNegociosAbertos`), o último admin de uma Empresa. A primária
+"Restaurar" também (`motivoParaNaoRestaurar`, o Papel vem antes): o Negócio ABERTO com a Empresa na Lixeira ou com o Funil
+fora do ativo não restaura, e a ficha já tem os dois estados (`motivoParaNaoRestaurarONegocio`, as regras e a ordem da api;
+um encerrado restaura sempre).
+
+**A exclusão não é recusada depois de confirmada.** O diálogo de exclusão aceita uma conferência
+(`ConferenciaDaExclusao`, uma função que desenha um componente sem desenho, montado só com o diálogo aberto) que relê, pelas
+rotas de leitura que já existem, o que a api recusaria (`features/crm/conferencia-de-exclusao.tsx`): `ConferenciaDoContato`
+(único admin vigente de Empresa fora da lixeira, Negócios, e, de vez, Conversas) e `ConferenciaDaEmpresa` (Negócio aberto e
+filial, RN-EMP-09/10). O confirmar espera ("Conferindo o que impede a exclusão…") e trava com a frase e os links; leitura
+que falha não trava (decide a api). A recusa da api que ainda vier fica DENTRO do diálogo (`ConteudoDaRecusa`), com a
+saída (`saidaDaRecusa(erro, fechar)`, o "Migrar Negócios" do Funil); um 409 trava o confirmar, uma falha de rede deixa
+tentar de novo. O texto da exclusão permanente é por tipo (Negócio e Funil não falam de Identificadores nem de Endereços;
+o Funil conta as Etapas, `oQueSeApagaDoFunil`). A regra "o Contato que absorveu outros não sai de vez" a tela não enxerga
+(a lista nunca traz `mesclado`): vira a nota `NOTA_DA_MESCLAGEM` no diálogo. Depois de excluir de vez, a ficha volta à
+Lixeira da lista com o aviso por `marcarChegada`, e as listas o leem (`lerChegada`). A conferência mora FORA dos filhos do
+`ConfirmDialog` (qualquer filho, até um que desenha null, abre a área do corpo): sem conferência em curso, recusa nem nota,
+o diálogo não tem corpo. Excluir de vez NÃO relê o registro apagado (`invalidarCrmSemORegistro(prefixo, chave)` em
+`dados/crm/cliente-crm.ts`, usado pelas quatro `excluir…Permanentemente`): revalida as listas e as outras fichas, menos a
+chave do registro e as que moram sob ela (notas, consentimentos). Antes o GET dava 404 e a ficha piscava "não encontrado"
+(o popup da Empresa, o SidePanel de não encontrada) antes de navegar; a entrada velha fica no cache e quem volta ao
+endereço relê ao montar.
+
+**As linhas da Lixeira.** `AcoesDaLinhaDaLixeira` (Restaurar à vista e o ⋯ "Ações de {nome}" com "Excluir
+permanentemente") só PEDE; o diálogo é da página (`useExclusaoNaLista`), fora da `<tr>` que sobe no hover e do
+`@container` da lista (a contenção de layout prende um `fixed`, Lei 2). O `RecordList` agora é `@container` (as colunas
+`hidden @3xl:table-cell` de Contatos, Empresas e Funis nunca apareciam): célula nenhuma desenha diálogo. A coluna "Estado"
+saiu das listas do CRM (o estado é a aba, e ela vinha vazia em Ativos). Excluir de vez pela linha leva o foco, no sucesso,
+ao ⋯ da linha seguinte (ou da anterior; sem vizinha, à aba ativa da lista): a linha some com o ⋯ que abriu o diálogo, e o
+foco devolvido a ele caía no `<body>`. As vizinhas são lidas no pedido (`document.activeElement` está no menu da linha) e
+o foco sai num efeito depois do fechamento, que roda depois de o `useModal` devolver o foco.
+
+**Os avisos que não empurram nem cobrem (`features/crm/avisos-flutuantes.tsx`).** `AvisosFlutuantes` põe o `Toast` numa
+camada `sticky` de altura zero com a pilha `absolute` (`.avisos-flutuantes` no fim de `componentes.css`, fora de camada
+para vencer o `sticky top-2 mb-3` do Toast; o X ganha 24 px). O aviso de 58 px no fluxo empurrava a ficha e punha o
+"Remover" do Identificador seguinte sob o ponteiro; depois, preso ao topo e na largura toda, ele COBRIA a primeira faixa de
+controles (o "Editar" de Dados, o cabeçalho e a 1ª linha das listas, a barra e o "+" de toda coluna do quadro), e o de erro
+não expira. Agora a pilha fica no PÉ do que se vê, à esquerda, com a largura de uma confirmação (`--modal-sm`) e terminando
+antes da reserva do robô (`--robo-flutuante-reserva`): em `sticky`, `top: 100%` é a altura da área que rola, então o
+invólucro cola no pé com conteúdo curto ou comprido, role a tela ou não (medido no Chrome 158). A camada é filha DIRETA do
+`CorpoDeTela` (o bloco de contenção do sticky é o pai: dentro de uma seção ela pararia no fim dela), e o aviso de cada tela
+é um só: os Vínculos da Empresa (`recusar`, com o "Trocar admin"), as Etapas do Funil (`onRecusa`), os Negócios do registro
+(`avisar`, com o "Abrir Negócio") e os Consentimentos (`avisar`) entregam os deles à ficha. A Reunião também usa a camada.
+
+**As linhas de ficha.** Identificador (Contato e Empresa) e vínculo de Contato da Empresa têm UM ⋯ cada; "Remover" e
+"Encerrar vínculo" são as destrutivas, no fim, com confirmação. A confirmação que grava guarda a recusa DENTRO dela
+(`ConfirmacaoComRecusa` em `ciclo-de-vida.tsx`, com `CaixaDaRecusa`; um 409 trava o confirmar com a frase): no aviso da
+ficha a recusa ficava atrás do véu e fora do `aria-modal`. O "Editar cargo…" dos Vínculos faz o mesmo. Sem Nome, o ÚLTIMO
+Identificador de um Contato não sai nem é transferido (INV-CON-01): "Remover" e "Transferir…" nascem desligados com a
+frase de `validarContato` sobre os que sobram, a regra que a api aplica. Depois de remover um Identificador, encerrar um
+vínculo ou remover uma Etapa, o foco vai ao "Adicionar …" da seção (`RemoveStageDialog focoAoConcluir`, o "Adicionar Etapa"
+da ficha): a linha sumia com o ⋯ que tinha o foco. O formulário embutido (Identificador, Contato da Empresa, nova Etapa,
+consentimento) abre com o foco no campo, tem Cancelar e devolve o foco a quem o abriu; o botão da seção diz que ele está
+aberto (`aria-expanded`, repassado pelo `Button`, com `aria-controls`) e, aberto, fica desligado com
+`FORMULARIO_JA_ABERTO` (`features/crm/formulario-embutido.ts`): antes o mesmo rótulo fechava o formulário e descartava o
+que foi digitado. Salvar e Descartar de Endereços, Campos adicionais e do painel do Funil só aparecem com mudança por
+salvar, e Descartar REMONTA o editor (`key` de versão): o de Campos adicionais guarda as linhas dele, iniciadas uma vez, e
+continuava mostrando o valor descartado, que a próxima edição devolvia ao rascunho. A Etapa grava ao sair do campo e diz
+"Salvo" na linha por `--dur-aviso` (`lerDuracao(…, { medidor: true })`, que o barril exporta no bloco do WP5; sem o token
+resolvido, o status fica); a linha é chaveada pelo id (a gravação não a remonta e o Tab segue). Cada campo da Etapa tem o
+erro dele, ligado por `aria-describedby` (o `TextInput` o aceita) e começando pela Etapa ("Etapa “Novo”: …"); no Novo
+Funil o "Etapa N:" é montado na hora de desenhar, com a posição atual da linha. Nos formulários de Contato sai só o erro
+do campo que mudou (`errosSemOQueMudou`; o do Nome, que é de INV-CON-01, sai com o Nome ou um Identificador). Remover uma
+Etapa passa SEMPRE pelo diálogo (`?remapear-etapa=`), e sem Negócios ele não tem corpo. "Privado" não nasce no Novo Funil
+e, na ficha, só aparece num Funil já privado (ainda não esconde nada). O Proprietário aparece uma vez, no cabeçalho (no
+Negócio também: a meta é ele, o Funil está na trilha e a Etapa na seção dela). "Dono" do Negócio virou "Cliente" (dono é
+sinônimo proibido), e "Trocar cliente" e "Mudar de Funil" são diálogos. A Qualificação do Contato é o item do Catálogo
+(`nomeDaQualificacao` mostra o nome, na ficha e na Reunião; o texto livre antigo continua escolhido). "Vincular a uma
+Empresa" na ficha do Contato usa `POST /empresas/:id/contatos`. A página de um Contato absorvido leva ao sobrevivente com
+`?mesclado=<absorvido>`, e a ficha diz quem foi mesclado ali e quando. No popup da Empresa o "Fechar" é o último controle
+do cabeçalho, no canto, depois do ⋯.
+
+**O seletor de registro.** `SeletorDeRegistro` só abre a lista com algo digitado, mora na camada do topo
+(`useFlutuanteAncorado`, vira para cima e sai do corte da área que rola do diálogo), leva o foco ao "Trocar" ao escolher
+(e de volta ao campo ao trocar) e guarda o desempate (`RegistroEscolhido.detalhe`). O Enter e o `aria-activedescendant` só
+valem com as opções da busca ATUAL na tela: durante o "Buscando…" os candidatos ainda são os da busca anterior.
+
+**O quadro de Negócios.** Toda coluna tem o "+" "Novo Negócio em {Etapa}" no cabeçalho, que abre o diálogo por
+`?criar=negocio&etapa=` já na Etapa (`ValorInicialDoNegocio.etapaId`); a coluna vazia só diz que está vazia. Na
+`ColunaDeQuadro` o "+" (`mais`) mora FORA do `h2`, irmão que não encolhe, e o nome encolhe (a `Pilula` com `TextoTruncado`):
+dentro do título que corta, um nome longo empurrava o "+" para fora da vista, o corte comia o anel de foco dele e o nome do
+título incluía "Novo Negócio em …". "Perder" é a última ação do ⋯ do cartão, separada. O título do cartão quebra em duas
+linhas (`TextoTruncado linhas={2}`). O Funil escolhido vai à URL (`?funil=`), e a ficha do Negócio volta a ele; "Meus"
+ligado ganha a marca e a faixa "Mostrando só os Negócios em que você é o Proprietário · Mostrar todos". Ativos, Arquivados
+e Lixeira (`?estado=`): os dois últimos são uma lista do Funil com Restaurar e, na Lixeira, "Excluir permanentemente". A
+página lê essa lista: o total vai ao cabeçalho ("120 na Lixeira", "1 arquivado") e "Mostrar mais" pede mais 50 ao servidor
+enquanto houver (o limite volta a 50 quando a aba, o Funil ou o "Meus" mudam). Com a chave nova ainda sem resposta
+(`isLoading`), os dados do `keepPreviousData` só aparecem se forem do MESMO filtro (o "Mostrar mais"); de outra aba, Funil
+ou "Meus", é esqueleto, nunca a lista errada nem o vazio falso. O título corta com reticências (`TextoTruncado` na coluna
+`w-full max-w-0`, as outras sem quebrar: sem isso o título longo alargava a tabela), e a Lixeira não tem a coluna Situação.
+Na Lixeira a ficha do Negócio mostra só o selo dela.
+
+**O resto.** `RecordRow` quebra o valor em vez de cortar. `/crm` redireciona à Caixa de Entrada. Os "não encontrado" de
+Contato, Empresa, Negócio e Funil têm "Voltar para …" e perderam o texto de cadastro anterior. Os textos tiraram o código
+de regra (RN-NEG-11), o jargão de resolução do Transferir e os travessões dos diálogos de criação. O palco da Reunião só tem
+Abrir e Finalizar: Microfone, Câmera, Compartilhar e um "Mais" com cara de botão não faziam nada, e a linha "Participantes"
+era o número 2 escrito no código.

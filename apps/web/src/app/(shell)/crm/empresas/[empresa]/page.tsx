@@ -16,7 +16,7 @@ import { use } from "react";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useEmpresa } from "@/dados/crm/empresas";
 import { FichaDeEmpresa } from "@/features/crm/ficha-de-empresa";
-import { CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
+import { BotaoLink, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
 
 export default function EmpresaPage({ params }: { params: Promise<{ empresa: string }> }) {
   const { empresa } = use(params);
@@ -28,7 +28,16 @@ export default function EmpresaPage({ params }: { params: Promise<{ empresa: str
       <div className="flex h-full flex-col">
         <PageHeader title="Empresa" />
         <CorpoDeTela>
-          <EmptyState title="Empresa não encontrada." hint="Ela pode ter sido excluída permanentemente." />
+          {/* Com saída (escritor-C-20): o não encontrado não deixa a pessoa num beco. */}
+          <EmptyState
+            title="Empresa não encontrada."
+            hint="Ela pode ter sido excluída permanentemente."
+            action={
+              <BotaoLink href="/crm/empresas" size="sm">
+                Voltar para Empresas
+              </BotaoLink>
+            }
+          />
         </CorpoDeTela>
       </div>
     );

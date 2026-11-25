@@ -373,3 +373,40 @@ describe("Reunião — sem Negócio, com Negócio na lixeira ou fora de alcance 
     expect(container.textContent).toContain("Contrato Acme 2026");
   });
 });
+
+describe("Reunião — revisão do WP5", () => {
+  it("a Qualificação mostra o NOME do item do Catálogo (a Caixa e o formulário gravam o id), não o id", async () => {
+    rotas[`GET /contatos/${CONTATO_ID}`] = () => {
+      const comQualificacao = contato();
+      return resposta(200, { ok: true, dados: { ...comQualificacao, contato: { ...comQualificacao.contato, qualificacao: "cat_qual_lead" } } });
+    };
+    const container = await montar(espaco());
+    await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
+    expect(screen.getByText("Lead")).toBeTruthy();
+    expect(container.textContent).not.toContain("cat_qual_lead");
+  });
+
+  it("o palco não tem controles falsos (Microfone, Câmera, Compartilhar, Mais) nem o número de Participantes escrito no código", async () => {
+    const container = await montar(espaco());
+    await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
+    for (const falso of ["Microfone", "Câmera", "Compartilhar", "Participantes"]) {
+      expect(container.textContent, falso).not.toContain(falso);
+    }
+    // O controle da call continua: Abrir, Finalizar ou o estado Encerrada.
+    expect(container.textContent).toMatch(/Abrir|Finalizar|Encerrada/);
+  });
+
+  it("os avisos flutuam na camada do corpo (entre o cabeçalho e o corpo eles empurravam o palco)", async () => {
+    rotas[`POST /contatos/${CONTATO_ID}/notas`] = () => resposta(403, { ok: false, error: "Seu Papel não permite escrever notas.", codigo: "SEM_PERMISSAO" });
+    const container = await montar(espaco());
+    await waitFor(() => expect(container.textContent).toContain("Beatriz Lima"));
+    fireEvent.change(screen.getByLabelText("Anotação da call"), { target: { value: "Texto." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Registrar anotação" }));
+    });
+    const erro = await screen.findByText("Seu Papel não permite escrever notas.");
+    const camada = erro.closest(".avisos-flutuantes") as HTMLElement | null;
+    expect(camada).not.toBeNull();
+    expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+  });
+});

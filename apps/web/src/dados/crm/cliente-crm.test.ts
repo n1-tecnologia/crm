@@ -17,7 +17,7 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
 vi.mock("swr", () => ({ mutate: vi.fn(async () => undefined) }));
 
 import { mutate } from "swr";
-import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmComArrays } from "./cliente-crm";
+import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmComArrays, invalidarCrmSemORegistro } from "./cliente-crm";
 
 function respostaFalsa(status: number, corpo: unknown): Response {
   return {
@@ -144,6 +144,19 @@ describe("invalidarCrmComArrays (16-08, Pitfall 4)", () => {
     expect(filtro("/conversas")).toBe(false);
     expect(filtro([1, "x"])).toBe(false);
     expect(filtro(undefined)).toBe(false);
+  });
+
+  it("WP5: depois de excluir de vez, revalida o prefixo MENOS o registro apagado e as chaves dele (reler daria 404)", async () => {
+    await invalidarCrmSemORegistro("/contatos", "/contatos/c1");
+    const filtro = filtroDoUltimoMutate();
+    expect(filtro("/contatos?estado=na_lixeira&limite=50&deslocamento=0")).toBe(true);
+    expect(filtro("/contatos/c2")).toBe(true);
+    expect(filtro("/contatos/c10")).toBe(true);
+    expect(filtro("/contatos/c1")).toBe(false);
+    expect(filtro("/contatos/c1/notas")).toBe(false);
+    expect(filtro("/contatos/c1?x=1")).toBe(false);
+    expect(filtro("/negocios?contatoId=c1")).toBe(false);
+    expect(filtro(["/contatos", "c1"])).toBe(false);
   });
 
   it("invalidarCrm continua sem casar chave array (os chamadores de hoje não mudam)", async () => {

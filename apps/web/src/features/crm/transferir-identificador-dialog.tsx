@@ -64,7 +64,7 @@ export function TransferirIdentificadorDialog({
     <ConfirmDialog
       open
       title={`Transferir ${valor}`}
-      description={`O Identificador sai de ${nome} e passa a resolver para o Contato de destino.`}
+      description={`${valor} sai de ${nome} e passa para o Contato que você escolher.`}
       confirmLabel="Transferir"
       {...(porQueNao ? { confirmDisabledReason: porQueNao } : {})}
       confirmCarregando={transferindo}
@@ -72,15 +72,16 @@ export function TransferirIdentificadorDialog({
       onCancel={onFechar}
     >
       <div className="grid gap-3">
+        {/* Em palavras de quem atende (escritor-C-12), e antes da busca: a lista de resultados nunca cobre o aviso. */}
+        <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
+          As <strong>próximas</strong> mensagens de {valor} vão para o Contato escolhido. As Conversas e as Mensagens já trocadas continuam com {nome}.
+        </p>
+
         <Field label="Contato de destino" hint="Só Contatos ativos aparecem na busca. Um Contato mesclado não recebe Identificadores.">
           {(id) => (
             <SeletorDeRegistro id={id} recurso="contatos" rotulo="Buscar Contato de destino" valor={destino} onChange={setDestino} excluirIds={[contatoId]} />
           )}
         </Field>
-
-        <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-          Só a resolução <strong>futura</strong> muda. As Conversas e as Mensagens já trocadas permanecem com {nome}.
-        </p>
 
         {erro ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>

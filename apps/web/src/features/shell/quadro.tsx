@@ -27,7 +27,7 @@
 import Link from "next/link";
 import { Plus, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Icone, Pilula } from "./ui";
+import { Icone, Pilula, TextoTruncado } from "./ui";
 
 /* ─────────────────────────────── a coluna ─────────────────────────────── */
 
@@ -74,14 +74,26 @@ export function ColunaDeQuadro({
         >
           {contagem}
         </span>
-        <span className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 truncate">
-            <Pilula {...(cor ? { cor } : {})}>{nome}</Pilula>
-            <span className="sr-only">, {contagem}</span>
-            {mais}
-          </h2>
+        <div className="min-w-0 flex-1">
+          {/*
+            O "+" mora FORA do título (WP5): dentro do `h2` que corta, um nome
+            de Etapa longo o empurrava para fora da vista, o corte comia o anel
+            de foco dele e o nome do título passava a incluir "Novo Negócio
+            em …". Agora o nome encolhe (a pílula com reticências e o nome
+            inteiro no `title` só quando corta) e o "+" fica sempre inteiro.
+          */}
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="flex min-w-0 items-center">
+              <Pilula className="min-w-0 max-w-full" {...(cor ? { cor } : {})}>
+                {/* A entrelinha da letra pequena: com a `line-height: 1` da pílula o corte comeria acento e cedilha. */}
+                <TextoTruncado style={{ lineHeight: "var(--app-xs-lh)" }}>{nome}</TextoTruncado>
+              </Pilula>
+              <span className="sr-only">, {contagem}</span>
+            </h2>
+            {mais ? <span className="flex shrink-0 items-center">{mais}</span> : null}
+          </div>
           <span className="app-meta app-numero block truncate">{subtitulo}</span>
-        </span>
+        </div>
       </div>
       <div className="cascata pilha-solta">{children}</div>
       {rodape ? <p className="app-meta mt-2 px-1">{rodape}</p> : null}

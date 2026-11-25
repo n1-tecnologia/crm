@@ -60,7 +60,8 @@ export function MesclarContatoDialog({
     setMesclando(true);
     try {
       await mesclarContatos(contatoId, absorvido.id);
-      onMesclado(`Contatos mesclados. Tudo de ${absorvido.nome} agora está em ${nome}.`);
+      // O aviso nomeia os dois (escritor-C-06): quem foi absorvido e onde tudo ficou.
+      onMesclado(`${absorvido.nome} foi mesclado em ${nome}. Tudo de ${absorvido.nome} agora está aqui, e o endereço dele leva para cá.`);
       onFechar();
     } catch (falha) {
       setErro(comoErroDeApi(falha, "Não foi possível mesclar os Contatos. Tente de novo."));
@@ -81,6 +82,12 @@ export function MesclarContatoDialog({
       onCancel={onFechar}
     >
       <div className="grid gap-3">
+        {/* O aviso vem ANTES da busca (crm-41): a lista de resultados abre para baixo e nunca o cobre. */}
+        <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
+          <strong>Não dá para desfazer.</strong> Identificadores, Conversas, Negócios, notas e Endereços do Contato escolhido passam para {nome}; os
+          consentimentos são copiados; os vínculos com Empresas se juntam (onde os dois têm vínculo com a mesma Empresa, fica um só).
+        </p>
+
         <Field label="Mesclar com" hint="Só Contatos ativos aparecem na busca.">
           {(id) => (
             <SeletorDeRegistro
@@ -96,11 +103,6 @@ export function MesclarContatoDialog({
             />
           )}
         </Field>
-
-        <p className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-          <strong>Não dá para desfazer.</strong> Identificadores, Conversas, Negócios, notas e Endereços do Contato escolhido passam para {nome}; os
-          consentimentos são copiados; os vínculos com Empresas se juntam (onde os dois têm vínculo com a mesma Empresa, fica um só).
-        </p>
 
         {absorvido !== null ? (
           <Field label="Digite o nome do Contato que será absorvido" hint={`Para confirmar, escreva ${absorvido.nome}.`}>

@@ -3,24 +3,32 @@
 /**
  * Os Contatos de uma Empresa e o admin que ela nunca fica sem (D-08).
  *
- * Vigentes com cargo editável, selo e `Toggle` de admin, "Encerrar" e, no
- * admin, "Trocar admin"; "Adicionar Contato" (busca na api, sem os já
- * vinculados) com cargo e admin; os encerrados numa lista recolhida com a data
- * de `fim`.
+ * Vigentes com o selo de admin, o cargo e um ⋯ por linha (Editar cargo…,
+ * Tornar admin ou Deixar de ser admin, Trocar admin… e, no fim, Encerrar
+ * vínculo, que pede confirmação: crm-44); "Adicionar Contato" (busca na api,
+ * sem os já vinculados) com cargo e admin; os encerrados numa lista recolhida
+ * com a data de `fim`.
  *
- * Rebaixar ou encerrar o último admin é recusado ANTES de ir à api, com a
- * mesma `validarRetiradaDeAdmin` que o endpoint aplica; a recusa aparece com o
- * botão "Trocar admin". Se a tela estava velha e a api recusar com
- * `ULTIMO_ADMIN`, o resultado é o mesmo. Trocar admin é uma chamada só
+ * Rebaixar ou encerrar o último admin fica desligado ANTES do clique, com a
+ * frase da mesma `validarRetiradaDeAdmin` que o endpoint aplica (§10), ao lado
+ * do "Trocar admin…", que é a saída. Se a tela estava velha e a api recusar com
+ * `ULTIMO_ADMIN`, a recusa aparece com o botão "Trocar admin". Trocar admin é uma chamada só
  * (`POST /empresas/:id/trocar-admin`): o novo admin entra e o antigo é
  * rebaixado na mesma transação.
+ *
+ * O PENTE FINO (WP5): a recusa da seção sobe para o aviso da ficha (`recusar`),
+ * que flutua e não empurra as linhas; a dos diálogos (cargo, Trocar admin) fica
+ * DENTRO deles. O formulário de "Adicionar Contato" abre com o foco na busca, tem
+ * Cancelar e devolve o foco ao botão, que não o fecha mais (`aria-expanded`).
+ * Encerrar o vínculo leva o foco ao "Adicionar Contato": a linha sai da lista
+ * com o ⋯ que o tinha.
  *
  * Quem barra de verdade é o backend (D-14): `motivo` só desliga os botões e
  * diz por quê. Todo texto vindo da api é texto React (T-07-30).
  */
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   adminsVigentes,
   nomeDeExibicaoDaEmpresa,
@@ -30,10 +38,11 @@ import {
 } from "@n1/dominio/crm/empresas";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { editarVinculo, encerrarVinculo, trocarAdminDaEmpresa, vincularContatoAEmpresa } from "@/dados/crm/empresas";
-import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { CaixaDaRecusa, MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
+import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { Button, ConfirmDialog, EmptyState, Field, Painel, Pilula, Section, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Painel, Pilula, Section, Select, TextInput, Toggle, type ItemDeMenu } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 type Executar = (acao: () => Promise<unknown>, sucesso: string, vinculoId?: string) => Promise<boolean>;
@@ -51,12 +60,21 @@ function RotuloDoContato({ vinculo }: { readonly vinculo: VinculoDaEmpresa }) {
   );
 }
 
+/**
+ * A linha de um vínculo vigente (crm-44): o Contato, o selo admin, o cargo e
+ * "desde", e UM ⋯ "Ações de {Contato}" com Editar cargo…, Tornar admin ou
+ * Deixar de ser admin, Trocar admin… e, no fim, separado e em vermelho,
+ * Encerrar vínculo (que pede confirmação). Antes eram quatro controles por linha
+ * (campo de cargo, chave, Trocar admin, Encerrar) repetindo o admin três vezes.
+ * Retirar o último admin fica desligado com a frase do domínio (§10), ao lado do
+ * Trocar admin… que é a saída.
+ */
 function LinhaDeVinculoVigente({
   vinculo,
   editavel,
   motivo,
-  executar,
-  empresaId,
+  motivoDeRetirar,
+  onEditarCargo,
   onAlternarAdmin,
   onEncerrar,
   onTrocarAdmin,
@@ -64,61 +82,108 @@ function LinhaDeVinculoVigente({
   readonly vinculo: VinculoDaEmpresa;
   readonly editavel: boolean;
   readonly motivo: string | undefined;
-  readonly executar: Executar;
-  readonly empresaId: string;
+  /** Por que este admin não pode sair (o último admin, D-08); `undefined` quando pode. */
+  readonly motivoDeRetirar: string | undefined;
+  readonly onEditarCargo: (vinculo: VinculoDaEmpresa) => void;
   readonly onAlternarAdmin: (vinculo: VinculoDaEmpresa) => void;
   readonly onEncerrar: (vinculo: VinculoDaEmpresa) => void;
   readonly onTrocarAdmin: (vinculo: VinculoDaEmpresa) => void;
 }) {
   const fmt = useFormat();
-  const idDoCargo = useId();
-  const idDoAdmin = useId();
-  const [cargo, setCargo] = useState(vinculo.cargo ?? "");
-  const desligado = motivo ? { disabled: true, disabledReason: motivo } : {};
-  const sujo = cargo.trim() !== (vinculo.cargo ?? "");
+  const comMotivo = (proprio?: string) => {
+    const frase = motivo ?? proprio;
+    return frase !== undefined ? { disabledReason: frase } : {};
+  };
+  const itens: ItemDeMenu[] = [
+    { label: "Editar cargo…", onSelect: () => onEditarCargo(vinculo), ...comMotivo() },
+    vinculo.admin
+      ? { label: "Deixar de ser admin", onSelect: () => onAlternarAdmin(vinculo), ...comMotivo(motivoDeRetirar) }
+      : { label: "Tornar admin", onSelect: () => onAlternarAdmin(vinculo), ...comMotivo() },
+    ...(vinculo.admin ? [{ label: "Trocar admin…", onSelect: () => onTrocarAdmin(vinculo), ...comMotivo() }] : []),
+    { label: "Encerrar vínculo", destructive: true, separador: true, onSelect: () => onEncerrar(vinculo), ...comMotivo(motivoDeRetirar) },
+  ];
 
   return (
     <li className="flex flex-wrap items-center gap-2 py-2" style={{ borderBottom: "1px solid var(--linha-sutil)" }}>
       <RotuloDoContato vinculo={vinculo} />
       {vinculo.admin ? <Pilula tom="info">admin</Pilula> : null}
-      {editavel ? (
-        <>
-          <span className="min-w-32 flex-1">
-            <label htmlFor={idDoCargo} className="sr-only">{`Cargo de ${vinculo.contatoNome}`}</label>
-            <TextInput id={idDoCargo} size="sm" value={cargo} onChange={setCargo} placeholder="Cargo" {...(motivo ? { disabled: true, disabledReason: motivo } : {})} />
-          </span>
-          {sujo ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void executar(() => editarVinculo(empresaId, vinculo.id, { cargo: cargo.trim() }), "Cargo salvo.")}
-              {...desligado}
-            >
-              Salvar cargo
-            </Button>
-          ) : null}
-          <span className="flex items-center gap-1">
-            <span id={idDoAdmin} className="app-meta">
-              Admin
-            </span>
-            <Toggle checked={vinculo.admin} onChange={() => onAlternarAdmin(vinculo)} labelledBy={idDoAdmin} disabled={motivo !== undefined} />
-          </span>
-          {vinculo.admin ? (
-            <Button size="sm" variant="ghost" onClick={() => onTrocarAdmin(vinculo)} {...desligado}>
-              Trocar admin
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" onClick={() => onEncerrar(vinculo)} {...desligado}>
-            Encerrar
-          </Button>
-        </>
-      ) : (
-        <>
-          {vinculo.cargo ? <span className="app-base">{vinculo.cargo}</span> : null}
-          <span className="app-meta">{vinculo.inicio !== null ? `desde ${fmt.civilDate(vinculo.inicio)}` : null}</span>
-        </>
-      )}
+      {vinculo.cargo ? <span className="app-base">{vinculo.cargo}</span> : null}
+      <span className="app-meta min-w-0 flex-1">{vinculo.inicio !== null ? `desde ${fmt.civilDate(vinculo.inicio)}` : null}</span>
+      {editavel ? <ActionMenu label={`Ações de ${vinculo.contatoNome}`} items={itens} /> : null}
     </li>
+  );
+}
+
+/**
+ * "Editar cargo…": o cargo do vínculo num diálogo (`PATCH .../contatos/:vinculo`),
+ * no lugar do campo solto na linha. A recusa da api (um Papel, a Empresa que saiu
+ * do ativo, a rede) fica DENTRO do diálogo, como no "Trocar admin": no aviso da
+ * ficha ela ficava atrás do véu, e o "Salvar cargo" voltava sem dizer por quê. Um
+ * 409 trava o salvar com a frase; o sucesso fecha e avisa.
+ */
+function DialogoDeCargo({
+  empresaId,
+  vinculo,
+  onFechar,
+  avisar,
+}: {
+  readonly empresaId: string;
+  readonly vinculo: VinculoDaEmpresa;
+  readonly onFechar: () => void;
+  readonly avisar: (texto: string) => void;
+}) {
+  const [cargo, setCargo] = useState(vinculo.cargo ?? "");
+  const [enviando, setEnviando] = useState(false);
+  const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
+  const motivo = enviando
+    ? "Gravando o cargo…"
+    : recusa && recusa.status === 409
+      ? recusa.message
+      : cargo.trim() === (vinculo.cargo ?? "")
+        ? "Nada para salvar."
+        : undefined;
+
+  const salvar = async () => {
+    setRecusa(null);
+    setEnviando(true);
+    try {
+      await editarVinculo(empresaId, vinculo.id, { cargo: cargo.trim() });
+      avisar("Cargo salvo.");
+      onFechar();
+    } catch (falha) {
+      setRecusa(comoErroDeApi(falha, "Não foi possível salvar o cargo. Tente de novo."));
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <ConfirmDialog
+      open
+      title={`Cargo de ${vinculo.contatoNome}`}
+      description="O cargo aparece na ficha da Empresa e na do Contato."
+      confirmLabel="Salvar cargo"
+      {...(motivo ? { confirmDisabledReason: motivo } : {})}
+      confirmCarregando={enviando}
+      onConfirm={() => void salvar()}
+      onCancel={onFechar}
+    >
+      <div className="grid gap-3">
+        {recusa ? <CaixaDaRecusa erro={recusa} /> : null}
+        <Field label="Cargo">
+          {(id) => (
+            <TextInput
+              id={id}
+              value={cargo}
+              onChange={(texto) => {
+                setCargo(texto);
+                // Um cargo novo é outra tentativa: a recusa do anterior sai (e o 409 destrava o salvar).
+                setRecusa(null);
+              }}
+            />
+          )}
+        </Field>
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -216,6 +281,7 @@ export function VinculosDaEmpresa({
   podeEditar,
   motivo,
   avisar,
+  recusar,
 }: {
   readonly detalhado: EmpresaDetalhada;
   /** Falso quando a Empresa não está ativa: tudo vira leitura. */
@@ -223,33 +289,54 @@ export function VinculosDaEmpresa({
   /** A frase de recusa do Papel (D-14): desliga os botões e diz por quê. */
   readonly motivo: string | undefined;
   readonly avisar: (texto: string) => void;
+  /**
+   * A recusa vai para o aviso da FICHA (`AvisosFlutuantes`, escritor-C-16), com a
+   * saída dela ("Trocar admin"); `null` a tira. No topo da seção ela entrava no
+   * fluxo, empurrava as linhas uns 58 px e tinha o X de 14 por 20 px.
+   */
+  readonly recusar: (erro: ErroDeApi | null, acao?: ReactNode) => void;
 }) {
   const { empresa, vinculos } = detalhado;
   const fmt = useFormat();
-  const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
-  const [vinculoDaRecusa, setVinculoDaRecusa] = useState<string | null>(null);
   const [trocando, setTrocando] = useState<string | null>(null);
+  const [editandoCargo, setEditandoCargo] = useState<VinculoDaEmpresa | null>(null);
+  const [encerrando, setEncerrando] = useState<VinculoDaEmpresa | null>(null);
   const [adicionando, setAdicionando] = useState(false);
   const [contato, setContato] = useState<RegistroEscolhido | null>(null);
   const [cargoNovo, setCargoNovo] = useState("");
   const [adminNovo, setAdminNovo] = useState(false);
   const idDoAdminNovo = useId();
+  const idDoFormulario = useId();
+  const abrir = useRef<HTMLButtonElement>(null);
+  const campoDoContato = useRef<HTMLSpanElement>(null);
 
   const vigentes = vinculos.filter((vinculo) => vinculo.fim === null);
   const encerrados = vinculos.filter((vinculo) => vinculo.fim !== null);
   const desligado = motivo ? { disabled: true, disabledReason: motivo } : {};
 
+  // O formulário que abre leva o foco à busca do Contato (o foco ficava no botão de origem).
+  useEffect(() => {
+    if (adicionando) campoDoContato.current?.querySelector("input")?.focus();
+  }, [adicionando]);
+
+  /** A saída de `ULTIMO_ADMIN`: o "Trocar admin" do vínculo recusado (ou do primeiro admin). */
+  const trocarAdminDaRecusa = (vinculoId: string | null): ReactNode =>
+    podeEditar ? (
+      <Button size="sm" variant="primary" onClick={() => setTrocando(vinculoId ?? adminsVigentes(vinculos)[0]?.id ?? null)} {...desligado}>
+        Trocar admin
+      </Button>
+    ) : undefined;
+
   /** Executa uma gravação: limpa a recusa, avisa o sucesso, ou mostra a recusa. `ULTIMO_ADMIN` oferece Trocar admin. */
   const executar: Executar = async (acao, sucesso, vinculoId) => {
-    setRecusa(null);
+    recusar(null);
     try {
       await acao();
       avisar(sucesso);
       return true;
     } catch (falha) {
       const erro = comoErroDeApi(falha, "Não foi possível concluir a ação. Tente de novo.");
-      setRecusa(erro);
-      setVinculoDaRecusa(erro.codigo === "ULTIMO_ADMIN" ? (vinculoId ?? null) : null);
+      recusar(erro, erro.codigo === "ULTIMO_ADMIN" ? trocarAdminDaRecusa(vinculoId ?? null) : undefined);
       return false;
     }
   };
@@ -258,8 +345,7 @@ export function VinculosDaEmpresa({
   const podeRetirar = (vinculo: VinculoDaEmpresa): boolean => {
     const validacao = validarRetiradaDeAdmin(vinculos, vinculo.id);
     if (validacao.ok) return true;
-    setRecusa(new ErroDeApi(409, validacao.error, { codigo: "ULTIMO_ADMIN", campo: "admin" }));
-    setVinculoDaRecusa(vinculo.id);
+    recusar(new ErroDeApi(409, validacao.error, { codigo: "ULTIMO_ADMIN", campo: "admin" }), trocarAdminDaRecusa(vinculo.id));
     return false;
   };
 
@@ -272,9 +358,35 @@ export function VinculosDaEmpresa({
     );
   };
 
-  const encerrar = (vinculo: VinculoDaEmpresa) => {
+  /** Encerrar pede confirmação (destrutiva no ⋯); o último admin nem chega aqui (o item fica desligado com a frase). */
+  const pedirEncerramento = (vinculo: VinculoDaEmpresa) => {
     if (vinculo.admin && !podeRetirar(vinculo)) return;
-    void executar(() => encerrarVinculo(empresa.id, vinculo.id), `Vínculo com ${vinculo.contatoNome} encerrado.`, vinculo.id);
+    setEncerrando(vinculo);
+  };
+
+  const encerrar = async () => {
+    if (encerrando === null) return;
+    const vinculo = encerrando;
+    setEncerrando(null);
+    const deuCerto = await executar(() => encerrarVinculo(empresa.id, vinculo.id), `Vínculo com ${vinculo.contatoNome} encerrado.`, vinculo.id);
+    // A linha vai para "Vínculos encerrados" e leva junto o ⋯ que tinha o foco (C7): ele vai ao "Adicionar Contato".
+    if (deuCerto) abrir.current?.focus();
+  };
+
+  /** D-08 antes do clique: por que este vínculo não pode deixar de ser admin (o último admin), ou `undefined`. */
+  const motivoDeRetirar = (vinculo: VinculoDaEmpresa): string | undefined => {
+    if (!vinculo.admin) return undefined;
+    const validacao = validarRetiradaDeAdmin(vinculos, vinculo.id);
+    return validacao.ok ? undefined : validacao.error;
+  };
+
+  /** Fechar o formulário (Cancelar ou depois de vincular) descarta o rascunho e devolve o foco ao botão que o abriu. */
+  const fecharFormulario = () => {
+    setContato(null);
+    setCargoNovo("");
+    setAdminNovo(false);
+    setAdicionando(false);
+    abrir.current?.focus();
   };
 
   const adicionar = async () => {
@@ -288,20 +400,11 @@ export function VinculosDaEmpresa({
         }),
       `${contato.nome} vinculado.`,
     );
-    if (deuCerto) {
-      setContato(null);
-      setCargoNovo("");
-      setAdminNovo(false);
-      setAdicionando(false);
-    }
+    if (deuCerto) fecharFormulario();
   };
 
-  const acaoDaRecusa =
-    recusa?.codigo === "ULTIMO_ADMIN" && podeEditar ? (
-      <Button size="sm" variant="primary" onClick={() => setTrocando(vinculoDaRecusa ?? adminsVigentes(vinculos)[0]?.id ?? null)} {...desligado}>
-        Trocar admin
-      </Button>
-    ) : undefined;
+  // Com o formulário aberto o botão da seção não o fecha (fechava e descartava o que foi digitado): quem fecha é o Cancelar.
+  const motivoDoBotao = motivo ?? (adicionando ? FORMULARIO_JA_ABERTO : undefined);
 
   return (
     <Section
@@ -309,26 +412,33 @@ export function VinculosDaEmpresa({
       count={vigentes.length}
       action={
         podeEditar ? (
-          <Button size="sm" onClick={() => setAdicionando((aberto) => !aberto)} {...desligado}>
+          <Button
+            ref={abrir}
+            size="sm"
+            onClick={() => setAdicionando(true)}
+            aria-expanded={adicionando}
+            {...(adicionando ? { "aria-controls": idDoFormulario } : {})}
+            {...(motivoDoBotao ? { disabled: true, disabledReason: motivoDoBotao } : {})}
+          >
             Adicionar Contato
           </Button>
         ) : undefined
       }
     >
-      <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} {...(acaoDaRecusa ? { acao: acaoDaRecusa } : {})} />
-
       {adicionando && podeEditar ? (
-        <Painel className="mb-3 grid gap-3 p-4 sm:grid-cols-[1fr_12rem_auto_auto] sm:items-end">
+        <Painel id={idDoFormulario} className="mb-3 grid gap-3 p-4 sm:grid-cols-[1fr_12rem_auto_auto] sm:items-end">
           <Field label="Buscar Contato a vincular">
             {(id) => (
-              <SeletorDeRegistro
-                id={id}
-                recurso="contatos"
-                rotulo="Buscar Contato a vincular"
-                valor={contato}
-                onChange={setContato}
-                excluirIds={vigentes.map((vinculo) => vinculo.contatoId)}
-              />
+              <span ref={campoDoContato} className="contents">
+                <SeletorDeRegistro
+                  id={id}
+                  recurso="contatos"
+                  rotulo="Buscar Contato a vincular"
+                  valor={contato}
+                  onChange={setContato}
+                  excluirIds={vigentes.map((vinculo) => vinculo.contatoId)}
+                />
+              </span>
             )}
           </Field>
           <Field label="Cargo do novo vínculo">{(id) => <TextInput id={id} value={cargoNovo} onChange={setCargoNovo} />}</Field>
@@ -338,13 +448,18 @@ export function VinculosDaEmpresa({
             </span>
             <Toggle checked={adminNovo} onChange={setAdminNovo} labelledBy={idDoAdminNovo} />
           </span>
-          <Button
-            variant="primary"
-            onClick={() => void adicionar()}
-            {...(contato === null ? { disabled: true, disabledReason: "Escolha o Contato." } : {})}
-          >
-            Adicionar
-          </Button>
+          <span className="flex items-center gap-2">
+            <Button variant="ghost" onClick={fecharFormulario}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => void adicionar()}
+              {...(contato === null ? { disabled: true, disabledReason: "Escolha o Contato." } : {})}
+            >
+              Adicionar
+            </Button>
+          </span>
         </Painel>
       ) : null}
 
@@ -355,14 +470,14 @@ export function VinculosDaEmpresa({
           <ul>
             {vigentes.map((vinculo) => (
               <LinhaDeVinculoVigente
-                key={`${vinculo.id}-${vinculo.cargo ?? ""}-${vinculo.admin}`}
+                key={vinculo.id}
                 vinculo={vinculo}
                 editavel={podeEditar}
                 motivo={motivo}
-                executar={executar}
-                empresaId={empresa.id}
+                motivoDeRetirar={motivoDeRetirar(vinculo)}
+                onEditarCargo={setEditandoCargo}
                 onAlternarAdmin={alternarAdmin}
-                onEncerrar={encerrar}
+                onEncerrar={pedirEncerramento}
                 onTrocarAdmin={(alvo) => setTrocando(alvo.id)}
               />
             ))}
@@ -388,6 +503,18 @@ export function VinculosDaEmpresa({
       {trocando !== null ? (
         <DialogoTrocarAdmin detalhado={detalhado} vinculoAtualId={trocando} onFechar={() => setTrocando(null)} avisar={avisar} />
       ) : null}
+      {editandoCargo !== null ? (
+        <DialogoDeCargo empresaId={empresa.id} vinculo={editandoCargo} onFechar={() => setEditandoCargo(null)} avisar={avisar} />
+      ) : null}
+      <ConfirmDialog
+        open={encerrando !== null}
+        title={encerrando ? `Encerrar o vínculo com ${encerrando.contatoNome}?` : "Encerrar o vínculo?"}
+        description={`${encerrando?.contatoNome ?? "O Contato"} deixa de constar entre os Contatos de ${nomeDeExibicaoDaEmpresa(empresa)}. O Contato continua existindo, e o vínculo fica em “Vínculos encerrados”.`}
+        confirmLabel="Encerrar vínculo"
+        destructive
+        onConfirm={() => void encerrar()}
+        onCancel={() => setEncerrando(null)}
+      />
     </Section>
   );
 }

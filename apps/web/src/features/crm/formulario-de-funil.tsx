@@ -7,16 +7,26 @@
  * A pré-validação é a do domínio (`validarNovoFunil`), a mesma que o endpoint
  * aplica: a frase cai no `Field` certo antes de qualquer ida ao servidor. O
  * primeiro Funil do Espaço de Trabalho vira o Funil padrão no servidor (D-13) —
- * a tela só avisa, não decide. "Privado" é só registrado nesta fase (D-10).
+ * a tela só avisa, não decide.
+ *
+ * O PENTE FINO (WP5): o erro de uma Etapa cai NA LINHA dela, no campo certo,
+ * dizendo qual Etapa, e o foco vai até ele (escritor-C-01: nascia abaixo da
+ * lista, por baixo do rodapé do diálogo); o erro de um campo some assim que ele
+ * muda (escritor-C-02); os rótulos das colunas das Etapas aparecem uma vez, no
+ * alto, e cada campo guarda o seu nome acessível (escritor-C-22). "Privado" não
+ * esconde nada nesta versão (D-10) e por isso não está aqui (escritor-C-04): a
+ * chave só aparece na ficha de um Funil que já é privado, para desligar.
  *
  * Em erro o diálogo fica aberto com os campos preservados; `FUNIL_NOME_EM_USO`
  * cai inline no campo Nome e as demais recusas aparecem por `MensagemDeRecusa`.
  */
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   LIMITE_DE_ETAPAS_POR_FUNIL,
+  validarNomeDeEtapa,
   validarNovoFunil,
+  validarProbabilidadeDeEtapa,
   type FunilDetalhado,
   type NovoFunil,
 } from "@n1/dominio/crm/funis";
@@ -37,7 +47,8 @@ export const CORES_DE_FUNIL: ReadonlyArray<{ readonly value: string; readonly la
   { value: "var(--acento)", label: "Roxa", color: "var(--acento)" },
 ];
 
-export const NOTA_DE_PRIVADO = "Nesta fase, “privado” só é registrado; a visibilidade por Papel chega depois.";
+/** A verdade sobre "Privado" (escritor-C-04): marca o Funil, mas não muda quem o vê. Sem cronograma interno na tela. */
+export const NOTA_DE_PRIVADO = "Marcar como privado não esconde o Funil: todos que acessam o CRM continuam vendo o Funil e os Negócios dele.";
 
 /** Um interruptor com o rótulo visível ao lado (o `Toggle` pede `labelledBy`). */
 export function InterruptorRotulado({
@@ -95,6 +106,42 @@ export interface ErrosDoFunil {
   readonly etapas?: string;
 }
 
+/**
+ * O erro de cada Etapa, na linha dela, por `chave` (escritor-C-01): só a frase do domínio. O "Etapa N:" é montado
+ * na hora de desenhar, com a posição ATUAL da linha: mover ou remover uma Etapa não deixa o número velho na frase.
+ */
+export type ErrosDasEtapas = Readonly<Record<number, { readonly nome?: string; readonly probabilidade?: string }>>;
+
+/**
+ * Cada Etapa com as regras do domínio (`validarNomeDeEtapa`, `validarProbabilidadeDeEtapa`), na ordem: o nome
+ * repetido cai na SEGUNDA, como em `validarNovoFunil`. A linha diz qual Etapa (`naEtapa`), porque o leitor de tela
+ * ouve a frase sem ver a linha.
+ */
+export function errosDasEtapas(etapas: readonly EtapaDoFormulario[]): ErrosDasEtapas {
+  const erros: Record<number, { nome?: string; probabilidade?: string }> = {};
+  const vistos: string[] = [];
+  for (const etapa of etapas) {
+    const daLinha: { nome?: string; probabilidade?: string } = {};
+    const nome = validarNomeDeEtapa(etapa.nome, vistos);
+    if (!nome.ok) daLinha.nome = nome.error;
+    vistos.push(etapa.nome);
+    const texto = etapa.probabilidade.trim();
+    const probabilidade = validarProbabilidadeDeEtapa(texto === "" ? undefined : Number(texto));
+    if (!probabilidade.ok) daLinha.probabilidade = probabilidade.error;
+    if (daLinha.nome || daLinha.probabilidade) erros[etapa.chave] = daLinha;
+  }
+  return erros;
+}
+
+/** "Etapa 2: …", com a posição em que a linha está AGORA. */
+export function naEtapa(posicao: number, frase: string): string {
+  return `Etapa ${posicao}: ${frase}`;
+}
+
+/** Os ids dos campos de uma Etapa no formulário: o envio leva o foco ao primeiro campo com erro. */
+const idDoNomeDaEtapa = (prefixo: string, chave: number): string => `${prefixo}-etapa-${chave}-nome`;
+const idDaProbabilidadeDaEtapa = (prefixo: string, chave: number): string => `${prefixo}-etapa-${chave}-probabilidade`;
+
 export function valoresIniciaisDoFunil(): ValoresDoFunil {
   return {
     nome: "",
@@ -140,10 +187,16 @@ function ListaDeEtapas({
   etapas,
   onChange,
   erro,
+  errosDasLinhas,
+  prefixo,
 }: {
   readonly etapas: readonly EtapaDoFormulario[];
   readonly onChange: (proximas: readonly EtapaDoFormulario[]) => void;
   readonly erro: string | undefined;
+  /** O erro de cada Etapa, na linha dela (escritor-C-01). */
+  readonly errosDasLinhas: ErrosDasEtapas;
+  /** O prefixo dos ids dos campos: o envio leva o foco ao primeiro com erro. */
+  readonly prefixo: string;
 }) {
   const trocar = (chave: number, mudanca: Partial<EtapaDoFormulario>) =>
     onChange(etapas.map((etapa) => (etapa.chave === chave ? { ...etapa, ...mudanca } : etapa)));
@@ -155,49 +208,71 @@ function ListaDeEtapas({
   };
   const proximaChave = etapas.reduce((maior, etapa) => Math.max(maior, etapa.chave), 0) + 1;
   const cheio = etapas.length >= LIMITE_DE_ETAPAS_POR_FUNIL;
+  const colunas = "grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]";
 
   return (
     <fieldset className="grid gap-2">
       <legend className="rotulo">Etapas</legend>
+      {/* Os rótulos das colunas uma vez só (escritor-C-22): por linha, o segundo quebrava e desalinhava o primeiro. */}
+      <div aria-hidden="true" className={`app-meta hidden sm:grid ${colunas}`}>
+        <span>Nome</span>
+        <span>Probabilidade padrão (%)</span>
+      </div>
       <ol className="grid gap-2">
-        {etapas.map((etapa, indice) => (
-          <li key={etapa.chave} className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
-            <Field label={`Nome da Etapa ${indice + 1}`}>
-              {(id) => <TextInput id={id} value={etapa.nome} onChange={(nome) => trocar(etapa.chave, { nome })} />}
-            </Field>
-            <Field label="Probabilidade padrão (%)">
-              {(id) => (
+        {etapas.map((etapa, indice) => {
+          const daLinha = errosDasLinhas[etapa.chave];
+          const idDoNome = idDoNomeDaEtapa(prefixo, etapa.chave);
+          const idDaProbabilidade = idDaProbabilidadeDaEtapa(prefixo, etapa.chave);
+          return (
+            <li key={etapa.chave} className={`${colunas} items-start`}>
+              <div className="min-w-0">
+                <label htmlFor={idDoNome} className="sr-only">{`Nome da Etapa ${indice + 1}`}</label>
+                <TextInput id={idDoNome} value={etapa.nome} invalid={daLinha?.nome !== undefined} onChange={(nome) => trocar(etapa.chave, { nome })} />
+                {daLinha?.nome ? (
+                  <p role="alert" className="ajuda" data-erro="true">
+                    {naEtapa(indice + 1, daLinha.nome)}
+                  </p>
+                ) : null}
+              </div>
+              <div className="min-w-0">
+                <label htmlFor={idDaProbabilidade} className="sr-only">{`Probabilidade padrão da Etapa ${indice + 1} (%)`}</label>
                 <TextInput
-                  id={id}
+                  id={idDaProbabilidade}
                   type="number"
                   value={etapa.probabilidade}
                   placeholder="0 a 100"
+                  invalid={daLinha?.probabilidade !== undefined}
                   onChange={(probabilidade) => trocar(etapa.chave, { probabilidade })}
                 />
-              )}
-            </Field>
-            <span className="flex items-center gap-1 pb-1">
-              <SetaDeOrdem
-                direcao="subir"
-                motivo={indice === 0 ? "Já é a primeira Etapa." : undefined}
-                onClick={() => mover(indice, -1)}
-              />
-              <SetaDeOrdem
-                direcao="descer"
-                motivo={indice === etapas.length - 1 ? "Já é a última Etapa." : undefined}
-                onClick={() => mover(indice, 1)}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => onChange(etapas.filter((outra) => outra.chave !== etapa.chave))}
-                {...(etapas.length <= 1 ? { disabled: true, disabledReason: "Um Funil precisa de ao menos uma Etapa." } : {})}
-              >
-                Remover
-              </Button>
-            </span>
-          </li>
-        ))}
+                {daLinha?.probabilidade ? (
+                  <p role="alert" className="ajuda" data-erro="true">
+                    {naEtapa(indice + 1, daLinha.probabilidade)}
+                  </p>
+                ) : null}
+              </div>
+              <span className="flex items-center gap-1">
+                <SetaDeOrdem
+                  direcao="subir"
+                  motivo={indice === 0 ? "Já é a primeira Etapa." : undefined}
+                  onClick={() => mover(indice, -1)}
+                />
+                <SetaDeOrdem
+                  direcao="descer"
+                  motivo={indice === etapas.length - 1 ? "Já é a última Etapa." : undefined}
+                  onClick={() => mover(indice, 1)}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onChange(etapas.filter((outra) => outra.chave !== etapa.chave))}
+                  {...(etapas.length <= 1 ? { disabled: true, disabledReason: "Um Funil precisa de ao menos uma Etapa." } : {})}
+                >
+                  Remover
+                </Button>
+              </span>
+            </li>
+          );
+        })}
       </ol>
       {erro ? (
         <p role="alert" className="ajuda" data-erro="true">
@@ -232,12 +307,16 @@ export function DialogoNovoFunil({
 }) {
   const [valores, setValores] = useState<ValoresDoFunil>(valoresIniciaisDoFunil);
   const [erros, setErros] = useState<ErrosDoFunil>({});
+  const [errosDasLinhas, setErrosDasLinhas] = useState<ErrosDasEtapas>({});
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const prefixo = useId();
+  const campoDoNome = useRef<HTMLSpanElement>(null);
 
   const limpar = () => {
     setValores(valoresIniciaisDoFunil());
     setErros({});
+    setErrosDasLinhas({});
     setRecusa(null);
   };
 
@@ -246,13 +325,35 @@ export function DialogoNovoFunil({
     onClose();
   };
 
+  /** O foco vai ao campo errado e o traz à vista (escritor-C-01: o erro nascia fora da vista, e o foco ficava no botão). */
+  const focar = (campo: HTMLElement | null | undefined) => {
+    campo?.focus();
+    campo?.scrollIntoView?.({ block: "nearest" });
+  };
+
   const enviar = async () => {
     const montado = montarNovoFunil(valores);
-    if (!montado.ok) {
-      setErros(montado.erros);
+    const linhas = errosDasEtapas(valores.etapas);
+    const primeiraComErro = valores.etapas.find((etapa) => linhas[etapa.chave] !== undefined);
+    if (!montado.ok || primeiraComErro) {
+      const doNome = montado.ok ? undefined : montado.erros.nome;
+      // O erro geral das Etapas só quando nenhuma linha o explica (o limite de Etapas, por exemplo).
+      const geral = montado.ok || primeiraComErro ? undefined : montado.erros.etapas;
+      setErros({ ...(doNome ? { nome: doNome } : {}), ...(geral ? { etapas: geral } : {}) });
+      setErrosDasLinhas(linhas);
+      if (doNome) focar(campoDoNome.current?.querySelector("input"));
+      else if (primeiraComErro) {
+        const daLinha = linhas[primeiraComErro.chave];
+        focar(
+          document.getElementById(
+            daLinha?.nome ? idDoNomeDaEtapa(prefixo, primeiraComErro.chave) : idDaProbabilidadeDaEtapa(prefixo, primeiraComErro.chave),
+          ),
+        );
+      }
       return;
     }
     setErros({});
+    setErrosDasLinhas({});
     setRecusa(null);
     setEnviando(true);
     try {
@@ -285,7 +386,18 @@ export function DialogoNovoFunil({
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Nome" required {...(erros.nome ? { error: erros.nome } : {})}>
             {(id) => (
-              <TextInput id={id} value={valores.nome} invalid={erros.nome !== undefined} onChange={(nome) => setValores({ ...valores, nome })} />
+              <span ref={campoDoNome} className="contents">
+                <TextInput
+                  id={id}
+                  value={valores.nome}
+                  invalid={erros.nome !== undefined}
+                  onChange={(nome) => {
+                    setValores({ ...valores, nome });
+                    // O erro some assim que o campo muda (escritor-C-02): não fica vermelho o que já foi corrigido.
+                    if (erros.nome) setErros(erros.etapas ? { etapas: erros.etapas } : {});
+                  }}
+                />
+              </span>
             )}
           </Field>
           <Field label="Cor">
@@ -304,12 +416,6 @@ export function DialogoNovoFunil({
         </Field>
         <div className="grid gap-1">
           <InterruptorRotulado
-            rotulo="Privado"
-            nota={NOTA_DE_PRIVADO}
-            checked={valores.privado}
-            onChange={(privado) => setValores({ ...valores, privado })}
-          />
-          <InterruptorRotulado
             rotulo="Exigir Motivo de Perda ao marcar como perdido"
             checked={valores.exigeMotivoPerda}
             onChange={(exigeMotivoPerda) => setValores({ ...valores, exigeMotivoPerda })}
@@ -320,7 +426,21 @@ export function DialogoNovoFunil({
             onChange={(exigeValorGanho) => setValores({ ...valores, exigeValorGanho })}
           />
         </div>
-        <ListaDeEtapas etapas={valores.etapas} onChange={(etapas) => setValores({ ...valores, etapas })} erro={erros.etapas} />
+        <ListaDeEtapas
+          etapas={valores.etapas}
+          onChange={(etapas) => {
+            setValores({ ...valores, etapas });
+            // A linha que mudou perde o erro (escritor-C-02); as outras guardam o delas até o próximo envio.
+            const mudadas = new Set(etapas.filter((etapa) => valores.etapas.find((antes) => antes.chave === etapa.chave) !== etapa).map((etapa) => etapa.chave));
+            if (mudadas.size > 0 && Object.keys(errosDasLinhas).length > 0) {
+              setErrosDasLinhas(Object.fromEntries(Object.entries(errosDasLinhas).filter(([chave]) => !mudadas.has(Number(chave)))));
+            }
+            if (erros.etapas) setErros(erros.nome ? { nome: erros.nome } : {});
+          }}
+          erro={erros.etapas}
+          errosDasLinhas={errosDasLinhas}
+          prefixo={prefixo}
+        />
       </div>
     </ConfirmDialog>
   );

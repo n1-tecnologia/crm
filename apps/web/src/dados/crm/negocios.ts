@@ -28,7 +28,7 @@ import {
   type Perda,
   type Reabertura,
 } from "@n1/dominio/crm/negocios";
-import { chamarCrm, ErroDeApi, invalidarCrm } from "./cliente-crm";
+import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmSemORegistro } from "./cliente-crm";
 
 export interface FiltroDeNegocios {
   readonly funilId?: string;
@@ -149,9 +149,18 @@ export function enviarNegocioParaLixeira(id: string): Promise<NegocioDetalhado> 
   return gravar(chaveDoNegocio(id), "DELETE");
 }
 
-/** Só parte da Lixeira; o corpo da resposta é `{ id }`, não o Negócio. */
-export function excluirNegocioPermanentemente(id: string): Promise<{ readonly id: string }> {
-  return gravar(`${chaveDoNegocio(id)}/permanente`, "DELETE");
+/**
+ * Só parte da Lixeira; o corpo da resposta é `{ id }`, não o Negócio. Revalida
+ * `/negocios` sem reler o próprio Negócio (a ficha aberta não pisca "não
+ * encontrado" antes de voltar ao quadro) e os outros três prefixos, como `gravar`.
+ */
+export async function excluirNegocioPermanentemente(id: string): Promise<{ readonly id: string }> {
+  const resposta = await chamarCrm<{ ok: true; dados: { readonly id: string } }>(`${chaveDoNegocio(id)}/permanente`, { method: "DELETE" });
+  await invalidarCrmSemORegistro("/negocios", chaveDoNegocio(id));
+  await invalidarCrm("/funis");
+  await invalidarCrm("/contatos");
+  await invalidarCrm("/empresas");
+  return resposta.dados;
 }
 
 const COM_VIRGULA = /^(\d{1,3}(\.\d{3})*|\d+),\d{1,2}$/;

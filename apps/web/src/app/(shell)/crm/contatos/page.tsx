@@ -8,9 +8,15 @@
  * Abas Ativos / Arquivados / Lixeira (estado em `?estado=`, D-06), busca com
  * espera de 300 ms e "Mostrar mais" de 50 em 50 contra o servidor.
  *
- * Na Lixeira cada linha traz Restaurar e Excluir permanentemente; nos
- * Arquivados, Restaurar. As recusas da api (D-09 etc.) aparecem por
- * `MensagemDeRecusa`, com os links do que bloqueia.
+ * Na Lixeira cada linha traz Restaurar e, no ⋯, Excluir permanentemente; nos
+ * Arquivados, Restaurar. O diálogo da exclusão mora na página, FORA da tabela
+ * (`useExclusaoNaLista`, Lei 2), e confere antes o que impede (`ConferenciaDoContato`).
+ * As recusas da api (D-09 etc.) aparecem por `MensagemDeRecusa`, com os links do
+ * que bloqueia, num aviso que flutua sobre a lista (`AvisosFlutuantes`).
+ *
+ * Sem a coluna Estado (crm-39, crm-50): o estado já é a aba, e a coluna vinha
+ * vazia em Ativos. O Telefone aparece a partir de `@3xl` do contêiner da lista
+ * (o `RecordList` agora é `@container`; antes a coluna nunca aparecia).
  *
  * Saíram desta tela, de propósito:
  *   - o painel de Suspeitas de Duplicidade e a mesclagem (D-02): derivam do
@@ -31,20 +37,13 @@ import { nomeDeExibicaoDoContato } from "@n1/dominio/crm/contatos";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirContatoPermanentemente, restaurarContato, useContatos } from "@/dados/crm/contatos";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AbasDeEstado, AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
+import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
+import { ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
 import { comoErroDeApi, DialogoNovoContato } from "@/features/crm/formulario-de-contato";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
-import {
-  BarraDeFiltros,
-  Button,
-  CorpoDeTela,
-  EmptyState,
-  EsqueletoDeLinhas,
-  Icone,
-  PageHeader,
-  StateSeal,
-  Toast,
-} from "@/features/shell/ui";
+import { consumirChegada, lerChegada } from "@/features/shell/recente";
+import { BarraDeFiltros, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, Icone, PageHeader, Toast } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
 
 const ESPERA_DA_BUSCA_MS = 300;
@@ -78,8 +77,15 @@ export default function ContatosPage() {
   const [busca, setBusca] = useState("");
   const [q, setQ] = useState("");
   const [limite, setLimite] = useState<number>(LIMITES_CRM.paginaPadrao);
-  const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly texto: string } | null>(null);
+  // A ficha excluída de vez volta para cá com o aviso (escritor-C-14): ele viaja com a navegação.
+  const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly texto: string } | null>(() => {
+    const chegada = lerChegada(pathname);
+    return chegada ? { tom: "success", texto: chegada } : null;
+  });
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
+  useEffect(() => {
+    consumirChegada(pathname);
+  }, [pathname]);
 
   // Espera de 300 ms antes de trocar a chave: digitar não dispara uma ida ao servidor por letra.
   useEffect(() => {
@@ -124,6 +130,18 @@ export default function ContatosPage() {
       ? { titulo: "Nenhum Contato encontrado.", dica: `Nada corresponde a “${q}”. Confira a grafia ou limpe a busca.` }
       : VAZIO_POR_ESTADO[estado];
 
+  // A linha da Lixeira só pede; o diálogo é daqui, fora da tabela (Lei 2), e confere antes o que impede.
+  const exclusao = useExclusaoNaLista({
+    tipo: "contato",
+    excluir: (id) => excluirContatoPermanentemente(id),
+    aoExcluir: (alvo) => {
+      setRecusa(null);
+      setAviso({ tom: "success", texto: `${alvo.rotulo} excluído permanentemente.` });
+    },
+    conferir: (id, aoConferir) => <ConferenciaDoContato contatoId={id} acao="permanente" aoConferir={aoConferir} />,
+    notaDaExclusao: NOTA_DA_MESCLAGEM,
+  });
+
   const colunaDeAcoes =
     estado === "ativo"
       ? []
@@ -135,15 +153,11 @@ export default function ContatosPage() {
               const nome = item.nomeDeExibicao;
               const restaurar = () => agir(() => restaurarContato(item.id), `${nome} restaurado.`);
               return estado === "na_lixeira" ? (
-                <AcoesDeCicloDeVida
-                  compacto
-                  estado="na_lixeira"
+                <AcoesDaLinhaDaLixeira
                   rotulo={nome}
                   motivoSemPermissao={semPermissaoParaRestaurar}
-                  onRestaurar={restaurar}
-                  onExcluirPermanentemente={() =>
-                    agir(() => excluirContatoPermanentemente(item.id), `${nome} excluído permanentemente.`)
-                  }
+                  onRestaurar={() => void restaurar()}
+                  onExcluirPermanentemente={() => exclusao.pedir({ id: item.id, rotulo: nome })}
                 />
               ) : (
                 <Button
@@ -202,13 +216,17 @@ export default function ContatosPage() {
         </span>
       </BarraDeFiltros>
 
+      {exclusao.dialogo}
+
       <CorpoDeTela semRespiro>
-        {aviso ? (
-          <Toast tone={aviso.tom} onDismiss={() => setAviso(null)}>
-            {aviso.texto}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone={aviso.tom} onDismiss={() => setAviso(null)}>
+              {aviso.texto}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        </AvisosFlutuantes>
         {error && dados === undefined ? (
           <EmptyState
             title="Não foi possível carregar os Contatos."
@@ -229,11 +247,10 @@ export default function ContatosPage() {
                 {
                   key: "telefone",
                   label: "Telefone principal",
-                  className: "hidden @6xl:table-cell",
+                  className: "hidden @3xl:table-cell",
                   render: (item) => item.telefonePrincipal ?? "—",
                 },
                 { key: "proprietario", label: "Proprietário", render: (item) => nomeDoMembro(item.proprietarioId) },
-                { key: "estado", label: "Estado", render: (item) => <StateSeal state={seloDoEstado(item.estado)} /> },
                 ...colunaDeAcoes,
               ]}
             />

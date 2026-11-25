@@ -14,19 +14,22 @@ import { SWRConfig, useSWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { podeNoCrm } from "@n1/dominio/crm/permissoes";
 import type { ConsentimentoDoContato } from "@n1/dominio/crm/consentimentos";
-import type { ContatoDetalhado, ContatoResumo } from "@n1/dominio/crm/contatos";
+import { fraseDeContatoBloqueado, validarContato, type ContatoDetalhado, type ContatoResumo } from "@n1/dominio/crm/contatos";
 import type { NotaDoContato } from "@n1/dominio/crm/notas";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { invalidarCrm } from "@/dados/crm/cliente-crm";
 import { useContato } from "@/dados/crm/contatos";
+import { NOTA_DA_MESCLAGEM } from "./conferencia-de-exclusao";
 import { FichaDeContato } from "./ficha-de-contato";
 
-const { obterSessao, trocarRota, revalidador } = vi.hoisted(() => ({
+const { obterSessao, trocarRota, revalidador, navegacao } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
   trocarRota: vi.fn(),
   // O `mutate` do SWRConfig do teste: o global não alcança o cache isolado, este sim.
   revalidador: { revalidar: undefined as undefined | ((prefixo: string) => Promise<unknown>) },
+  // A query da URL da ficha (o `?mesclado=` de quem chegou pelo endereço de um absorvido).
+  navegacao: { busca: "" },
 }));
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
@@ -44,7 +47,7 @@ vi.mock("@/dados/crm/cliente-crm", async (original) => {
 vi.mock("next/navigation", () => ({
   usePathname: () => "/crm/contatos/c1",
   useRouter: () => ({ replace: trocarRota, push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(navegacao.busca),
 }));
 
 function detalhado(sobre: Partial<ContatoDetalhado["contato"]> = {}): ContatoDetalhado {
@@ -96,6 +99,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.mocked(invalidarCrm).mockClear();
   trocarRota.mockClear();
+  navegacao.busca = "";
   obterSessao.mockReset();
   obterSessao.mockResolvedValue({ data: { session: { access_token: "tok" } } });
 });
@@ -213,6 +217,16 @@ function chamadas(): string[] {
   return (fetchMock.mock.calls as Array<[string, RequestInit]>).map(([url, init]) => `${init.method} ${url.replace("http://api", "")}`);
 }
 
+/** O ⋯ do cabeçalho (WP5): o ciclo de vida e o Mesclar moram nele, "Ações de {nome}". */
+async function abrirAcoesDoContato(nome = "Ana Souza"): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: `Ações de ${nome}` }));
+}
+
+/** O ⋯ da linha de um Identificador (WP5): Tornar principal, Marcar como verificado, Transferir… e Remover. */
+async function abrirAcoesDoIdentificador(valor: string): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: `Ações de ${valor}` }));
+}
+
 describe("FichaDeContato — leitura", () => {
   it("(a) mostra nome, Proprietário, Identificadores com rótulo e selo, e Empresas vinculadas", async () => {
     servir();
@@ -255,7 +269,9 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     });
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Tornar principal" }));
+    // WP5: as ações da linha moram no ⋯ dela.
+    await abrirAcoesDoIdentificador("ana2@x.com");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Tornar principal" }));
 
     await waitFor(() => expect(chamadas()).toContain("PATCH /contatos/c1/identificadores/i2"));
     const patch = (fetchMock.mock.calls as Array<[string, RequestInit]>).find(([, init]) => init.method === "PATCH");
@@ -263,7 +279,43 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     await waitFor(() => expect(invalidarCrm).toHaveBeenCalledWith("/contatos"));
   });
 
-  it("(c) Excluir → confirmar → 409 CONTATO_BLOQUEADO mostra a frase e o link da Empresa, e o selo não vira na lixeira", async () => {
+  it("(b) WP5: cada Identificador tem UM ⋯ com as ações, e Remover vem no fim, separado e em vermelho", async () => {
+    servir();
+    montar();
+    await abrirAcoesDoIdentificador("ana2@x.com");
+    const menu = screen.getByRole("menu", { name: "Ações de ana2@x.com" });
+    const itens = within(menu).getAllByRole("menuitem");
+    // ana2 já é verificado: não oferece "Marcar como verificado".
+    expect(itens.map((item) => item.textContent)).toEqual(["Tornar principal", "Transferir…", "Remover"]);
+    expect(itens[2]?.getAttribute("data-destrutivo")).toBe("true");
+    expect(within(menu).getByRole("separator")).toBeTruthy();
+    // Nenhum botão solto de ação na linha.
+    expect(screen.queryByRole("button", { name: "Remover" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Transferir" })).toBeNull();
+  });
+
+  it("(b) escritor-C-05 (S1): Remover pede confirmação; cancelar não apaga, confirmar manda o DELETE", async () => {
+    servir();
+    montar();
+    await abrirAcoesDoIdentificador("ana2@x.com");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByText("Remover ana2@x.com?")).toBeTruthy();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(chamadas().some((chamada) => chamada.startsWith("DELETE"))).toBe(false);
+
+    await abrirAcoesDoIdentificador("ana2@x.com");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover Identificador" }));
+    await waitFor(() => expect(chamadas()).toContain("DELETE /contatos/c1/identificadores/i2"));
+    // O aviso flutua sobre o corpo (escritor-C-16): não empurra a linha seguinte para baixo do ponteiro.
+    const aviso = await screen.findByText("ana2@x.com removido.");
+    expect(aviso.closest(".avisos-flutuantes")).not.toBeNull();
+  });
+
+  it("(c) Excluir → confirmar → 409 CONTATO_BLOQUEADO (corrida): a recusa fica DENTRO do diálogo, com o link da Empresa", async () => {
     const frase = "Este Contato não pode ir para a lixeira: é o único admin da Empresa Alfa. Antes, nomeie outro admin.";
     fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
       if (init.method === "DELETE") {
@@ -278,38 +330,154 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     });
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Excluir" }));
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Enviar para a Lixeira" }));
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    // A conferência não achou impedimento (a leitura da Empresa veio sem admins): o botão liga.
+    await waitFor(() => expect(confirmar.getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(confirmar);
 
-    const aviso = await screen.findByText(frase);
-    const caixa = aviso.closest('[role="alert"]') as HTMLElement;
+    // A frase também é o motivo do confirmar (no nó escondido dele): a caixa da recusa é o `alert` do diálogo.
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText(frase)).toBeTruthy();
     expect(within(caixa).getByRole("link", { name: "Alfa" }).getAttribute("href")).toBe("/crm/empresas/e1");
+    // O diálogo continua aberto, onde a pessoa decidiu, e repetir não adianta: o confirmar trava com a frase.
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }).getAttribute("title")).toBe(frase);
     expect(screen.queryByText("na lixeira")).toBeNull();
     expect(chamadas()).toContain("DELETE /contatos/c1");
   });
 
-  it("(d) Contato na lixeira mostra Restaurar e Excluir permanentemente, e esconde Editar", async () => {
+  it("(c) escritor-C-13: a conferência acha o único admin ANTES do clique, mostra a frase e o link, e não manda o DELETE", async () => {
+    const empresaAlfa = {
+      empresa: { id: "e1", nomeFantasia: "Alfa", razaoSocial: null, estado: "ativo" },
+      identificadores: [],
+      vinculos: [{ id: "v1", contatoId: "c1", contatoNome: "Ana Souza", contatoEstado: "ativo", cargo: "Diretora", admin: true, inicio: "2025-01-10", fim: null }],
+      matriz: null,
+      filiais: [],
+    };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/empresas/e1")) return resposta(200, { ok: true, dados: empresaAlfa });
+      if (url.includes("/negocios?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    const frase = fraseDeContatoBloqueado({ empresas: [{ id: "e1", nome: "Alfa" }] });
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText(frase)).toBeTruthy();
+    expect(within(caixa).getByRole("link", { name: "Alfa" }).getAttribute("href")).toBe("/crm/empresas/e1");
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    expect(confirmar.getAttribute("aria-disabled")).toBe("true");
+    expect(confirmar.getAttribute("title")).toBe(frase);
+    fireEvent.click(confirmar);
+    expect(chamadas().some((chamada) => chamada.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("(d) Contato na lixeira mostra Restaurar à vista e Excluir permanentemente no ⋯, e esconde Editar", async () => {
     fetchMock.mockResolvedValue(resposta(200, { ok: true, dados: detalhado({ estado: "na_lixeira" }) }));
     montar();
 
     await screen.findByText("ana@x.com");
     expect(screen.getByText("na lixeira")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restaurar" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Excluir permanentemente" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Tornar principal" })).toBeNull();
+    // Somente leitura: a linha do Identificador não tem ⋯.
+    expect(screen.queryByRole("button", { name: "Ações de ana2@x.com" })).toBeNull();
+
+    await abrirAcoesDoContato();
+    const excluir = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(excluir.getAttribute("data-destrutivo")).toBe("true");
+    expect(screen.queryByRole("menuitem", { name: "Arquivar" })).toBeNull();
+  });
+
+  it("(d) escritor-C-14: excluir de vez diz o que se apaga do Contato e avisa a regra da mesclagem", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/negocios?") || url.includes("/conversas?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado({ estado: "na_lixeira" }) });
+    });
+    montar();
+
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Ana Souza, os Identificadores, os Endereços e os vínculos com Empresas serão apagados de vez.");
+    expect(dialogo.textContent).toContain(NOTA_DA_MESCLAGEM);
   });
 
   it("(f) um Convidado vê as ações desligadas com a frase do Papel", async () => {
     fetchMock.mockResolvedValue(resposta(200, { ok: true, dados: detalhado() }));
     montar("mem_beatriz");
 
-    const excluir = await screen.findByRole("button", { name: "Excluir" });
+    await abrirAcoesDoContato();
+    const excluir = screen.getByRole("menuitem", { name: "Excluir" });
     expect(excluir.getAttribute("aria-disabled")).toBe("true");
     expect(excluir.getAttribute("title")).toBe(podeNoCrm("convidado", "ativo", "enviar_para_lixeira", "contato"));
     fireEvent.click(excluir);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("FichaDeContato — pente fino (WP5)", () => {
+  it("escritor-C-22: o Proprietário aparece uma vez (no cabeçalho), não de novo em Dados", async () => {
+    servir();
+    const { container } = montar();
+    await screen.findByText("ana@x.com");
+    expect(container.textContent).toContain("Proprietário: Júlia Prado");
+    expect(screen.getAllByText(/^Proprietário/).length).toBe(1);
+  });
+
+  it("crm-42: Endereços sem mudança não tem botão Salvar; com mudança, Salvar e Descartar", async () => {
+    servir();
+    montar();
+    await screen.findByText("ana@x.com");
+    expect(screen.queryByRole("button", { name: "Salvar endereços" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Salvar campos adicionais" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar endereço" }));
+    expect(screen.getByRole("button", { name: "Salvar endereços" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+    expect(screen.queryByRole("button", { name: "Salvar endereços" })).toBeNull();
+  });
+
+  it("escritor-C-06: quem chega pelo endereço do absorvido (?mesclado=) vê quem foi mesclado aqui", async () => {
+    navegacao.busca = "mesclado=c9";
+    const absorvido = detalhado({ id: "c9", nome: "Bruno", sobrenome: "Dias", estado: "mesclado", mescladoEmId: "c1", mescladoEm: "2026-11-20T15:00:00.000Z" });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/contatos/c9")) return resposta(200, { ok: true, dados: { ...absorvido, identificadores: [], vinculos: [] } });
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+    expect(await screen.findByText(/^Bruno Dias foi mesclado em Ana Souza em .*\. O endereço antigo leva para cá\.$/)).toBeTruthy();
+  });
+
+  it("escritor-C-07: Vincular a uma Empresa escolhe a Empresa e manda POST /empresas/:id/contatos com o Contato", async () => {
+    const empresas = [{ id: "e5", nomeDeExibicao: "Gama Ltda", estado: "ativo", proprietarioId: "mem_julia", dominioPrincipal: "gama.com", documentoPrincipal: null, matriz: null, atualizadoEm: "2026-10-01T10:00:00.000Z" }];
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.includes("/empresas?")) return resposta(200, { ok: true, itens: empresas, total: 1 });
+      if (url.endsWith("/empresas/e5/contatos") && init.method === "POST") return resposta(201, { ok: true, dados: {} });
+      if (url.includes("/negocios?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular a uma Empresa" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByRole("button", { name: "Vincular" }).getAttribute("title")).toBe("Escolha a Empresa.");
+    await buscarEscolher(dialogo, "Empresa", "gam", "Gama Ltda");
+    // O escolhido mostra o desempate (escritor-C-21) e o foco vai ao Trocar.
+    expect(within(dialogo).getByText("gama.com")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Trocar");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Vincular" }));
+
+    await waitFor(() => expect(chamadas()).toContain("POST /empresas/e5/contatos"));
+    const post = (fetchMock.mock.calls as Array<[string, RequestInit]>).find(([url]) => url.endsWith("/empresas/e5/contatos"));
+    expect(JSON.parse(post?.[1].body as string)).toEqual({ contatoId: "c1", admin: false });
+    expect(await screen.findByText("Ana Souza vinculado a Gama Ltda.")).toBeTruthy();
   });
 });
 
@@ -329,6 +497,21 @@ describe("FichaDeContato — edição e Identificadores novos", () => {
     const corpo = JSON.parse(patch?.[1].body as string) as { nome: string; proprietarioId: string };
     expect(corpo.nome).toBe("Ana Maria");
     expect(corpo.proprietarioId).toBe("mem_julia");
+  });
+
+  it("(h) crm-43: o formulário do Identificador abre com o foco no valor, Adicionar desligado sem valor, e Cancelar devolve o foco", async () => {
+    fetchMock.mockImplementation(async () => resposta(200, { ok: true, dados: detalhado() }));
+    montar();
+
+    const abrir = await screen.findByRole("button", { name: "Adicionar Identificador" });
+    fireEvent.click(abrir);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Valor do Identificador")));
+    const adicionar = screen.getByRole("button", { name: "Adicionar" });
+    expect(adicionar.getAttribute("aria-disabled")).toBe("true");
+    expect(adicionar.getAttribute("title")).toBe("Digite o valor do Identificador.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByLabelText("Valor do Identificador")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Identificador" }));
   });
 
   it("(h) Adicionar Identificador valida no domínio e só então manda POST /identificadores", async () => {
@@ -527,6 +710,19 @@ describe("FichaDeContato — Consentimentos (14-08, 3.2.4)", () => {
     expect(screen.getByRole("button", { name: "Registrar" })).toBeTruthy();
   });
 
+  it("(t) crm-43: o formulário tem Cancelar antes da ação principal, e cancelar devolve o foco a quem o abriu", async () => {
+    servir();
+    montar();
+    const abrir = await screen.findByRole("button", { name: "Registrar consentimento" });
+    fireEvent.click(abrir);
+    const cancelar = screen.getByRole("button", { name: "Cancelar" });
+    const registrar = screen.getByRole("button", { name: "Registrar" });
+    expect(cancelar.compareDocumentPosition(registrar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(cancelar);
+    expect(screen.queryByRole("button", { name: "Registrar" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Registrar consentimento" }));
+  });
+
   it("(t) um Convidado lê o histórico, mas Registrar consentimento fica desligado com a frase do Papel", async () => {
     servir({ consentimentos: [registro({})] });
     montar("mem_beatriz");
@@ -563,12 +759,20 @@ describe("FichaDeContato — Mesclar com… (14-09, 3.2.2)", () => {
     servir({ contatosDaBusca: BUSCA });
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Mesclar com…" }));
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mesclar com…" }));
     const dialogo = await screen.findByRole("alertdialog");
     expect(within(dialogo).getByText(/Não dá para desfazer/)).toBeTruthy();
     const confirmar = within(dialogo).getByRole("button", { name: "Mesclar" });
     expect(confirmar.getAttribute("aria-disabled")).toBe("true");
     expect(confirmar.getAttribute("title")).toBe("Escolha o Contato a mesclar.");
+
+    // crm-41: o campo vazio não abre lista nenhuma por cima do aviso (antes, "Digite para buscar." o cobria).
+    fireEvent.focus(within(dialogo).getByLabelText("Mesclar com"));
+    expect(within(dialogo).queryByRole("listbox")).toBeNull();
+    // E o aviso de irreversível vem ANTES da busca.
+    const aviso = within(dialogo).getByText(/Não dá para desfazer/);
+    expect(aviso.compareDocumentPosition(within(dialogo).getByLabelText("Mesclar com")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.change(within(dialogo).getByLabelText("Mesclar com"), { target: { value: "a" } });
     const lista = await within(dialogo).findByRole("listbox", undefined, { timeout: 2000 });
@@ -582,7 +786,8 @@ describe("FichaDeContato — Mesclar com… (14-09, 3.2.2)", () => {
     await waitFor(() => expect(chamadas()).toContain("POST /contatos/c1/mesclar"));
     const post = (fetchMock.mock.calls as Array<[string, RequestInit]>).find(([url]) => url.endsWith("/mesclar"));
     expect(post?.[1].body).toBe(JSON.stringify({ absorvidoId: "c9" }));
-    expect(await screen.findByText("Contatos mesclados. Tudo de Bruno Dias agora está em Ana Souza.")).toBeTruthy();
+    // escritor-C-06: o aviso nomeia quem foi absorvido e onde tudo ficou.
+    expect(await screen.findByText("Bruno Dias foi mesclado em Ana Souza. Tudo de Bruno Dias agora está aqui, e o endereço dele leva para cá.")).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     // A ficha mostra o sobrevivente já com o que o absorvido trouxe.
     expect(await screen.findByText("c9@x.com")).toBeTruthy();
@@ -594,7 +799,8 @@ describe("FichaDeContato — Mesclar com… (14-09, 3.2.2)", () => {
     servir({ contatosDaBusca: BUSCA, postDeMesclagem: resposta(409, { ok: false, error: frase, codigo: "MESCLAGEM_RECUSADA", campo: "absorvidoId" }) });
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Mesclar com…" }));
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mesclar com…" }));
     const dialogo = await screen.findByRole("alertdialog");
     await buscarEscolher(dialogo, "Mesclar com", "bru", "Bruno Dias");
     digitarONomeDoAbsorvido(dialogo, "Bruno Dias");
@@ -603,14 +809,15 @@ describe("FichaDeContato — Mesclar com… (14-09, 3.2.2)", () => {
     const aviso = await within(dialogo).findByText(frase);
     expect(aviso.getAttribute("role")).toBe("alert");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    expect(screen.queryByText(/Contatos mesclados\./)).toBeNull();
+    expect(screen.queryByText(/foi mesclado em/)).toBeNull();
   });
 
   it("(w) D-15-10: o botão só liga com o nome do absorvido digitado (sem diferença de maiúsculas e de espaços nas pontas)", async () => {
     servir({ contatosDaBusca: BUSCA });
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Mesclar com…" }));
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mesclar com…" }));
     const dialogo = await screen.findByRole("alertdialog");
     await buscarEscolher(dialogo, "Mesclar com", "bru", "Bruno Dias");
     const confirmar = within(dialogo).getByRole("button", { name: "Mesclar" });
@@ -638,7 +845,8 @@ describe("FichaDeContato — Mesclar com… (14-09, 3.2.2)", () => {
     servir();
     montar("mem_beatriz");
 
-    const botao = await screen.findByRole("button", { name: "Mesclar com…" });
+    await abrirAcoesDoContato();
+    const botao = screen.getByRole("menuitem", { name: "Mesclar com…" });
     expect(botao.getAttribute("aria-disabled")).toBe("true");
     expect(botao.getAttribute("title")).toBe(podeNoCrm("convidado", "ativo", "editar", "contato"));
     fireEvent.click(botao);
@@ -649,7 +857,8 @@ describe("FichaDeContato — Mesclar com… (14-09, 3.2.2)", () => {
     servir({ detalhado: detalhado({ estado: "na_lixeira" }) });
     montar();
 
-    const botao = await screen.findByRole("button", { name: "Mesclar com…" });
+    await abrirAcoesDoContato();
+    const botao = screen.getByRole("menuitem", { name: "Mesclar com…" });
     expect(botao.getAttribute("aria-disabled")).toBe("true");
     expect(botao.getAttribute("title")).toBe("Só é possível mesclar Contatos ativos ou arquivados.");
   });
@@ -665,9 +874,12 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
     montar();
     await screen.findByText("ana2@x.com");
 
-    fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Transferir" }));
+    fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Ações de ana2@x.com" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Transferir…" }));
     const dialogo = await screen.findByRole("alertdialog");
-    expect(within(dialogo).getByText(/Só a resolução/)).toBeTruthy();
+    // escritor-C-12: em palavras de quem atende, sem "resolução" nem "passa a resolver".
+    expect(within(dialogo).getByText(/vão para o Contato escolhido/)).toBeTruthy();
+    expect(dialogo.textContent).not.toMatch(/resolu|resolver/);
     const confirmar = within(dialogo).getByRole("button", { name: "Transferir" });
     expect(confirmar.getAttribute("title")).toBe("Escolha o Contato de destino.");
 
@@ -689,7 +901,8 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
     montar();
     await screen.findByText("ana2@x.com");
 
-    fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Transferir" }));
+    fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Ações de ana2@x.com" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Transferir…" }));
     const dialogo = await screen.findByRole("alertdialog");
     await buscarEscolher(dialogo, "Contato de destino", "bru", "Bruno Dias");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Transferir" }));
@@ -704,10 +917,145 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
     montar("mem_beatriz");
     await screen.findByText("ana2@x.com");
 
-    const botao = within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Transferir" });
+    fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Ações de ana2@x.com" }));
+    const botao = await screen.findByRole("menuitem", { name: "Transferir…" });
     expect(botao.getAttribute("aria-disabled")).toBe("true");
     expect(botao.getAttribute("title")).toBe(podeNoCrm("convidado", "ativo", "editar", "contato"));
     fireEvent.click(botao);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("FichaDeContato — revisão do WP5", () => {
+  /** O ⋯ da LINHA do Identificador (sem Nome, o cabeçalho tem o mesmo nome: "Ações de" o valor principal). */
+  function acoesDaLinha(valor: string): HTMLElement {
+    const botoes = screen.getAllByRole("button", { name: `Ações de ${valor}` });
+    const daLinha = botoes.find((botao) => botao.closest("li") !== null);
+    expect(daLinha, `o ⋯ da linha de ${valor}`).toBeTruthy();
+    return daLinha as HTMLElement;
+  }
+
+  it("INV-CON-01 (§10): sem Nome, o último Identificador não sai nem é transferido; Remover e Transferir… dizem por quê", async () => {
+    const sozinho: ContatoDetalhado = { ...detalhado({ nome: null, sobrenome: null }), identificadores: [detalhado().identificadores[0]!] };
+    servir({ detalhado: sozinho });
+    montar();
+    await screen.findAllByText("ana@x.com");
+
+    fireEvent.click(acoesDaLinha("ana@x.com"));
+    const regra = validarContato({ nome: null, identificadores: [] });
+    const frase = regra.ok ? "" : regra.error;
+    for (const nome of ["Transferir…", "Remover"]) {
+      const item = screen.getByRole("menuitem", { name: nome });
+      expect(item.getAttribute("aria-disabled"), nome).toBe("true");
+      expect(item.getAttribute("title"), nome).toBe(frase);
+    }
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(chamadas().some((chamada) => chamada.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("a recusa do Remover fica DENTRO do diálogo (e não no aviso atrás do véu); um 409 trava o confirmar com a frase", async () => {
+    servir();
+    const padrao = fetchMock.getMockImplementation() as (url: string, init: RequestInit) => Promise<Response>;
+    let recusaDe404 = true;
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (init.method === "DELETE" && url.endsWith("/contatos/c1/identificadores/i2")) {
+        return recusaDe404
+          ? resposta(404, { ok: false, error: "Identificador não encontrado.", codigo: "IDENTIFICADOR_NAO_ENCONTRADO" })
+          : resposta(409, { ok: false, error: "Este Identificador não pode sair agora.", codigo: "CONTATO_SEM_NOME_NEM_IDENTIFICADOR" });
+      }
+      return padrao(url, init);
+    });
+    montar();
+
+    await abrirAcoesDoIdentificador("ana2@x.com");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Remover Identificador" }));
+
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText("Identificador não encontrado.")).toBeTruthy();
+    // O aviso da ficha não recebeu a recusa: ela fica onde a pessoa decidiu.
+    expect(document.querySelector(".avisos-flutuantes")?.textContent ?? "").not.toContain("Identificador não encontrado.");
+    // Um 404 deixa tentar de novo; o 409 trava o confirmar com a frase.
+    const confirmar = within(dialogo).getByRole("button", { name: "Remover Identificador" });
+    expect(confirmar.getAttribute("aria-disabled")).not.toBe("true");
+    recusaDe404 = false;
+    fireEvent.click(confirmar);
+    await waitFor(() =>
+      expect(within(dialogo).getByRole("button", { name: "Remover Identificador" }).getAttribute("title")).toBe("Este Identificador não pode sair agora."),
+    );
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("C7: depois de remover, o foco vai ao Adicionar Identificador (a linha some com o ⋯ que abriu o diálogo)", async () => {
+    servir();
+    montar();
+    await abrirAcoesDoIdentificador("ana2@x.com");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover Identificador" }));
+    await waitFor(() => expect(chamadas()).toContain("DELETE /contatos/c1/identificadores/i2"));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Identificador" })));
+    expect(await screen.findByText("ana2@x.com removido.")).toBeTruthy();
+  });
+
+  it("o Adicionar Identificador abre o formulário e não o fecha: diz que está aberto e, aberto, fica desligado com o motivo", async () => {
+    servir();
+    montar();
+    const abrir = await screen.findByRole("button", { name: "Adicionar Identificador" });
+    expect(abrir.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(abrir);
+    fireEvent.change(await screen.findByLabelText("Valor do Identificador"), { target: { value: "ana3@x.com" } });
+    expect(abrir.getAttribute("aria-expanded")).toBe("true");
+    expect(abrir.getAttribute("aria-disabled")).toBe("true");
+    expect(abrir.getAttribute("title")).toBe("O formulário já está aberto.");
+    // Clicar de novo não fecha nem descarta o que foi digitado (o mesmo rótulo fazia o contrário).
+    fireEvent.click(abrir);
+    expect((screen.getByLabelText("Valor do Identificador") as HTMLInputElement).value).toBe("ana3@x.com");
+  });
+
+  it("crm-42: o Descartar dos Campos adicionais volta ao valor salvo, e o próximo Salvar não leva o valor descartado", async () => {
+    servir({ detalhado: detalhado({ camposAdicionais: { Setor: "TI", Porte: "Médio" } }) });
+    montar();
+    await screen.findByText("ana@x.com");
+    const valores = () => (screen.getAllByLabelText("Valor") as HTMLInputElement[]).map((campo) => campo.value);
+    expect(valores()).toEqual(["TI", "Médio"]);
+
+    fireEvent.change(screen.getAllByLabelText("Valor")[0]!, { target: { value: "RH" } });
+    expect(screen.getByRole("button", { name: "Salvar campos adicionais" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+    expect(screen.queryByRole("button", { name: "Salvar campos adicionais" })).toBeNull();
+    // O campo volta ao salvo (antes, a barra sumia e o campo continuava mostrando "RH").
+    expect(valores()).toEqual(["TI", "Médio"]);
+
+    // A próxima edição não devolve o valor descartado ao rascunho.
+    fireEvent.change(screen.getAllByLabelText("Valor")[1]!, { target: { value: "Grande" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar campos adicionais" }));
+    await waitFor(() => expect(chamadas()).toContain("PATCH /contatos/c1"));
+    const patch = (fetchMock.mock.calls as Array<[string, RequestInit]>).find(([, init]) => init.method === "PATCH");
+    expect(JSON.parse(patch?.[1].body as string)).toEqual({ camposAdicionais: { Setor: "TI", Porte: "Grande" } });
+  });
+
+  it("no Editar Contato, mexer num campo só tira o erro DELE", async () => {
+    // Sem Identificador, apagar o Nome dá o erro de INV-CON-01 no Nome; mexer em outro campo não o tira.
+    servir({ detalhado: { ...detalhado(), identificadores: [] } });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(screen.getByLabelText("Nome").getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Origem"), { target: { value: "Feira" } });
+    expect(screen.getByLabelText("Nome").getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Ana" } });
+    expect(screen.getByLabelText("Nome").getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("a dica das Empresas diz que cargo e admin também podem ser alterados na ficha da Empresa", async () => {
+    servir({ detalhado: { ...detalhado(), vinculos: [] } });
+    montar();
+    expect(
+      await screen.findByText("Vincule com “Vincular a uma Empresa”. Cargo e admin também podem ser alterados na ficha da Empresa."),
+    ).toBeTruthy();
   });
 });

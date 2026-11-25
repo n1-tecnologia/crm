@@ -126,6 +126,14 @@ describe("página /crm/empresas — a lista pela api", () => {
     expect(screen.getByRole("button", { name: "Nova Empresa" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Alfa/ }).getAttribute("href")).toContain("/crm/empresas?empresa=e1");
     expect(screen.getByRole("tab", { name: "Ativas" })).toBeTruthy();
+
+    // WP5 (crm-39, crm-50): sem a coluna Estado, vazia em Ativas; e a lista é o contêiner das colunas que somem
+    // por largura (antes não havia `@container` e o Documento nunca aparecia).
+    const cabecalhos = screen.getAllByRole("columnheader").map((coluna) => coluna.textContent);
+    expect(cabecalhos).not.toContain("Estado");
+    const tabela = screen.getByRole("table");
+    expect(tabela.parentElement?.classList.contains("@container")).toBe(true);
+    expect(screen.getByRole("columnheader", { name: "Documento" }).className).toContain("@4xl:table-cell");
   });
 
   it("(a) um Convidado não vê Nova Empresa", async () => {
@@ -160,7 +168,10 @@ describe("página /crm/empresas — a lista pela api", () => {
     rotas["POST /empresas/e1/restaurar"] = () => resposta(200, { ok: true, dados: detalhado() });
     render(provedores(<EmpresasPage />));
 
-    expect(await screen.findByRole("button", { name: "Excluir permanentemente" }, { timeout: 3000 })).toBeTruthy();
+    // WP5: Restaurar à vista e Excluir permanentemente no ⋯ da linha (a destrutiva nunca fica solta numa linha).
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Alfa" }, { timeout: 3000 }));
+    expect(screen.getByRole("menuitem", { name: "Excluir permanentemente" }).getAttribute("data-destrutivo")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Excluir permanentemente" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
     // O diálogo troca de "Carregando…" para o pedido de admin quando a ficha chega: relê o nó.
     await screen.findByRole("alertdialog");

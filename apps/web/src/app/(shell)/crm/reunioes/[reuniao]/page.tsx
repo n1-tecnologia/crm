@@ -24,18 +24,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { use, useState, useSyncExternalStore } from "react";
-import {
-  Clock,
-  Mic,
-  MonitorUp,
-  MoreHorizontal,
-  PhoneOff,
-  ScrollText,
-  Share2,
-  User,
-  Users,
-  Video,
-} from "lucide-react";
+import { Clock, PhoneOff, ScrollText, Share2, User, Video } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { actorLabel, statusCategory } from "@n1/dominio/derive";
 import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
@@ -50,8 +39,9 @@ import { useEmpresa } from "@/dados/crm/empresas";
 import { useNegocio } from "@/dados/crm/negocios";
 import { adicionarNotaAoContato } from "@/dados/crm/notas";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { InstagramIcon } from "@/features/crm/brand-icons";
-import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
+import { comoErroDeApi, nomeDaQualificacao } from "@/features/crm/formulario-de-contato";
 import { useFormat } from "@/features/shell/use-format";
 import {
   ActivityTimeline,
@@ -298,21 +288,6 @@ export default function ReuniaoPage({
         seal={<StateSeal state={task.lifecycle} />}
       />
 
-      {aviso ? (
-        <div className="px-4 pt-3">
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        </div>
-      ) : null}
-      {erro ? (
-        <div className="px-4 pt-3">
-          <Toast tone="error" onDismiss={() => setErro(null)}>
-            {erro}
-          </Toast>
-        </div>
-      ) : null}
-
       <ConfirmDialog
         open={encerrando}
         title="Encerrar a reunião?"
@@ -330,6 +305,19 @@ export default function ReuniaoPage({
       />
 
       <CorpoDeTela>
+        {/* Os avisos flutuam no pé do corpo (WP5): entre o cabeçalho e o corpo eles empurravam o palco e o dossiê. */}
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          {erro ? (
+            <Toast tone="error" onDismiss={() => setErro(null)}>
+              {erro}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
           {/*
             ── o palco ──
@@ -395,38 +383,19 @@ export default function ReuniaoPage({
                 )}
               </span>
               <span className="app-xs flex items-center gap-1.5 px-2 py-1" style={{ color: "var(--texto)" }}>
-                <Icone de={Mic} tamanho="xs" />
                 <span className="truncate">
                   {eu?.displayName ?? "—"} (você)
                 </span>
               </span>
             </span>
 
-            {/* ── controles, sobre o vídeo ── */}
+            {/*
+              ── o controle da call, sobre o vídeo ──
+              Só Abrir e Finalizar (WP5): Microfone, Câmera, Compartilhar e um
+              "Mais" com o ícone do ⋯ tinham cara de botão e não faziam nada (a
+              chamada de vídeo não existe), e prometiam o que o produto não faz.
+            */}
             <ul className="absolute inset-x-0 bottom-0 flex flex-wrap items-start justify-center gap-4 bg-gradient-to-t from-[var(--veu-cor)] to-transparent px-4 pb-4 pt-10">
-              {[
-                { rotulo: "Microfone", icone: Mic },
-                { rotulo: "Câmera", icone: Video },
-                { rotulo: "Compartilhar", icone: MonitorUp },
-                { rotulo: "Mais", icone: MoreHorizontal },
-              ].map(({ rotulo, icone }) => (
-                <li key={rotulo} className="grid justify-items-center gap-1">
-                  {/* Não é botão: subir no hover prometeria um clique que não existe. */}
-                  <span
-                    title="A chamada de vídeo ainda não existe neste protótipo."
-                    className="grid place-items-center rounded-full border"
-                    style={{
-                      width: "var(--controle-h-lg)",
-                      height: "var(--controle-h-lg)",
-                      borderColor: "var(--texto-4)",
-                      color: "var(--texto-2)",
-                    }}
-                  >
-                    <Icone de={icone} tamanho="md" />
-                  </span>
-                  <span className="app-xs" style={{ color: "var(--texto-2)" }}>{rotulo}</span>
-                </li>
-              ))}
               {/*
               Abrir e encerrar são o mesmo lugar porque são o mesmo botão da
               chamada: um cabeçalho separado só para isso fazia a pessoa
@@ -511,7 +480,8 @@ export default function ReuniaoPage({
                 icon={<Icone de={User} tamanho="sm" />}
                 action={
                   contato.contato.qualificacao ? (
-                    <Pilula tom="neutro">{contato.contato.qualificacao}</Pilula>
+                    // A Qualificação é o id do item do Catálogo (a Caixa de Entrada e o formulário gravam o id): o nome dele.
+                    <Pilula tom="neutro">{nomeDaQualificacao(state.catalog, contato.contato.qualificacao)}</Pilula>
                   ) : undefined
                 }
               >
@@ -588,11 +558,7 @@ export default function ReuniaoPage({
                     <RecordRow label="Quando">
                       {task.dueDate ? fmt.taskDate(task.dueDate) : "sem horário"}
                     </RecordRow>
-                    <RecordRow label="Participantes">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Icone de={Users} tamanho="xs" />2
-                      </span>
-                    </RecordRow>
+                    {/* Sem "Participantes": era o número 2 escrito no código, e a Reunião não guarda quem participa. */}
                   </dl>
                 </RecordPanel>
 

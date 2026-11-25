@@ -222,3 +222,9 @@ export function SetaDeOrdem({ direcao, motivo, onClick }: { readonly direcao: "s
     </button>
   );
 }
+
+// ── WP5 (fichas e quadros do CRM) ───────────────────────────────────────────
+// O prazo de um token de tempo, para o status que some sozinho numa linha de
+// ficha (o "Salvo" da Etapa): `lerDuracao("--dur-aviso", { medidor: true })`,
+// o mesmo prazo de leitura do Toast, que o movimento reduzido não zera.
+export { lerDuracao } from "@/design/movimento";

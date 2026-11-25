@@ -101,6 +101,8 @@ export function Button({
   carregando = false,
   ref,
   "aria-describedby": descritaPor,
+  "aria-expanded": expandido,
+  "aria-controls": controla,
 }: {
   readonly children: ReactNode;
   readonly onClick?: () => void;
@@ -126,6 +128,9 @@ export function Button({
    * com hífen escapa da checagem do JSX, então sem isto ela sumiria em silêncio.
    */
   readonly "aria-describedby"?: string;
+  /** O botão que abre um formulário embutido diz se ele está aberto (WP5: o "Adicionar …" de uma seção da ficha). */
+  readonly "aria-expanded"?: boolean;
+  readonly "aria-controls"?: string;
 }) {
   const reasonId = useId();
   const inativo = disabled || carregando;
@@ -155,6 +160,8 @@ export function Button({
         }
         aria-disabled={inativo}
         aria-busy={carregando || undefined}
+        {...(expandido !== undefined ? { "aria-expanded": expandido } : {})}
+        {...(controla !== undefined ? { "aria-controls": controla } : {})}
         aria-describedby={juntarIds(descritaPor, inativo && disabledReason ? reasonId : undefined)}
         title={inativo ? disabledReason : undefined}
         className={classeDoBotao(variant, size, full)}
@@ -272,6 +279,7 @@ export function TextInput({
   size = "md",
   required = false,
   autoComplete,
+  "aria-describedby": descritoPor,
 }: {
   readonly id?: string;
   readonly value: string;
@@ -288,6 +296,8 @@ export function TextInput({
   readonly required?: boolean;
   /** Um segredo colado (o token da Meta) leva `off`: o navegador não oferece guardá-lo nem sugerir um valor. */
   readonly autoComplete?: "off";
+  /** O id do erro (ou da dica) que fala DESTE campo, quando ele não mora num `Field` (a linha da Etapa). */
+  readonly "aria-describedby"?: string;
 }) {
   return (
     <input
@@ -298,6 +308,7 @@ export function TextInput({
       placeholder={placeholder}
       aria-invalid={invalid}
       aria-required={required}
+      {...(descritoPor !== undefined ? { "aria-describedby": descritoPor } : {})}
       {...(autoComplete ? { autoComplete } : {})}
       readOnly={disabled}
       aria-disabled={disabled}
@@ -2053,12 +2064,16 @@ export function RecordPanel({
   );
 }
 
-/** Uma linha rótulo→valor dentro de um `RecordPanel`. */
+/**
+ * Uma linha rótulo→valor dentro de um `RecordPanel`. Na ficha o valor QUEBRA
+ * linha em vez de cortar (WP5 do pente fino): um nome longo, um e-mail ou um
+ * link inteiros, sem reticências nem `title` para adivinhar o resto.
+ */
 export function RecordRow({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1">
       <dt className="app-meta shrink-0">{label}</dt>
-      <dd className="app-base min-w-0 truncate text-right" style={{ color: "var(--texto)" }}>
+      <dd className="app-base min-w-0 text-right [overflow-wrap:anywhere]" style={{ color: "var(--texto)" }}>
         {children}
       </dd>
     </div>

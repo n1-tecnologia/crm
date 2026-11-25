@@ -47,6 +47,8 @@ export type DonoDoNegocio = "empresa" | "contato";
 
 export interface ValorInicialDoNegocio {
   readonly funilId?: string;
+  /** A Etapa da coluna cujo "+" abriu o diálogo (crm-46): o Negócio nasce nela, não na inicial. */
+  readonly etapaId?: string;
   readonly empresa?: RegistroEscolhido;
   readonly contato?: RegistroEscolhido;
 }
@@ -263,7 +265,12 @@ export function DialogoNovoNegocio({
   const funilId = funisAtivos.some((item) => item.funil.id === valores.funilId) ? valores.funilId : funilPadraoId;
   const funil = useFunil(open && funilId !== "" ? funilId : undefined);
   const etapas = funil.data?.funil.id === funilId ? [...funil.data.etapas].sort((a, b) => a.ordem - b.ordem) : [];
-  const etapaId = etapas.some((etapa) => etapa.id === valores.etapaId) ? valores.etapaId : (etapaInicial(etapas)?.id ?? "");
+  // A Etapa de quem abriu (o "+" de uma coluna, crm-46) vale enquanto for deste Funil; senão, a inicial.
+  const etapaPadraoId =
+    (valorInicial?.etapaId !== undefined && etapas.some((etapa) => etapa.id === valorInicial.etapaId) ? valorInicial.etapaId : undefined) ??
+    etapaInicial(etapas)?.id ??
+    "";
+  const etapaId = etapas.some((etapa) => etapa.id === valores.etapaId) ? valores.etapaId : etapaPadraoId;
 
   const montado = montarNovoNegocio(valores, funilId, etapaId);
   const carregando = funis.data === undefined && !funis.error ? "Carregando os Funis…" : funilId !== "" && funil.data === undefined && !funil.error ? "Carregando as Etapas…" : undefined;
@@ -320,7 +327,7 @@ export function DialogoNovoNegocio({
       open={open}
       wide
       title="Novo Negócio"
-      description="O Negócio nasce numa Etapa do Funil escolhido — a inicial, por padrão — e pertence a uma Empresa ou a um Contato."
+      description="O Negócio nasce na Etapa escolhida do Funil (a inicial, se você não escolher outra) e tem como cliente uma Empresa ou um Contato."
       confirmLabel="Criar Negócio"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => void enviar()}
@@ -348,7 +355,7 @@ export function DialogoNovoNegocio({
 
         <div className="sm:col-span-2">
           <Segmentos
-            rotulo="Dono do Negócio"
+            rotulo="Cliente do Negócio"
             opcoes={[
               { valor: "empresa", rotulo: "Empresa" },
               { valor: "contato", rotulo: "Contato" },

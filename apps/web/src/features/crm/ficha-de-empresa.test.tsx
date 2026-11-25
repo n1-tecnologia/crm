@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
-import { validarRetiradaDeAdmin, type EmpresaDetalhada, type VinculoDaEmpresa } from "@n1/dominio/crm/empresas";
+import { fraseDeEmpresaBloqueada, validarRetiradaDeAdmin, type EmpresaDetalhada, type VinculoDaEmpresa } from "@n1/dominio/crm/empresas";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { useEmpresa } from "@/dados/crm/empresas";
@@ -177,8 +177,12 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
   it("(a) mostra os vigentes com cargo e o selo admin, e os encerrados recolhidos com a data de fim", async () => {
     await abrirFicha();
     const ana = within(linhaDoContato("Ana Souza"));
-    expect(ana.getByDisplayValue("Diretora")).toBeTruthy();
+    expect(ana.getByText("Diretora")).toBeTruthy();
     expect(ana.getByText("admin")).toBeTruthy();
+    // crm-44: UM ⋯ por linha, no lugar do campo de cargo, da chave Admin, do Trocar admin e do Encerrar à vista.
+    expect(ana.getAllByRole("button").map((botao) => botao.getAttribute("aria-label"))).toEqual(["Ações de Ana Souza"]);
+    expect(ana.queryByRole("switch")).toBeNull();
+    expect(ana.queryByRole("textbox")).toBeNull();
     const beto = within(linhaDoContato("Beto Lima"));
     expect(beto.queryByText("admin")).toBeNull();
 
@@ -190,18 +194,22 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     expect(screen.getByRole("link", { name: "Ana Souza" }).getAttribute("href")).toBe("/crm/contatos/c1");
   });
 
-  it("(b) desmarcar o único admin mostra a recusa do domínio sem chamar a api e oferece Trocar admin, que troca em POST /trocar-admin", async () => {
+  it("(b) deixar o único admin fica desligado com a frase do domínio, ao lado do Trocar admin…, que troca em POST /trocar-admin", async () => {
     await abrirFicha();
     const chamadasAntes = fetchMock.mock.calls.length;
-    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("switch"));
+    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("button", { name: "Ações de Ana Souza" }));
 
-    expect(await screen.findByText(FRASE_ULTIMO_ADMIN)).toBeTruthy();
+    // §10: o motivo é conhecido antes do clique, então o item nasce desligado com ele.
     const esperada = validarRetiradaDeAdmin(VIGENTES, "v1");
     expect(esperada.ok).toBe(false);
+    const deixar = screen.getByRole("menuitem", { name: "Deixar de ser admin" });
+    expect(deixar.getAttribute("aria-disabled")).toBe("true");
+    expect(deixar.getAttribute("title")).toBe(FRASE_ULTIMO_ADMIN);
+    fireEvent.click(deixar);
     expect(gravacoes()).toEqual([]);
     expect(fetchMock.mock.calls.length).toBe(chamadasAntes);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Trocar admin" })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Trocar admin…" }));
     const dialogo = await screen.findByRole("alertdialog");
     expect(within(dialogo).getByText(/Uma Empresa nunca fica sem Contato admin/)).toBeTruthy();
     fireEvent.change(within(dialogo).getByLabelText("Buscar novo admin"), { target: { value: "beto" } });
@@ -213,15 +221,38 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     expect(corpoDaGravacao("POST /empresas/e1/trocar-admin")).toEqual({ vinculoAtualId: "v1", novoAdmin: { contatoId: "c2" } });
   });
 
-  it("(b) encerrar o único admin é recusado do mesmo jeito; encerrar quem não é admin vai à api", async () => {
+  it("(b) encerrar o único admin fica desligado do mesmo jeito; encerrar quem não é admin pede confirmação e vai à api", async () => {
     await abrirFicha();
-    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("button", { name: "Encerrar" }));
-    expect(await screen.findByText(FRASE_ULTIMO_ADMIN)).toBeTruthy();
+    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("button", { name: "Ações de Ana Souza" }));
+    const encerrarAna = screen.getByRole("menuitem", { name: "Encerrar vínculo" });
+    expect(encerrarAna.getAttribute("aria-disabled")).toBe("true");
+    expect(encerrarAna.getAttribute("title")).toBe(FRASE_ULTIMO_ADMIN);
+    expect(encerrarAna.getAttribute("data-destrutivo")).toBe("true");
+    fireEvent.click(encerrarAna);
     expect(gravacoes()).toEqual([]);
 
     rotas["POST /empresas/e1/contatos/v2/encerrar"] = () => resposta(200, { ok: true, dados: detalhado() });
-    fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Ações de Beto Lima" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Ações de Beto Lima" })).getByRole("menuitem", { name: "Encerrar vínculo" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByText("Encerrar o vínculo com Beto Lima?")).toBeTruthy();
+    expect(gravacoes()).toEqual([]);
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Encerrar vínculo" }));
     await waitFor(() => expect(gravacoes()).toEqual(["POST /empresas/e1/contatos/v2/encerrar"]));
+  });
+
+  it("(b) crm-44: Editar cargo… abre o diálogo e manda PATCH só com o cargo", async () => {
+    await abrirFicha();
+    fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Ações de Beto Lima" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Editar cargo…" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByRole("button", { name: "Salvar cargo" }).getAttribute("title")).toBe("Nada para salvar.");
+    fireEvent.change(within(dialogo).getByLabelText("Cargo"), { target: { value: "Diretor financeiro" } });
+
+    rotas["PATCH /empresas/e1/contatos/v2"] = () => resposta(200, { ok: true, dados: detalhado() });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cargo" }));
+    await waitFor(() => expect(gravacoes()).toEqual(["PATCH /empresas/e1/contatos/v2"]));
+    expect(corpoDaGravacao("PATCH /empresas/e1/contatos/v2")).toEqual({ cargo: "Diretor financeiro" });
   });
 
   it("(b) o ULTIMO_ADMIN da api (a tela estava velha) mostra a frase e também oferece Trocar admin", async () => {
@@ -232,14 +263,17 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     await abrirFicha(detalhado({}, doisAdmins));
     rotas["POST /empresas/e1/contatos/v1/encerrar"] = () =>
       resposta(409, { ok: false, error: FRASE_ULTIMO_ADMIN, codigo: "ULTIMO_ADMIN", campo: "admin" });
-    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("button", { name: "Ações de Ana Souza" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Encerrar vínculo" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar vínculo" }));
     expect(await screen.findByText(FRASE_ULTIMO_ADMIN)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Trocar admin" }).length).toBeGreaterThanOrEqual(1);
   });
 
-  it("(c) Excluir avisa que os vínculos vigentes serão encerrados e os Contatos ficam; o 409 EMPRESA_BLOQUEADA lista Negócios e filiais com link", async () => {
+  it("(c) Excluir (no ⋯) avisa que os vínculos vigentes serão encerrados; o 409 EMPRESA_BLOQUEADA fica no diálogo, com Negócios e filiais em link", async () => {
     await abrirFicha();
-    fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Alfa" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
     const dialogo = await screen.findByRole("alertdialog");
     expect(within(dialogo).getByText(/Os vínculos vigentes serão encerrados e os Contatos continuam existindo/)).toBeTruthy();
 
@@ -250,13 +284,37 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
         codigo: "EMPRESA_BLOQUEADA",
         bloqueios: { negocios: { total: 1, itens: [{ id: "n1", titulo: "Proposta anual" }] }, filiais: [{ id: "e2", nome: "Filial Sul" }] },
       });
-    fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }));
+    // A conferência não conseguiu ler (rota não servida): quem decide é a api, e o confirmar liga.
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    await waitFor(() => expect(confirmar.getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(confirmar);
 
-    expect(await screen.findByText(/não pode ir para a lixeira/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Proposta anual" }).getAttribute("href")).toBe("/crm/negocios/n1");
-    expect(screen.getByRole("link", { name: "Filial Sul" }).getAttribute("href")).toBe("/crm/empresas/e2");
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(caixa.textContent).toMatch(/não pode ir para a lixeira/);
+    expect(within(caixa).getByRole("link", { name: "Proposta anual" }).getAttribute("href")).toBe("/crm/negocios/n1");
+    expect(within(caixa).getByRole("link", { name: "Filial Sul" }).getAttribute("href")).toBe("/crm/empresas/e2");
     // A Empresa continua ativa na tela.
-    expect(screen.getByRole("button", { name: "Arquivar" })).toBeTruthy();
+    expect(screen.queryByText("na lixeira")).toBeNull();
+  });
+
+  it("(c) escritor-C-13: a conferência acha o Negócio aberto e a filial ANTES do clique e trava o confirmar com a frase do domínio", async () => {
+    rotas["GET /negocios?estado=ativo&situacao=aberto&empresaId=e1&limite=5&deslocamento=0"] = () =>
+      resposta(200, { ok: true, total: 1, itens: [{ id: "n1", titulo: "Proposta anual", situacao: "aberto", estado: "ativo" }] });
+    rotas["GET /negocios?estado=arquivado&situacao=aberto&empresaId=e1&limite=5&deslocamento=0"] = () => resposta(200, { ok: true, total: 0, itens: [] });
+    await abrirFicha(detalhado({}, VIGENTES, { filiais: [{ id: "e2", nome: "Filial Sul", estado: "ativo" }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Alfa" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+
+    const frase = fraseDeEmpresaBloqueada({ negocios: { total: 1, itens: [{ id: "n1", titulo: "Proposta anual" }] }, filiais: [{ id: "e2", nome: "Filial Sul" }] });
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText(frase)).toBeTruthy();
+    expect(within(caixa).getByRole("link", { name: "Proposta anual" }).getAttribute("href")).toBe("/crm/negocios/n1");
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    expect(confirmar.getAttribute("aria-disabled")).toBe("true");
+    expect(confirmar.getAttribute("title")).toBe(frase);
+    fireEvent.click(confirmar);
+    expect(gravacoes()).toEqual([]);
   });
 
   it("(d) Restaurar da lixeira pede o Contato admin, pré-preenchido com o último admin encerrado, e manda { admin: { contatoId } }", async () => {
@@ -321,15 +379,40 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
 
   it("(g) um Convidado vê tudo e nada grava: os botões de escrita ficam desligados com o motivo (D-14)", async () => {
     await abrirFicha(detalhado(), "mem_beatriz");
-    for (const nome of ["Editar", "Adicionar Contato", "Adicionar Identificador", "Arquivar", "Excluir"]) {
+    for (const nome of ["Editar", "Adicionar Contato", "Adicionar Identificador"]) {
       expect(screen.getByRole("button", { name: nome }).getAttribute("aria-disabled")).toBe("true");
+    }
+    // O ciclo de vida mora no ⋯ do cabeçalho: desligado com o motivo, nunca escondido.
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Alfa" }));
+    for (const nome of ["Arquivar", "Excluir"]) {
+      expect(screen.getByRole("menuitem", { name: nome }).getAttribute("aria-disabled")).toBe("true");
     }
   });
 
-  it("(h) no popup o rodapé leva à página cheia da Empresa", async () => {
+  it("(h) crm-44: no popup a ficha é o único título, e o cabeçalho leva à página cheia e fecha", async () => {
     montar(detalhado(), "mem_julia", "popup");
     const link = await screen.findByRole("link", { name: "Abrir página cheia" }, { timeout: 3000 });
     expect(link.getAttribute("href")).toBe("/crm/empresas/e1");
+    // Um título só: o do registro. Sem o "Empresa" da barra do popup e sem o segundo jeito de ampliar.
+    expect(screen.getByRole("dialog", { name: "Alfa" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Empresa" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tela cheia" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Fechar" })).toBeTruthy();
+  });
+
+  it("(h) crm-42: cada Identificador tem um ⋯ e Remover pede confirmação antes do DELETE", async () => {
+    await abrirFicha();
+    fireEvent.click(screen.getByRole("button", { name: "Ações de alfa.com" }));
+    const remover = screen.getByRole("menuitem", { name: "Remover" });
+    expect(remover.getAttribute("data-destrutivo")).toBe("true");
+    fireEvent.click(remover);
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByText("Remover alfa.com?")).toBeTruthy();
+    expect(gravacoes()).toEqual([]);
+
+    rotas["DELETE /empresas/e1/identificadores/i1"] = () => resposta(200, { ok: true, dados: detalhado() });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Remover Identificador" }));
+    await waitFor(() => expect(gravacoes()).toEqual(["DELETE /empresas/e1/identificadores/i1"]));
   });
 });
 
@@ -365,5 +448,97 @@ describe("FichaDeEmpresa — Identificadores e Dados", () => {
     expect(erro.closest("[role='alert']")).toBeTruthy();
     expect(corpoDaGravacao("PATCH /empresas/e1")).toMatchObject({ matrizId: "e0" });
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+});
+
+describe("FichaDeEmpresa — revisão do WP5", () => {
+  it("no popup, o Fechar é o ÚLTIMO controle do cabeçalho, no canto (depois do ⋯), como em todo popup", async () => {
+    montar(detalhado(), "mem_julia", "popup");
+    await screen.findByRole("link", { name: "Abrir página cheia" }, { timeout: 3000 });
+    const dialogo = screen.getByRole("dialog", { name: "Alfa" });
+    // O popup `bare` não tem barra própria: o único "Fechar" é o do cabeçalho da ficha.
+    const fechar = within(dialogo).getByRole("button", { name: "Fechar" });
+    const acoes = within(dialogo).getByRole("button", { name: "Ações de Alfa" });
+    const pagina = within(dialogo).getByRole("link", { name: "Abrir página cheia" });
+    expect(pagina.compareDocumentPosition(acoes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(acoes.compareDocumentPosition(fechar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a recusa do Remover Identificador fica DENTRO do diálogo; o sucesso avisa e leva o foco ao Adicionar Identificador", async () => {
+    await abrirFicha();
+    rotas["DELETE /empresas/e1/identificadores/i1"] = () => resposta(403, { ok: false, error: "Seu Papel não permite editar Empresas.", codigo: "SEM_PERMISSAO" });
+    fireEvent.click(screen.getByRole("button", { name: "Ações de alfa.com" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Remover Identificador" }));
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText("Seu Papel não permite editar Empresas.")).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+
+    rotas["DELETE /empresas/e1/identificadores/i1"] = () => resposta(200, { ok: true, dados: detalhado() });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Remover Identificador" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await screen.findByText("alfa.com removido.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Identificador" })));
+  });
+
+  it("a recusa do Editar cargo… fica DENTRO do diálogo dele (no aviso da ficha ela ficava atrás do véu); um 409 trava o salvar", async () => {
+    await abrirFicha();
+    rotas["PATCH /empresas/e1/contatos/v2"] = () => resposta(409, { ok: false, error: "Restaure a Empresa antes de editar.", codigo: "EMPRESA_INATIVA" });
+    fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Ações de Beto Lima" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Editar cargo…" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    fireEvent.change(within(dialogo).getByLabelText("Cargo"), { target: { value: "Diretor financeiro" } });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cargo" }));
+
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText("Restaure a Empresa antes de editar.")).toBeTruthy();
+    expect(within(dialogo).getByRole("button", { name: "Salvar cargo" }).getAttribute("title")).toBe("Restaure a Empresa antes de editar.");
+    expect(document.querySelector(".avisos-flutuantes")?.textContent ?? "").not.toContain("Restaure a Empresa antes de editar.");
+  });
+
+  it("escritor-C-16: a recusa da seção Contatos vai para o aviso da ficha (flutua e não empurra as linhas), com o Trocar admin", async () => {
+    const doisAdmins = [
+      vinculo({ id: "v1", contatoId: "c1", contatoNome: "Ana Souza", admin: true }),
+      vinculo({ id: "v2", contatoId: "c2", contatoNome: "Beto Lima", admin: true }),
+    ];
+    await abrirFicha(detalhado({}, doisAdmins));
+    rotas["POST /empresas/e1/contatos/v1/encerrar"] = () => resposta(409, { ok: false, error: FRASE_ULTIMO_ADMIN, codigo: "ULTIMO_ADMIN", campo: "admin" });
+    fireEvent.click(within(linhaDoContato("Ana Souza")).getByRole("button", { name: "Ações de Ana Souza" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Encerrar vínculo" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar vínculo" }));
+    const frase = await screen.findByText(FRASE_ULTIMO_ADMIN);
+    const camada = frase.closest(".avisos-flutuantes") as HTMLElement | null;
+    expect(camada).not.toBeNull();
+    expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+    fireEvent.click(within(camada as HTMLElement).getByRole("button", { name: "Trocar admin" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("C7: encerrar um vínculo leva o foco ao Adicionar Contato (a linha sai da lista com o ⋯ que o tinha)", async () => {
+    await abrirFicha();
+    rotas["POST /empresas/e1/contatos/v2/encerrar"] = () => resposta(200, { ok: true, dados: detalhado() });
+    fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Ações de Beto Lima" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Ações de Beto Lima" })).getByRole("menuitem", { name: "Encerrar vínculo" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar vínculo" }));
+    await waitFor(() => expect(gravacoes()).toEqual(["POST /empresas/e1/contatos/v2/encerrar"]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Contato" })));
+  });
+
+  it("o Adicionar Contato abre o formulário com o foco na busca, não o fecha (diz que está aberto) e o Cancelar devolve o foco", async () => {
+    await abrirFicha();
+    const abrir = screen.getByRole("button", { name: "Adicionar Contato" });
+    expect(abrir.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(abrir);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Buscar Contato a vincular")));
+    expect(abrir.getAttribute("aria-expanded")).toBe("true");
+    expect(abrir.getAttribute("title")).toBe("O formulário já está aberto.");
+    fireEvent.change(screen.getByLabelText("Cargo do novo vínculo"), { target: { value: "Analista" } });
+    fireEvent.click(abrir);
+    expect((screen.getByLabelText("Cargo do novo vínculo") as HTMLInputElement).value).toBe("Analista");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByLabelText("Cargo do novo vínculo")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Contato" }));
   });
 });

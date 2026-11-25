@@ -23,7 +23,7 @@ import type {
   NovoIdentificadorDeContato,
   TipoIdentificadorContato,
 } from "@n1/dominio/crm/contatos";
-import { chamarCrm, ErroDeApi, invalidarCrm } from "./cliente-crm";
+import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmSemORegistro } from "./cliente-crm";
 
 export interface FiltroDeContatos {
   readonly estado?: EstadoCrm;
@@ -142,7 +142,13 @@ export function enviarContatoParaLixeira(id: string): Promise<ContatoDetalhado> 
   return gravar(chaveDoContato(id), "DELETE");
 }
 
-/** Só parte da Lixeira; o corpo da resposta é `{ id }`, não o Contato. */
-export function excluirContatoPermanentemente(id: string): Promise<{ readonly id: string }> {
-  return gravar(`${chaveDoContato(id)}/permanente`, "DELETE");
+/**
+ * Só parte da Lixeira; o corpo da resposta é `{ id }`, não o Contato. Revalida
+ * `/contatos` sem reler o próprio Contato nem as chaves dele (notas,
+ * consentimentos): a ficha aberta não pisca "não encontrado" antes de navegar.
+ */
+export async function excluirContatoPermanentemente(id: string): Promise<{ readonly id: string }> {
+  const resposta = await chamarCrm<{ ok: true; dados: { readonly id: string } }>(`${chaveDoContato(id)}/permanente`, { method: "DELETE" });
+  await invalidarCrmSemORegistro("/contatos", chaveDoContato(id));
+  return resposta.dados;
 }
