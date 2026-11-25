@@ -19,11 +19,17 @@
  *
  * `somenteLeitura` (a Conversa está na lixeira) e o Papel do Membro desligam a
  * qualificação; quem barra de verdade é a api (`podeNoCrm`, T-15-58).
+ *
+ * WP3 do pente fino: o Instagram tem o ícone do Instagram aqui também (a arroba é
+ * menção, crm-32), pelo `IconeDoCanal`, no traço do sistema; a ação rápida "Nota"
+ * saiu (levava à ficha, como "Abrir ficha", em vez da nota da Conversa, que é o
+ * modo "Nota interna" do compositor); e a Qualificação sem nenhuma no Catálogo diz
+ * isso, em vez de "Nenhuma opção corresponde a “”" (crm-22).
  */
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { AtSign, ExternalLink, FileText, Mail, MessageCircle, Phone, Star, StickyNote, User } from "lucide-react";
+import { ExternalLink, FileText, Phone, Star, User } from "lucide-react";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import { nomeDeExibicaoDoContato, ROTULO_DO_TIPO_DE_IDENTIFICADOR, type IdentificadorDeContato, type TipoIdentificadorContato } from "@n1/dominio/crm/contatos";
 import { canalPadraoDoTipoNasTabelas } from "@n1/dominio/crm/canais-de-resposta";
@@ -36,30 +42,30 @@ import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { empresaDoContato } from "@/features/crm/empresa-do-contato";
-import { Icone, RecordPanel, Select, cn } from "@/features/shell/ui";
+import { IconeDoCanal } from "@/features/crm/icone-do-canal";
+import { Icone, RecordPanel, Select, cn, type TamanhoIcone } from "@/features/shell/ui";
 import type { Id } from "@n1/dominio/types";
 
 /** A ordem em que a pessoa procura: primeiro por onde se fala, depois onde ela existe. */
 const ORDEM: readonly TipoIdentificadorContato[] = ["telefone", "whatsapp", "email", "instagram"];
 
-const ICONE_DO_TIPO: Record<TipoIdentificadorContato, typeof Phone> = {
-  telefone: Phone,
-  whatsapp: MessageCircle,
-  email: Mail,
-  instagram: AtSign,
-};
+/** A Qualificação sem nenhum item no Catálogo: o que é e onde se cria (§14). */
+export const SEM_QUALIFICACAO_NO_CATALOGO = "Nenhuma Qualificação no Catálogo. Cadastre em Configurações › Catálogos.";
+
+/** O ícone de um Identificador: o telefone é do Lucide; os outros são o do Canal que os resolve, o mesmo das abas. */
+function IconeDoIdentificador({ tipo, tamanho }: { readonly tipo: TipoIdentificadorContato; readonly tamanho: TamanhoIcone }) {
+  if (tipo === "telefone") return <Icone de={Phone} tamanho={tamanho} />;
+  return <IconeDoCanal tipo={tipo} tamanho={tamanho} />;
+}
 
 export function ColunaDoContato({
   contatoId,
   somenteLeitura = false,
-  abaixo,
   onCanal,
 }: {
   readonly contatoId: string;
   /** A Conversa está na lixeira: a coluna só mostra. */
   readonly somenteLeitura?: boolean;
-  /** Controle da tela que vem logo abaixo da qualificação (o Atribuído e a Situação da Conversa). */
-  readonly abaixo?: ReactNode;
   /** Leva o fio à aba do Canal escolhido. */
   readonly onCanal?: (canalId: Id) => void;
 }) {
@@ -75,7 +81,6 @@ export function ColunaDoContato({
         <p className="app-base" style={{ color: "var(--texto-3)" }}>
           {lido.error ? "Contato não encontrado." : "Carregando o Contato…"}
         </p>
-        {abaixo ? <div className="mt-2">{abaixo}</div> : null}
       </RecordPanel>
     );
   }
@@ -127,11 +132,10 @@ export function ColunaDoContato({
             disabled={desligada}
             {...(desligada ? { disabledReason: somenteLeitura ? "Esta Conversa está na lixeira." : semEditar } : {})}
             placeholder="Sem Qualificação"
+            semOpcoes={SEM_QUALIFICACAO_NO_CATALOGO}
             options={qualificacoes.map((item) => ({ value: item.id, label: item.name }))}
           />
         </div>
-
-        {abaixo ? <div className="mt-2">{abaixo}</div> : null}
 
         {erro ? (
           <p role="alert" className="app-sm mt-2" style={{ color: "var(--erro)" }}>
@@ -147,13 +151,14 @@ export function ColunaDoContato({
           {[...identificadores]
             .sort((a, b) => ORDEM.indexOf(a.tipo) - ORDEM.indexOf(b.tipo))
             .map((identificador) => {
-              const IconeDoTipo = ICONE_DO_TIPO[identificador.tipo];
               const rotulo = ROTULO_DO_TIPO_DE_IDENTIFICADOR[identificador.tipo];
               const exibido = identificador.valorExibido ?? identificador.valor;
               const externo = identificador.tipo === "instagram" ? `https://instagram.com/${identificador.valor.replace(/^@/, "")}` : undefined;
               return (
                 <li key={identificador.id} className="flex min-w-0 items-center gap-2.5">
-                  <IconeDoTipo className="h-[var(--icone-sm)] w-[var(--icone-sm)] shrink-0 text-[var(--acento)]" aria-hidden="true" />
+                  <span className="flex shrink-0" style={{ color: "var(--acento)" }}>
+                    <IconeDoIdentificador tipo={identificador.tipo} tamanho="sm" />
+                  </span>
                   <span className="sr-only">{rotulo}:</span>
                   {externo ? (
                     <a href={externo} target="_blank" rel="noreferrer" className="identificador min-w-0 flex-1 truncate hover:underline" style={{ color: "var(--acento)" }}>
@@ -227,16 +232,15 @@ function AcoesRapidas({
       icone: <Icone de={Phone} tamanho="md" />,
       ...(telefone ? { href: `tel:${telefone.valor}` } : { indisponivel: "Este Contato não tem telefone." }),
     },
-    { chave: "whatsapp", rotulo: "WhatsApp", icone: <Icone de={MessageCircle} tamanho="md" />, ...porCanal("whatsapp", "WhatsApp") },
-    { chave: "email", rotulo: "E-mail", icone: <Icone de={Mail} tamanho="md" />, ...porCanal("email", "e-mail") },
-    { chave: "instagram", rotulo: "Instagram", icone: <Icone de={AtSign} tamanho="md" />, ...porCanal("instagram", "Instagram") },
-    // As Notas moram na ficha do Contato (3.2.7).
-    { chave: "nota", rotulo: "Nota", icone: <Icone de={StickyNote} tamanho="md" />, href: `/crm/contatos/${contatoId}` },
+    { chave: "whatsapp", rotulo: "WhatsApp", icone: <IconeDoIdentificador tipo="whatsapp" tamanho="md" />, ...porCanal("whatsapp", "WhatsApp") },
+    { chave: "email", rotulo: "E-mail", icone: <IconeDoIdentificador tipo="email" tamanho="md" />, ...porCanal("email", "e-mail") },
+    { chave: "instagram", rotulo: "Instagram", icone: <IconeDoIdentificador tipo="instagram" tamanho="md" />, ...porCanal("instagram", "Instagram") },
+    // A nota da Conversa é o modo "Nota interna" do compositor; as Notas do Contato moram na ficha, a um "Abrir ficha".
     { chave: "ficha", rotulo: "Abrir ficha", icone: <Icone de={ExternalLink} tamanho="md" />, href: `/crm/contatos/${contatoId}` },
   ];
 
   return (
-    <ul className="grid grid-cols-6 gap-1">
+    <ul className="grid grid-cols-5 gap-1">
       {acoes.map((acao) => {
         // O aro é o botão de ícone do sistema. A ação indisponível não sobe no hover: prometeria um clique que não existe.
         const conteudo = (

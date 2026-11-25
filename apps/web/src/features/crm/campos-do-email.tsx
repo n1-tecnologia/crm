@@ -10,9 +10,15 @@
  * que a api aplica de novo ao receber `enderecosAdicionais` (T-17-67): aqui a
  * recusa chega antes do envio, ao lado do campo, dizendo qual endereço conferir.
  * O componente é controlado e não envia nada: quem monta a Mensagem é o fio.
+ *
+ * WP3 do pente fino (crm-29): o Assunto fica à vista e Para, Cópia e Cópia
+ * oculta, que são raros, ficam atrás do botão "Cc/Cco". Os três continuam
+ * MONTADOS (só escondidos): o valor e o erro deles nunca somem. Com um endereço
+ * digitado ou um erro, eles se abrem sozinhos e ficam abertos enquanto houver
+ * endereço (esconder um endereço que vai sair no envio seria uma surpresa).
  */
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { normalizarEmail } from "@n1/dominio/crm/normalizacao";
 import type { EnderecoAdicional } from "@n1/dominio/crm/mensagens";
 
@@ -29,6 +35,9 @@ export type ErrosDosCamposDoEmail = Partial<Record<CampoDeEndereco, string>>;
 
 /** Os três campos de endereço, na ordem em que saem em `enderecosAdicionais`. */
 const CAMPOS_DE_ENDERECO = ["para", "copia", "copiaOculta"] as const satisfies readonly CampoDeEndereco[];
+
+/** O motivo do "Cc/Cco" não esconder os campos: há endereço neles, e ele sai no envio. */
+export const MOTIVO_DOS_CAMPOS_ABERTOS = "Os campos têm endereço: ele sai no envio. Apague-o para esconder os campos.";
 
 /** Os endereços de um campo: separados por vírgula ou ponto e vírgula, sem os vazios (uma vírgula sobrando não é erro). */
 export function enderecosDoTexto(texto: string): string[] {
@@ -77,7 +86,15 @@ export function CamposDoEmail({
   readonly erros?: ErrosDosCamposDoEmail;
 }) {
   const base = useId();
+  const [pedidos, setPedidos] = useState(false);
   const mudar = (campo: keyof ValorDosCamposDoEmail) => (texto: string) => onMudar({ ...valor, [campo]: texto });
+  const comEndereco = CAMPOS_DE_ENDERECO.some((campo) => valor[campo].trim() !== "");
+  const comErro = CAMPOS_DE_ENDERECO.some((campo) => erros[campo] !== undefined);
+  // Abertos a pedido, ou sozinhos: com endereço ou com erro, os campos não se escondem.
+  const presos = comEndereco || comErro;
+  const abertos = pedidos || presos;
+  const idDasCopias = `${base}-copias`;
+  const idDoMotivo = `${base}-motivo`;
 
   /** Um campo de endereço: rótulo só para leitor de tela (o `placeholder` é o que se vê) e o erro logo abaixo, ligado ao campo. */
   const campoDeEndereco = (campo: CampoDeEndereco, rotulo: string, dica: string) => {
@@ -110,24 +127,49 @@ export function CamposDoEmail({
 
   return (
     <div className="mb-2 grid gap-1.5" data-campos-do-email="true">
-      <span className="min-w-0">
-        <label className="sr-only" htmlFor={`${base}-assunto`}>
-          Assunto
-        </label>
-        <input
-          id={`${base}-assunto`}
-          value={valor.assunto}
-          onChange={(evento) => mudar("assunto")(evento.target.value)}
-          placeholder="Assunto"
-          disabled={desabilitado}
-          autoComplete="off"
-          className="campo"
-        />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="min-w-0 flex-1">
+          <label className="sr-only" htmlFor={`${base}-assunto`}>
+            Assunto
+          </label>
+          <input
+            id={`${base}-assunto`}
+            value={valor.assunto}
+            onChange={(evento) => mudar("assunto")(evento.target.value)}
+            placeholder="Assunto"
+            disabled={desabilitado}
+            autoComplete="off"
+            className="campo"
+          />
+        </span>
+        {/*
+          O botão de mostrar: um disclosure de verdade (aria-expanded, aria-controls).
+          Preso aberto por um endereço, ele não esconde: diz por quê, sem sumir.
+        */}
+        <button
+          type="button"
+          aria-expanded={abertos}
+          aria-controls={idDasCopias}
+          aria-disabled={presos || undefined}
+          aria-describedby={presos ? idDoMotivo : undefined}
+          title={presos ? MOTIVO_DOS_CAMPOS_ABERTOS : "Para, Cópia e Cópia oculta"}
+          onClick={presos ? undefined : () => setPedidos((atual) => !atual)}
+          className="btn btn-sutil btn-sm alvo-toque shrink-0"
+        >
+          Cc/Cco
+        </button>
+        {presos ? (
+          <span id={idDoMotivo} hidden>
+            {MOTIVO_DOS_CAMPOS_ABERTOS}
+          </span>
+        ) : null}
       </span>
-      {campoDeEndereco("para", "Para", "Para (além do Contato)")}
-      <div className="grid grid-cols-2 gap-1.5">
-        {campoDeEndereco("copia", "Cópia", "Cópia")}
-        {campoDeEndereco("copiaOculta", "Cópia oculta", "Cópia oculta")}
+      <div id={idDasCopias} hidden={!abertos} className="grid gap-1.5" data-copias-do-email="">
+        {campoDeEndereco("para", "Para", "Para (além do Contato)")}
+        <div className="grid grid-cols-2 gap-1.5">
+          {campoDeEndereco("copia", "Cópia", "Cópia")}
+          {campoDeEndereco("copiaOculta", "Cópia oculta", "Cópia oculta")}
+        </div>
       </div>
     </div>
   );

@@ -8,9 +8,15 @@
  *
  * `StoreProvider` de verdade com o seed e o transporte em memória; a api é um
  * `fetch` roteado por URL e a sessão é falsa. Nenhuma rede.
+ *
+ * WP3 do pente fino: o cartão diz o Canal uma vez, a janela fechada é "janela
+ * expirada" (com a regra explicada), a situação só aparece fora de "aberta", sem a
+ * aba "Recentes" e sem as caixas de seleção (a linha diz "Mostrando N de M"),
+ * Ordenar é um menu de verdade, os Filtros valem ao Aplicar e o vazio oferece
+ * "Limpar filtros".
  */
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig, useSWRConfig } from "swr";
@@ -22,10 +28,14 @@ import type { ConversaDeGrupo } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import { transporteEmMemoria } from "@/dados/transporte";
 import CaixaDeEntradaPage from "@/app/(shell)/crm/caixa-de-entrada/page";
-import { filtroDoEscopo, foraDaJanela, InboxColumns } from "@/features/crm/inbox-columns";
+import LayoutDaCaixaDeEntrada from "@/app/(shell)/crm/caixa-de-entrada/layout";
+import { useMarcarComoLida } from "@/dados/crm/conversas";
+import { abaDoEndereco, filtroDoEscopo, foraDaJanela, InboxColumns, MOTIVO_SEM_PRAZO } from "@/features/crm/inbox-columns";
 
 const { navegacao, obterSessao, revalidador } = vi.hoisted(() => ({
-  navegacao: { busca: "" },
+  // `replace` é o do roteador: os testes leem o endereço que a tela pediu.
+  // `ouvintes`: quem lê o endereço (useSearchParams) e re-renderiza quando o teste troca a aba (`irParaOEndereco`).
+  navegacao: { busca: "", replace: (() => undefined) as (url: string, opcoes?: unknown) => void, ouvintes: new Set<() => void>() },
   obterSessao: vi.fn(),
   // O `mutate` do SWRConfig do teste: o global não alcança o cache isolado, este sim.
   revalidador: { revalidar: undefined as undefined | ((prefixo: string) => Promise<unknown>) },
@@ -41,11 +51,26 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
   clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/crm/caixa-de-entrada",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(navegacao.busca),
-}));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const assinar = (ouvinte: () => void) => {
+    navegacao.ouvintes.add(ouvinte);
+    return () => void navegacao.ouvintes.delete(ouvinte);
+  };
+  return {
+    usePathname: () => "/crm/caixa-de-entrada",
+    useRouter: () => ({ replace: (url: string, opcoes?: unknown) => navegacao.replace(url, opcoes), push: vi.fn() }),
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(assinar, () => navegacao.busca, () => navegacao.busca)),
+  };
+});
+
+/** Troca o endereço como o roteador faria: quem lê `useSearchParams` re-renderiza com a aba e o recorte novos. */
+function irParaOEndereco(busca: string) {
+  act(() => {
+    navegacao.busca = busca;
+    for (const ouvinte of navegacao.ouvintes) ouvinte();
+  });
+}
 
 let estado: DataState;
 
@@ -134,6 +159,8 @@ function conversaDeGrupo(id: string, nome: string): ConversaDeGrupo {
 type Rota = (url: string, init?: RequestInit) => Promise<Response>;
 
 let fetchMock: ReturnType<typeof vi.fn>;
+/** O `router.replace` da tela: o endereço que ela pediu. */
+let trocarRota: ReturnType<typeof vi.fn>;
 /** A rota padrão da api falsa; os testes que mudam uma resposta delegam o resto a ela. */
 let rotaPadrao: Rota;
 let conversasDaApi: ConversaNaLista[];
@@ -157,6 +184,8 @@ function filtrar(url: URL): ConversaNaLista[] {
 
 beforeEach(() => {
   navegacao.busca = "aba=todos";
+  trocarRota = vi.fn();
+  navegacao.replace = trocarRota as (url: string, opcoes?: unknown) => void;
   estado = buildSeed();
   // O estado antigo só tem o que o teste pôr (Grupo): a lista do seed não entra na conta.
   estado.conversations = [];
@@ -213,7 +242,8 @@ function RegistrarRevalidacao() {
   return null;
 }
 
-function montar(pagina = false) {
+/** `pagina`: a página sem Conversa aberta dentro do layout da Caixa (a lista vem dele). `junto`: algo no MESMO cache. */
+function montar(pagina = false, junto?: ReactNode) {
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <RegistrarRevalidacao />
@@ -222,7 +252,14 @@ function montar(pagina = false) {
         estadoInicial={{ data: estado, revisao: 1, ordens: {} }}
         transporte={transporteEmMemoria()}
       >
-        {pagina ? <CaixaDeEntradaPage /> : <InboxColumns>{null}</InboxColumns>}
+        {junto}
+        {pagina ? (
+          <LayoutDaCaixaDeEntrada>
+            <CaixaDeEntradaPage />
+          </LayoutDaCaixaDeEntrada>
+        ) : (
+          <InboxColumns>{null}</InboxColumns>
+        )}
       </StoreProvider>
     </SWRConfig>,
   );
@@ -253,12 +290,19 @@ describe("InboxColumns — a lista por Canal", () => {
     ];
   });
 
-  it("(1) sem filtro, cada Conversa diz o nome do seu Canal", async () => {
+  it("(1) sem filtro, cada Conversa diz o nome do seu Canal UMA vez, com o provedor no title e para o leitor de tela", async () => {
     montar();
     expect(within(await itemApareceu("cnv_comercial")).getByText("Comercial")).toBeTruthy();
     expect(within(await itemApareceu("cnv_suporte")).getByText("Suporte")).toBeTruthy();
-    // O disco do Canal também diz o provedor, para leitor de tela e para o `title`.
-    expect(within(itemDe("cnv_suporte")).getByText("Suporte · WhatsApp não oficial")).toBeTruthy();
+    // WP3 (crm-05): o Canal aparece uma vez, na linha de baixo; o provedor vai no `title` e ao leitor de tela.
+    const suporte = itemDe("cnv_suporte");
+    expect(within(suporte).getAllByText("Suporte")).toHaveLength(1);
+    expect(within(suporte).getByTitle("Suporte · WhatsApp não oficial")).toBeTruthy();
+    expect(suporte.textContent).toContain(", WhatsApp não oficial");
+    // O ícone do Canal é um só por cartão, no traço do sistema (o disco no rosto saiu, crm-04).
+    const icones = Array.from(suporte.querySelectorAll("svg"));
+    expect(icones).toHaveLength(1);
+    expect(icones[0]?.getAttribute("stroke-width")).toBe("1.5");
   });
 
   it("(2) com ?canal=<Suporte>, a api é pedida com canalId e só a Conversa de Suporte aparece", async () => {
@@ -278,10 +322,16 @@ describe("InboxColumns — a lista por Canal", () => {
     expect(screen.getByRole("option", { name: "Comercial · WhatsApp oficial" })).toBeTruthy();
   });
 
-  it("(4) fora do Prazo só aparece no Canal oficial: o não oficial não tem janela", async () => {
+  it("(4) a janela expirada só aparece no Canal oficial, com a regra explicada: o não oficial não tem janela", async () => {
     montar();
-    expect(within(await itemApareceu("cnv_comercial")).getByText("fora do Prazo")).toBeTruthy();
-    expect(within(itemDe("cnv_suporte")).queryByText("fora do Prazo")).toBeNull();
+    // WP3 (crm-27): é a janela de 24 h do Canal, não o Prazo de atendimento.
+    const marcador = within(await itemApareceu("cnv_comercial")).getByText("janela expirada");
+    expect(marcador.getAttribute("title")).toBe("Passaram 24 h desde a última mensagem do Contato: só sai Mensagem de modelo aprovada.");
+    // A explicação também chega ao leitor de tela, como descrição do link da Conversa.
+    const descricao = document.getElementById(itemDe("cnv_comercial").getAttribute("aria-describedby") ?? "");
+    expect(descricao?.textContent).toContain("só sai Mensagem de modelo aprovada");
+    expect(screen.queryByText("fora do Prazo")).toBeNull();
+    expect(within(itemDe("cnv_suporte")).queryByText("janela expirada")).toBeNull();
   });
 
   it("(5) o cabeçalho leva às Configurações da Caixa de Entrada, onde moram Canais e Filas", () => {
@@ -309,17 +359,17 @@ describe("InboxColumns — o escopo Minhas pelo CRM novo", () => {
     expect(within(itemDe("v2")).getAllByText("Beto Lima").length).toBeGreaterThan(0);
     // Canal pelo nome; janela de 24 h do WhatsApp oficial: aberta na de 2 h, fechada na de 30 h.
     expect(within(primeira).getByText("Comercial")).toBeTruthy();
-    expect(within(primeira).queryByText("fora do Prazo")).toBeNull();
-    expect(within(itemDe("v2")).getByText("fora do Prazo")).toBeTruthy();
+    expect(within(primeira).queryByText("janela expirada")).toBeNull();
+    expect(within(itemDe("v2")).getByText("janela expirada")).toBeTruthy();
   });
 
-  it("(7) o Canal não oficial não tem janela: nunca marca fora do Prazo", async () => {
+  it("(7) o Canal não oficial não tem janela: nunca marca janela expirada", async () => {
     navegacao.busca = "aba=todos&escopo=minhas";
     canaisDaApi = [canalDoCrm({ provedor: "whatsapp-nao-oficial" })];
     conversasDaApi = [conversaDoCrm("v3", { contatoNome: "Carla", ultimaRecebidaEm: horasAtras(90) })];
     montar();
 
-    expect(within(await itemApareceu("v3")).queryByText("fora do Prazo")).toBeNull();
+    expect(within(await itemApareceu("v3")).queryByText("janela expirada")).toBeNull();
   });
 
   it("(8) o texto vindo da api é texto, não HTML (T-15-32)", async () => {
@@ -379,8 +429,8 @@ describe("InboxColumns — os escopos, as abas e os filtros viram filtros da api
     expect(() => itemDe("d3")).toThrow();
   });
 
-  it("(13) o topo mostra o total da api, não o tamanho da página, e os contadores das abas também", async () => {
-    // Duas Conversas na página, 57 no total (a api pagina): o texto diz "2 de 57".
+  it("(13) a linha da lista mostra o total da api, não o tamanho da página, e os contadores das abas também", async () => {
+    // Duas Conversas na página, 57 no total (a api pagina): o texto diz "Mostrando 2 de 57".
     conversasDaApi = [conversaDoCrm("t1"), conversaDoCrm("t2")];
     const total = 57;
     const original = rotaPadrao;
@@ -394,7 +444,7 @@ describe("InboxColumns — os escopos, as abas e os filtros viram filtros da api
       return original(url, init);
     };
     montar();
-    await waitFor(() => expect(screen.getByText("Selecionar tudo · 2 de 57")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Mostrando 2 de 57")).toBeTruthy());
     await waitFor(() => expect(screen.getByRole("tab", { name: /Não lidos/ }).textContent).toContain("7"));
     expect(screen.getByRole("tab", { name: /Marcados/ }).textContent).toContain("4");
   });
@@ -405,7 +455,7 @@ describe("InboxColumns — a estrela vai pela api (UCR-05)", () => {
     conversasDaApi = [conversaDoCrm("e1")];
     montar();
     await itemApareceu("e1");
-    fireEvent.click(screen.getByRole("button", { name: "Marcar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar a Conversa com Contato e1" }));
 
     await waitFor(() => {
       const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PUT");
@@ -415,7 +465,7 @@ describe("InboxColumns — a estrela vai pela api (UCR-05)", () => {
     });
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/operacoes/"))).toBe(false);
     // A lista recarrega no sucesso e a estrela fica acesa.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Desmarcar" }).getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar a Conversa com Contato e1" }).getAttribute("aria-pressed")).toBe("true"));
   });
 
   it("(15) dois cliques seguidos: a 2ª gravação só sai depois da 1ª e parte do valor dela; o valor final é o certo", async () => {
@@ -432,16 +482,17 @@ describe("InboxColumns — a estrela vai pela api (UCR-05)", () => {
     montar();
     await itemApareceu("e2");
 
-    fireEvent.click(screen.getByRole("button", { name: "Marcar" }));
+    const estrela = () => screen.getByRole("button", { name: "Marcar a Conversa com Contato e2" });
+    fireEvent.click(estrela());
     // Antes de a api responder, a tela já mostra a marcação; o 2º clique desmarca.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Desmarcar" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Desmarcar" }));
+    await waitFor(() => expect(estrela().getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(estrela());
     await act(async () => {});
     expect(corpos).toEqual([true]);
 
     await act(async () => liberarPrimeira());
     await waitFor(() => expect(corpos).toEqual([true, false]));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar" }).getAttribute("aria-pressed")).toBe("false"));
+    await waitFor(() => expect(estrela().getAttribute("aria-pressed")).toBe("false"));
     expect(conversasDaApi[0]?.estrela).toBe(false);
   });
 
@@ -450,10 +501,10 @@ describe("InboxColumns — a estrela vai pela api (UCR-05)", () => {
     gravarMarcacao = async () => resposta(403, { ok: false, error: "Sem permissão." });
     montar();
     await itemApareceu("e3");
-    fireEvent.click(screen.getByRole("button", { name: "Marcar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar a Conversa com Contato e3" }));
 
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === "PUT")).toBe(true));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar" }).getAttribute("aria-pressed")).toBe("false"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar a Conversa com Contato e3" }).getAttribute("aria-pressed")).toBe("false"));
   });
 });
 
@@ -485,9 +536,9 @@ describe("InboxColumns — o Grupo segue na lista (F14-D-05)", () => {
     estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas")];
     montar();
     await itemApareceu("cnv_grupo");
-    fireEvent.click(screen.getByRole("button", { name: "Marcar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar a Conversa com Grupo Vendas" }));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Desmarcar" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar a Conversa com Grupo Vendas" }).getAttribute("aria-pressed")).toBe("true"));
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === "PUT")).toBe(false);
   });
 });
@@ -518,7 +569,10 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
     };
     montar(true);
 
-    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 7 Conversa(s) aguardando resposta.")).toBeTruthy());
+    // WP3 (crm-53): o plural pelo número, nunca "Conversa(s)".
+    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 7 Conversas aguardando resposta.")).toBeTruthy());
+    // Um título principal por tela (PADRÕES §21), mesmo sem cabeçalho à vista.
+    expect(screen.getByRole("heading", { level: 1, name: "Caixa de Entrada" })).toBeTruthy();
     expect(chamadas().some((u) => u.pathname === "/conversas" && u.searchParams.get("situacao") === "aberta" && u.searchParams.get("limite") === "1")).toBe(true);
   });
 
@@ -532,6 +586,295 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
     estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas")];
     montar(true);
 
-    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 2 Conversa(s) aguardando resposta.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 2 Conversas aguardando resposta.")).toBeTruthy());
+  });
+
+  it("(22b) uma Conversa só fica no singular; com a contagem em erro, o título não afirma número nenhum", async () => {
+    const original = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/conversas") return resposta(200, { ok: true, itens: [], total: alvo.searchParams.get("situacao") === "aberta" ? 1 : 0 });
+      return original(url, init);
+    };
+    montar(true);
+    await waitFor(() => expect(screen.getByText("Caixa de entrada da equipe: 1 Conversa aguardando resposta.")).toBeTruthy());
+
+    cleanup();
+    rotaPadrao = async (url, init) => (new URL(url).pathname === "/conversas" ? resposta(500, { ok: false, error: "fora do ar" }) : original(url, init));
+    montar(true);
+    await waitFor(() => expect(screen.getByText("Não conseguimos carregar as Conversas agora.")).toBeTruthy());
+    expect(screen.getAllByText("Caixa de entrada da equipe").length).toBeGreaterThan(1);
+    expect(screen.queryByText(/aguardando resposta/)).toBeNull();
+  });
+});
+
+describe("InboxColumns — a lista enxuta do WP3", () => {
+  it("(23) sem a aba Recentes: ?aba=recentes abre Todos, que não filtra por não lidas nem por estrela", async () => {
+    expect(abaDoEndereco("recentes")).toBe("todos");
+    expect(abaDoEndereco(null)).toBe("naoLidos");
+    expect(abaDoEndereco("qualquer")).toBe("naoLidos");
+    navegacao.busca = "aba=recentes";
+    conversasDaApi = [conversaDoCrm("r1")];
+    montar();
+    await itemApareceu("r1");
+    expect(screen.queryByRole("tab", { name: /Recentes/ })).toBeNull();
+    expect(screen.getAllByRole("tab").map((a) => a.textContent?.replace(/\d+/g, "").trim())).toEqual(["Não lidos", "Todos", "Marcados"]);
+    expect(screen.getByRole("tab", { name: /Todos/ }).getAttribute("aria-selected")).toBe("true");
+    const lista = listasPedidas().at(-1);
+    expect(lista?.searchParams.get("naoLidas")).toBeNull();
+    expect(lista?.searchParams.get("comEstrela")).toBeNull();
+  });
+
+  it("(24) sem as caixas de seleção que não faziam nada; com tudo à vista, a linha só conta (no plural certo)", async () => {
+    conversasDaApi = [conversaDoCrm("s1"), conversaDoCrm("s2")];
+    montar();
+    await itemApareceu("s1");
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.queryByText(/Selecionar tudo/)).toBeNull();
+    expect(screen.queryByText(/selecionada/)).toBeNull();
+    await waitFor(() => expect(screen.getByText("2 Conversas")).toBeTruthy());
+  });
+
+  it("(25) Ordenar é um menu de verdade: opções de escolha marcadas, Esc fecha e devolve o foco, e o Prazo desligado diz por quê", async () => {
+    conversasDaApi = [conversaDoCrm("o1")];
+    montar();
+    await itemApareceu("o1");
+    const ordenar = screen.getByRole("button", { name: "Ordenar" });
+    expect(ordenar.getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(ordenar);
+    const menu = screen.getByRole("menu", { name: "Ordenar" });
+    const opcoes = within(menu).getAllByRole("menuitemradio");
+    expect(opcoes.map((o) => o.textContent)).toEqual(["Mais recentes", "Mais antigas", "Mais não lidas primeiro", `Maior atraso do Prazo${MOTIVO_SEM_PRAZO}`]);
+    expect(opcoes[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(opcoes[3]?.getAttribute("aria-disabled")).toBe("true");
+    // O desligado não grava nada; o Esc fecha.
+    fireEvent.click(opcoes[3] as HTMLElement);
+    expect(trocarRota).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Ordenar" })).toBeNull());
+    expect(ordenar.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(ordenar);
+    fireEvent.click(within(screen.getByRole("menu", { name: "Ordenar" })).getByRole("menuitemradio", { name: "Mais antigas" }));
+    expect(trocarRota).toHaveBeenCalledWith("/crm/caixa-de-entrada?aba=todos&ordem=antigos", { scroll: false });
+  });
+
+  it("(26) o vazio diz o porquê: com filtro, 'Limpar filtros' tira os quatro do endereço; em Marcados sem filtro, fala da estrela", async () => {
+    navegacao.busca = "aba=todos&escopo=minhas&canal=k_comercial";
+    conversasDaApi = [];
+    montar();
+    await waitFor(() => expect(screen.getByText("Nenhuma Conversa com estes filtros.")).toBeTruthy());
+    expect(screen.queryByText(/na coluna ao lado/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect(trocarRota).toHaveBeenCalledWith("/crm/caixa-de-entrada?aba=todos", { scroll: false });
+    // O botão some com o recorte: o foco vai ao Filtros, que fica (e onde o recorte se refaz), não ao <body>.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filtros" }));
+
+    cleanup();
+    navegacao.busca = "aba=marcados";
+    montar();
+    await waitFor(() => expect(screen.getByText("Nenhuma Conversa marcada.")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Limpar filtros" })).toBeNull();
+  });
+
+  it("(27) o filtro escolhido no diálogo só vale ao Aplicar: Cancelar descarta, Aplicar grava no endereço", async () => {
+    conversasDaApi = [conversaDoCrm("f1")];
+    montar();
+    await itemApareceu("f1");
+    fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Escopo" }));
+    fireEvent.click(screen.getByRole("option", { name: "Minhas" }));
+    // Escolher não muda a lista ao fundo (crm-07).
+    expect(trocarRota).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox", { name: "Escopo" }).textContent).toContain("Minhas");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    expect(trocarRota).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    // Reabrir parte do endereço, não do rascunho descartado.
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Escopo" }).textContent).toContain("Todas"));
+    fireEvent.click(screen.getByRole("combobox", { name: "Escopo" }));
+    fireEvent.click(screen.getByRole("option", { name: "Minhas" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Aplicar" }));
+    expect(trocarRota).toHaveBeenCalledTimes(1);
+    expect(trocarRota).toHaveBeenCalledWith("/crm/caixa-de-entrada?aba=todos&escopo=minhas", { scroll: false });
+  });
+
+  it("(28) a lista que não carrega diz o que houve, oferece Tentar de novo e não mostra contador nenhum", async () => {
+    let falhar = true;
+    conversasDaApi = [conversaDoCrm("x1", { naoLidas: 2 })];
+    const original = rotaPadrao;
+    rotaPadrao = async (url, init) => (falhar && new URL(url).pathname === "/conversas" ? resposta(500, { ok: false, error: "fora do ar" }) : original(url, init));
+    montar();
+    await waitFor(() => expect(screen.getByText("Não conseguimos carregar as Conversas agora.")).toBeTruthy());
+    expect(screen.queryByText(/Confira a conexão/)).toBeNull();
+    expect(screen.queryByText(/Mostrando|Conversas$/)).toBeNull();
+    expect(screen.getByRole("tab", { name: /Não lidos/ }).textContent).toBe("Não lidos");
+
+    falhar = false;
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    await itemApareceu("x1");
+  });
+
+  it("(29) a situação só aparece fora de 'aberta', e a janela expirada some da Conversa resolvida", async () => {
+    conversasDaApi = [
+      conversaDoCrm("p1", { situacao: "pendente" }),
+      conversaDoCrm("a1", { situacao: "aberta" }),
+      conversaDoCrm("z1", { situacao: "resolvida", ultimaRecebidaEm: horasAtras(30) }),
+    ];
+    montar();
+    expect(within(await itemApareceu("p1")).getByText("pendente")).toBeTruthy();
+    expect(within(itemDe("a1")).queryByText("aberta")).toBeNull();
+    expect(within(itemDe("z1")).getByText("resolvida")).toBeTruthy();
+    expect(within(itemDe("z1")).queryByText("janela expirada")).toBeNull();
+  });
+
+  it("(30) Filtros e Configurações são botões de ícone com nome; Filtros acende com recorte; a estrela mora na peça que aparece no hover", async () => {
+    navegacao.busca = "aba=todos&estado=pendente";
+    conversasDaApi = [conversaDoCrm("b1", { situacao: "pendente" }), conversaDoCrm("b2", { situacao: "pendente", estrela: true })];
+    montar();
+    await itemApareceu("b1");
+    expect(screen.getByRole("button", { name: "Filtros" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("link", { name: "Configurações da Caixa de Entrada" }).getAttribute("aria-label")).toBe("Configurações da Caixa de Entrada");
+    // A estrela não marcada fica na peça que só aparece no hover, no foco e no toque (controles.css).
+    // É um alternador: o nome é fixo e diz de qual Conversa; o estado vai só no aria-pressed ("Desmarcar, pressionado" era um sinal duplo).
+    const marcar = screen.getByRole("button", { name: "Marcar a Conversa com Contato b1" });
+    expect(marcar.closest(".estrela-da-conversa")).not.toBeNull();
+    expect(marcar.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Marcar a Conversa com Contato b2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: /^Desmarcar/ })).toBeNull();
+  });
+});
+
+/** Abre a Conversa como o fio abre: `marcarComoLida` no MESMO cache da lista. */
+function LerConversa({ id }: { readonly id: string }) {
+  const marcarComoLida = useMarcarComoLida();
+  return (
+    <button type="button" onClick={() => void marcarComoLida(id, "2026-11-06T10:00:00.000Z")}>
+      {`ler ${id}`}
+    </button>
+  );
+}
+
+describe("InboxColumns — a revisão do WP3", () => {
+  const faixaDeFalha = () => screen.queryByText("Não foi possível atualizar a lista agora.");
+  const linhaDoResumo = () => document.querySelector<HTMLElement>("[data-resumo-da-lista]");
+
+  it("(31) a aba trocada para uma leitura que falha mostra o erro, nunca as Conversas da aba de antes (keepPreviousData)", async () => {
+    conversasDaApi = [conversaDoCrm("k1"), conversaDoCrm("k2", { naoLidas: 1 })];
+    const original = rotaPadrao;
+    // A lista de Não lidos (a página, não a contagem de uma linha) cai.
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/conversas" && alvo.searchParams.get("naoLidas") === "true" && alvo.searchParams.get("limite") !== "1") {
+        return resposta(500, { ok: false, error: "fora do ar" });
+      }
+      return original(url, init);
+    };
+    montar();
+    await itemApareceu("k1");
+
+    irParaOEndereco("aba=naoLidos");
+    await waitFor(() => expect(screen.getByText("Não conseguimos carregar as Conversas agora.")).toBeTruthy());
+    // A Conversa de "Todos" que não é não lida nunca aparece sob "Não lidos", nem com a faixa de "não atualizada".
+    expect(() => itemDe("k1")).toThrow();
+    expect(faixaDeFalha()).toBeNull();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    expect(linhaDoResumo()).toBeNull();
+  });
+
+  it("(32) a releitura que falha NA MESMA chave deixa a lista à vista, avisa numa faixa e Tentar de novo relê", async () => {
+    conversasDaApi = [conversaDoCrm("m1")];
+    let falhar = false;
+    const original = rotaPadrao;
+    rotaPadrao = async (url, init) => (falhar && new URL(url).pathname === "/conversas" ? resposta(500, { ok: false, error: "fora do ar" }) : original(url, init));
+    montar();
+    await itemApareceu("m1");
+
+    falhar = true;
+    await act(async () => {
+      await Promise.resolve(revalidador.revalidar?.("/conversas")).catch(() => undefined);
+    });
+    await waitFor(() => expect(faixaDeFalha()).not.toBeNull());
+    // A lista desta chave continua à vista, dita como não atualizada; o estado de erro (sem lista) não aparece.
+    expect(itemDe("m1")).toBeTruthy();
+    expect(screen.queryByText("Não conseguimos carregar as Conversas agora.")).toBeNull();
+
+    falhar = false;
+    const faixa = faixaDeFalha()?.closest("p") as HTMLElement;
+    fireEvent.click(within(faixa).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(faixaDeFalha()).toBeNull());
+    expect(itemDe("m1")).toBeTruthy();
+  });
+
+  it("(33) com recorte e Conversas à vista, o 'Limpar filtros' da linha do resumo tira os quatro do endereço e devolve o foco ao Filtros", async () => {
+    navegacao.busca = "aba=todos&escopo=minhas";
+    conversasDaApi = [conversaDoCrm("l1")];
+    montar();
+    await itemApareceu("l1");
+    await waitFor(() => expect(linhaDoResumo()).not.toBeNull());
+    fireEvent.click(within(linhaDoResumo() as HTMLElement).getByRole("button", { name: "Limpar filtros" }));
+    expect(trocarRota).toHaveBeenCalledWith("/crm/caixa-de-entrada?aba=todos", { scroll: false });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filtros" }));
+  });
+
+  it("(34) com uma ordem que não é a padrão, o Ordenar acende, a dica e a linha do resumo dizem qual ordem vale", async () => {
+    navegacao.busca = "aba=todos&ordem=antigos";
+    conversasDaApi = [conversaDoCrm("o1"), conversaDoCrm("o2")];
+    montar();
+    await itemApareceu("o1");
+    const ordenar = screen.getByRole("button", { name: "Ordenar" });
+    expect(ordenar.className).toContain("ordem-escolhida");
+    expect(ordenar.getAttribute("title")).toBe("Ordenar: Mais antigas");
+    await waitFor(() => expect(linhaDoResumo()?.textContent).toBe("2 Conversas · mais antigas primeiro"));
+
+    cleanup();
+    navegacao.busca = "aba=todos";
+    montar();
+    await itemApareceu("o1");
+    expect(screen.getByRole("button", { name: "Ordenar" }).className).not.toContain("ordem-escolhida");
+    await waitFor(() => expect(linhaDoResumo()?.textContent).toBe("2 Conversas"));
+  });
+
+  it("(35) abrir uma Conversa não lida: a aba Não lidos e a linha dizem o mesmo número, e o cartão lido fica na lista sem contar", async () => {
+    navegacao.busca = "aba=naoLidos";
+    conversasDaApi = [conversaDoCrm("u1", { naoLidas: 2 }), conversaDoCrm("u2", { naoLidas: 1 }), conversaDoCrm("u3", { naoLidas: 4 })];
+    // O servidor lê de verdade: a Conversa marcada sai das não lidas na próxima consulta.
+    gravarMarcacao = async (id, corpo) => {
+      if ("lidaAte" in corpo) conversasDaApi = conversasDaApi.map((c) => (c.id === id ? { ...c, naoLidas: 0 } : c));
+      return resposta(200, { ok: true, dados: { estrela: false, lidaAte: "2026-11-06T10:00:00.000Z" } });
+    };
+    montar(false, <LerConversa id="u1" />);
+    await itemApareceu("u1");
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Não lidos/ }).textContent).toBe("Não lidos3"));
+    await waitFor(() => expect(linhaDoResumo()?.textContent).toBe("3 Conversas"));
+
+    fireEvent.click(screen.getByRole("button", { name: "ler u1" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Não lidos/ }).textContent).toBe("Não lidos2"));
+    await waitFor(() => expect(linhaDoResumo()?.textContent).toBe("2 Conversas"));
+    // O cartão aberto continua sob o cursor, já sem o selo de não lidas.
+    expect(within(itemDe("u1")).queryByText("2")).toBeNull();
+    expect(within(itemDe("u3")).getByText("4")).toBeTruthy();
+  });
+
+  it("(36) num escopo que a tela recorta (Sem Atribuído), abrir a Conversa não lida também baixa o contador da aba Não lidos", async () => {
+    navegacao.busca = "aba=todos&escopo=semAtribuido";
+    conversasDaApi = [conversaDoCrm("s1", { atribuido: null, naoLidas: 2 }), conversaDoCrm("s2", { atribuido: null, naoLidas: 1 })];
+    montar(false, <LerConversa id="s1" />);
+    await itemApareceu("s1");
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Não lidos/ }).textContent).toBe("Não lidos2"));
+
+    fireEvent.click(screen.getByRole("button", { name: "ler s1" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Não lidos/ }).textContent).toBe("Não lidos1"));
+  });
+
+  it("(37) a linha do Canal e a hora do cartão ficam em --texto-3: no cartão destacado o meta caía abaixo de 4,5:1", async () => {
+    conversasDaApi = [conversaDoCrm("c1", { naoLidas: 1 })];
+    montar();
+    const item = await itemApareceu("c1");
+    const linhaDoCanal = within(item).getByText("Comercial").closest(".app-meta") as HTMLElement;
+    expect(linhaDoCanal.style.color).toBe("var(--texto-3)");
+    const hora = Array.from(item.querySelectorAll<HTMLElement>(".app-numero")).find((no) => no.className.includes("app-meta"));
+    expect(hora?.style.color).toBe("var(--texto-3)");
   });
 });

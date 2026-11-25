@@ -60,6 +60,7 @@ import { Icone } from "./icone";
 import { Pilula } from "./pilula";
 import { lerDuracao, reduzido, usePresenca } from "./movimento";
 import { garantirVisivel, useFlutuanteAncorado, type MotivoDeDispensa } from "./posicao-flutuante";
+import { TextoTruncado } from "./texto-truncado";
 
 /* ------------------------------------------------------------------ button */
 
@@ -408,6 +409,22 @@ export interface Option {
   readonly color?: string;
   /** §11 — an option that cannot be picked says why, instead of vanishing. */
   readonly disabledReason?: string;
+  /**
+   * Uma marca em ícone depois do rótulo (o Agente no Atribuído, B18): o desenho à
+   * vista e o `rotulo` só para o leitor de tela. Vale também no gatilho, quando a
+   * opção é a escolhida: o que separa o Agente do Membro não some ao escolher.
+   */
+  readonly marca?: { readonly icone: LucideIcon; readonly rotulo: string };
+}
+
+/** A marca de uma opção: o ícone apagado à vista; o nome, só para o leitor de tela. */
+function MarcaDaOpcao({ marca }: { readonly marca: NonNullable<Option["marca"]> }) {
+  return (
+    <span className="inline-flex shrink-0" style={{ color: "var(--texto-3)" }}>
+      <Icone de={marca.icone} tamanho="xs" />
+      <span className="sr-only">{`, ${marca.rotulo}`}</span>
+    </span>
+  );
 }
 
 /**
@@ -470,6 +487,7 @@ export function Select({
   size = "md",
   required = false,
   semOpcoes,
+  larguraDaLista,
 }: {
   readonly id?: string;
   readonly value: string;
@@ -485,6 +503,12 @@ export function Select({
   readonly size?: "sm" | "md";
   /** Marca `aria-required` no próprio controle — `Field` só desenha o asterisco. */
   readonly required?: boolean;
+  /**
+   * A largura mínima da lista quando ela pede mais que o gatilho (um token: o
+   * Atribuído pequeno do cabeçalho, com nomes longos). Sem ela, a do gatilho,
+   * nunca menos de 12rem; com ela, também nunca menos de 12rem.
+   */
+  readonly larguraDaLista?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -557,9 +581,12 @@ export function Select({
       >
         <span className="flex min-w-0 items-center gap-2">
           {chosen?.color ? <span aria-hidden="true" className="pilula-ponto" style={{ background: chosen.color }} /> : null}
-          <span className="truncate" style={{ color: chosen ? "var(--texto)" : "var(--texto-4)" }}>
+          {/* O rótulo que corta leva o texto inteiro no `title` (o nome longo do Atribuído no cabeçalho). O `truncate` de
+              antes fica junto: o corte é o mesmo, e quem procura o rótulo pela classe continua achando. */}
+          <TextoTruncado className="truncate" style={{ color: chosen ? "var(--texto)" : "var(--texto-4)" }}>
             {chosen?.label ?? placeholder}
-          </span>
+          </TextoTruncado>
+          {chosen?.marca ? <MarcaDaOpcao marca={chosen.marca} /> : null}
         </span>
         <Icone de={ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />
       </button>
@@ -570,7 +597,7 @@ export function Select({
           data-flutuante="menu"
           {...atributos}
           className={cn("flutuante surgir-rapido overflow-hidden", naCamadaDoTopo ? "flutuante-ancorado" : "absolute z-20 mt-1 w-full")}
-          style={{ minWidth: "12rem" }}
+          style={{ minWidth: larguraDaLista ? `max(12rem, ${larguraDaLista})` : "12rem" }}
         >
           {searchable ? (
             <BuscaDeOpcoes
@@ -606,7 +633,8 @@ export function Select({
                     className="item-menu w-full"
                   >
                     {option.color ? <span aria-hidden="true" className="pilula-ponto" style={{ background: option.color }} /> : null}
-                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    <TextoTruncado className="min-w-0 flex-1 truncate">{option.label}</TextoTruncado>
+                    {option.marca ? <MarcaDaOpcao marca={option.marca} /> : null}
                     {option.detail ? <span className="app-meta shrink-0">{option.detail}</span> : null}
                     {option.value === value ? <Icone de={Check} tamanho="xs" style={{ color: "var(--acento)" }} /> : null}
                   </button>
@@ -1021,7 +1049,8 @@ export function ConfirmDialog({
    * Onde o foco entra ao abrir. "campo" (padrão, o de hoje): o 1º campo; sem
    * campo, o 1º botão que não é o Fechar (o Cancelar). "confirmar": o botão de
    * confirmar, para Enter confirmar (só em confirmação sem campo; com o
-   * confirmar desligado, vale o padrão).
+   * confirmar desligado, vale o padrão). A repetição do Enter que abriu o
+   * diálogo (a tecla ainda apertada) não confirma: só um Enter novo.
    */
   readonly focoInicial?: "campo" | "confirmar";
   /**
@@ -1058,6 +1087,16 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
+        onKeyDown={
+          focoInicial === "confirmar"
+            ? (evento) => {
+                // Com o foco no confirmar, o Enter que ABRIU a confirmação, se ainda está
+                // apertado, repete no botão (a repetição de tecla do sistema) e confirmaria
+                // sem o segundo Enter deliberado que a §12 pede: a repetição não ativa nada.
+                if (evento.key === "Enter" && evento.repeat) evento.preventDefault();
+              }
+            : undefined
+        }
         className="flutuante surgir relative flex max-h-[calc(100vh-2rem)] w-full flex-col"
         style={{ maxWidth: extraLargo ? "var(--modal-xl)" : wide ? "var(--modal-lg)" : "var(--modal-sm)" }}
       >
@@ -1540,11 +1579,12 @@ export function ActorAvatar({
       />
     );
   }
+  // A primeira LETRA de cada palavra: "Demo (acesso de teste)" é "DA", nunca "D(" (WP3, crm-17).
   const initials = name
-    .split(" ")
+    .split(/\s+/)
+    .map((part) => /[\p{L}\p{N}]/u.exec(part)?.[0]?.toUpperCase() ?? "")
     .filter(Boolean)
     .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
   return (
     <span

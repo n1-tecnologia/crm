@@ -13,14 +13,36 @@
  *
  * A coluna da lista é um trilho: fundo rebaixado e cada Conversa é uma peça
  * solta em cima dele — a aberta e as não lidas em destaque.
+ *
+ * WP3 do pente fino: o cartão diz o Canal UMA vez (o ícone e o nome, na linha de
+ * baixo; o disco no rosto saiu), o nome e a prévia cortam com o texto inteiro no
+ * `title` (`TextoTruncado`), a situação só aparece quando não é "aberta" e a
+ * janela de 24 h fechada se chama "janela expirada", com a regra explicada. A
+ * estrela aparece no hover, no foco, quando já está marcada e no toque. Sem a aba
+ * "Recentes" (que era "Todos": `?aba=recentes` abre Todos) e sem as caixas de
+ * seleção que não faziam nada: a linha diz "Mostrando N de M". Filtros e
+ * Configurações são `BotaoDeIcone`; Ordenar é um `ActionMenu` de verdade (Esc e
+ * clique fora fecham, setas andam), aceso quando a ordem não é a padrão, e a
+ * linha do resumo diz a ordem. Os Filtros valem ao Aplicar; o vazio oferece
+ * "Limpar filtros", e limpar devolve o foco ao botão Filtros.
+ *
+ * Desde a revisão do WP3 a lista mora no layout da Caixa
+ * (`app/(shell)/crm/caixa-de-entrada/layout.tsx`): ela não remonta ao trocar de
+ * Conversa, e a rolagem, o "Mostrar mais" e a estrela em voo ficam.
  */
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
-import { ArrowUpDown, Check, Settings, SlidersHorizontal, Star, Users } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { ArrowUpDown, Settings, SlidersHorizontal, Star, Users } from "lucide-react";
 import { useCanais } from "@/dados/crm/canais";
-import { marcarConversa, useConversas, type FiltroDeConversasNaTela } from "@/dados/crm/conversas";
+import {
+  chaveDeConversas,
+  marcarConversa,
+  useConversas,
+  useTemRespostaDaChave,
+  type FiltroDeConversasNaTela,
+} from "@/dados/crm/conversas";
 import { useData, useRun, useSession } from "@/dados/store";
 import { useRecente } from "@/features/shell/recente";
 // "Não lida" e a última atividade moram no domínio: o resumo do Início conta as mesmas mensagens novas.
@@ -28,12 +50,15 @@ import { naoLidas, ultimaAtividade as lastActivity } from "@n1/dominio/derive-re
 import { rotuloDoCanal } from "@n1/dominio/derive-conversacional";
 import { toggleConversationStar } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
-import { CHANNEL_ICON } from "@/features/crm/conversation-thread";
+import { PROVEDORES } from "@n1/dominio/provedores-de-canal";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
+import { IconeDoCanal } from "@/features/crm/icone-do-canal";
 import { CONVERSATION_STATE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
   Abas,
+  ActionMenu,
+  BotaoDeIcone,
   Button,
   ConditionMarker,
   ConfirmDialog,
@@ -42,6 +67,9 @@ import {
   Icone,
   Pilula,
   Select,
+  TextoTruncado,
+  cn,
+  type ItemDeMenu,
 } from "@/features/shell/ui";
 import type { Canal } from "@n1/dominio/crm/canais";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
@@ -58,14 +86,20 @@ const SCOPES = [
 
 type Scope = (typeof SCOPES)[number]["value"];
 
+/** WP3: sem "Recentes", que pedia à api exatamente o que "Todos" pede. */
 const ABAS = [
   { value: "naoLidos", label: "Não lidos" },
   { value: "todos", label: "Todos" },
-  { value: "recentes", label: "Recentes" },
   { value: "marcados", label: "Marcados" },
 ] as const;
 
 type Aba = (typeof ABAS)[number]["value"];
+
+/** A aba do endereço: o link antigo `?aba=recentes` abre Todos; o que não existe abre Não lidos, o padrão. */
+export function abaDoEndereco(valor: string | null): Aba {
+  if (valor === "recentes") return "todos";
+  return ABAS.some((aba) => aba.value === valor) ? (valor as Aba) : "naoLidos";
+}
 
 const ORDENS = [
   { value: "recentes", label: "Mais recentes" },
@@ -75,12 +109,42 @@ const ORDENS = [
 
 type Ordem = (typeof ORDENS)[number]["value"];
 
+/** A ordem dita na linha do resumo quando não é a padrão: o endereço a guarda, e a tela tem de dizer qual vale. */
+const ORDEM_NO_RESUMO: Readonly<Partial<Record<Ordem, string>>> = {
+  antigos: "mais antigas primeiro",
+  naoLidas: "mais não lidas primeiro",
+};
+
 const STATES = [
   { value: "todos", label: "Todos" },
   { value: "aberta", label: "Aberta" },
   { value: "pendente", label: "Pendente" },
   { value: "resolvida", label: "Resolvida" },
 ] as const;
+
+/** Os filtros do diálogo, com o valor de "sem filtro" de cada um. */
+interface FiltrosDaCaixa {
+  readonly escopo: string;
+  readonly estado: string;
+  readonly canal: string;
+  readonly fila: string;
+}
+
+const SEM_FILTRO: FiltrosDaCaixa = { escopo: "todas", estado: "todos", canal: "todos", fila: "todas" };
+
+/** O par chave do endereço × campo do filtro, na ordem em que o endereço os guarda. */
+const CHAVES_DO_FILTRO = [
+  ["escopo", "escopo"],
+  ["estado", "estado"],
+  ["canal", "canal"],
+  ["fila", "fila"],
+] as const satisfies readonly (readonly [string, keyof FiltrosDaCaixa])[];
+
+/**
+ * O motivo de "Maior atraso do Prazo" ficar desligado (§10): sem Prazo de resposta não há atraso a ordenar. O Prazo (o SLA)
+ * ainda não existe em lugar nenhum, nem nas Configurações da Caixa: a frase não manda a pessoa procurar um ajuste.
+ */
+export const MOTIVO_SEM_PRAZO = "Esta Caixa ainda não tem Prazo de resposta.";
 
 export function InboxColumns({ children }: { readonly children: ReactNode }) {
   const filas = useData((data) => data.queues);
@@ -89,112 +153,119 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
   const query = useSearchParams();
 
-  const aba = (query.get("aba") ?? "naoLidos") as Aba;
-  const ordem = (query.get("ordem") ?? "recentes") as Ordem;
-  const [filtrando, setFiltrando] = useState(false);
-  const [ordenando, setOrdenando] = useState(false);
+  const aba = abaDoEndereco(query.get("aba"));
+  const ordem = (ORDENS.some((o) => o.value === query.get("ordem")) ? query.get("ordem") : "recentes") as Ordem;
   const scope = (query.get("escopo") ?? "todas") as Scope;
   const conversationState = query.get("estado") ?? "todos";
   const channelId = query.get("canal") ?? "todos";
   const queueId = query.get("fila") ?? "todas";
-  /** Há recorte além da aba: é o que acende o botão de filtros. */
+  const atuais: FiltrosDaCaixa = { escopo: scope, estado: conversationState, canal: channelId, fila: queueId };
+  /** Há recorte além da aba: é o que acende o botão de filtros e oferece "Limpar filtros". */
   const temFiltro =
     query.has("escopo") || query.has("estado") || query.has("canal") || query.has("fila");
+  /*
+    O rascunho do diálogo de Filtros (crm-07): o que a pessoa escolhe ali só vale
+    ao Aplicar; Cancelar, o X e o Esc descartam. `null` = o diálogo está fechado.
+  */
+  const [rascunho, setRascunho] = useState<FiltrosDaCaixa | null>(null);
+  /** O botão Filtros: é para ele que o foco volta depois de "Limpar filtros", que some com o recorte. */
+  const filtrosRef = useRef<HTMLButtonElement>(null);
 
+  const trocarEndereco = (proximo: URLSearchParams) =>
+    router.replace(proximo.size > 0 ? `${pathname}?${proximo}` : pathname, { scroll: false });
 
   const setFilter = (key: string, value: string, fallback: string) => {
     const next = new URLSearchParams(query.toString());
     if (value === fallback) next.delete(key);
     else next.set(key, value);
-    router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
+    trocarEndereco(next);
+  };
+
+  /** Grava os quatro filtros de uma vez (o "sem filtro" sai do endereço). */
+  const aplicarFiltros = (filtros: FiltrosDaCaixa) => {
+    const next = new URLSearchParams(query.toString());
+    for (const [chave, campo] of CHAVES_DO_FILTRO) {
+      if (filtros[campo] === SEM_FILTRO[campo]) next.delete(chave);
+      else next.set(chave, filtros[campo]);
+    }
+    trocarEndereco(next);
+  };
+
+  /*
+    "Limpar filtros" (na linha do resumo e no vazio) some assim que o recorte sai
+    do endereço: o foco iria para o <body>. Ele vai para o botão Filtros, que fica,
+    e que é onde o recorte se refaz.
+  */
+  const limparFiltros = () => {
+    aplicarFiltros(SEM_FILTRO);
+    filtrosRef.current?.focus();
   };
 
   const openId = pathname.split("/").at(-1);
+  const noDialogo = rascunho ?? atuais;
+  const rascunhoTemFiltro = CHAVES_DO_FILTRO.some(([, campo]) => noDialogo[campo] !== SEM_FILTRO[campo]);
+  const mudarRascunho = (parte: Partial<FiltrosDaCaixa>) => setRascunho((atual) => ({ ...(atual ?? atuais), ...parte }));
+
+  const itensDaOrdem: ItemDeMenu[] = [
+    ...ORDENS.map((opcao) => ({
+      chave: opcao.value,
+      label: opcao.label,
+      selecionado: ordem === opcao.value,
+      onSelect: () => setFilter("ordem", opcao.value, "recentes"),
+    })),
+    // §10 — a opção que não dá para escolher diz por quê, em vez de sumir.
+    { chave: "prazo", label: "Maior atraso do Prazo", selecionado: false, disabledReason: MOTIVO_SEM_PRAZO, onSelect: () => undefined },
+  ];
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="caixa-de-entrada flex h-full min-h-0">
       {/*
         A lista e a Conversa aberta. Os filtros que ocupavam uma coluna inteira
         agora moram no painel: a coluna repetia na tela o que o painel já faz, e
         tirava largura justamente de onde se lê a conversa.
       */}
+      {/* `.lista-da-caixa`: abaixo de 96rem ela recolhe enquanto o painel do Contato está aberto (controles.css, bloco do WP3). */}
       <div
-        className="flex w-96 min-h-0 shrink-0 flex-col"
-        style={{ background: "var(--superficie-rebaixada)", borderRight: "1px solid var(--linha)" }}
+        className="lista-da-caixa flex min-h-0 shrink-0 flex-col"
+        style={{ width: "var(--caixa-lista-w)", background: "var(--superficie-rebaixada)", borderRight: "1px solid var(--linha)" }}
       >
         <div className="shrink-0">
           {/* A mesma barra de 44px do cabeçalho da Conversa ao lado. */}
           <div
-            className="flex items-center gap-1 px-3"
+            className="barra-da-caixa flex items-center gap-1 px-3"
             style={{ minHeight: "var(--cabecalho-tela-h)", borderBottom: "1px solid var(--linha)" }}
           >
-            <h2 className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
-              {scopeTitle(scope)}
+            <h2 className="app-md min-w-0 flex-1" style={{ color: "var(--texto)" }}>
+              <TextoTruncado>{scopeTitle(scope)}</TextoTruncado>
             </h2>
-            <button
-              type="button"
-              onClick={() => setFiltrando(true)}
-              aria-pressed={temFiltro}
-              title="Filtros"
-              className="btn-icone btn-icone-nu"
-              style={temFiltro ? { background: "var(--acento-lavado)", color: "var(--acento)" } : undefined}
-            >
-              <Icone de={SlidersHorizontal} tamanho="sm" />
-              <span className="sr-only">Filtros</span>
-            </button>
-            <span className="relative">
-              <button
-                type="button"
-                onClick={() => setOrdenando((atual) => !atual)}
-                aria-expanded={ordenando}
-                title="Ordenar"
-                className="btn-icone btn-icone-nu"
-              >
-                <Icone de={ArrowUpDown} tamanho="sm" />
-                <span className="sr-only">Ordenar</span>
-              </button>
-              {ordenando ? (
-                <ul className="flutuante surgir-rapido absolute right-0 top-full z-20 mt-1 w-60 p-1">
-                  {ORDENS.map((opcao) => (
-                    <li key={opcao.value}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFilter("ordem", opcao.value, "recentes");
-                          setOrdenando(false);
-                        }}
-                        className="item-menu w-full"
-                        data-ativo={ordem === opcao.value ? "true" : undefined}
-                      >
-                        <span className="min-w-0 flex-1">{opcao.label}</span>
-                        {ordem === opcao.value ? (
-                          <Icone de={Check} tamanho="sm" style={{ color: "var(--acento)" }} />
-                        ) : null}
-                      </button>
-                    </li>
-                  ))}
-                  {/*
-                    §11 — a opção que não dá para escolher diz por quê, em vez
-                    de sumir: sem Prazo configurado não existe atraso a ordenar.
-                  */}
-                  <li className="app-sm px-3 py-1.5 opacity-60" style={{ color: "var(--texto-3)" }}>
-                    Maior atraso do Prazo
-                    <span className="block">
-                      O Prazo de resposta não foi definido nesta Caixa.
-                    </span>
-                  </li>
-                </ul>
-              ) : null}
-            </span>
+            <BotaoDeIcone
+              ref={filtrosRef}
+              rotulo="Filtros"
+              icone={SlidersHorizontal}
+              pressionado={temFiltro}
+              ladoDaDica="baixo"
+              onClick={() => setRascunho(atuais)}
+            />
+            {/*
+              Aceso (o mesmo acento lavado do Filtros) quando a ordem não é a padrão:
+              `?ordem=antigos` vem pelo link compartilhado, e nada mais na tela diria
+              que a lista está de trás para frente. A linha do resumo diz qual.
+            */}
+            <ActionMenu
+              label="Ordenar"
+              dica={ordem === "recentes" ? "Ordenar" : `Ordenar: ${ORDENS.find((o) => o.value === ordem)?.label ?? ""}`}
+              trigger={<Icone de={ArrowUpDown} tamanho="sm" />}
+              gatilhoClassName={cn("btn-icone btn-icone-nu alvo-toque", ordem !== "recentes" && "ordem-escolhida")}
+              items={itensDaOrdem}
+              menuClassName="min-w-60"
+            />
             {/* Fase 8: o único caminho para Canais e Filas é esta página; sem o atalho ela não existe para quem navega. */}
-            <Link
+            <BotaoDeIcone
+              rotulo="Configurações da Caixa de Entrada"
+              icone={Settings}
+              ladoDaDica="baixo"
               href="/crm/caixa-de-entrada/configuracoes"
-              title="Configurações da Caixa de Entrada"
-              className="btn-icone btn-icone-nu"
-            >
-              <Icone de={Settings} tamanho="sm" />
-              <span className="sr-only">Configurações da Caixa de Entrada</span>
-            </Link>
+            />
           </div>
         </div>
 
@@ -207,6 +278,8 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
           filaId={queueId}
           abertaId={openId}
           consulta={query.toString()}
+          temFiltro={temFiltro}
+          aoLimparFiltros={limparFiltros}
           aoTrocarAba={(chave) => setFilter("aba", chave, "naoLidos")}
         />
       </div>
@@ -214,39 +287,35 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
       {/*
         O painel de filtros. Ele edita os MESMOS filtros que já moravam no
         endereço, em vez de criar um segundo recorte paralelo: o que a pessoa
-        escolhe aqui continua compartilhável por link e sobrevive à troca de
-        Conversa.
+        aplica aqui continua compartilhável por link e sobrevive à troca de
+        Conversa. Escolher só muda o rascunho; o recorte vale ao Aplicar.
       */}
       <ConfirmDialog
-        open={filtrando}
+        open={rascunho !== null}
         title="Filtros"
-        description="O recorte fica no endereço: trocar de Conversa não o perde, e um link já vem filtrado."
+        description="O recorte vale ao aplicar e fica no endereço: trocar de Conversa não o perde, e um link já vem filtrado."
         confirmLabel="Aplicar"
-        cancelLabel="Fechar"
+        cancelLabel="Cancelar"
         footerStart={
-          temFiltro ? (
-            <Button
-              variant="ghost"
-              onClick={() => {
-                const limpo = new URLSearchParams(query.toString());
-                for (const chave of ["escopo", "estado", "canal", "fila"]) limpo.delete(chave);
-                router.replace(limpo.size > 0 ? `${pathname}?${limpo}` : pathname, { scroll: false });
-              }}
-            >
+          rascunhoTemFiltro ? (
+            <Button variant="ghost" onClick={() => setRascunho(SEM_FILTRO)}>
               Limpar
             </Button>
           ) : undefined
         }
-        onConfirm={() => setFiltrando(false)}
-        onCancel={() => setFiltrando(false)}
+        onConfirm={() => {
+          if (rascunho) aplicarFiltros(rascunho);
+          setRascunho(null);
+        }}
+        onCancel={() => setRascunho(null)}
       >
         <div className="grid gap-3">
           <Field label="Escopo">
             {(id) => (
               <Select
                 id={id}
-                value={scope}
-                onChange={(valor) => setFilter("escopo", valor, "todas")}
+                value={noDialogo.escopo}
+                onChange={(valor) => mudarRascunho({ escopo: valor })}
                 options={SCOPES.map((o) => ({ value: o.value, label: o.label }))}
               />
             )}
@@ -255,8 +324,8 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
             {(id) => (
               <Select
                 id={id}
-                value={conversationState}
-                onChange={(valor) => setFilter("estado", valor, "todos")}
+                value={noDialogo.estado}
+                onChange={(valor) => mudarRascunho({ estado: valor })}
                 options={STATES.map((o) => ({ value: o.value, label: o.label }))}
               />
             )}
@@ -265,8 +334,8 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
             {(id) => (
               <Select
                 id={id}
-                value={channelId}
-                onChange={(valor) => setFilter("canal", valor, "todos")}
+                value={noDialogo.canal}
+                onChange={(valor) => mudarRascunho({ canal: valor })}
                 options={[
                   { value: "todos", label: "Todos os Canais" },
                   ...(canais.data?.itens ?? []).map((c) => ({
@@ -281,8 +350,8 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
             {(id) => (
               <Select
                 id={id}
-                value={queueId}
-                onChange={(valor) => setFilter("fila", valor, "todas")}
+                value={noDialogo.fila}
+                onChange={(valor) => mudarRascunho({ fila: valor })}
                 options={[
                   { value: "todas", label: "Todas as Filas" },
                   { value: "semFila", label: "Sem Fila" },
@@ -311,6 +380,9 @@ interface PropsDaLista {
   readonly abertaId: string | undefined;
   /** A query string atual, sem `?`: ela acompanha o link para trocar de Conversa não perder o recorte. */
   readonly consulta: string;
+  /** Há escopo, estado, Canal ou Fila no endereço (a aba não conta). */
+  readonly temFiltro: boolean;
+  readonly aoLimparFiltros: () => void;
   readonly aoTrocarAba: (chave: string) => void;
 }
 
@@ -337,15 +409,34 @@ export function recorteNoCliente(escopo: string, filaId: string): ((c: ConversaN
   return regras.length === 0 ? undefined : (c) => regras.every((regra) => regra(c));
 }
 
-/** Uma consulta da lista: a página da api, recortada na tela quando o filtro não existe na api. */
+/**
+ * Uma consulta da lista: a página da api, recortada na tela quando o filtro não existe na api.
+ *
+ * `carregada` é a chave DESTA consulta com resposta própria. `useConversas` guarda a
+ * lista anterior enquanto a nova chega (`keepPreviousData`: a troca de aba não
+ * pisca), então `itens` pode ser, por um instante, o recorte de antes (`comDados`);
+ * mas a falha de uma chave nova nunca passa por "carregada": a tela diz que não
+ * carregou, em vez de mostrar sob "Não lidos" as Conversas de "Todos".
+ *
+ * No recorte de não lidas feito na tela, o total conta só as que continuam não
+ * lidas: a Conversa aberta há pouco (`marcarComoLida` zera o `naoLidas` dela no
+ * cache) fica na página, mas sai da conta, como na contagem que a api relê.
+ */
 export function useRecorte(filtro: FiltroDeConversasNaTela, noCliente: ((c: ConversaNaLista) => boolean) | undefined) {
-  const resposta = useConversas(noCliente ? { ...filtro, limite: LIMITES_CRM.paginaMaxima } : filtro);
+  const efetivo = noCliente ? { ...filtro, limite: LIMITES_CRM.paginaMaxima } : filtro;
+  const resposta = useConversas(efetivo);
+  const daChave = useTemRespostaDaChave(chaveDeConversas(efetivo));
   const itens = resposta.data ? (noCliente ? resposta.data.itens.filter(noCliente) : resposta.data.itens) : [];
+  const contados = noCliente && filtro.naoLidas === true ? itens.filter((c) => c.naoLidas > 0) : itens;
   return {
-    carregada: resposta.data !== undefined,
+    carregada: daChave,
+    /** Há o que mostrar: a resposta desta chave ou, enquanto ela não chega, a da anterior. */
+    comDados: resposta.data !== undefined,
     erro: resposta.error,
     itens,
-    total: noCliente ? itens.length : (resposta.data?.total ?? 0),
+    total: noCliente ? contados.length : (resposta.data?.total ?? 0),
+    /** "Tentar de novo" (crm-09): relê esta consulta. */
+    tentarDeNovo: () => void resposta.mutate(),
   };
 }
 
@@ -359,6 +450,24 @@ export function foraDaJanela(
   const horas = capacidadesDoCanal({ channelType: canal.tipo, provider: canal.provedor }).responseWindowHours;
   if (horas === undefined) return false;
   return agora > Date.parse(ultimaRecebidaEm) + horas * 3_600_000;
+}
+
+/**
+ * O que a "janela expirada" quer dizer no Canal da Conversa (crm-27): no
+ * WhatsApp oficial só sai Mensagem de modelo; no Instagram, só o Contato a
+ * reabre escrevendo de novo. É a janela de resposta do Canal, não o Prazo de
+ * atendimento (o Prazo é outra coisa, e esta Caixa ainda não o tem).
+ */
+export function explicacaoDaJanela(canal: Pick<Canal, "tipo" | "provedor">): string {
+  const capacidades = capacidadesDoCanal({ channelType: canal.tipo, provider: canal.provedor });
+  const horas = capacidades.responseWindowHours ?? 24;
+  const regra =
+    capacidades.foraDaJanela === "soModelo"
+      ? "só sai Mensagem de modelo aprovada"
+      : capacidades.foraDaJanela === "bloqueado"
+        ? "só o Contato reabre a conversa, escrevendo de novo"
+        : "a resposta continua livre";
+  return `Passaram ${horas} h desde a última mensagem do Contato: ${regra}.`;
 }
 
 /** A Conversa de Grupo (F14-D-05) só existe no estado antigo: não tem linha em `plataforma.conversas`. */
@@ -448,6 +557,34 @@ function grupoNoRecorte(
   );
 }
 
+/** "1 Conversa", "18 Conversas": o plural pelo número, nunca "Conversa(s)". */
+export function contagemDeConversas(n: number): string {
+  return `${n} ${n === 1 ? "Conversa" : "Conversas"}`;
+}
+
+/** O vazio diz o que é e o próximo passo (§14): com filtro, "Limpar filtros"; sem, o porquê de cada aba. */
+function VazioDaCaixa({ aba, temFiltro, aoLimparFiltros }: { readonly aba: Aba; readonly temFiltro: boolean; readonly aoLimparFiltros: () => void }) {
+  if (temFiltro) {
+    return (
+      <EmptyState
+        title="Nenhuma Conversa com estes filtros."
+        action={
+          <Button size="sm" onClick={aoLimparFiltros}>
+            Limpar filtros
+          </Button>
+        }
+      />
+    );
+  }
+  if (aba === "marcados") {
+    return <EmptyState title="Nenhuma Conversa marcada." hint="Marque com a estrela as Conversas que quer achar depressa." />;
+  }
+  if (aba === "naoLidos") {
+    return <EmptyState title="Nenhuma Conversa não lida." hint="Tudo lido. A Conversa com Mensagem nova aparece aqui." />;
+  }
+  return <EmptyState title="Nenhuma Conversa ainda." hint="As Conversas chegam pelos Canais conectados da Caixa de Entrada." />;
+}
+
 /**
  * A lista da Caixa: as Conversas de `plataforma.conversas`, por `GET /conversas`
  * (`useConversas`), mais as de Grupo, que seguem no estado antigo (F14-D-05). O
@@ -466,14 +603,16 @@ function ListaDaCaixa({
   filaId,
   abertaId,
   consulta,
+  temFiltro,
+  aoLimparFiltros,
   aoTrocarAba,
 }: PropsDaLista) {
   const { memberId } = useSession();
   const run = useRun();
   const recente = useRecente();
   const fmt = useFormat();
+  const idBase = useId();
   const [agora] = useState(() => Date.now());
-  const [selecionadas, setSelecionadas] = useState<readonly string[]>([]);
   const [paginas, setPaginas] = useState(1);
   /** A estrela mostrada enquanto a gravação não terminou: o 2º clique parte dela, não da lista velha. */
   const [marcadas, setMarcadas] = useState<Readonly<Record<string, boolean>>>({});
@@ -509,12 +648,18 @@ function ListaDaCaixa({
     ordem,
   );
   const total = lista.total + gruposDaAba.length;
-  const contagemDaAba = (qual: Aba): number =>
-    qual === "naoLidos"
-      ? naoLidosNoRecorte.total + gruposDoRecorte.filter((c) => naoLidas(c, memberId) > 0).length
-      : qual === "marcados"
-        ? marcadosNoRecorte.total + gruposDoRecorte.filter((c) => c.starredBy.includes(memberId)).length
-        : 0;
+  /*
+    crm-09: com a lista em erro, nenhum número dela fica à vista — um contador
+    velho ao lado de "não conseguimos carregar" afirma o que a tela não sabe.
+  */
+  const emErro = lista.erro !== undefined;
+  const contagemDaAba = (qual: Aba): number | undefined => {
+    if (emErro) return undefined;
+    const contagem = qual === "naoLidos" ? naoLidosNoRecorte : qual === "marcados" ? marcadosNoRecorte : undefined;
+    if (!contagem || contagem.erro !== undefined) return undefined;
+    const grupos = qual === "naoLidos" ? gruposDoRecorte.filter((c) => naoLidas(c, memberId) > 0).length : gruposDoRecorte.filter((c) => c.starredBy.includes(memberId)).length;
+    return contagem.total + grupos;
+  };
   const haMais = !noCliente && lista.itens.length < lista.total && limite < LIMITES_CRM.paginaMaxima;
 
   /**
@@ -540,187 +685,231 @@ function ListaDaCaixa({
       );
   };
 
+  /*
+    "Mostrando 18 de 57" quando a página corta; com tudo à vista, só a contagem; e
+    a ordem, quando não é a padrão. Na aba Não lidos a linha conta como a aba, uma
+    fonte só para os dois números: o total é a contagem que a api relê ao abrir uma
+    Conversa, e o cartão que acabou de ficar lido (continua na lista, sob o cursor)
+    não entra na conta.
+  */
+  const totalDaLinha = aba === "naoLidos" ? (contagemDaAba("naoLidos") ?? total) : total;
+  const naLinha = aba === "naoLidos" ? itens.filter((item) => item.naoLidas > 0).length : itens.length;
+  const ordemNoResumo = ORDEM_NO_RESUMO[ordem];
+  const resumo = `${naLinha < totalDaLinha ? `Mostrando ${naLinha} de ${totalDaLinha}` : contagemDeConversas(totalDaLinha)}${
+    ordemNoResumo ? ` · ${ordemNoResumo}` : ""
+  }`;
+
   return (
     <>
       <div className="shrink-0">
         <Abas
           rotulo="Recorte da Caixa"
+          transbordo
           abas={ABAS.map(({ value, label }) => {
             const contagem = contagemDaAba(value);
             return {
               chave: value,
               rotulo: label,
-              ...(value !== "todos" && value !== "recentes" && contagem > 0 ? { contador: contagem } : {}),
+              ...(value !== "todos" && contagem !== undefined && contagem > 0 ? { contador: contagem } : {}),
             };
           })}
           ativa={aba}
           aoTrocar={aoTrocarAba}
         />
 
-        <label
-          className="app-sm flex items-center gap-2 px-3 py-1.5"
-          style={{ color: "var(--texto-3)", borderBottom: "1px solid var(--linha-sutil)" }}
-        >
-          <input
-            type="checkbox"
-            className="accent-[var(--acento)]"
-            checked={itens.length > 0 && selecionadas.length === itens.length}
-            onChange={(evento) => setSelecionadas(evento.target.checked ? itens.map((c) => c.id) : [])}
-          />
-          {selecionadas.length > 0
-            ? `${selecionadas.length} selecionada(s)`
-            : `Selecionar tudo · ${itens.length} de ${total}`}
-        </label>
+        {/*
+          No lugar das caixas de seleção que não faziam nada (crm-11: não há ação
+          em lote), o tamanho do recorte. Com filtro, o atalho para limpar.
+        */}
+        {lista.comDados && !emErro && itens.length > 0 ? (
+          <p
+            className="app-meta app-numero flex items-center justify-between gap-2 px-3 py-1.5"
+            style={{ borderBottom: "1px solid var(--linha-sutil)" }}
+            data-resumo-da-lista=""
+          >
+            <span>{resumo}</span>
+            {temFiltro ? (
+              <Button variant="link" size="sm" onClick={aoLimparFiltros}>
+                Limpar filtros
+              </Button>
+            ) : null}
+          </p>
+        ) : null}
       </div>
-      {lista.erro ? (
-        <div className="p-3">
-          <EmptyState title="Não foi possível carregar as Conversas." hint="Confira a conexão e tente de novo." />
-        </div>
-      ) : lista.carregada && itens.length === 0 ? (
+      {/*
+        A falha de uma chave SEM resposta própria (a primeira carga, ou a aba e o
+        filtro recém-escolhidos) é o estado de erro, com "Tentar de novo": nunca a
+        lista do recorte de antes, que `keepPreviousData` ainda segura.
+      */}
+      {emErro && !lista.carregada ? (
         <div className="p-3">
           <EmptyState
-            title="Nenhuma Conversa com estes filtros."
-            hint="Ajuste o escopo, o estado, a Fila ou o Canal na coluna ao lado."
+            title="Não conseguimos carregar as Conversas agora."
+            hint="Pode ser o servidor ou a conexão. A lista volta assim que a leitura der certo."
+            action={
+              <Button size="sm" onClick={lista.tentarDeNovo}>
+                Tentar de novo
+              </Button>
+            }
           />
         </div>
+      ) : lista.carregada && !emErro && itens.length === 0 ? (
+        <div className="p-3">
+          <VazioDaCaixa aba={aba} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} />
+        </div>
       ) : (
-        <ul key={aba} className="cascata aparecer pilha-solta relative min-h-0 flex-1 overflow-y-auto p-2">
-          {itens.map((item) => {
-            const canal = canais.data?.itens.find((c) => c.id === item.canalId);
-            const IconeDoCanal = canal ? CHANNEL_ICON[canal.tipo] : undefined;
-            const rotulo = canal
-              ? rotuloDoCanal({ name: canal.nome, channelType: canal.tipo, provider: canal.provedor })
-              : undefined;
-            const aberta = item.id === abertaId;
-            const porLer = item.naoLidas;
-            const marcada = item.origem === "crm" ? (marcadas[item.id] ?? item.estrela) : item.estrela;
-            /*
-              A peça é o <li>, não o link: a caixa de seleção e a estrela
-              ficam fora do link (interativo dentro de interativo não existe),
-              mas pertencem à mesma Conversa.
-            */
-            return (
-              <li
-                key={item.id}
-                className="item-solto"
-                data-alinhamento="topo"
-                data-destacado={aberta || porLer > 0 ? "true" : undefined}
-                data-recente={item.id === recente ? "true" : undefined}
-                style={{ paddingBlock: "var(--e-2)" }}
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`Selecionar a Conversa com ${item.nome}`}
-                  className="mt-2 shrink-0 accent-[var(--acento)]"
-                  checked={selecionadas.includes(item.id)}
-                  onChange={(evento) =>
-                    setSelecionadas((atual) =>
-                      evento.target.checked ? [...atual, item.id] : atual.filter((id) => id !== item.id),
-                    )
-                  }
-                />
-
-                <Link
-                  href={`/crm/caixa-de-entrada/${item.id}${consulta !== "" ? `?${consulta}` : ""}`}
-                  aria-current={aberta ? "page" : undefined}
-                  className="flex min-w-0 flex-1 gap-2"
-                >
-                  {/* O rosto com o selo do Canal embaixo: a regra do Canal muda o que dá para responder. */}
-                  <span className="relative shrink-0">
-                    {item.rosto === "contato" ? (
-                      <AvatarDoContato nome={item.nome} />
-                    ) : item.rosto === "grupo" ? (
-                      // Conversa de grupo (INV-GRP-05): quem fala é o Grupo, não um Contato por resolver.
-                      <span
-                        className="grid size-7 place-items-center rounded-full"
-                        style={{ background: "var(--info-lavado)", color: "var(--info)" }}
-                        title="Conversa de grupo"
-                      >
-                        <Users className="size-3.5" />
-                      </span>
-                    ) : (
-                      <span
-                        className="app-xs grid size-7 place-items-center rounded-full"
-                        style={{ background: "var(--superficie-2)", color: "var(--texto-3)" }}
-                      >
-                        ?
-                      </span>
-                    )}
-                    {canal && IconeDoCanal ? (
-                      // O disco é opaco de propósito: ele tapa o canto do rosto.
-                      <span
-                        title={rotulo}
-                        className="absolute -bottom-1 -right-1 grid size-4 place-items-center rounded-full"
-                        style={{ background: "var(--card)", color: "var(--acento)" }}
-                      >
-                        <IconeDoCanal className="size-3" />
-                        <span className="sr-only">{rotulo}</span>
-                      </span>
-                    ) : null}
-                  </span>
-
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-2">
-                      <span
-                        className={`app-base min-w-0 flex-1 truncate ${porLer > 0 ? "font-semibold" : ""}`}
-                        style={{ color: "var(--texto)" }}
-                      >
-                        {item.nome}
-                      </span>
-                      <span className="app-meta app-numero shrink-0">{fmt.relative(item.atividadeEm)}</span>
-                      {porLer > 0 ? (
-                        <Pilula tom="acento" className="app-numero shrink-0">
-                          {porLer}
-                        </Pilula>
-                      ) : null}
-                    </span>
-                    {item.previa !== "" ? (
-                      <span className="app-sm mt-0.5 block truncate" style={{ color: "var(--texto-3)" }}>
-                        {item.previa}
-                      </span>
-                    ) : null}
-                    <span className="app-meta mt-1 flex flex-wrap items-center gap-2">
-                      {/* D-16: dois WhatsApps têm o mesmo ícone; o nome do Canal é o que os separa. */}
-                      {canal && IconeDoCanal ? (
-                        <span className="inline-flex min-w-0 items-center gap-1">
-                          <IconeDoCanal className="size-3 shrink-0" />
-                          <span className="max-w-[12rem] truncate">{canal.nome}</span>
-                        </span>
-                      ) : null}
-                      <span>{CONVERSATION_STATE_LABEL[item.situacao]}</span>
-                      {item.semContatoResolvido ? (
-                        <ConditionMarker tone="warning">sem Contato resolvido</ConditionMarker>
-                      ) : null}
-                      {item.adiada ? <ConditionMarker>adiada</ConditionMarker> : null}
-                      {foraDaJanela(canal, item.ultimaRecebidaEm, agora) ? (
-                        <ConditionMarker tone="warning">fora do Prazo</ConditionMarker>
-                      ) : null}
-                    </span>
-                  </span>
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => alternarEstrela(item)}
-                  aria-pressed={marcada}
-                  title={marcada ? "Desmarcar" : "Marcar"}
-                  className="btn-icone btn-icone-nu -mt-0.5 shrink-0"
-                  style={marcada ? { color: "var(--acento)" } : undefined}
-                >
-                  <Icone de={Star} tamanho="sm" style={marcada ? { fill: "var(--acento)" } : undefined} />
-                  <span className="sr-only">{marcada ? "Desmarcar" : "Marcar"}</span>
-                </button>
-              </li>
-            );
-          })}
-          {haMais ? (
-            <li className="grid place-items-center py-2">
-              <Button variant="ghost" onClick={() => setPaginas((atual) => atual + 1)}>
-                Mostrar mais
+        <>
+          {/* crm-03: a releitura que falha NA MESMA chave não some em silêncio; a lista dela fica, dita como não atualizada. */}
+          {emErro ? (
+            <p
+              role="status"
+              className="app-sm flex items-center justify-between gap-2 px-3 py-1.5"
+              style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}
+            >
+              <span>Não foi possível atualizar a lista agora.</span>
+              <Button variant="link" size="sm" onClick={lista.tentarDeNovo}>
+                Tentar de novo
               </Button>
-            </li>
+            </p>
           ) : null}
-        </ul>
+          <ul key={aba} className="cascata aparecer pilha-solta relative min-h-0 flex-1 overflow-y-auto p-2">
+            {itens.map((item) => {
+              const canal = canais.data?.itens.find((c) => c.id === item.canalId);
+              const rotulo = canal
+                ? rotuloDoCanal({ name: canal.nome, channelType: canal.tipo, provider: canal.provedor })
+                : undefined;
+              const aberta = item.id === abertaId;
+              const porLer = item.naoLidas;
+              const marcada = item.origem === "crm" ? (marcadas[item.id] ?? item.estrela) : item.estrela;
+              // A janela fechada só importa a quem ainda vai responder: na Conversa resolvida o marcador seria ruído.
+              const janelaExpirada = item.situacao !== "resolvida" && foraDaJanela(canal, item.ultimaRecebidaEm, agora);
+              const idDaJanela = `${idBase}-janela-${item.id}`;
+              /*
+                A peça é o <li>, não o link: a estrela fica fora do link
+                (interativo dentro de interativo não existe), mas pertence à
+                mesma Conversa.
+              */
+              return (
+                <li
+                  key={item.id}
+                  className="item-solto"
+                  data-alinhamento="topo"
+                  data-destacado={aberta || porLer > 0 ? "true" : undefined}
+                  data-recente={item.id === recente ? "true" : undefined}
+                  style={{ paddingBlock: "var(--e-2)" }}
+                >
+                  <Link
+                    href={`/crm/caixa-de-entrada/${item.id}${consulta !== "" ? `?${consulta}` : ""}`}
+                    aria-current={aberta ? "page" : undefined}
+                    aria-describedby={janelaExpirada ? idDaJanela : undefined}
+                    className="flex min-w-0 flex-1 gap-2"
+                  >
+                    {/* O rosto, sem selo: o Canal é dito uma vez só, na linha de baixo (crm-04, crm-05). */}
+                    <span className="shrink-0">
+                      {item.rosto === "contato" ? (
+                        <AvatarDoContato nome={item.nome} />
+                      ) : item.rosto === "grupo" ? (
+                        // Conversa de grupo (INV-GRP-05): quem fala é o Grupo, não um Contato por resolver.
+                        <span
+                          className="grid size-7 place-items-center rounded-full"
+                          style={{ background: "var(--info-lavado)", color: "var(--info)" }}
+                          title="Conversa de grupo"
+                        >
+                          <Icone de={Users} tamanho="xs" />
+                        </span>
+                      ) : (
+                        <span
+                          className="app-xs grid size-7 place-items-center rounded-full"
+                          style={{ background: "var(--superficie-2)", color: "var(--texto-3)" }}
+                        >
+                          ?
+                        </span>
+                      )}
+                    </span>
+
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <TextoTruncado
+                          className={`app-base flex-1 ${porLer > 0 ? "font-semibold" : ""}`}
+                          style={{ color: "var(--texto)" }}
+                        >
+                          {item.nome}
+                        </TextoTruncado>
+                        {/* `--texto-3`, não o do `app-meta`: sobre o cartão destacado (acento lavado) o meta ficava abaixo de 4,5:1 (crm-54). */}
+                        <span className="app-meta app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
+                          {fmt.relative(item.atividadeEm)}
+                        </span>
+                        {porLer > 0 ? (
+                          <Pilula tom="acento" className="app-numero shrink-0">
+                            {porLer}
+                          </Pilula>
+                        ) : null}
+                      </span>
+                      {item.previa !== "" ? (
+                        <TextoTruncado className="app-sm mt-0.5" style={{ color: "var(--texto-3)" }}>
+                          {item.previa}
+                        </TextoTruncado>
+                      ) : null}
+                      {/* A linha do Canal é o ÚNICO lugar que o diz: no contraste de texto, `--texto-3` (crm-54). */}
+                      <span className="app-meta mt-1 flex min-w-0 flex-wrap items-center gap-2" style={{ color: "var(--texto-3)" }}>
+                        {/* D-16: dois WhatsApps têm o mesmo ícone; o nome do Canal é o que os separa. */}
+                        {canal ? (
+                          <span className="inline-flex min-w-0 max-w-full items-center gap-1" title={rotulo}>
+                            <IconeDoCanal tipo={canal.tipo} tamanho="xs" />
+                            <TextoTruncado {...(rotulo ? { titulo: rotulo } : {})}>{canal.nome}</TextoTruncado>
+                            <span className="sr-only">{`, ${PROVEDORES[canal.provedor].rotulo}`}</span>
+                          </span>
+                        ) : null}
+                        {/* A situação só quando muda o que fazer: "aberta" é o normal da Caixa. */}
+                        {item.situacao !== "aberta" ? (
+                          <Pilula cor={item.situacao === "pendente" ? "var(--cor-cxe-pendente)" : "var(--cor-cxe-resolvida)"}>
+                            {CONVERSATION_STATE_LABEL[item.situacao] ?? item.situacao}
+                          </Pilula>
+                        ) : null}
+                        {item.semContatoResolvido ? (
+                          <ConditionMarker tone="warning">sem Contato resolvido</ConditionMarker>
+                        ) : null}
+                        {item.adiada ? <ConditionMarker>adiada</ConditionMarker> : null}
+                        {janelaExpirada && canal ? (
+                          <ConditionMarker tone="warning" title={explicacaoDaJanela(canal)}>
+                            janela expirada
+                          </ConditionMarker>
+                        ) : null}
+                      </span>
+                    </span>
+                  </Link>
+                  {janelaExpirada && canal ? (
+                    <span id={idDaJanela} hidden>
+                      {explicacaoDaJanela(canal)}
+                    </span>
+                  ) : null}
+
+                  {/*
+                    A estrela no hover, no foco, marcada e no toque (controles.css, bloco do
+                    WP3). É um alternador: o nome é fixo e diz DE QUAL Conversa (a lista tem
+                    vinte estrelas fora dos links), e o estado fica só no `aria-pressed`
+                    ("Desmarcar, pressionado" era um sinal duplo).
+                  */}
+                  <span className="estrela-da-conversa -mt-0.5 shrink-0">
+                    <BotaoDeIcone
+                      rotulo={`Marcar a Conversa com ${item.nome}`}
+                      icone={Star}
+                      pressionado={marcada}
+                      onClick={() => alternarEstrela(item)}
+                    />
+                  </span>
+                </li>
+              );
+            })}
+            {haMais ? (
+              <li className="grid place-items-center py-2">
+                <Button variant="ghost" onClick={() => setPaginas((atual) => atual + 1)}>
+                  Mostrar mais
+                </Button>
+              </li>
+            ) : null}
+          </ul>
+        </>
       )}
     </>
   );

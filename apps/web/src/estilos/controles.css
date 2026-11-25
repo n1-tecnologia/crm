@@ -1082,3 +1082,82 @@
     pointer-events: none;
   }
 }
+
+/* ── WP3 · Caixa de Entrada ──────────────────────────────────────────────── */
+/* Fora de camada, como o bloco do WP1: estas regras precisam vencer o :hover do
+   .btn-icone (components), que repintaria a estrela marcada e o filtro aceso.
+   Todas escopadas na Caixa (`.caixa-de-entrada`, a raiz do InboxColumns) ou numa
+   peça dela (a estrela do cartão, a barra de ações do fio): nenhum botão de
+   ícone fora dali muda.
+   1. A estrela do cartão (crm: "estrela no hover, no foco, marcada e no toque")
+      some em repouso e aparece quando o cartão é apontado, quando o foco está
+      nele (o link ou a própria estrela), quando a Conversa já está marcada e,
+      sem ponteiro que paire (o toque), sempre. Só opacidade: o botão continua
+      no lugar e na ordem do Tab.
+   2. A estrela marcada fica no acento, preenchida, também no hover.
+   3. O alternador aceso (Filtros com recorte, "Dados do Contato" aberto, o
+      painel de Reunião ou de Tarefa do fio aberto) acende no acento lavado:
+      `aria-pressed`/`aria-expanded` dizem o estado, a cor só o repete. */
+.estrela-da-conversa {
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--easing);
+}
+.item-solto:hover .estrela-da-conversa,
+.item-solto:focus-within .estrela-da-conversa,
+.estrela-da-conversa:has([aria-pressed="true"]) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .estrela-da-conversa {
+    opacity: 1;
+  }
+}
+.estrela-da-conversa .btn-icone[aria-pressed="true"] {
+  color: var(--acento);
+}
+.estrela-da-conversa .btn-icone[aria-pressed="true"] svg {
+  fill: var(--acento);
+}
+.caixa-de-entrada :is(.barra-da-caixa, .acoes-de-tela) .btn-icone-nu[aria-pressed="true"],
+.acoes-do-fio .btn-icone-nu[aria-expanded="true"] {
+  background: var(--acento-lavado);
+  color: var(--acento);
+}
+/* 4. O painel "Dados do Contato" da Conversa é uma coluna à direita do fio. Abaixo
+      de 96rem (o 2xl do Tailwind), a lista, o fio e o painel juntos deixavam o
+      fio com 342 px em 1366 (crm-20): ali, com o painel aberto, a LISTA de
+      Conversas recolhe e o fio fica com a largura dela; fechar o painel a traz de
+      volta. Recolher em vez de cobrir: um painel por cima do fio esconderia o
+      Enviar. Só `display`: nada de transform nem overflow num ancestral de
+      diálogo (Lei 2). */
+@media (width < 96rem) {
+  .caixa-de-entrada:has(.painel-do-contato-na-caixa:not([hidden])) .lista-da-caixa {
+    display: none;
+  }
+}
+/* 5. (revisão) O "Conversas" do cabeçalho da Conversa: só existe onde a lista
+      recolheu (abaixo de 96rem, com os Dados do Contato abertos) e a traz de
+      volta, fechando o painel. A troca de contexto deixa de ser silenciosa. Só
+      `display`, pela mesma regra do item 4 (Lei 2). */
+.voltar-as-conversas {
+  display: none;
+}
+@media (width < 96rem) {
+  .caixa-de-entrada:has(.painel-do-contato-na-caixa:not([hidden])) .voltar-as-conversas {
+    display: contents;
+  }
+}
+/* 6. (revisão) O Ordenar aceso quando a ordem não é a padrão (`?ordem=` vem
+      pelo link): o mesmo acento lavado do Filtros com recorte. */
+.caixa-de-entrada .barra-da-caixa .btn-icone-nu.ordem-escolhida {
+  background: var(--acento-lavado);
+  color: var(--acento);
+}
+/* 7. (revisão) A Reunião em andamento: o ponto mora no canto do ícone, DENTRO
+      do botão (posição, nunca transform), em vez de solto ao lado dele. */
+.acoes-do-fio .ponto-ao-vivo {
+  position: absolute;
+  top: var(--e-1);
+  right: var(--e-1);
+  background: var(--sucesso);
+}

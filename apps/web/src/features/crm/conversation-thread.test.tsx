@@ -14,7 +14,7 @@
  * estado); a api é um `fetch` roteado por URL e a sessão é falsa. Nenhuma rede.
  */
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig, useSWRConfig } from "swr";
@@ -28,9 +28,13 @@ import type { ModeloNaLista } from "@n1/dominio/crm/modelos";
 import type { DataState } from "@n1/dominio/state";
 import { POS_VENDA_LIST_ID } from "@n1/dominio/seed-pos-venda";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
+import { useConversas } from "@/dados/crm/conversas";
 import { StoreProvider } from "@/dados/store";
 import { transporteEmMemoria } from "@/dados/transporte";
-import { ConversationThread } from "@/features/crm/conversation-thread";
+import { CHANNEL_ICON, ConversationThread } from "@/features/crm/conversation-thread";
+import { esquecerRascunhos } from "@/features/crm/rascunhos-do-fio";
+import { chaveDaConversa } from "@/dados/crm/conversas";
+import { FRASE_SO_RESPONDE } from "@n1/dominio/crm/mensagens";
 
 // 14-16: o botão "Criar Tarefa" de uma Lista conversacional chama a rota da api; a rede é falsa.
 const { criarTarefa, rehidratar, obterSessao, revalidador, enviarBytes } = vi.hoisted(() => ({
@@ -320,6 +324,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  esquecerRascunhos();
   criarTarefa.mockReset();
   rehidratar.mockClear();
   enviarBytes.mockReset();
@@ -338,15 +343,25 @@ function RegistrarRevalidacao() {
 
 type PropsDoFio = Partial<Parameters<typeof ConversationThread>[0]>;
 
-function montar(props: PropsDoFio = {}) {
-  return render(
+/**
+ * A árvore do fio. `junto`: o que mora no MESMO cache do fio (a lista da Caixa, por exemplo), para ler o efeito dele. O
+ * `rerender` com outra árvore destas guarda o cache e o store (os dois nascem uma vez, na montagem): é a tela mudando as
+ * props do mesmo fio.
+ */
+function arvoreDoFio(props: PropsDoFio = {}, junto?: ReactNode) {
+  return (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <RegistrarRevalidacao />
       <StoreProvider sessao={{ memberId: "mem_thiago" }} estadoInicial={{ data: estado, revisao: 1, ordens: {} }} transporte={transporteEmMemoria()}>
+        {junto}
         <ConversationThread contatoId={CONTATO_ID} {...props} />
       </StoreProvider>
-    </SWRConfig>,
+    </SWRConfig>
   );
+}
+
+function montar(props: PropsDoFio = {}, junto?: ReactNode) {
+  return render(arvoreDoFio(props, junto));
 }
 
 /** Chamadas à api que gravam (tudo que não é GET). */
@@ -616,18 +631,42 @@ describe("ConversationThread — responder numa Conversa aberta grava em platafo
 });
 
 describe("ConversationThread — o fio por Canal", () => {
-  it("(7) uma aba por Canal ativo, com dois WhatsApps; a do Canal de e-mail fica desligada dizendo o que falta", async () => {
+  it("(7) uma aba por Canal em que o Contato TEM Conversa (dois WhatsApps oficiais e o não oficial), compactas e com o Canal na marca", async () => {
     montar();
-    await waitFor(() => expect(abas().length).toBeGreaterThan(3));
-    expect(abaDe("Comercial · WhatsApp oficial")).toBeTruthy();
-    expect(abaDe("Suporte · WhatsApp não oficial")).toBeTruthy();
-    expect(abaDe("Comercial SP · WhatsApp oficial")).toBeTruthy();
-    expect(abaDe("Comercial · WhatsApp oficial").getAttribute("aria-disabled")).toBe("false");
-    expect(abaDe("contato@institutoigoralves.com.br").getAttribute("aria-disabled")).toBe("true");
-    expect(abaDe("contato@institutoigoralves.com.br").textContent).toContain("Este Contato não tem E-mail.");
+    await fioPronto("cnv_suporte mensagem");
+    // WP3 (crm-15): sem as abas desligadas dos Canais sem Conversa (o Desligado, o e-mail): eles moram no "Responder por".
+    expect(abas().map((a) => a.textContent)).toEqual([
+      "Comercial SP · WhatsApp oficial",
+      "Comercial · WhatsApp oficial",
+      "Suporte · WhatsApp não oficial",
+    ]);
+    expect(abaDe("Comercial · WhatsApp oficial").getAttribute("aria-disabled")).toBeNull();
+    // As Abas do sistema: compactas, com o "Mais" para o que não cabe.
+    expect(screen.getByRole("tablist", { name: "Canais de comunicação" }).closest("[data-densidade='compacta']")).not.toBeNull();
+    // O ícone do Canal em cada aba, no traço 1,5 do sistema (icone-do-canal.tsx).
+    for (const aba of abas()) expect(aba.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.5");
   });
 
-  it("(8) abre na aba do Canal da última recebida e a barra do topo mostra Canal, selo e conexão simulada", async () => {
+  it("(7b) a aba de uma Conversa que o Contato não alcança mais fica, desligada, dizendo o que falta; a atual entra mesmo sem Conversa", async () => {
+    conversasDaApi = [...conversasDaApi, novaConversa("cnv_mail", "chn_mail", { ultimaRecebidaEm: "2026-10-01T10:00:00.000Z" })];
+    montar();
+    await fioPronto("cnv_suporte mensagem");
+    const doEmail = abaDe("contato@institutoigoralves.com.br");
+    expect(doEmail.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(doEmail.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Este Contato não tem E-mail.");
+
+    cleanup();
+    // O Canal escolhido no "Responder por" sem Conversa nenhuma vira a aba atual, ao lado das que têm.
+    conversasDaApi = conversasDaApi.filter((c) => c.id !== "cnv_comercial" && c.id !== "cnv_mail");
+    montar();
+    await fioPronto("cnv_suporte mensagem");
+    expect(() => abaDe("Comercial · WhatsApp oficial")).toThrow();
+    fireEvent.click(respondePor());
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
+    await waitFor(() => expect(abaDe("Comercial · WhatsApp oficial").getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("(8) abre na aba do Canal da última recebida; a linha de regra diz só a regra (a conexão simulada), sem repetir o Canal da aba", async () => {
     montar();
     await fioPronto("cnv_suporte mensagem");
     expect(abaDe("Suporte · WhatsApp não oficial").getAttribute("aria-selected")).toBe("true");
@@ -635,11 +674,19 @@ describe("ConversationThread — o fio por Canal", () => {
     const barra = document.querySelector<HTMLElement>("[data-regra-do-canal]");
     expect(barra).not.toBeNull();
     const dentro = within(barra as HTMLElement);
-    expect(dentro.getByText("Suporte")).toBeTruthy();
-    expect(dentro.getByText("não oficial")).toBeTruthy();
     expect(dentro.getByText("conexão simulada")).toBeTruthy();
+    // O nome e o provedor já estão na aba (crm-16: o selo solto não dizia a que se referia).
+    expect(dentro.queryByText("Suporte")).toBeNull();
+    expect(dentro.queryByText("não oficial")).toBeNull();
     // A Conversa da aba é a do Canal da aba, não a de outro WhatsApp.
     expect(screen.queryByText("cnv_comercial mensagem 1")).toBeNull();
+  });
+
+  it("(8b) a linha de regra só existe quando há regra: um Canal conectado, sem janela e sem simulação não a tem", async () => {
+    canaisDaApi = canaisDaApi.map((c) => (c.id === "chn_suporte" ? { ...c, conexaoSimulada: false } : c));
+    montar();
+    await fioPronto("cnv_suporte mensagem");
+    expect(document.querySelector("[data-regra-do-canal]")).toBeNull();
   });
 
   it("(9) o “Responder por” vale o Canal da última recebida e só oferece Canais conectados que alcançam o Contato", async () => {
@@ -655,8 +702,8 @@ describe("ConversationThread — o fio por Canal", () => {
     expect(opcoes.some((o) => o.includes("Desligado"))).toBe(false);
     expect(opcoes.some((o) => o.includes("E-mail"))).toBe(false);
     expect(opcoes).toHaveLength(3);
-    // A aba do Canal desconectado existe (o Contato o alcança), só não recebe resposta nova.
-    expect(abaDe("Desligado · WhatsApp não oficial").getAttribute("aria-disabled")).toBe("false");
+    // O "Responder por" é compacto, numa linha, com o rótulo ao lado (crm-18).
+    expect(respondePor().closest("[data-responder-por]")).not.toBeNull();
   });
 
   it("(10) trocar o “Responder por” muda a aba para a Conversa que já existe no outro Canal, sem gravar nada", async () => {
@@ -689,7 +736,12 @@ describe("ConversationThread — o fio por Canal", () => {
     // Canal oficial e recebida há mais de 24 h: a janela fechou e só Mensagem de modelo sairia.
     fireEvent.change(compositor(), { target: { value: "fora da janela" } });
     expect(screen.getByRole("button", { name: "Enviar" }).getAttribute("aria-disabled")).toBe("true");
-    expect(document.querySelector("[data-regra-do-canal]")?.textContent).toContain("janela expirada");
+    // A regra é dita UMA vez (crm-16, crm-26): o aviso acima do campo diz o que falta; a linha de regra fica só com o
+    // horário da janela, sem o tom de alerta e sem repetir o "só Mensagem de modelo".
+    await waitFor(() => expect(document.querySelector("[data-aviso-do-compositor]")?.textContent).toContain("A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada"));
+    expect(document.querySelector("[data-regra-do-canal]")?.textContent).toContain("Janela expirada");
+    expect(document.querySelector("[data-regra-do-canal]")?.textContent).not.toContain("modelo");
+    expect(document.querySelector("[data-regra-do-canal]")?.getAttribute("data-em-alerta")).toBeNull();
 
     // No Suporte (não oficial) não há janela: a Mensagem sai pela Conversa dele.
     fireEvent.click(abaDe("Suporte · WhatsApp não oficial"));
@@ -777,11 +829,12 @@ describe("ConversationThread — preso à Conversa da Tarefa (5.2.1)", () => {
     expect(gravacoes()).toEqual([]);
   });
 
-  it("(22) sem o callback da ficha o seletor só oferece o Canal que a Tarefa já usa", async () => {
+  it("(22) sem o callback da ficha não há o que escolher: o seletor teria só o Canal que a Tarefa já usa, e some (WP3, crm-18)", async () => {
     montar({ conversaFixaId: "cnv_suporte", canaisDaListaIds: CANAIS_DA_LISTA });
     await fioPronto("cnv_suporte mensagem");
-    fireEvent.click(respondePor());
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Suporte · WhatsApp não oficial"]);
+    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
+    // O fio continua preso à Conversa da Tarefa, com a aba dela.
+    expect(abasDeCanal().map((a) => a.textContent)).toEqual([expect.stringContaining("Suporte · WhatsApp não oficial")]);
   });
 
   it("(23) a Conversa da Tarefa que a api não acha (404) cai no fio comum: todas as abas e o seletor de sempre", async () => {
@@ -903,8 +956,11 @@ describe("ConversationThread — abrir a Conversa pelo fio com a primeira Mensag
 describe("ConversationThread — Criar Tarefa numa Lista conversacional (14-16)", () => {
   async function criarPeloFio() {
     montar({ canalSelecionado: "chn_wpp" });
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Tarefa" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("tab", { name: "Tarefa" }));
+    // WP3: a Tarefa não é Canal: é um botão ao lado das abas, que abre o formulário no lugar do fio.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nova Tarefa" })).toBeTruthy());
+    expect(screen.queryByRole("tab", { name: "Tarefa" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Nova Tarefa" }));
+    expect(screen.getByRole("button", { name: "Nova Tarefa" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.change(screen.getByLabelText("Título da Tarefa"), { target: { value: "Retomar a matrícula" } });
     fireEvent.click(document.getElementById("lista-da-tarefa") as HTMLElement);
     fireEvent.click(screen.getByRole("option", { name: /Pós-venda/ }));
@@ -933,27 +989,82 @@ describe("ConversationThread — Criar Tarefa numa Lista conversacional (14-16)"
     await waitFor(() => expect(screen.getByText("Escreva a primeira Mensagem.")).toBeTruthy());
     expect(rehidratar).not.toHaveBeenCalled();
   });
+
+  it("(16b) com o diálogo completo da tela (a Caixa), o botão Nova Tarefa o abre e o formulário curto não aparece (crm-55)", async () => {
+    const aoCriarTarefa = vi.fn();
+    montar({ canalSelecionado: "chn_wpp", aoCriarTarefa });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Criar Tarefa" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Criar Tarefa" }).querySelector("svg")?.getAttribute("class") ?? "").toContain("lucide-list-plus");
+    fireEvent.click(screen.getByRole("button", { name: "Criar Tarefa" }));
+    expect(aoCriarTarefa).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Título da Tarefa")).toBeNull();
+    expect(document.querySelector("[data-fio='mensagens']")).not.toBeNull();
+  });
+
+  it("(16c) a Reunião é um botão só quando o Contato tem uma: sem Reunião, nada de 'Meet' desligado na fileira", async () => {
+    montar({ canalSelecionado: "chn_wpp" });
+    await fioPronto("cnv_wpp mensagem");
+    expect(screen.queryByRole("button", { name: /Reuni/ })).toBeNull();
+    expect(screen.queryByText("Meet")).toBeNull();
+
+    cleanup();
+    // A call do seed (`tsk_call_ref`, em andamento) está ligada ao Negócio `deal_sdr_1`: com ele do Contato, a Reunião aparece.
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) =>
+      new URL(url).pathname === "/negocios"
+        ? resposta(200, { ok: true, itens: [{ id: "deal_sdr_1", titulo: "Full Face", valor: null, moeda: "BRL" }], total: 1 })
+        : padrao(url, init);
+    montar({ canalSelecionado: "chn_wpp" });
+    const reuniao = await screen.findByRole("button", { name: "Reunião" });
+    // O ponto "ao vivo" mora no canto do ícone, DENTRO do botão (solto ao lado parecia outro controle), e o estado vai
+    // ao leitor de tela pela descrição da Dica.
+    expect(reuniao.getAttribute("data-ao-vivo")).toBe("true");
+    expect(reuniao.querySelector(".ponto-ao-vivo")).not.toBeNull();
+    expect(document.getElementById(reuniao.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Em andamento");
+    fireEvent.click(reuniao);
+    expect(reuniao.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByText("Call do Full Face com Iallas").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /Participar agora/ }).getAttribute("href")).toBe("/crm/reunioes/tsk_call_ref");
+  });
 });
 
-describe("ConversationThread — Nota interna grava em contato_notas (15-25, 3.4.2 / 3.2.7)", () => {
+/**
+ * WP3 — a nota interna é um MODO do compositor ("Mensagem" | "Nota interna") e grava uma Mensagem `interna` da Conversa
+ * (`POST /mensagens`, `direcao: "interna"`), que aparece no fio para a equipe. A api só põe a `enviada` na fila de envio
+ * (`servicos/crm/mensagens.ts`): a interna nunca sai da plataforma, por isso não pede confirmação. A nota do Contato
+ * (`POST /contatos/:id/notas`) continua na ficha do Contato; o fio não a grava mais.
+ */
+describe("ConversationThread — Nota interna é Mensagem interna da Conversa, no fio (WP3)", () => {
   async function abrirNota() {
     montar({ canalSelecionado: "chn_wpp" });
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Nota interna" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("tab", { name: "Nota interna" }));
+    await fioPronto("cnv_wpp mensagem");
+    expect(screen.queryByRole("tab", { name: "Nota interna" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
   }
   const campoDaNota = () => screen.getByLabelText("Nota interna") as HTMLTextAreaElement;
   const registrar = () => screen.getByRole("button", { name: "Registrar nota" });
 
-  it("(21) registrar a nota chama POST /contatos/:id/notas uma vez, sem operação do store, e esvazia o campo", async () => {
+  it("(21) registrar a nota grava POST /mensagens { direcao: 'interna' } uma vez, sem confirmação, e ela aparece no fio", async () => {
     await abrirNota();
+    expect(screen.getByRole("button", { name: "Nota interna" }).getAttribute("aria-pressed")).toBe("true");
+    // O fio continua à vista enquanto se escreve a nota (escritor-C-17).
+    expect(document.querySelector("[data-fio='mensagens']")).not.toBeNull();
     fireEvent.change(campoDaNota(), { target: { value: "  Pediu retorno na sexta.  " } });
     fireEvent.click(registrar());
 
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Nota registrada no Contato."));
-    // O texto sai aparado, como o domínio o aparou (`validarNovaNota`).
-    expect(gravacoes()).toEqual([{ caminho: `/contatos/${CONTATO_ID}/notas`, metodo: "POST", corpo: { conteudo: "Pediu retorno na sexta." } }]);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Nota interna registrada no fio: só a equipe a vê."));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // O texto sai aparado; nada vai para as notas do Contato nem para o store.
+    expect(gravacoes()).toEqual([{ caminho: "/mensagens", metodo: "POST", corpo: { conversaId: "cnv_wpp", direcao: "interna", conteudo: "Pediu retorno na sexta." } }]);
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/notas"))).toBe(false);
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/operacoes/"))).toBe(false);
     expect(campoDaNota().value).toBe("");
+    // A nota está no fio, no desenho de nota, do lado de quem atende.
+    const fio = document.querySelector("[data-fio='mensagens']") as HTMLElement;
+    await waitFor(() => expect(within(fio).getByText("Pediu retorno na sexta.")).toBeTruthy());
+    const bolha = within(fio).getByText("Pediu retorno na sexta.").closest("[data-interna]") as HTMLElement;
+    expect(bolha.textContent).toContain("Nota interna: só a equipe vê");
+    expect(bolha.closest(".justify-end")).not.toBeNull();
   });
 
   it("(22) borda UCR-05: duplo clique em Registrar nota grava uma nota só", async () => {
@@ -961,8 +1072,8 @@ describe("ConversationThread — Nota interna grava em contato_notas (15-25, 3.4
     const segurada = new Promise<void>((resolve) => {
       solta = resolve;
     });
-    const original = gravarNota;
-    gravarNota = async (corpo) => {
+    const original = gravarMensagem;
+    gravarMensagem = async (corpo) => {
       await segurada;
       return original(corpo);
     };
@@ -976,29 +1087,65 @@ describe("ConversationThread — Nota interna grava em contato_notas (15-25, 3.4
       solta?.();
       await segurada;
     });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Nota registrada no Contato."));
-    expect(gravacoes().filter((g) => g.caminho === `/contatos/${CONTATO_ID}/notas`)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Nota interna registrada"));
+    expect(gravacoes().filter((g) => g.caminho === "/mensagens")).toHaveLength(1);
   });
 
-  it("(23) borda UCR-05: nota só com espaços não chega à api e mostra a frase da regra do domínio", async () => {
+  it("(23) borda UCR-05: nota só com espaços não chega à api e diz o que falta", async () => {
     await abrirNota();
     fireEvent.change(campoDaNota(), { target: { value: "   \n  " } });
     // O botão já vem desligado; o envio do formulário (Enter num leitor de tela, por exemplo) cai na mesma regra.
+    expect(registrar().getAttribute("aria-disabled")).toBe("true");
     fireEvent.submit(registrar().closest("form") as HTMLFormElement);
 
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Escreva a nota antes de salvar."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Escreva a nota antes de registrar."));
     expect(gravacoes()).toEqual([]);
   });
 
-  it("(24) a recusa da api aparece no fio, a nota continua no campo e nada é dado por registrado", async () => {
-    gravarNota = async () => resposta(409, { ok: false, error: "Um Contato mesclado é somente leitura. Escreva a nota no Contato que ficou.", codigo: "CONTATO_MESCLADO" });
+  it("(24) a recusa da api aparece no compositor, a nota continua no campo e nada é dado por registrado", async () => {
+    gravarMensagem = async () => resposta(409, { ok: false, error: "Uma Conversa na lixeira não recebe Mensagem. Restaure-a antes.", codigo: "CONVERSA_NA_LIXEIRA" });
     await abrirNota();
     fireEvent.change(campoDaNota(), { target: { value: "vai ser recusada" } });
     fireEvent.click(registrar());
 
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Um Contato mesclado é somente leitura."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Uma Conversa na lixeira não recebe Mensagem."));
     expect(campoDaNota().value).toBe("vai ser recusada");
-    expect(screen.queryByText("Nota registrada no Contato.")).toBeNull();
+    expect(screen.queryByText(/Nota interna registrada/)).toBeNull();
+  });
+
+  it("(24b) cada texto no seu lugar: a resposta digitada volta ao trocar para a nota e voltar, e a nota não vira título da Tarefa (crm-13, crm-14)", async () => {
+    await abrirNota();
+    fireEvent.change(campoDaNota(), { target: { value: "rascunho da nota" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mensagem" }));
+    fireEvent.change(compositor(), { target: { value: "resposta pela metade" } });
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    expect(campoDaNota().value).toBe("rascunho da nota");
+    fireEvent.click(screen.getByRole("button", { name: "Mensagem" }));
+    expect((compositor() as HTMLTextAreaElement).value).toBe("resposta pela metade");
+
+    fireEvent.click(screen.getByRole("button", { name: "Nova Tarefa" }));
+    expect((screen.getByLabelText("Título da Tarefa") as HTMLInputElement).value).toBe("");
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("(24c) na nota, as regras do Canal (janela, consentimento) e o Responder por não aparecem; sem Conversa não há nota", async () => {
+    // O Comercial (oficial) com a janela fechada: a linha de regra aparece no modo Mensagem.
+    montar({ canalPreferidoId: "chn_comercial" });
+    await waitFor(() => expect(screen.getByText("cnv_comercial mensagem 1")).toBeTruthy());
+    expect(document.querySelector("[data-regra-do-canal]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    expect(document.querySelector("[data-regra-do-canal]")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
+    expect(document.querySelector("[data-modo-do-compositor='nota']")).not.toBeNull();
+
+    cleanup();
+    // Sem Conversa no Canal da aba, o compositor só escreve a primeira Mensagem: a nota é da Conversa.
+    conversasDaApi = conversasDaApi.filter((c) => c.id !== "cnv_comercial");
+    canaisDaApi = canaisDaApi.map((c) => (c.id === "chn_comercial" ? { ...c, provedor: "whatsapp-nao-oficial" as const } : c));
+    montar({ canalSelecionado: "chn_comercial" });
+    await waitFor(() => expect(screen.getByText("Nenhuma Conversa em Comercial · WhatsApp não oficial.")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Nota interna" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Primeira Mensagem" })).toBeTruthy();
   });
 });
 
@@ -1022,10 +1169,32 @@ describe("ConversationThread — o aviso de consentimento de marketing pela regr
     };
   }
 
-  /** O fio na aba do Suporte (WhatsApp), pronto, com os consentimentos já lidos. */
-  async function fioDoSuporte() {
-    montar({ canalSelecionado: "chn_suporte" });
-    await fioPronto("cnv_suporte mensagem");
+  /**
+   * WP3: o aviso só existe no Canal que TEM Mensagem de modelo (o WhatsApp oficial): é a regra do modelo de marketing.
+   * O fio na aba do Comercial (oficial), com a janela aberta (recebida há uma hora), pronto e com os consentimentos lidos.
+   */
+  /** Um modelo de marketing aprovado e enviável no Canal oficial: é ele que o consentimento guarda. */
+  const MODELO_DE_MARKETING: ModeloNaLista = {
+    id: "m_mkt",
+    canalId: "chn_comercial",
+    idNoProvedor: "meta_m_mkt",
+    nome: "promocao",
+    idioma: "pt_BR",
+    categoria: "marketing",
+    estado: "aprovado",
+    motivoDeRejeicao: null,
+    componentes: [{ type: "BODY", text: "Olá {{1}}, temos novidades." }],
+    quantidadeDeVariaveis: 1,
+    sincronizadoEm: "2026-11-13T12:00:00.000Z",
+    enviavel: true,
+    motivoDeNaoEnviavel: null,
+  };
+
+  async function fioDoOficial(comModelo = true) {
+    if (comModelo) modelosDaApi.chn_comercial = [MODELO_DE_MARKETING];
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_comercial" ? { ...c, ultimaRecebidaEm: new Date(Date.now() - 3_600_000).toISOString() } : c));
+    montar({ canalSelecionado: "chn_comercial" });
+    await fioPronto("cnv_comercial mensagem");
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/consentimentos"))).toBe(true));
   }
 
@@ -1034,16 +1203,37 @@ describe("ConversationThread — o aviso de consentimento de marketing pela regr
       consentimento({ decisao: "concedido", em: "2026-08-01T10:00:00.000Z" }),
       consentimento({ decisao: "revogado", em: "2026-09-15T10:00:00.000Z", registradoEm: "2026-09-15T10:00:00.000Z" }),
     ];
-    await fioDoSuporte();
+    await fioDoOficial();
     await waitFor(() => expect(screen.getByText(AVISO)).toBeTruthy());
     // É aviso, não bloqueio: o texto livre dentro da janela continua saindo (marketing é só o modelo).
     fireEvent.change(compositor(), { target: { value: "oi" } });
     expect(screen.getByRole("button", { name: "Enviar" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  it("(25c) no Canal oficial SEM modelo enviável o aviso também não aparece: não há modelo de marketing para guardar", async () => {
+    consentimentosDaApi = [];
+    await fioDoOficial(false);
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => new URL(String(c[0])).pathname === "/canais/chn_comercial/modelos")).toBe(true));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.queryByText(AVISO)).toBeNull();
+  });
+
+  it("(25b) no Canal sem Mensagem de modelo (o não oficial) o aviso nunca aparece, nem sem consentimento nenhum", async () => {
+    consentimentosDaApi = [];
+    montar({ canalSelecionado: "chn_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/consentimentos"))).toBe(true));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.queryByText(AVISO)).toBeNull();
+  });
+
   it("(26) consentimento concedido (do tipo do Canal ou de “todos”): o aviso não aparece", async () => {
     consentimentosDaApi = [consentimento({ tipoDeCanal: "todos", decisao: "concedido" })];
-    await fioDoSuporte();
+    await fioDoOficial();
     // Dá um instante para o aviso aparecer, se fosse aparecer, depois de a leitura chegar.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
@@ -1053,7 +1243,7 @@ describe("ConversationThread — o aviso de consentimento de marketing pela regr
 
   it("(27) sem registro nenhum vale a regra de antes: sem consentimento vigente, o aviso aparece", async () => {
     consentimentosDaApi = [];
-    await fioDoSuporte();
+    await fioDoOficial();
     await waitFor(() => expect(screen.getByText(AVISO)).toBeTruthy());
   });
 
@@ -1062,7 +1252,7 @@ describe("ConversationThread — o aviso de consentimento de marketing pela regr
       consentimento({ tipoDeCanal: "whatsapp", decisao: "concedido", em: "2026-08-01T10:00:00.000Z" }),
       consentimento({ tipoDeCanal: "instagram", decisao: "revogado", em: "2026-09-15T10:00:00.000Z" }),
     ];
-    await fioDoSuporte();
+    await fioDoOficial();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
@@ -1075,8 +1265,9 @@ describe("ConversationThread — o aviso de consentimento de marketing pela regr
       if (new URL(url).pathname.endsWith("/consentimentos")) return resposta(500, { ok: false, error: "falhou" });
       return padrao(url, init);
     };
-    montar({ canalSelecionado: "chn_suporte" });
-    await fioPronto("cnv_suporte mensagem");
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_comercial" ? { ...c, ultimaRecebidaEm: new Date(Date.now() - 3_600_000).toISOString() } : c));
+    montar({ canalSelecionado: "chn_comercial" });
+    await fioPronto("cnv_comercial mensagem");
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
@@ -1520,11 +1711,21 @@ describe("ConversationThread — o e-mail leva assunto, cópia e cópia oculta a
     };
   });
 
-  it("(43) mostra Assunto já preenchido com “Re: Pedido 42”, Para, Cópia e Cópia oculta", async () => {
+  it("(43) mostra Assunto já preenchido com “Re: Pedido 42”; Para, Cópia e Cópia oculta ficam montados atrás do Cc/Cco", async () => {
     montar({ conversaId: "cnv_mail" });
     await fioPronto("Preciso do pedido");
     expect((screen.getByLabelText("Assunto") as HTMLInputElement).value).toBe("Re: Pedido 42");
     for (const nome of ["Para", "Cópia", "Cópia oculta"]) expect(screen.getByLabelText(nome)).toBeTruthy();
+    // WP3 (crm-29): os três são raros e ficam escondidos até o Cc/Cco; o Assunto fica à vista.
+    const ccCco = screen.getByRole("button", { name: "Cc/Cco" });
+    expect(ccCco.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("textbox", { name: "Cópia" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Assunto" })).toBeTruthy();
+    fireEvent.click(ccCco);
+    expect(ccCco.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Cópia" })).toBeTruthy();
+    // Só o e-mail: sem outro Canal que alcance o Contato, o "Responder por" não tem o que escolher e some.
+    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
   });
 
   it("(44) o envio leva assunto e enderecosAdicionais ao POST /mensagens; o sucesso limpa texto e cópias e mantém o assunto", async () => {
@@ -1838,5 +2039,421 @@ describe("ConversationThread — o fio do e-mail mostra assunto, cópias, quem e
     expect(within(fio()).queryByText(/^Assunto:/)).toBeNull();
     expect(within(fio()).queryByText(/^De:/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Ver e-mail formatado" })).toBeNull();
+  });
+});
+
+/** As não lidas da Caixa, lidas no MESMO cache do fio: o que a lista mostraria ao lado. */
+function NaoLidasNaLista() {
+  const lista = useConversas({ naoLidas: true });
+  const item = lista.data?.itens.find((c) => c.id === "cnv_suporte");
+  return <output data-testid="na-lista">{item ? String(item.naoLidas) : "-"}</output>;
+}
+
+describe("ConversationThread — ler, enviar e o desenho do WP3", () => {
+  /** As vezes que a lista da Caixa (a do probe) foi pedida à api. */
+  const pedidosDaListaDeNaoLidas = () =>
+    fetchMock.mock.calls.filter((c) => {
+      const alvo = new URL(String(c[0]));
+      return (((c[1] as RequestInit | undefined)?.method ?? "GET") === "GET" && alvo.pathname === "/conversas" && alvo.searchParams.get("naoLidas") === "true");
+    }).length;
+
+  it("(59) abrir o fio marca a Conversa como lida até a última recebida, uma vez, e zera o contador da lista em cache sem relê-la", async () => {
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_suporte" ? { ...c, naoLidas: 2 } : c));
+    const marcacoes: unknown[] = [];
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      if ((init?.method ?? "GET") === "PUT" && alvo.pathname === "/conversas/cnv_suporte/marcacao") {
+        marcacoes.push(JSON.parse(String(init?.body)));
+        return resposta(200, { ok: true, dados: { estrela: false, lidaAte: "2026-10-11T09:00:00.000Z" } });
+      }
+      return padrao(url, init);
+    };
+    montar({ conversaId: "cnv_suporte" }, <NaoLidasNaLista />);
+    await waitFor(() => expect(screen.getByTestId("na-lista").textContent).toBe("2"));
+    await fioPronto("cnv_suporte mensagem");
+
+    // Até a recebida MAIS RECENTE do fio (a das 09:00), nunca o relógio do navegador.
+    await waitFor(() => expect(marcacoes).toEqual([{ lidaAte: "2026-10-11T09:00:00.000Z" }]));
+    const pedidosAntes = pedidosDaListaDeNaoLidas();
+    // O contador da lista zera na hora, sem uma ida nova à api para a lista.
+    await waitFor(() => expect(screen.getByTestId("na-lista").textContent).toBe("0"));
+    expect(pedidosDaListaDeNaoLidas()).toBe(pedidosAntes);
+
+    // Re-renderizar não marca de novo; uma recebida nova, sim, até ela.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(marcacoes).toHaveLength(1);
+    mensagensDaApi.cnv_suporte = [...(mensagensDaApi.cnv_suporte ?? []), novaMensagem("cnv_suporte", "chn_suporte", 3, "recebida", "2026-10-11T10:00:00.000Z")];
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_suporte" ? { ...c, naoLidas: 1, ultimaRecebidaEm: "2026-10-11T10:00:00.000Z" } : c));
+    await act(async () => {
+      await revalidador.revalidar?.("/mensagens");
+      await revalidador.revalidar?.("/conversas");
+    });
+    await waitFor(() => expect(marcacoes).toEqual([{ lidaAte: "2026-10-11T09:00:00.000Z" }, { lidaAte: "2026-10-11T10:00:00.000Z" }]));
+  });
+
+  it("(59b) numa Conversa de mais de 200 Mensagens, só a ÚLTIMA página marca: a primeira, ainda à vista enquanto a outra carrega, não leva o lidaAte para trás", async () => {
+    const instante = (n: number) => new Date(Date.parse("2026-10-01T00:00:00.000Z") + n * 60_000).toISOString();
+    mensagensDaApi.cnv_suporte = Array.from({ length: 250 }, (_, i) => novaMensagem("cnv_suporte", "chn_suporte", i + 1, i % 2 === 0 ? "recebida" : "enviada", instante(i + 1)));
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_suporte" ? { ...c, naoLidas: 3 } : c));
+    const marcacoes: Array<{ lidaAte: string }> = [];
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      const metodo = init?.method ?? "GET";
+      if (metodo === "PUT" && alvo.pathname === "/conversas/cnv_suporte/marcacao") {
+        marcacoes.push(JSON.parse(String(init?.body)) as { lidaAte: string });
+        return resposta(200, { ok: true, dados: { estrela: false, lidaAte: null } });
+      }
+      // A api pagina de verdade: `limite` e `deslocamento` recortam o fio.
+      if (metodo === "GET" && alvo.pathname === "/mensagens" && alvo.searchParams.get("conversaId") === "cnv_suporte") {
+        const todas = mensagensDaApi.cnv_suporte ?? [];
+        const de = Number(alvo.searchParams.get("deslocamento") ?? 0);
+        const ate = de + Number(alvo.searchParams.get("limite") ?? 50);
+        return resposta(200, { ok: true, itens: todas.slice(de, ate), total: todas.length });
+      }
+      return padrao(url, init);
+    };
+    montar({ conversaId: "cnv_suporte" });
+    // A última recebida é a 249ª (as ímpares de índice par são recebidas).
+    await waitFor(() => expect(marcacoes).toEqual([{ lidaAte: instante(249) }]));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(marcacoes).toEqual([{ lidaAte: instante(249) }]);
+  });
+
+  it("(60) a Conversa sem não lidas para o Membro não grava nada ao abrir", async () => {
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("(61) com a aba do navegador escondida nada é lido; ao voltar à vista, a Conversa é marcada", async () => {
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_suporte" ? { ...c, naoLidas: 1 } : c));
+    const visibilidade = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      montar({ conversaId: "cnv_suporte" });
+      await fioPronto("cnv_suporte mensagem");
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(gravacoes().filter((g) => g.metodo === "PUT")).toEqual([]);
+      visibilidade.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(gravacoes().filter((g) => g.metodo === "PUT").map((g) => g.caminho)).toEqual(["/conversas/cnv_suporte/marcacao"]));
+    } finally {
+      visibilidade.mockRestore();
+    }
+  });
+
+  it("(62) Enter pede a confirmação com o foco no Enviar: o segundo Enter envia (a confirmação de §12 continua)", async () => {
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.change(compositor(), { target: { value: "rápido" } });
+    fireEvent.keyDown(compositor(), { key: "Enter" });
+    const dialogo = await screen.findByRole("alertdialog");
+    const enviar = within(dialogo).getByRole("button", { name: "Enviar" });
+    await waitFor(() => expect(document.activeElement).toBe(enviar));
+    // Enter num botão focado é o clique dele.
+    fireEvent.click(enviar);
+    await waitFor(() => expect(gravacoes()).toEqual([{ caminho: "/mensagens", metodo: "POST", corpo: { conversaId: "cnv_suporte", direcao: "enviada", conteudo: "rápido" } }]));
+  });
+
+  it("(63) a bolha encolhe e quebra a URL longa do e-mail em vez de atravessar a tela (crm-28)", async () => {
+    const url = `https://exemplo.com/novidades?utm_campaign=digest_email&utm_medium=${"a".repeat(240)}`;
+    mensagensDaApi.cnv_suporte = [novaMensagem("cnv_suporte", "chn_suporte", 1, "recebida", "2026-10-11T09:00:00.000Z", url)];
+    montar({ conversaId: "cnv_suporte" });
+    await waitFor(() => expect(screen.getByText(url)).toBeTruthy());
+    const bolha = screen.getByText(url).closest(".app-base") as HTMLElement;
+    expect(bolha.className).toContain("min-w-0");
+    expect(bolha.className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("(64) Instagram com a janela fechada: a regra aparece acima do campo ANTES de digitar, o Enviar diz o mesmo e a nota continua possível", async () => {
+    identificadoresDaApi = [identificador("instagram")];
+    canaisDaApi = [novoCanal("chn_ig", "Loja", "instagram-graph", "conectada", "2026-01-05T09:00:00.000Z")];
+    conversasDaApi = [novaConversa("cnv_ig", "chn_ig", { ultimaRecebidaEm: "2026-10-11T09:00:00.000Z" })];
+    mensagensDaApi = { cnv_ig: [novaMensagem("cnv_ig", "chn_ig", 1, "recebida", "2026-10-11T09:00:00.000Z", "oi pelo direct")] };
+    montar({ conversaId: "cnv_ig" });
+    await waitFor(() => expect(screen.getByText("oi pelo direct")).toBeTruthy());
+    const frase = "Passaram 24 h desde a última mensagem do Contato: só ele pode reabrir a conversa.";
+    // escritor-C-19: dito antes de a pessoa escrever a resposta inteira, não só no title do botão depois.
+    expect(document.querySelector("[data-aviso-do-compositor]")?.textContent).toBe(frase);
+    const enviar = screen.getByRole("button", { name: "Enviar" });
+    expect(enviar.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(enviar.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frase);
+    // crm-16: a linha da janela não fala de modelo, que o Instagram não tem; e o aviso de consentimento não existe aqui.
+    const regra = document.querySelector("[data-regra-do-canal]")?.textContent ?? "";
+    expect(regra).toContain("Janela expirada");
+    expect(regra).not.toContain("modelo");
+    expect(document.querySelector("[data-aviso='consentimento-de-marketing']")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    expect(screen.getByLabelText("Nota interna")).toBeTruthy();
+    expect(document.querySelector("[data-aviso-do-compositor]")).toBeNull();
+  });
+
+  it("(65) CHANNEL_ICON continua exportado do fio: um desenho por tipo de Canal, no traço 1,5 do sistema", () => {
+    expect(Object.keys(CHANNEL_ICON).sort()).toEqual(["chatDoSite", "email", "instagram", "linkedin", "whatsapp"]);
+    const { container } = render(
+      <>
+        {(["whatsapp", "email", "instagram", "chatDoSite"] as const).map((tipo) => {
+          const IconeDoTipo = CHANNEL_ICON[tipo];
+          return <IconeDoTipo key={tipo} className="size-[var(--icone-xs)]" />;
+        })}
+      </>,
+    );
+    const desenhos = Array.from(container.querySelectorAll("svg"));
+    expect(desenhos).toHaveLength(4);
+    for (const svg of desenhos) {
+      expect(svg.getAttribute("stroke-width")).toBe("1.5");
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      // A medida é a da classe de quem chama: o token do `<Icone>` não passa por cima.
+      expect(svg.getAttribute("class")).toContain("size-[var(--icone-xs)]");
+      expect((svg as unknown as HTMLElement).style.width).toBe("");
+    }
+  });
+});
+
+/** O cache SWR do fio, lido por fora (por efeito: a sonda nunca escreve no render). */
+const sondaDoCache: { cache?: { get(chave: string): { readonly data?: unknown } | undefined } } = {};
+function LerOCache() {
+  const { cache } = useSWRConfig();
+  useEffect(() => {
+    sondaDoCache.cache = cache;
+  }, [cache]);
+  return null;
+}
+
+/** Um Contato que fala por WhatsApp e tem Instagram, mas nunca escreveu pelo Instagram: lá não há Conversa. */
+function instagramSemConversa() {
+  identificadoresDaApi = [identificador("whatsapp"), identificador("instagram")];
+  canaisDaApi = [...canaisDaApi, novoCanal("chn_ig", "Loja", "instagram-graph", "conectada", "2026-01-05T09:00:00.000Z")];
+}
+
+describe("ConversationThread — a revisão do WP3", () => {
+  it("(66) a resposta e a nota escritas voltam quando o fio remonta (na Caixa, trocar de aba navega); enviar apaga a resposta", async () => {
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.change(compositor(), { target: { value: "resposta pela metade" } });
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    fireEvent.change(screen.getByLabelText("Nota interna"), { target: { value: "nota pela metade" } });
+
+    // A tela navegou e voltou: outro fio, a mesma Conversa (o C7, texto digitado perdido, era isto).
+    cleanup();
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    expect((compositor() as HTMLTextAreaElement).value).toBe("resposta pela metade");
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    expect((screen.getByLabelText("Nota interna") as HTMLTextAreaElement).value).toBe("nota pela metade");
+    fireEvent.click(screen.getByRole("button", { name: "Mensagem" }));
+
+    // Enviada, a resposta sai também do guardado: a próxima montagem começa vazia.
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(gravacoes()).toHaveLength(1));
+    cleanup();
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    expect((compositor() as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("(67) no e-mail, o Assunto editado e a Cópia voltam quando o fio remonta (o Cc/Cco abre sozinho); o envio limpa a cópia e fica o assunto", async () => {
+    identificadoresDaApi = [identificador("email")];
+    conversasDaApi = [novaConversa("cnv_mail", "chn_mail", { ultimaRecebidaEm: "2026-10-11T09:00:00.000Z" })];
+    mensagensDaApi = { cnv_mail: [{ ...novaMensagem("cnv_mail", "chn_mail", 1, "recebida", "2026-10-11T09:00:00.000Z", "Preciso do pedido."), assunto: "Pedido 42" }] };
+    montar({ conversaId: "cnv_mail" });
+    await fioPronto("Preciso do pedido");
+    fireEvent.change(screen.getByLabelText("Assunto"), { target: { value: "Pedido 42 (urgente)" } });
+    fireEvent.change(screen.getByLabelText("Cópia"), { target: { value: "financeiro@exemplo.com" } });
+
+    cleanup();
+    montar({ conversaId: "cnv_mail" });
+    await fioPronto("Preciso do pedido");
+    expect((screen.getByLabelText("Assunto") as HTMLInputElement).value).toBe("Pedido 42 (urgente)");
+    expect((screen.getByLabelText("Cópia") as HTMLInputElement).value).toBe("financeiro@exemplo.com");
+    expect(screen.getByRole("button", { name: /Cc\/Cco/ }).getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.change(compositor(), { target: { value: "segue o pedido" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(gravacoes()).toHaveLength(1));
+    cleanup();
+    montar({ conversaId: "cnv_mail" });
+    await fioPronto("Preciso do pedido");
+    expect((screen.getByLabelText("Cópia") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Assunto") as HTMLInputElement).value).toBe("Pedido 42 (urgente)");
+  });
+
+  it("(68) a aba ativada pelo teclado continua com o foco quando a tela navega e o fio remonta no Canal dela", async () => {
+    const aoTrocar = vi.fn();
+    montar({ canalSelecionado: "chn_suporte", onCanalChange: aoTrocar });
+    await fioPronto("cnv_suporte mensagem");
+    const aba = abaDe("Comercial · WhatsApp oficial");
+    aba.focus();
+    // Enter numa aba de ativação manual é o clique nativo do botão.
+    fireEvent.click(aba);
+    expect(aoTrocar).toHaveBeenCalledWith("chn_comercial");
+
+    // A tela navegou até a Conversa daquele Canal: o fio de antes some, o novo monta e devolve o foco à aba.
+    cleanup();
+    montar({ canalSelecionado: "chn_comercial", onCanalChange: aoTrocar });
+    await waitFor(() => expect(screen.getByText("cnv_comercial mensagem 1")).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(abaDe("Comercial · WhatsApp oficial")));
+  });
+
+  it("(69) escolher no 'Responder por' leva o foco ao campo de escrever do Canal escolhido", async () => {
+    montar();
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.click(respondePor());
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
+    await waitFor(() => expect(abaDe("Comercial · WhatsApp oficial").getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(document.activeElement).toBe(compositor()));
+  });
+
+  it("(70) o pedido de foco da tela (a ação rápida do Canal atual) volta da nota a Mensagem, fecha a Reunião e põe o foco no campo", async () => {
+    // A call do seed (em andamento) ligada a um Negócio do Contato: a Reunião existe.
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) =>
+      new URL(url).pathname === "/negocios" ? resposta(200, { ok: true, itens: [{ id: "deal_sdr_1", titulo: "Full Face", valor: null, moeda: "BRL" }], total: 1 }) : padrao(url, init);
+    const { rerender } = montar({ conversaId: "cnv_suporte", pedidoDeFoco: 0 });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
+    expect(screen.queryByRole("textbox", { name: /Escrever para/ })).toBeNull();
+
+    rerender(arvoreDoFio({ conversaId: "cnv_suporte", pedidoDeFoco: 1 }));
+    await waitFor(() => expect(document.activeElement).toBe(compositor()));
+    expect(screen.getByRole("button", { name: "Mensagem" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reunião" }));
+    expect(document.querySelector("[data-fio='mensagens']")).toBeNull();
+    rerender(arvoreDoFio({ conversaId: "cnv_suporte", pedidoDeFoco: 2 }));
+    await waitFor(() => expect(document.activeElement).toBe(compositor()));
+    expect(document.querySelector("[data-fio='mensagens']")).not.toBeNull();
+  });
+
+  it("(71) no Instagram sem Conversa o vazio não promete o envio: só o Contato começa, o campo fica desligado e o '+' diz por quê", async () => {
+    instagramSemConversa();
+    montar({ canalSelecionado: "chn_ig" });
+    await waitFor(() => expect(screen.getByText(/^Nenhuma Conversa em Loja/)).toBeTruthy());
+    // Uma instrução só na tela: o vazio e o aviso acima do campo dizem a mesma regra.
+    expect(screen.getByText("A Conversa nasce quando o Contato escrever por este Canal.")).toBeTruthy();
+    expect(screen.queryByText(/com a sua primeira Mensagem/)).toBeNull();
+    expect(document.querySelector("[data-aviso-do-compositor]")?.textContent).toBe(FRASE_SO_RESPONDE);
+    const campo = screen.getByRole("textbox", { name: "Primeira Mensagem" });
+    expect(campo.hasAttribute("disabled")).toBe(true);
+    expect(document.getElementById(campo.getAttribute("aria-describedby") ?? "")?.textContent).toBe(FRASE_SO_RESPONDE);
+    // §10: o "+" fica focável e diz por quê, em vez do `disabled` mudo com "Anexar" no balão.
+    const anexar = screen.getByRole("button", { name: "Anexar" });
+    expect(anexar.getAttribute("aria-disabled")).toBe("true");
+    expect(anexar.hasAttribute("disabled")).toBe(false);
+    expect(document.getElementById(anexar.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Abra a Conversa com uma Mensagem antes de anexar um arquivo.",
+    );
+    fireEvent.click(anexar);
+    expect(screen.queryByRole("button", { name: /^Imagem/ })).toBeNull();
+  });
+
+  it("(72) no 'Responder por', o Instagram em que o Contato nunca escreveu fica desligado com a frase do domínio", async () => {
+    instagramSemConversa();
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.click(respondePor());
+    const doInstagram = screen.getAllByRole("option").find((o) => o.textContent?.startsWith("Loja")) as HTMLElement;
+    expect(doInstagram.getAttribute("aria-disabled")).toBe("true");
+    expect(doInstagram.getAttribute("title")).toBe(FRASE_SO_RESPONDE);
+    fireEvent.click(doInstagram);
+    expect(abaDe("Suporte · WhatsApp não oficial").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("(73) no Instagram com a janela fechada o '+' também se desliga, com a frase do aviso: o arquivo não teria como sair", async () => {
+    identificadoresDaApi = [identificador("instagram")];
+    canaisDaApi = [novoCanal("chn_ig", "Loja", "instagram-graph", "conectada", "2026-01-05T09:00:00.000Z")];
+    conversasDaApi = [novaConversa("cnv_ig", "chn_ig", { ultimaRecebidaEm: "2026-10-11T09:00:00.000Z" })];
+    mensagensDaApi = { cnv_ig: [novaMensagem("cnv_ig", "chn_ig", 1, "recebida", "2026-10-11T09:00:00.000Z", "oi pelo direct")] };
+    montar({ conversaId: "cnv_ig" });
+    await waitFor(() => expect(screen.getByText("oi pelo direct")).toBeTruthy());
+    const anexar = screen.getByRole("button", { name: "Anexar" });
+    expect(anexar.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(anexar.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Passaram 24 h desde a última mensagem do Contato: só ele pode reabrir a conversa.",
+    );
+    // A linha de regra fica com o horário, neutra: o aviso acima do campo já diz a regra.
+    const regra = document.querySelector("[data-regra-do-canal]") as HTMLElement;
+    expect(regra.textContent).toContain("Janela expirada");
+    expect(regra.getAttribute("data-em-alerta")).toBeNull();
+
+    // O Canal fora do ar continua em alerta: aí a faixa é o único lugar que o diz.
+    cleanup();
+    canaisDaApi = [novoCanal("chn_ig", "Loja", "instagram-graph", "desconectada", "2026-01-05T09:00:00.000Z")];
+    montar({ conversaId: "cnv_ig" });
+    await waitFor(() => expect(screen.getByText("oi pelo direct")).toBeTruthy());
+    expect(document.querySelector("[data-regra-do-canal]")?.getAttribute("data-em-alerta")).toBe("true");
+  });
+
+  it("(74) a Conversa que a primeira Mensagem abre já está no cache quando a tela fica sabendo, com o id da Mensagem", async () => {
+    // Comercial vira não oficial, sem Conversa: a empresa pode começar a conversa por ele.
+    conversasDaApi = conversasDaApi.filter((c) => c.id !== "cnv_comercial");
+    delete mensagensDaApi.cnv_comercial;
+    canaisDaApi = canaisDaApi.map((c) => (c.id === "chn_comercial" ? { ...c, provedor: "whatsapp-nao-oficial" as const } : c));
+    const noCache: unknown[] = [];
+    const aberta = vi.fn((id: string) => {
+      noCache.push((sondaDoCache.cache?.get(chaveDaConversa(id))?.data as { conversa?: { id: string } } | undefined)?.conversa?.id);
+    });
+    montar({ onConversaAberta: aberta }, <LerOCache />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responder por" })).toBeTruthy());
+    fireEvent.click(respondePor());
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp não oficial") as HTMLElement);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Primeira Mensagem" })).toBeTruthy());
+    fireEvent.change(compositor(), { target: { value: "oi, aqui é do Comercial" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() => expect(aberta).toHaveBeenCalledTimes(1));
+    const [id, primeiraMensagemId] = aberta.mock.calls[0] as unknown as [string, string];
+    expect(primeiraMensagemId).toBe(`${id}_m1`);
+    // Antes de a tela navegar até ela, a Conversa nova já está no cache: a página não passa pelo "Carregando".
+    expect(noCache).toEqual([id]);
+  });
+
+  it("(75) com o aviso que a tela trouxe da navegação, o fio nasce dizendo que a Conversa abriu e acende a primeira Mensagem", async () => {
+    montar({ conversaId: "cnv_suporte", avisoAoAbrir: { texto: "Conversa aberta e Mensagem enviada.", mensagemId: "cnv_suporte_m2" } });
+    await fioPronto("cnv_suporte mensagem");
+    expect(screen.getByRole("status").textContent).toContain("Conversa aberta e Mensagem enviada.");
+    expect(screen.getByText("cnv_suporte mensagem 2").closest(".surgir")).not.toBeNull();
+    expect(screen.getByText("cnv_suporte mensagem 1").closest(".surgir")).toBeNull();
+  });
+
+  it("(76) com a confirmação aberta pelo Enter, a repetição da tecla ainda apertada não envia: só um Enter novo", async () => {
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    fireEvent.change(compositor(), { target: { value: "segurei o Enter" } });
+    fireEvent.keyDown(compositor(), { key: "Enter" });
+    const dialogo = await screen.findByRole("alertdialog");
+    const enviar = within(dialogo).getByRole("button", { name: "Enviar" });
+    await waitFor(() => expect(document.activeElement).toBe(enviar));
+    // A repetição do sistema (a tecla segurada) é cancelada antes de ativar o botão focado (§12: um segundo Enter deliberado).
+    expect(fireEvent.keyDown(enviar, { key: "Enter", repeat: true })).toBe(false);
+    // Um Enter novo segue o caminho de sempre: o clique nativo do botão focado.
+    expect(fireEvent.keyDown(enviar, { key: "Enter" })).toBe(true);
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("(77) com o motivo da tela (a Conversa na lixeira), o Criar Tarefa fica desligado dizendo por quê, e o diálogo não abre", async () => {
+    const aoCriarTarefa = vi.fn();
+    montar({ conversaId: "cnv_suporte", aoCriarTarefa, motivoSemTarefa: "Esta Conversa está na lixeira." });
+    await fioPronto("cnv_suporte mensagem");
+    const botao = screen.getByRole("button", { name: "Criar Tarefa" });
+    expect(botao.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(botao.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Esta Conversa está na lixeira.");
+    fireEvent.click(botao);
+    expect(aoCriarTarefa).not.toHaveBeenCalled();
   });
 });
