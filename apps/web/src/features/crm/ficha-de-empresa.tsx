@@ -64,7 +64,6 @@ import {
   restaurarEmpresa,
 } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { ConfirmacaoComRecusa, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
 import { EditorDeCamposAdicionais } from "@/features/crm/editor-de-campos-adicionais";
@@ -80,6 +79,7 @@ import { marcarChegada } from "@/features/shell/recente";
 import {
   AcoesDoCabecalho,
   ActionMenu,
+  AvisosFlutuantes,
   BotaoDeIcone,
   Button,
   ConfirmDialog,

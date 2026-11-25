@@ -63,7 +63,6 @@ import {
   valorDigitadoParaDecimal,
 } from "@/dados/crm/negocios";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { DialogoDeEncerramento, type ModoDeEncerramento } from "@/features/crm/dialogo-de-encerramento";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
@@ -80,6 +79,7 @@ import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seleto
 import { consumirChegada, lerChegada, marcarChegada } from "@/features/shell/recente";
 import {
   AcoesDoCabecalho,
+  AvisosFlutuantes,
   Button,
   ConfirmDialog,
   CorpoDeTela,

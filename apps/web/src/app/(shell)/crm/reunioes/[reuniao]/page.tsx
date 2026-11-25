@@ -39,13 +39,14 @@ import { useEmpresa } from "@/dados/crm/empresas";
 import { useNegocio } from "@/dados/crm/negocios";
 import { adicionarNotaAoContato } from "@/dados/crm/notas";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { InstagramIcon } from "@/features/crm/brand-icons";
 import { comoErroDeApi, nomeDaQualificacao } from "@/features/crm/formulario-de-contato";
+import { MINHAS_TAREFAS_HREF } from "@/features/shell/barra-global";
 import { useFormat } from "@/features/shell/use-format";
 import {
   ActivityTimeline,
   ActorAvatar,
+  AvisosFlutuantes,
   Button,
   ConfirmDialog,
   CorpoDeTela,
@@ -677,7 +678,8 @@ export default function ReuniaoPage({
                   {proximas.length > proximasVisiveis.length ? (
                     <p className="app-meta mt-2">
                       As {proximasVisiveis.length} mais próximas de {proximas.length}.{" "}
-                      <Link href="/estrutura/tarefas" className="underline">
+                      {/* O destino do painel e da barra global: Minhas Tarefas em "Abertas", com o item aceso. */}
+                      <Link href={MINHAS_TAREFAS_HREF} className="underline">
                         Ver todas
                       </Link>
                       .

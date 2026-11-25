@@ -36,7 +36,6 @@ import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum"
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirEmpresaPermanentemente, restaurarEmpresa, useEmpresa, useEmpresas } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
@@ -45,6 +44,7 @@ import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoDeRestauracao, FichaDeEmpresa } from "@/features/crm/ficha-de-empresa";
 import { consumirChegada, lerChegada } from "@/features/shell/recente";
 import {
+  AvisosFlutuantes,
   BarraDeFiltros,
   Button,
   ConfirmDialog,

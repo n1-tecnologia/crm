@@ -109,7 +109,9 @@ describe("Pasta — Habilitar sprints (WP4, escritor-A-05)", () => {
     await act(async () => {
       fireEvent.click(confirmar());
     });
-    expect(screen.getByText("Sprints habilitadas: cada sprint dura 7 dias.")).toBeTruthy();
+    const aviso = screen.getByText("Sprints habilitadas: cada sprint dura 7 dias.");
+    // O aviso da página flutua no pé do corpo (`AvisosFlutuantes`, filha direta do corpo) e não empurra as réguas.
+    expect(aviso.closest(".avisos-flutuantes")?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
     expect(screen.getByText("7 dias")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Nova sprint" })).toBeTruthy();
   });

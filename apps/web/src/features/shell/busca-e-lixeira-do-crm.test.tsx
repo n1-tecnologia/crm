@@ -695,6 +695,27 @@ describe("Lixeira › busca, família, ⋯ da linha e a linha restaurada no luga
     expect(screen.getByRole("button", { name: "Desfazer" })).toBeTruthy();
   });
 
+  it("o aviso do Restaurar flutua no pé do corpo (`AvisosFlutuantes`) e não desce as linhas, como na lixeira de Contatos", async () => {
+    const { seed, primeira } = lixeiraCheia();
+    await montarLixeira(seed);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `Restaurar “${primeira.title}”` }));
+    });
+    const aviso = screen.getByText(`Tarefa restaurada: ${primeira.title}.`);
+    // A camada (de altura zero, `sticky`) é filha DIRETA do corpo: o bloco de contenção do sticky é o pai.
+    const camada = aviso.closest(".avisos-flutuantes") as HTMLElement | null;
+    expect(camada).not.toBeNull();
+    expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+  });
+
+  it("a busca da Lixeira é a busca da tela do «/» (`data-atalho-busca`), e o campo anuncia a tecla", async () => {
+    const { seed } = lixeiraCheia();
+    await montarLixeira(seed);
+    const campo = screen.getByRole("searchbox", { name: "Buscar na lixeira" });
+    expect(campo.hasAttribute("data-atalho-busca")).toBe(true);
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("/");
+  });
+
   it("os dias que restam vêm no plural certo, numa linha só, e de onde a Tarefa veio aparece sob o nome", async () => {
     const { seed, primeira } = lixeiraCheia();
     await montarLixeira(seed);

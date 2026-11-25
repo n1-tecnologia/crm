@@ -30,6 +30,12 @@
  *    para debaixo do cursor, e um segundo clique não age em outro registro; as contagens
  *    contam só o que segue na lixeira;
  *  - de onde veio (Espaço › Pasta › Lista) e "30 dias" numa linha só.
+ *
+ * Na fusão dos pacotes do pente fino: os avisos flutuam no pé do corpo (`AvisosFlutuantes`,
+ * a regra do WP5): no fluxo, o aviso de cada "Restaurar" entrava acima da lista e descia as
+ * linhas, o contrário da linha que fica no lugar (e restaurar um Contato aqui empurrava a tela,
+ * e em /crm/contatos?estado=lixeira não). A busca é a busca DA TELA (`data-atalho-busca`, WP2):
+ * o "/" a foca em vez de levar a pessoa para /buscar.
  */
 
 import Link from "next/link";
@@ -59,6 +65,7 @@ import { normalizar } from "@/features/estrutura/mencoes";
 import { useFormat } from "@/features/shell/use-format";
 import {
   ActionMenu,
+  AvisosFlutuantes,
   BarraDeFiltros,
   Button,
   ConfirmDialog,
@@ -466,9 +473,12 @@ export default function LixeiraPage() {
           </label>
           <span className="relative flex min-w-48 max-w-80 flex-1 items-center">
             <Icone de={Search} tamanho="xs" className="pointer-events-none absolute" style={{ left: "var(--e-2)", color: "var(--texto-4)" }} />
+            {/* A busca da tela (WP2): o "/" a foca, e quem a tecla foca é quem a anuncia. */}
             <input
               id="busca-da-lixeira"
               type="search"
+              data-atalho-busca=""
+              aria-keyshortcuts="/"
               value={busca}
               onChange={(event) => {
                 setBusca(event.target.value);
@@ -511,39 +521,42 @@ export default function LixeiraPage() {
       ) : null}
 
       <CorpoDeTela>
-        {notice ? (
-          <Toast
-            key={notice.texto}
-            tone="success"
-            onDismiss={() => setNotice(null)}
-            {...(notice.href || notice.desfazer
-              ? {
-                  acao: (
-                    <span className="flex shrink-0 items-center gap-2">
-                      {notice.desfazer ? (
-                        <Button size="sm" variant="ghost" onClick={notice.desfazer}>
-                          Desfazer
-                        </Button>
-                      ) : null}
-                      {notice.href ? (
-                        <Link href={notice.href} className="app-base underline">
-                          Abrir
-                        </Link>
-                      ) : null}
-                    </span>
-                  ),
-                }
-              : {})}
-          >
-            {notice.texto}
-          </Toast>
-        ) : null}
-        {error ? (
-          <Toast tone="error" onDismiss={() => setError(null)}>
-            {error}
-          </Toast>
-        ) : null}
-        {recusaDaLista ? <Toast tone="error">Não foi possível ler o CRM: {recusaDaLista.message}</Toast> : null}
+        {/* Os avisos flutuam no pé do corpo e não descem as linhas (a camada é filha DIRETA do corpo). */}
+        <AvisosFlutuantes>
+          {notice ? (
+            <Toast
+              key={notice.texto}
+              tone="success"
+              onDismiss={() => setNotice(null)}
+              {...(notice.href || notice.desfazer
+                ? {
+                    acao: (
+                      <span className="flex shrink-0 items-center gap-2">
+                        {notice.desfazer ? (
+                          <Button size="sm" variant="ghost" onClick={notice.desfazer}>
+                            Desfazer
+                          </Button>
+                        ) : null}
+                        {notice.href ? (
+                          <Link href={notice.href} className="app-base underline">
+                            Abrir
+                          </Link>
+                        ) : null}
+                      </span>
+                    ),
+                  }
+                : {})}
+            >
+              {notice.texto}
+            </Toast>
+          ) : null}
+          {error ? (
+            <Toast tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Toast>
+          ) : null}
+          {recusaDaLista ? <Toast tone="error">Não foi possível ler o CRM: {recusaDaLista.message}</Toast> : null}
+        </AvisosFlutuantes>
 
         {/* A regra uma vez só, no alto: antes ela se repetia embaixo do nome de cada linha. */}
         <p className="app-meta mb-3">

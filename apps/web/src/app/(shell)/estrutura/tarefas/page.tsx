@@ -4,7 +4,8 @@
  * Minhas Tarefas — o destino dos atalhos da Início e da barra global.
  *
  * A lista inteira, com o recorte explícito em abas: o que está aberto com quem
- * olha (a aba inicial: é o número que a barra global mostra), o vencido, o que
+ * olha (a aba inicial e o destino da barra global; o selo da barra conta as
+ * vencidas, e a Dica dela dá o total das abertas), o vencido, o que
  * vence HOJE, o que vence nesta SEMANA (7 dias), tudo o que já foi atribuído a
  * quem olha (inclusive o concluído) e o Espaço de Trabalho inteiro. O total de
  * cada recorte fica sempre à vista, para ninguém achar que a lista é menor do
@@ -28,6 +29,11 @@
  * no navegador trocam a aba. Trocar de aba grava o `?recorte=`
  * (`router.replace`, sem rolar), e a aba troca na hora, antes de o endereço
  * chegar. Sem `?recorte=` (ou com um desconhecido), vale a aba inicial do WP4.
+ * A leitura do endereço mora em `recorte-de-minhas-tarefas.ts`: a casca acende
+ * "Minhas Tarefas" pela mesma conta, então o endereço sem parâmetro também acende.
+ *
+ * A busca do recorte é a busca DA TELA (`data-atalho-busca`, WP2): o "/" a foca
+ * em vez de levar a pessoa para /buscar e largar o recorte aberto.
  */
 
 import { useState } from "react";
@@ -38,26 +44,12 @@ import { isOverdue, statusCategory, statusDefinition } from "@n1/dominio/derive"
 import { recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
 import type { Priority, Task } from "@n1/dominio/types";
 import { normalizar } from "@/features/estrutura/mencoes";
+import { PARAMETRO_DO_RECORTE, RECORTES, recorteDoEndereco, type Recorte } from "@/features/estrutura/recorte-de-minhas-tarefas";
 import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { PRIORITY_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
 import { Abas, BarraDeFiltros, ConditionMarker, CorpoDeTela, Icone, PageHeader, Select, TextoTruncado } from "@/features/shell/ui";
-
-type Recorte = "abertas" | "vencidas" | "hoje" | "semana" | "minhas" | "todas";
-
-const RECORTES: ReadonlyArray<{ readonly value: Recorte; readonly label: string }> = [
-  { value: "abertas", label: "Abertas" },
-  { value: "vencidas", label: "Vencidas" },
-  { value: "hoje", label: "Hoje" },
-  { value: "semana", label: "Esta semana" },
-  { value: "minhas", label: "Atribuídas a mim" },
-  { value: "todas", label: "Todas que eu vejo" },
-];
-
-/** O nome do parâmetro que a Início e a barra global usam para abrir num recorte. */
-const PARAMETRO_DO_RECORTE = "recorte";
-const RECORTE_INICIAL: Recorte = "abertas";
 
 type Ordem = "vencimento" | "prioridade" | "titulo";
 const PESO_DA_PRIORIDADE: Record<Priority, number> = { urgente: 0, alta: 1, normal: 2, baixa: 3, semPrioridade: 4 };
@@ -67,11 +59,6 @@ function ordenar(tasks: readonly Task[], ordem: Ordem): readonly Task[] {
   if (ordem === "vencimento") return tasks;
   if (ordem === "prioridade") return [...tasks].sort((a, b) => PESO_DA_PRIORIDADE[a.priority] - PESO_DA_PRIORIDADE[b.priority]);
   return [...tasks].sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
-}
-
-/** O recorte que o endereço pede; sem pedido (ou um desconhecido), o inicial ("Abertas"). */
-function recorteDoEndereco(pedido: string | null): Recorte {
-  return RECORTES.find((r) => r.value === pedido)?.value ?? RECORTE_INICIAL;
 }
 
 export default function TarefasPage() {
@@ -156,9 +143,12 @@ export default function TarefasPage() {
         </label>
         <span className="relative flex min-w-48 max-w-80 flex-1 items-center">
           <Icone de={Search} tamanho="xs" className="pointer-events-none absolute" style={{ left: "var(--e-2)", color: "var(--texto-4)" }} />
+          {/* A busca da tela (WP2): o "/" a foca, e quem a tecla foca é quem a anuncia. */}
           <input
             id="busca-de-tarefas"
             type="search"
+            data-atalho-busca=""
+            aria-keyshortcuts="/"
             value={busca}
             onChange={(event) => setBusca(event.target.value)}
             placeholder="Buscar pelo título"

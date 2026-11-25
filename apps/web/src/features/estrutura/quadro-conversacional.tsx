@@ -5,7 +5,9 @@
  * (`features/shell/quadro.tsx`): colunas em trilho com selo de contagem. Cada
  * Tarefa vira o card do que ela carrega: a que nasce de um Contato é o cartão
  * conversacional (rosto, Canal, última Mensagem); a que não tem Contato, o
- * cartão de Tarefa. Arrastar muda o Status da Tarefa.
+ * cartão de Tarefa. Arrastar muda o Status da Tarefa. O "+" do cabeçalho da
+ * coluna é o único gatilho de criação: a coluna vazia só diz que está vazia
+ * (como no quadro de Negócios, WP5) e continua sendo o alvo do arraste.
  *
  * 15-40 (F14-D-06): este arquivo era `quadro-negocios.tsx` e também desenhava o
  * card de Negócio da Lista espelho de «Meus negócios» (subtotal em dinheiro
@@ -44,7 +46,7 @@ export function QuadroConversacional({
   /** O aviso do arraste que gravou (WP4, escritor-A-22): a Tarefa e para onde foi. A recusa segue por `onError`. */
   readonly report?: (result: { ok: boolean; error?: string }, message: string) => void;
   readonly openTask: (taskId: string) => void;
-  /** O "+" da coluna (e a coluna vazia): a Tarefa nasce naquele Status. */
+  /** O "+" do cabeçalho da coluna: a Tarefa nasce naquele Status. */
   readonly onCreateInGroup?: (title: string, statusId: string, taskTypeId?: string) => boolean;
   /** O seletor de Tipo do compositor de grupo (o estado é do compositor); `undefined` quando não há escolha. */
   readonly seletorDeTipo?: (valor: string | undefined, aoEscolher: (taskTypeId: string) => void) => ReactNode;
@@ -76,7 +78,6 @@ export function QuadroConversacional({
       <div className="flex gap-4">
         {definitions.map((definition) => {
           const column = tasks.filter((task) => task.statusId === definition.id);
-          const criar = (onMais || onCreateInGroup) && !motivoDoMais ? () => (onMais ? onMais(definition.id) : setCriandoEm(definition.id)) : undefined;
           return (
             <ColunaDeQuadro
               key={definition.id}
@@ -103,7 +104,7 @@ export function QuadroConversacional({
                 />
               ) : null}
               {column.length === 0 ? (
-                <VazioDaColuna texto={`Nenhuma Tarefa em “${definition.name}”.`} {...(criar ? { onCriar: criar } : {})} />
+                <VazioDaColuna texto={`Nenhuma Tarefa em “${definition.name}”.`} />
               ) : (
                 column.map((task) => {
                   // O Contato decide: com ele, o cartão conversacional.

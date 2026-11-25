@@ -14,6 +14,10 @@
  *  - a Lista arquivada tem "Desarquivar" como primária (PADRÕES §1);
  *  - o ⋯ da linha muda o Status numa seção "Mudar Status" e move de Lista por "Mover para outra Lista…".
  *
+ * Da fusão com o WP5: com um `?visao=` já no endereço, a troca de Visualização é imediata; os avisos
+ * flutuam no pé do corpo (`AvisosFlutuantes`) e não empurram o quadro; a coluna vazia do Quadro só diz
+ * que está vazia (o "+" do cabeçalho é o único que cria ali, como no quadro de Negócios).
+ *
  * Molde de `tarefa-salvando.test.tsx`: `StoreProvider` de verdade e um transporte que o teste controla.
  */
 
@@ -31,10 +35,12 @@ import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
 
 const roteador = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
+/** A busca do endereço que a página lê. O `replace` deste teste não a muda: no Next ela chega depois, numa transição. */
+const endereco = vi.hoisted(() => ({ busca: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/estrutura/listas/lst_prospeccao",
   useRouter: () => roteador,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => endereco.busca,
 }));
 
 /** Os Canais das tabelas: nenhum neste arquivo (a Lista comum não pergunta). */
@@ -62,6 +68,7 @@ beforeEach(() => {
   );
   roteador.replace.mockClear();
   roteador.push.mockClear();
+  endereco.busca = new URLSearchParams();
   state = buildSeed();
   dono = state.workspace.ownerMemberId;
   resposta = { tipo: "aceita" };
@@ -227,6 +234,27 @@ describe("Página da Lista — a Visualização no endereço (WP4, trabalho-60)"
     expect(new URL(chamada!, "http://x").searchParams.get("visao")).toBe("quadro");
     expect(screen.getAllByRole("tab", { selected: true })[0]?.textContent).toBe("Quadro");
   });
+
+  it("com ?visao= já no endereço, a aba troca na hora, antes de o endereço chegar (o defeito que a fusão tirou de Minhas Tarefas)", async () => {
+    endereco.busca = new URLSearchParams("visao=quadro");
+    await montar();
+    const ativa = () => screen.getAllByRole("tab", { selected: true })[0]?.textContent;
+    expect(ativa()).toBe("Quadro");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Lista" }));
+    });
+    // O `replace` deste teste não muda o endereço (no Next ele chega depois, numa transição): a aba escolhida vale até lá.
+    const ultima = roteador.replace.mock.calls.map((c) => String(c[0])).filter((url) => url.includes("visao=")).at(-1);
+    expect(new URL(ultima!, "http://x").searchParams.get("visao")).toBe("lista");
+    expect(ativa()).toBe("Lista");
+
+    // De novo, a partir da segunda troca: o `?visao=quadro` que ainda está no endereço não puxa a aba de volta.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Tabela" }));
+    });
+    expect(ativa()).toBe("Tabela");
+  });
 });
 
 describe("Página da Lista — o ⋯ da linha (WP4, trabalho-41)", () => {
@@ -285,12 +313,14 @@ describe("Página da Lista — a recusa do servidor depois do aviso verde (WP4, 
     expect(screen.queryByText(/O servidor recusou/)).toBeNull();
   });
 
-  it("os avisos são filhos diretos do corpo da tela: o sticky deles vale na rolagem inteira", async () => {
+  it("os avisos flutuam (`AvisosFlutuantes`): a camada é filha direta do corpo da tela, e o sticky dela vale na rolagem inteira", async () => {
     await montar();
     resposta = { tipo: "recusa", erro: "Você não pode mover esta Tarefa agora." };
     await mudarStatusPeloMenu(umaTarefa());
     const aviso = (await screen.findByText(/O servidor recusou/)).closest("[role=alert]") as HTMLElement;
-    expect(aviso.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+    const camada = aviso.closest(".avisos-flutuantes") as HTMLElement | null;
+    expect(camada).not.toBeNull();
+    expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
   });
 
   it("soltar no Quadro numa coluna que o domínio recusa mostra a recusa, e não «o servidor recusou»", async () => {
@@ -381,6 +411,29 @@ describe("Página da Lista — o Quadro conversacional avisa o arrasto (WP4, esc
 
     fireEvent.dragStart(cartao());
     fireEvent.drop(coluna(destino.name));
-    expect(await screen.findByText(`“${tarefa.title}” foi para ${destino.name}.`)).toBeTruthy();
+    const aviso = await screen.findByText(`“${tarefa.title}” foi para ${destino.name}.`);
+    // O aviso flutua no pé do corpo: no fluxo, ele empurrava o quadro inteiro logo depois de soltar o cartão.
+    expect(aviso.closest(".avisos-flutuantes")?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+  });
+});
+
+describe("Página da Lista — a coluna vazia do Quadro (o quadro padrão, como o de Negócios)", () => {
+  it.each([
+    ["o Quadro", LISTA],
+    ["o Quadro conversacional", "lst_pos_venda"],
+  ])("em %s, a coluna vazia só diz que está vazia: o «+» do cabeçalho é o único que cria ali", async (_quadro, listaId) => {
+    const daLista = state.tasks.filter((t) => t.listId === listaId && t.parentTaskId === undefined && t.lifecycle !== "naLixeira");
+    const vazio = effectiveListConfig(state, listaId)!.statusSet.definitions.find((d) => !daLista.some((t) => t.statusId === d.id))!;
+    expect(vazio).toBeDefined();
+    await montar(listaId);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+
+    const coluna = screen.getByRole("heading", { name: new RegExp(vazio.name) }).closest("div.trilho") as HTMLElement;
+    const texto = within(coluna).getByText(`Nenhuma Tarefa em “${vazio.name}”.`);
+    expect(texto.closest("button")).toBeNull();
+    // Um controle só na coluna: o "+" do cabeçalho, com o nome da ação (o tracejado se chamava pelo texto do vazio).
+    expect(within(coluna).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([`Nova em ${vazio.name}`]);
   });
 });

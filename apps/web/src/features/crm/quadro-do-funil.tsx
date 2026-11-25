@@ -55,13 +55,12 @@ import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useFunil } from "@/dados/crm/funis";
 import { moverNegocio, useNegocios, type FiltroDeNegocios } from "@/dados/crm/negocios";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { CartaoDeNegocio, type AcaoDoCartao } from "@/features/crm/cartao-de-negocio";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { DialogoDeEncerramento, type ModoDeEncerramento } from "@/features/crm/dialogo-de-encerramento";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { ColunaDeQuadro, VazioDaColuna } from "@/features/shell/quadro";
-import { BotaoDeIcone, Button, EmptyState, EsqueletoDeLinhas, Pilula, RolagemNoTopo, Section, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, BotaoDeIcone, Button, EmptyState, EsqueletoDeLinhas, Pilula, RolagemNoTopo, Section, Toast } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A coluna carrega até 200 Negócios por Funil (UI-SPEC §9); acima disso, o rodapé diz "Mostrando 200 de N". */

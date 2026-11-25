@@ -18,6 +18,12 @@
  *
  * Uma seção que tem recusa própria (os Vínculos da Empresa, as Etapas do Funil)
  * a entrega à ficha, que a desenha aqui: o aviso da tela é um só.
+ *
+ * Nasceu no CRM (WP5) e mora na casca desde a fusão dos pacotes do pente fino,
+ * exportada pelo barril (`features/shell/ui`): a regra vale para toda tela. A
+ * Estrutura também a usa: a página da Lista (o aviso de cada arraste no Quadro
+ * empurrava o quadro inteiro e o devolvia ao expirar), a Lixeira (o aviso do
+ * "Restaurar" descia as linhas), a Pasta e o Espaço.
  */
 
 import type { ReactNode } from "react";

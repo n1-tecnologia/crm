@@ -9,7 +9,11 @@
  * A COLUNA (`ColunaDeQuadro`): um trilho de largura fixa; no alto, a contagem
  * num selo lavado no acento, o nome (Status ou Etapa) numa pílula da cor dele,
  * o "+", e embaixo o subtítulo (a categoria, e o dinheiro quando há); vazia, um
- * tracejado com "+" que cria ali — ou só o texto, quando não se cria.
+ * tracejado que só diz que está vazia (`VazioDaColuna`). O "+" do cabeçalho é o
+ * único gatilho de criação, nomeado pela coluna ("Novo Negócio em Fechamento",
+ * "Nova em A fazer"): o tracejado clicável repetia o gesto e se chamava pelo
+ * texto do vazio ("Nenhum Negócio nesta Etapa.", WP5, crm-46). Vazia ou não, a
+ * coluna é o alvo do arraste.
  *
  * O CARTÃO (`CartaoDeQuadro`), a anatomia do card de Negócio, em quatro
  * perguntas separadas por linha: QUEM/O QUÊ (o rosto — foto ou ladrilho com o
@@ -25,7 +29,7 @@
  */
 
 import Link from "next/link";
-import { Plus, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Icone, Pilula, TextoTruncado } from "./ui";
 
@@ -101,30 +105,12 @@ export function ColunaDeQuadro({
   );
 }
 
-/** A coluna vazia: um tracejado — com "+", que cria ali, quando `onCriar` é dado. */
-export function VazioDaColuna({ texto, onCriar }: { readonly texto: string; readonly onCriar?: () => void }) {
-  if (!onCriar) {
-    return (
-      <p className="app-sm grid place-items-center rounded-[var(--r-painel)] border border-dashed border-[var(--linha-forte)] px-2 py-6 text-center text-[var(--texto-3)]">
-        {texto}
-      </p>
-    );
-  }
+/** A coluna vazia: um tracejado que só diz que ela está vazia. Quem cria ali é o "+" do cabeçalho (`mais`). */
+export function VazioDaColuna({ texto }: { readonly texto: string }) {
   return (
-    <button
-      type="button"
-      onClick={onCriar}
-      className="app-sm grid place-items-center gap-2 rounded-[var(--r-painel)] border border-dashed border-[var(--linha-forte)] px-2 py-6 text-center text-[var(--texto-3)] transition-colors hover:border-[var(--acento)] hover:text-[var(--texto)]"
-    >
-      <span
-        aria-hidden="true"
-        className="grid place-items-center rounded-full border border-[var(--linha-forte)]"
-        style={{ width: "var(--controle-h-sm)", height: "var(--controle-h-sm)" }}
-      >
-        <Icone de={Plus} tamanho="sm" />
-      </span>
+    <p className="app-sm grid place-items-center rounded-[var(--r-painel)] border border-dashed border-[var(--linha-forte)] px-2 py-6 text-center text-[var(--texto-3)]">
       {texto}
-    </button>
+    </p>
   );
 }
 

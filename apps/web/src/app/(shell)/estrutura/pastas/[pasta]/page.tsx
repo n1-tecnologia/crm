@@ -20,6 +20,9 @@
  * e o ciclo de vida (Arquivar e, no fim, em vermelho, Enviar à lixeira). Com a
  * Pasta arquivada ou na lixeira, a primária é a volta (Desarquivar ou
  * Restaurar, PADRÕES §1).
+ *
+ * Os avisos (os das sprints inclusive) flutuam no pé do corpo
+ * (`AvisosFlutuantes`, a regra do WP5 para toda tela): não empurram as réguas.
  */
 
 import { use, useEffect, useState } from "react";
@@ -39,6 +42,7 @@ import { useFormat } from "@/features/shell/use-format";
 import {
   AcoesDoCabecalho,
   ActionMenu,
+  AvisosFlutuantes,
   BotaoLink,
   Button,
   CorpoDeTela,
@@ -189,16 +193,18 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
       {fechamento.dialogo}
 
       <CorpoDeTela>
-        {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        ) : null}
-        {erro ? (
-          <Toast tone="error" onDismiss={() => setErro(null)}>
-            {erro}
-          </Toast>
-        ) : null}
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          {erro ? (
+            <Toast tone="error" onDismiss={() => setErro(null)}>
+              {erro}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
         <div className={record.sprint ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_var(--coluna-lateral-w)] xl:items-start" : "grid gap-6"}>
           <div className="grid min-w-0 content-start gap-6">
             {/* ------------------------------------------------------ listas

@@ -96,6 +96,9 @@ export { BarraDeFiltros, CabecalhoDeTela, CorpoDeTela, RolagemNoTopo } from "@/d
 export { CampoDeLanterna } from "@/design/lanterna";
 export { Segmentos, type Segmento } from "@/design/segmentos";
 export { cn } from "@/design/cn";
+// Os avisos que flutuam no pé do corpo (WP5, na casca desde a fusão): o invólucro dos `Toast` de toda tela,
+// filho DIRETO do `CorpoDeTela`.
+export { AvisosFlutuantes } from "./avisos-flutuantes";
 
 /**
  * O CABEÇALHO DE TELA das 50 telas que o usam.

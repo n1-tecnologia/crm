@@ -24,7 +24,9 @@ type Definition = NonNullable<
  * padrão (`features/shell/quadro.tsx`): a mesma coluna e a mesma anatomia de
  * cartão do quadro de Negócios (fim de 2026-09-23: "tudo que for quadro, a
  * visualização deve ser igual à da segunda imagem"). Numa Lista financeira a
- * coluna soma o valor das Contas e o cartão destaca o valor.
+ * coluna soma o valor das Contas e o cartão destaca o valor. O "+" do cabeçalho
+ * da coluna é o único gatilho de criação: a coluna vazia só diz que está vazia
+ * (como no quadro de Negócios, WP5) e continua sendo o alvo do arraste.
  */
 export function QuadroDeTarefas({
   state,
@@ -105,10 +107,7 @@ export function QuadroDeTarefas({
                 />
               ) : null}
               {group.length === 0 ? (
-                <VazioDaColuna
-                  texto={`Nenhuma Tarefa em “${definition.name}”.`}
-                  {...(onCreateInGroup && !motivoDoMais ? { onCriar: () => setCriandoEm(definition.id) } : {})}
-                />
+                <VazioDaColuna texto={`Nenhuma Tarefa em “${definition.name}”.`} />
               ) : (
                 group.map((task) => (
                   <CartaoDeTarefa

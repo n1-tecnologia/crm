@@ -11,8 +11,13 @@
  * selo e a faixa "na lixeira", então a frase não manda procurar na Lixeira.
  *
  * Em `popup`, só o corpo: o popup já tem título e o botão de fechar.
+ *
+ * O "Minhas Tarefas" da Tarefa leva ao mesmo endereço do painel e da barra
+ * global (`MINHAS_TAREFAS_HREF`, o recorte "Abertas"): o mesmo destino, e o
+ * mesmo item aceso quando a pessoa chega lá.
  */
 
+import { MINHAS_TAREFAS_HREF } from "@/features/shell/barra-global";
 import { CorpoDeTela, BotaoLink, EmptyState, PageHeader } from "@/features/shell/ui";
 
 export type OQueFaltou = "Espaço" | "Pasta" | "Subpasta" | "Lista" | "Tarefa";
@@ -33,7 +38,7 @@ export function NaoEncontrado({ oQue, popup = false }: { readonly oQue: OQueFalt
         popup ? undefined : (
           <span className="flex flex-wrap items-center justify-center gap-2">
             {oQue === "Tarefa" ? (
-              <BotaoLink href="/estrutura/tarefas" size="sm">
+              <BotaoLink href={MINHAS_TAREFAS_HREF} size="sm">
                 Minhas Tarefas
               </BotaoLink>
             ) : (

@@ -76,6 +76,7 @@ import { linkVisivel, SEM_LINK_PARA_QUEM_NAO_ADMINISTRA } from "@/features/estru
 import {
   Abas,
   AcoesDoCabecalho,
+  AvisosFlutuantes,
   CorpoDeTela,
   Icone,
   EmptyState,
@@ -163,6 +164,11 @@ export default function ListaPage({
   // trabalho-60 — a Visualização aberta também vai ao endereço (`?visao=`): dá para mandar o link do
   // Quadro e voltar com o navegador. O estado local continua sendo quem desenha (a troca é imediata);
   // o endereço o acompanha, e um `?visao=` que muda por fora (voltar/avançar) o reconduz.
+  // `visaoVista` é só o que o endereço tinha no desenho anterior, e a troca de aba NÃO o mexe: o ajuste
+  // do render age quando o endereço muda de fato. Gravar nele a aba escolhida (como era) fazia o ajuste
+  // ver o `?visao=` antigo como mudança e devolver a aba antiga até a navegação do Next chegar: com um
+  // `?visao=` já no endereço, clicar outra Visualização não mudava nada (o mesmo defeito que a fusão tirou
+  // de Minhas Tarefas).
   const visaoDaUrl = query.get(PARAMETRO_DA_VISAO);
   const visaoPedida = visaoDaUrl !== null && (abas as readonly string[]).includes(visaoDaUrl) ? (visaoDaUrl as ViewKind) : null;
   const [abaEscolhida, setAbaEscolhida] = useState<ViewKind>(visaoPedida ?? abaInicial);
@@ -175,7 +181,6 @@ export default function ListaPage({
     setAbaEscolhida(proxima);
     const next = new URLSearchParams(query.toString());
     next.set(PARAMETRO_DA_VISAO, proxima);
-    setVisaoVista(proxima);
     router.replace(`${pathname}?${next}`, { scroll: false });
   };
   // Se outro Membro tira o tipo da aba aberta, a Lista volta à inicial: a aba
@@ -768,52 +773,53 @@ export default function ListaPage({
         {/* escritor-A-22 — os avisos são Toast: o de sucesso expira sozinho (não atravessa a troca de
             modo dizendo o que já passou), o de erro fica até a pessoa dispensar. A recusa do servidor
             que chega depois do aviso verde (escritor-A-18) toma o lugar dele, e dispensá-la leva o verde
-            junto (ele afirmava um sucesso que não houve). São filhos DIRETOS do corpo: o `sticky` de um
-            Toast só anda dentro do pai, e num invólucro da altura do aviso ele rolava junto com a Lista
-            e nascia fora da vista. O respiro do modo colado, sem nada antes, é um espaço à parte. */}
-        {tabelaColada && barraEscondida && relatorioDeLote === null && (recusaDoServidor || notice || error) ? (
-          <div aria-hidden="true" className="h-3" />
-        ) : null}
-        {recusaDoServidor ? (
-          <Toast
-            tone="error"
-            onDismiss={() => {
-              setEspera(null);
-              setNotice(null);
-            }}
-          >
-            {recusaDoServidor.doServidor === "recusa"
-              ? `O servidor recusou a última alteração e ela foi desfeita: ${recusaDoServidor.error}`
-              : `A última alteração foi desfeita: ${recusaDoServidor.error}`}
-          </Toast>
-        ) : notice ? (
-          <Toast
-            key={notice.text}
-            tone="success"
-            onDismiss={() => setNotice(null)}
-            {...(notice.taskId
-              ? {
-                  acao: (
-                    <Link href={`/estrutura/tarefas/${notice.taskId}`} className="app-base shrink-0 underline">
-                      Abrir
-                    </Link>
-                  ),
-                }
-              : {})}
-          >
-            {notice.text}
-          </Toast>
-        ) : null}
-
-        {error ? (
-          <Toast tone="error" onDismiss={() => setError(null)}>
-            {error}
-          </Toast>
-        ) : null}
+            junto (ele afirmava um sucesso que não houve). Eles flutuam no pé do corpo (`AvisosFlutuantes`,
+            a regra do WP5 para toda tela): no fluxo, o aviso de cada arraste no Quadro empurrava o quadro
+            inteiro uns 60 px logo depois de soltar o cartão e o devolvia ao expirar. A camada é filha
+            DIRETA do corpo (o bloco de contenção do sticky é o pai: dentro de outro invólucro ela
+            rolaria junto com a Lista). */}
+        <AvisosFlutuantes>
+          {recusaDoServidor ? (
+            <Toast
+              tone="error"
+              onDismiss={() => {
+                setEspera(null);
+                setNotice(null);
+              }}
+            >
+              {recusaDoServidor.doServidor === "recusa"
+                ? `O servidor recusou a última alteração e ela foi desfeita: ${recusaDoServidor.error}`
+                : `A última alteração foi desfeita: ${recusaDoServidor.error}`}
+            </Toast>
+          ) : notice ? (
+            <Toast
+              key={notice.text}
+              tone="success"
+              onDismiss={() => setNotice(null)}
+              {...(notice.taskId
+                ? {
+                    acao: (
+                      <Link href={`/estrutura/tarefas/${notice.taskId}`} className="app-base shrink-0 underline">
+                        Abrir
+                      </Link>
+                    ),
+                  }
+                : {})}
+            >
+              {notice.text}
+            </Toast>
+          ) : null}
+          {error ? (
+            <Toast tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
 
         <div key={view} className="aparecer">
-        {/* escritor-A-39 — o Quadro vazio desenha as colunas (cada uma com o "+", que cria ali): uma
-            Lista nova não começa por uma frase solta, e a coluna vazia é o alvo do arraste. */}
+        {/* escritor-A-39 — o Quadro vazio desenha as colunas (cada uma com o "+" do cabeçalho, que cria
+            ali; o tracejado só diz que ela está vazia, como no quadro de Negócios): uma Lista nova não
+            começa por uma frase solta, e a coluna vazia é o alvo do arraste. */}
         {tasks.length === 0 && (!financeira || todas.length === 0) && !(view === "quadro" && !filtrando && !conversacional && !lente) ? (
           filtrando ? (
             <EmptyState

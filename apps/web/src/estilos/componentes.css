@@ -2596,7 +2596,9 @@
 
 /* ══ WP5 (fichas e quadros do CRM) ═══════════════════════════════════════════ */
 
-/* ── Os avisos que flutuam sobre o corpo (`features/crm/avisos-flutuantes.tsx`) ──
+/* ── Os avisos que flutuam sobre o corpo (`features/shell/avisos-flutuantes.tsx`) ──
+   Nasceu no CRM e, desde a fusão dos pacotes, vale para toda tela (a Estrutura
+   também a usa: a Lista, a Lixeira, a Pasta e o Espaço).
    Fora de camada de propósito: vence o `sticky top-2 mb-3` (utilities) do
    Toast. O aviso entra POR CIMA do conteúdo e não empurra a tela
    (escritor-C-16: o aviso de 58 px punha o Remover de outro Identificador sob o

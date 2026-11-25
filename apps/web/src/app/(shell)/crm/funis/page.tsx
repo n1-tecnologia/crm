@@ -25,12 +25,11 @@ import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum"
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirFunilPermanentemente, restaurarFunil, useFunis } from "@/dados/crm/funis";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, oQueSeApagaDoFunil, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoFunil } from "@/features/crm/formulario-de-funil";
 import { consumirChegada, lerChegada } from "@/features/shell/recente";
-import { Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader, Pilula, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader, Pilula, Toast } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
 
 const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly dica: string }> = {

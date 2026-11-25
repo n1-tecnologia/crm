@@ -214,6 +214,8 @@ describe("Página do Espaço — o cabeçalho com AcoesDoCabecalho e o ciclo de 
     const aviso = screen.getByText(/^Espaço arquivado\. /);
     expect(aviso.textContent).toMatch(/ficaram arquivadas\.$/);
     expect(aviso.textContent).toMatch(/Subpastas?/);
+    // O aviso flutua no pé do corpo (`AvisosFlutuantes`, filha direta do corpo) e não empurra as réguas.
+    expect(aviso.closest(".avisos-flutuantes")?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
   });
 
   it("Enviar à lixeira confirma antes, e um Espaço vazio arquiva no clique, sem diálogo", async () => {

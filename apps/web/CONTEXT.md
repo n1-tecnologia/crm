@@ -728,10 +728,14 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
 - **O "não encontrado" é um só** (`features/estrutura/nao-encontrado.tsx`): o título diz o que faltou ("Pasta não
   encontrada"), a frase é a mesma ("pode ter sido eliminada de vez, depois do prazo da lixeira, ou você não tem acesso", sem
   distinguir os dois, B38; o que está NA lixeira abre, com o selo e a faixa, e não chega aqui) e há "Visão geral" (ou
-  "Minhas Tarefas") e "Buscar". Some "Registro" e "Contêiner não encontrado".
+  "Minhas Tarefas", pelo `MINHAS_TAREFAS_HREF` do painel e da barra) e "Buscar". Some "Registro" e "Contêiner não encontrado".
 - **A página da Lista.** A Visualização aberta vai ao endereço (`?visao=`); o estado local continua desenhando e um `?visao=`
-  que muda por fora o reconduz. Os avisos são `Toast`, filhos DIRETOS do `CorpoDeTela` (o `sticky` só anda dentro do pai: num
-  invólucro da altura do aviso ele rolava junto e nascia fora da vista); o de sucesso expira, o de erro fica. A recusa que o
+  que muda por fora o reconduz. O `visaoVista` guarda só o que o endereço tinha no desenho anterior, e a troca de aba não o
+  mexe: gravar nele a aba escolhida fazia o ajuste do render devolver a aba antiga enquanto o `?visao=` velho seguia no
+  endereço (com um `?visao=` já lá, clicar outra Visualização, ou abrir uma salva, não mudava nada até a navegação chegar).
+  Os avisos são `Toast` dentro de `AvisosFlutuantes` (desde a fusão com o WP5, ver "Os avisos que não empurram nem cobrem"),
+  a camada filha DIRETA do `CorpoDeTela` (o bloco de contenção do sticky é o pai): no fluxo, o aviso de cada arraste no
+  Quadro empurrava o quadro inteiro uns 60 px e o devolvia ao expirar. O de sucesso expira, o de erro fica. A recusa que o
   servidor devolve DEPOIS do aviso verde aparece no lugar dele, só para um gesto DESTA tela que ainda espera o servidor (o
   molde do `tentativaAtual` de `painel-aprovacao.tsx`): `espera` é o instante do aviso verde do gesto (-1, para a recusa no
   mesmo milissegundo contar) e acaba quando `usePendentes()` chega a zero sem recusa; o `lastResult` só conta se trouxer a
@@ -740,7 +744,8 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
   qualquer componente (o arrasto do Quadro, o popup da Tarefa, a árvore), nunca acende a faixa, e a desta tela passa por
   `mostrarErro`, que encerra a espera. Dispensar a recusa leva o aviso verde junto. O instante sai de uma função do módulo
   (`agora`), porque o `reportar` vai como prop `report` e o React Compiler acusaria `Date.now()` nele. O Quadro de uma Lista
-  vazia desenha as colunas (cada uma com o "+"), e a barra de Visualizações espera a primeira Tarefa. Arrastar no Quadro, e
+  vazia desenha as colunas (cada uma com o "+" do cabeçalho, o único gatilho de criação: a coluna vazia só diz que está vazia,
+  como no quadro de Negócios do WP5), e a barra de Visualizações espera a primeira Tarefa. Arrastar no Quadro, e
   no Quadro conversacional, avisa para onde a Tarefa foi, e soltar na própria coluna não grava. O ⋯ da linha da tabela tem
   "Mover para outra Lista…" (o `MoveTaskDialog` pela URL, o da ficha) e a seção "Mudar Status", um item por Status só com o
   nome, o motivo do desligado na dica (`ItemDeMenu.motivoNaDica`); "Mover para" ficou só para mudar de lugar. O estado da
@@ -756,7 +761,8 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
   período (ou "sem período"), as abertas, o selo "arquivado" da fechada e, na ativa, o ⋯ "Fechar sprint…"
   (`useFechamentoDeSprint`); o painel lateral guarda só o modo (a duração, "Nova sprint", "Desabilitar sprints"). A
   confirmação nomeia a próxima pela regra de `closeSprint` (`proximaSprint`: a primeira ativa e datada que começa depois; a
-  Lista sem período nunca é a seguinte). Os avisos vão ao Toast da página (o painel some ao desabilitar), e o foco vai ao
+  Lista sem período nunca é a seguinte). Os avisos vão ao Toast da página (o painel some ao desabilitar), que flutua no pé
+  do corpo (`AvisosFlutuantes`, como no Espaço), e o foco vai ao
   nome da sprint fechada ou ao ⋯ "Ações" da Pasta, porque o botão que o tinha sai da tela no mesmo gesto.
 - **Configurações.** A aba Geral fica montada (escondida) nas outras abas, e Status, Campos e Tipos de Tarefa também, depois
   da primeira visita: trocar de aba não perde o que se digitava. "Alterações não salvas." fica ao lado do Salvar, medido
@@ -787,18 +793,23 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
   "Tela cheia"); todo item do ⋯ tem ícone. O filtro da Atividade é o `ActionMenu`. O valor de antes/depois do Registro sai
   formatado (`valorDoRegistro`). A nova Subtarefa nasce com o Tipo da mãe (`SeletorDeTipoDeTarefa padrao`). O cronômetro
   aberto conta os segundos.
-- **Minhas Tarefas** se chama "Minhas Tarefas" (como o menu e a barra global), abre em "Abertas" (o número da barra global),
-  grava `?recorte=` no endereço e conta o recorte aberto ("N Tarefas"; com busca, "N de M neste recorte"). "Hoje" são as
+- **Minhas Tarefas** se chama "Minhas Tarefas" (como o menu e a barra global), abre em "Abertas", o destino da barra global
+  (o selo da barra conta as vencidas, e a Dica dá o total das abertas), grava `?recorte=` no endereço e conta o recorte aberto
+  ("N Tarefas"; com busca, "N de M neste recorte"). A leitura do endereço (os recortes, o inicial, `recorteDoEndereco`) mora em
+  `features/estrutura/recorte-de-minhas-tarefas.ts`, a mesma para a página e para a casca. "Hoje" são as
   abertas que vencem hoje, com ou sem hora (antes, só a agenda com hora), pela MESMA derivação do atalho "Para hoje" do
   Início: `vencemHoje` (`features/estrutura/vencem-hoje.ts`), sobre os recortes do domínio, até ele ganhar esse recorte. O
   atalho leva à aba com o mesmo número, e o detalhe fala do próximo horário, dos que já passaram ou, sem hora, "sem hora
-  marcada". Ganhou busca pelo título e ordem; perdeu a coluna "Estado".
+  marcada". Ganhou busca pelo título e ordem; perdeu a coluna "Estado". A busca é a busca da tela do "/" (`data-atalho-busca`
+  e `aria-keyshortcuts="/"` no campo, a regra do WP2).
 - **A Lixeira** tem busca, filtro por família, "Mostrar mais" (50 por vez) e o recorte `?origem=<id>` (o contêiner e o que
   veio de dentro dele, com o recorte à vista e "Ver toda a lixeira"); "Restaurar" leva o nome do registro no nome acessível
   e a frase da família vai na Dica; "Eliminar agora" mora no ⋯ da linha da Tarefa, a única família que elimina antes do
   prazo (nas outras não há ⋯: seria um menu de um item morto); a linha restaurada fica no lugar ("Restaurado/Restaurada",
   com "Abrir"), mas a régua e o "Mostrando N de M" contam só o que segue na lixeira; o aviso traz "Abrir" e, nas famílias
-  do store, "Desfazer".
+  do store, "Desfazer". Os avisos flutuam no pé do corpo (`AvisosFlutuantes`): no fluxo, o de cada "Restaurar" descia as
+  linhas, contra a linha que fica no lugar, e restaurar um Contato aqui empurrava a tela, e em `/crm/contatos?estado=lixeira`
+  não. A busca é a busca da tela do "/", como a de Minhas Tarefas.
 - **Mudanças no design** (`design/components.tsx`): as setas e o Enter do campo de busca do `Select` e do `MultiSelect`
   andam e escolhem na lista (`BuscaDeOpcoes aoTeclar`), o campo aponta a lista e a opção ativa (`aria-controls`,
   `aria-activedescendant`), a busca que filtra devolve o destaque à primeira opção (e `useListKeys` nunca deixa o destaque
@@ -857,7 +868,8 @@ ao ⋯ da linha seguinte (ou da anterior; sem vizinha, à aba ativa da lista): a
 foco devolvido a ele caía no `<body>`. As vizinhas são lidas no pedido (`document.activeElement` está no menu da linha) e
 o foco sai num efeito depois do fechamento, que roda depois de o `useModal` devolver o foco.
 
-**Os avisos que não empurram nem cobrem (`features/crm/avisos-flutuantes.tsx`).** `AvisosFlutuantes` põe o `Toast` numa
+**Os avisos que não empurram nem cobrem (`features/shell/avisos-flutuantes.tsx`, no barril `features/shell/ui`; nasceu em
+`features/crm/` e foi para a casca na fusão dos pacotes, porque a regra vale para toda tela).** `AvisosFlutuantes` põe o `Toast` numa
 camada `sticky` de altura zero com a pilha `absolute` (`.avisos-flutuantes` no fim de `componentes.css`, fora de camada
 para vencer o `sticky top-2 mb-3` do Toast; o X ganha 24 px). O aviso de 58 px no fluxo empurrava a ficha e punha o
 "Remover" do Identificador seguinte sob o ponteiro; depois, preso ao topo e na largura toda, ele COBRIA a primeira faixa de
@@ -867,7 +879,10 @@ antes da reserva do robô (`--robo-flutuante-reserva`): em `sticky`, `top: 100%`
 invólucro cola no pé com conteúdo curto ou comprido, role a tela ou não (medido no Chrome 158). A camada é filha DIRETA do
 `CorpoDeTela` (o bloco de contenção do sticky é o pai: dentro de uma seção ela pararia no fim dela), e o aviso de cada tela
 é um só: os Vínculos da Empresa (`recusar`, com o "Trocar admin"), as Etapas do Funil (`onRecusa`), os Negócios do registro
-(`avisar`, com o "Abrir Negócio") e os Consentimentos (`avisar`) entregam os deles à ficha. A Reunião também usa a camada.
+(`avisar`, com o "Abrir Negócio") e os Consentimentos (`avisar`) entregam os deles à ficha. A Reunião também usa a camada,
+e, desde a fusão, a Estrutura: a página da Lista (o aviso de cada arraste no Quadro e a recusa do servidor), a Lixeira, a
+Pasta e o Espaço. Fora dela, com o `Toast` no fluxo, ficaram as Configurações dos contêineres (`container-settings.tsx`) e a
+ficha da Tarefa (`tarefa-completa.tsx`, também em popup): a troca delas não foi pedida na fusão.
 
 **As linhas de ficha.** Identificador (Contato e Empresa) e vínculo de Contato da Empresa têm UM ⋯ cada; "Remover" e
 "Encerrar vínculo" são as destrutivas, no fim, com confirmação. A confirmação que grava guarda a recusa DENTRO dela
@@ -903,7 +918,8 @@ do cabeçalho, no canto, depois do ⋯.
 valem com as opções da busca ATUAL na tela: durante o "Buscando…" os candidatos ainda são os da busca anterior.
 
 **O quadro de Negócios.** Toda coluna tem o "+" "Novo Negócio em {Etapa}" no cabeçalho, que abre o diálogo por
-`?criar=negocio&etapa=` já na Etapa (`ValorInicialDoNegocio.etapaId`); a coluna vazia só diz que está vazia. Na
+`?criar=negocio&etapa=` já na Etapa (`ValorInicialDoNegocio.etapaId`); a coluna vazia só diz que está vazia (desde a fusão,
+também nos quadros da Estrutura: `VazioDaColuna` não tem mais a versão clicável, e o "+" do cabeçalho é o único gatilho). Na
 `ColunaDeQuadro` o "+" (`mais`) mora FORA do `h2`, irmão que não encolhe, e o nome encolhe (a `Pilula` com `TextoTruncado`):
 dentro do título que corta, um nome longo empurrava o "+" para fora da vista, o corte comia o anel de foco dele e o nome do
 título incluía "Novo Negócio em …". "Perder" é a última ação do ⋯ do cartão, separada. O título do cartão quebra em duas
@@ -950,7 +966,12 @@ pelo script abriria a Dica do outro botão longe do ponteiro, e ela ficaria aber
 `/estrutura/tarefas?recorte=abertas` (`MINHAS_TAREFAS_HREF`, as abertas atribuídas a mim, vencidas primeiro; antes caía em
 "Atribuídas a mim", com as fechadas de anos atrás no topo) e acende SÓ na lista e só no recorte que abre (a tela do painel cujo
 endereço leva parâmetros, `telaAtiva`, e o item da barra, `ehAPaginaDoItem`, só acendem com todos eles na URL: em "Todas que eu
-vejo" não é Minhas Tarefas). A página cheia de uma Tarefa acende na árvore a
+vejo" não é Minhas Tarefas). Os parâmetros valem como a tela os lê (`parametrosDoItemValem`, em `barra-global.tsx`, a mesma conta
+nos dois): sem `?recorte=`, ou com um desconhecido, a página abre em "Abertas" (`recorteDoEndereco`) e o item acende. Na fusão com
+o WP4, o endereço sem parâmetro (o "Minhas Tarefas" da Tarefa não encontrada, o "Ver todas" da Reunião, um endereço salvo)
+mostrava Minhas Tarefas e não acendia nada; os dois links passaram a usar `MINHAS_TAREFAS_HREF`. Nos outros recortes (Vencidas,
+Hoje, Esta semana, Atribuídas a mim) o título continua "Minhas Tarefas" e o item não acende: acender em todos menos "Todas que eu
+vejo" é decisão do dono. A página cheia de uma Tarefa acende na árvore a
 Lista dela (`ListaDaTarefaAbertaContext`, `data-ativo` sem `aria-current`), como a trilha da página. O "Nova pasta" do Chat tem a
 altura das linhas (era um alvo de 20 px) e o grupo "Chats" vazio diz isso ("Nenhum chat ainda." ou "Nenhum chat fora de
 pasta."). A Dica do «+» de "Novo chat" abre à esquerda, sobre o rótulo "Chats" (texto): embaixo, cobria o «⋯» da primeira Sessão.
@@ -960,7 +981,9 @@ quando só a busca muda, e os links com `?recorte=` (Minhas Tarefas, "+ N em Tod
 não faziam nada de dentro da própria tela. Trocar de aba grava o `?recorte=` (`router.replace`, `scroll: false`); a aba troca na
 hora e, quando o endereço muda, ele volta a mandar (o ajuste é no render, sem efeito). Na fusão com o WP4 a tela ficou com este
 ajuste (o `recorteVisto` do WP4 também seguia voltar e avançar, mas, com um `?recorte=` já no endereço, desfazia a troca da aba
-até a navegação terminar) e com a aba inicial do WP4: sem `?recorte=`, ou com um desconhecido, é "Abertas" (`RECORTE_INICIAL`).
+até a navegação terminar) e com a aba inicial do WP4: sem `?recorte=`, ou com um desconhecido, é "Abertas" (`RECORTE_INICIAL`,
+em `features/estrutura/recorte-de-minhas-tarefas.ts`, que a casca também lê). A Visualização da Lista (`?visao=`) tinha o mesmo
+defeito e foi corrigida no mesmo sentido (ver "A página da Lista", no bloco do WP4).
 
 **O título da aba** é `tituloDaRota` (`features/shell/titulo-da-aba.ts`, puro, testado): "Contas a pagar · N1 Digital". Nome do
 registro para Espaço, Pasta, Lista, Tarefa e Sessão de Chat (do store) e "Configurações de X"; para o resto, o rótulo da tela do
@@ -998,8 +1021,10 @@ vista (`buscaDaTela`: `checkVisibility`; onde o navegador não a tem, vale o foc
 Escondido ou sem pegar o foco, a tecla segue para `/buscar` (nunca é engolida). Com a busca da tela à vista, a pílula deixa de
 anunciar a tecla (sem `atalho` na Dica, sem o `<kbd>`, sem `aria-keyshortcuts`; `useTelaTemBusca`, um `useSyncExternalStore`
 sobre o `<main>`). **A tela que declara `data-atalho-busca` declara também `aria-keyshortcuts="/"` no próprio campo** (quem a
-tecla foca é quem a anuncia). O WP2 contava com a Caixa de Entrada do WP3 como a primeira, mas, depois da fusão dos dois, nenhuma
-tela o declara: a lista do WP3 não tem campo de busca, e as buscas do WP4 (Minhas Tarefas, Lixeira) não o usam.
+tecla foca é quem a anuncia). O WP2 contava com a Caixa de Entrada do WP3 como a primeira, mas a lista do WP3 não tem campo de
+busca; quem o declara, desde a fusão, são as buscas do WP4: Minhas Tarefas ("Buscar no recorte", `#busca-de-tarefas`) e a
+Lixeira ("Buscar na lixeira", `#busca-da-lixeira`). Nelas o "/" foca o campo em vez de levar a pessoa para `/buscar` (em Minhas
+Tarefas, largando o recorte aberto). Tela nova com busca própria declara os dois atributos no campo.
 
 **O robô flutuante SAI DA FRENTE** (`robo-flutuante.tsx`). A reserva no fim do que rola só servia ao fim de uma tela que rola; no
 meio dela, ou numa tela que não rola, o robô cobria o "⋯" da última linha e o "Mostrar mais", e o clique levava ao Início. Agora,

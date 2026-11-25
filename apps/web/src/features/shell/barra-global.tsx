@@ -24,17 +24,20 @@
  *    a tecla "/";
  *  - o número de Minhas Tarefas continua sendo o das VENCIDAS, e a Dica diz isso
  *    por extenso ("86 das 135 Tarefas abertas estão vencidas"); o link abre no
- *    recorte "Abertas", vencidas primeiro;
+ *    recorte "Abertas", vencidas primeiro, e acende ali e no endereço sem
+ *    `?recorte=`, que a página também abre em "Abertas" (`ehAPaginaDoItem`);
  *  - o leitor de tela ouve "Notificações, 88 avisos", sem o "item(ns)" e sem o
  *    travessão de antes;
  *  - em `/buscar` a pílula não aparece: a página tem o próprio campo, já com o
  *    foco, e eram dois campos de busca na mesma tela;
  *  - o "/" procura primeiro a busca DA TELA (`[data-atalho-busca]`): a tela que
- *    tem uma (a lista da Caixa de Entrada, por exemplo) a declara, e a tecla a
- *    foca em vez de tirar a pessoa dali para a busca global. Só a que está à
- *    vista e pega o foco; senão, a tecla segue para a busca global. Com ela à
- *    vista, a pílula deixa de anunciar a tecla (na Dica, no `<kbd>` e no
- *    `aria-keyshortcuts`): quem anuncia é o campo da tela;
+ *    tem uma a declara no próprio campo, com `aria-keyshortcuts="/"`, e a tecla
+ *    a foca em vez de tirar a pessoa dali para a busca global. Hoje declaram
+ *    Minhas Tarefas ("Buscar no recorte") e a Lixeira ("Buscar na lixeira"); a
+ *    lista da Caixa de Entrada, com que o WP2 contava, não tem campo de busca.
+ *    Só a que está à vista e pega o foco; senão, a tecla segue para a busca
+ *    global. Com ela à vista, a pílula deixa de anunciar a tecla (na Dica, no
+ *    `<kbd>` e no `aria-keyshortcuts`): quem anuncia é o campo da tela;
  *  - as Dicas da barra deixam o ponteiro passar (`atravessavel`): embaixo dela
  *    moram as ações do cabeçalho da tela, e o clique nelas não pode cair num
  *    balão. A de Minhas Tarefas abre à esquerda, no vão da barra; a do sino,
@@ -51,6 +54,12 @@ import { useData, useSession } from "@/dados/store";
 import { isOverdue, tarefasAbertasDoMembro } from "@n1/dominio/derive";
 import { ActionMenu, ActorAvatar } from "@/design/components";
 import { Icone } from "@/design/icone";
+import {
+  CAMINHO_DE_MINHAS_TAREFAS,
+  PARAMETRO_DO_RECORTE,
+  RECORTE_INICIAL,
+  recorteDoEndereco,
+} from "@/features/estrutura/recorte-de-minhas-tarefas";
 import { detalheDeMinhasTarefas, plural } from "./assuntos-do-trilho";
 import { useHidratado } from "./hidratado";
 import { marcarSeMuda, useNavegar } from "./navegacao";
@@ -59,8 +68,12 @@ import { sair } from "./sair";
 import { Dica } from "./ui";
 import { useNotificacoesDoMembro } from "./use-notificacoes";
 
-/** Onde a pílula e o item de Minhas Tarefas levam: as abertas atribuídas a mim, as vencidas primeiro. */
-export const MINHAS_TAREFAS_HREF = "/estrutura/tarefas?recorte=abertas";
+/**
+ * Onde a pílula e o item de Minhas Tarefas levam: as abertas atribuídas a mim, as vencidas primeiro
+ * (`/estrutura/tarefas?recorte=abertas`). Todo link que leva a Minhas Tarefas sem pedir outro recorte
+ * usa este (a Tarefa não encontrada, o "Ver todas" da Reunião).
+ */
+export const MINHAS_TAREFAS_HREF = `${CAMINHO_DE_MINHAS_TAREFAS}?${PARAMETRO_DO_RECORTE}=${RECORTE_INICIAL}`;
 
 /** O atributo com que uma tela declara a PRÓPRIA busca: o "/" a foca em vez de ir à busca global. */
 export const ATALHO_DA_BUSCA_DA_TELA = "data-atalho-busca";
@@ -124,11 +137,29 @@ function useTelaTemBusca(): boolean {
   );
 }
 
-/** O item é a página aberta? O caminho e cada parâmetro do endereço dele (Minhas Tarefas acende só no recorte "Abertas"). */
+/**
+ * O valor de um parâmetro do endereço como a tela aberta o lê. Em Minhas Tarefas, o `recorte` ausente
+ * ou desconhecido é o inicial, "Abertas" (`recorteDoEndereco`, a mesma leitura da página): o endereço
+ * sem parâmetro (um link antigo, um endereço salvo ou digitado) mostra a tela do item e acende como ela.
+ */
+function valorNaTela(pathname: string, chave: string, busca: Pick<URLSearchParams, "get"> | null): string | null {
+  const valor = busca?.get(chave) ?? null;
+  return pathname === CAMINHO_DE_MINHAS_TAREFAS && chave === PARAMETRO_DO_RECORTE ? recorteDoEndereco(valor) : valor;
+}
+
+/**
+ * Cada parâmetro do endereço de um item (a `consulta` do `href`, sem o "?") tem, na tela aberta, o
+ * valor dele? Sem parâmetro, sim. A barra (`ehAPaginaDoItem`) e o painel (`telaAtiva`) acendem por esta
+ * conta: Minhas Tarefas acende em "Abertas" (pedido ou não pelo endereço) e não em "Todas que eu vejo".
+ */
+export function parametrosDoItemValem(consulta: string | undefined, pathname: string, busca: Pick<URLSearchParams, "get"> | null): boolean {
+  return [...new URLSearchParams(consulta)].every(([chave, valor]) => valorNaTela(pathname, chave, busca) === valor);
+}
+
+/** O item é a página aberta? O caminho e cada parâmetro do endereço dele, lidos como a tela os lê (`parametrosDoItemValem`). */
 export function ehAPaginaDoItem(href: string, pathname: string, busca: Pick<URLSearchParams, "get"> | null): boolean {
   const [caminho = href, consulta] = href.split("?");
-  if (pathname !== caminho) return false;
-  return [...new URLSearchParams(consulta)].every(([chave, valor]) => busca?.get(chave) === valor);
+  return pathname === caminho && parametrosDoItemValem(consulta, pathname, busca);
 }
 
 export function BarraGlobal() {

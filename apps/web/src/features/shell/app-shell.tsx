@@ -80,7 +80,7 @@ import { BarraDeRota } from "./barra-de-rota";
 import { CascataDeNavegacao, Chegada } from "./chegada";
 import { limpar, marcarSeMuda, useAlvo, useNavegando, useNavegar } from "./navegacao";
 import { PendenciaDoLink } from "./pendencia-do-link";
-import { BarraGlobal, MINHAS_TAREFAS_HREF } from "./barra-global";
+import { BarraGlobal, MINHAS_TAREFAS_HREF, parametrosDoItemValem } from "./barra-global";
 import { useHidratado } from "./hidratado";
 import { RoboFlutuante } from "./robo-flutuante";
 import { chaveDeChegada, formaDe } from "./rotas";
@@ -159,10 +159,12 @@ const ASSUNTOS: ReadonlyArray<Assunto> = [
       { href: "/estrutura", rotulo: "Visão geral", icone: LayoutGrid },
       /*
         WP2: abre no recorte "Abertas" (as atribuídas a mim fora de categoria
-        terminal, vencidas primeiro), o mesmo número da barra global; antes caía
+        terminal, vencidas primeiro), o mesmo destino da barra global (o selo
+        dela conta as vencidas; a Dica, o total das abertas); antes caía
         em "Atribuídas a mim", com as fechadas de anos atrás no topo. E acende só
         na própria lista, no recorte que abre (em "Todas que eu vejo" não é
-        "Minhas Tarefas"): a página cheia de uma Tarefa acende a Lista dela na
+        "Minhas Tarefas"; sem `?recorte=`, a página abre em "Abertas" e acende):
+        a página cheia de uma Tarefa acende a Lista dela na
         árvore, não "Minhas Tarefas" (de onde a pessoa não veio).
       */
       { href: MINHAS_TAREFAS_HREF, rotulo: "Minhas Tarefas", icone: ListTodo },
@@ -297,8 +299,9 @@ function telaAtiva(pathname: string, tela: Tela, busca: URLSearchParams | null):
   if (tela.comParametro !== undefined && busca?.get(tela.comParametro) !== "1") return false;
   if (tela.semParametro !== undefined && busca?.get(tela.semParametro) === "1") return false;
   const [caminho = tela.href, consulta] = tela.href.split("?");
-  // WP2: a tela cujo endereço leva parâmetros só acende com eles na URL (Minhas Tarefas é o recorte "Abertas", não "Todas que eu vejo").
-  if (consulta && [...new URLSearchParams(consulta)].some(([chave, valor]) => busca?.get(chave) !== valor)) return false;
+  // WP2: a tela cujo endereço leva parâmetros só acende com eles na URL (Minhas Tarefas é o recorte "Abertas", não "Todas que eu vejo"),
+  // lidos como a tela os lê: sem `?recorte=`, Minhas Tarefas abre em "Abertas" e acende. A mesma conta da barra global.
+  if (!parametrosDoItemValem(consulta, pathname, busca)) return false;
   if (tela.prefixo) return pathname === caminho || pathname.startsWith(caminho + "/");
   return pathname === caminho;
 }

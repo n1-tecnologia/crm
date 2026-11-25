@@ -13,8 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
-import { AcoesDoCabecalho, RecordPanel, RecordRow, Toast } from "@/features/shell/ui";
-import { AvisosFlutuantes } from "./avisos-flutuantes";
+import { AcoesDoCabecalho, AvisosFlutuantes, RecordPanel, RecordRow, Toast } from "@/features/shell/ui";
 import { oQueSeApagaDoFunil, useCicloDeVidaDoRegistro, type ConferenciaDaExclusao, type OpcoesDoCicloDeVida } from "./ciclo-de-vida";
 
 const { redirecionar } = vi.hoisted(() => ({ redirecionar: vi.fn() }));

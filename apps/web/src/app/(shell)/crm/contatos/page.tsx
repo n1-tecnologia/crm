@@ -37,13 +37,12 @@ import { nomeDeExibicaoDoContato } from "@n1/dominio/crm/contatos";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirContatoPermanentemente, restaurarContato, useContatos } from "@/dados/crm/contatos";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
 import { comoErroDeApi, DialogoNovoContato } from "@/features/crm/formulario-de-contato";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { consumirChegada, lerChegada } from "@/features/shell/recente";
-import { BarraDeFiltros, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, Icone, PageHeader, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, Icone, PageHeader, Toast } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
 
 const ESPERA_DA_BUSCA_MS = 300;

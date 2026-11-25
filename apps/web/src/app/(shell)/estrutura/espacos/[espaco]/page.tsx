@@ -18,6 +18,9 @@
  * Restaurar, PADRÕES §1). O que está na lixeira não aparece entre as Listas e
  * Pastas nem na contagem, como na árvore; um link no fim leva à Lixeira já
  * recortada por este Espaço (`?origem=`).
+ *
+ * Os avisos flutuam no pé do corpo (`AvisosFlutuantes`, a regra do WP5 para
+ * toda tela): não empurram as réguas.
  */
 
 import { use, useState } from "react";
@@ -36,6 +39,7 @@ import { useFormat } from "@/features/shell/use-format";
 import {
   AcoesDoCabecalho,
   ActionMenu,
+  AvisosFlutuantes,
   BotaoLink,
   Button,
   CorpoDeTela,
@@ -158,16 +162,18 @@ function PaginaDoEspaco({ espacoId }: { readonly espacoId: string }) {
       {ciclo.dialogos}
 
       <CorpoDeTela>
-        {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        ) : null}
-        {erro ? (
-          <Toast tone="error" onDismiss={() => setErro(null)}>
-            {erro}
-          </Toast>
-        ) : null}
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          {erro ? (
+            <Toast tone="error" onDismiss={() => setErro(null)}>
+              {erro}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
         <div className="grid min-w-0 content-start gap-6">
           {/* ------------------------------------------------------ listas
               As Listas diretas e, depois delas, os atalhos: contam juntos. */}

@@ -54,7 +54,6 @@ import {
   restaurarFunil,
 } from "@/dados/crm/funis";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { MensagemDeRecusa, oQueSeApagaDoFunil, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { EtapasDoFunil } from "@/features/crm/etapas-do-funil";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
@@ -64,6 +63,7 @@ import { RemoveStageDialog, useRemoveStageDialog } from "@/features/crm/remove-s
 import { marcarChegada } from "@/features/shell/recente";
 import {
   AcoesDoCabecalho,
+  AvisosFlutuantes,
   Button,
   CorpoDeTela,
   Field,

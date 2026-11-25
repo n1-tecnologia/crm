@@ -52,7 +52,6 @@ import { useFunis } from "@/dados/crm/funis";
 import { excluirNegocioPermanentemente, restaurarNegocio, useNegocios } from "@/dados/crm/negocios";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useSession } from "@/dados/store";
-import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
 import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
 import { CREATE_PARAM, useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
@@ -60,7 +59,7 @@ import { DialogoNovoNegocio, FUNIS_ATIVOS } from "@/features/crm/formulario-de-n
 import { negociosDoFunil, QuadroDoFunil, totaisDoQuadro, useNegociosDoQuadro } from "@/features/crm/quadro-do-funil";
 import { consumirChegada, lerChegada, marcarChegada } from "@/features/shell/recente";
 import { RecordList } from "@/features/shell/record-list";
-import { Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, Icone, PageHeader, Pilula, Select, TextoTruncado, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, Icone, PageHeader, Pilula, Select, TextoTruncado, Toast } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** Os totais do cabeçalho são somados em BRL, a moeda padrão dos Negócios. */

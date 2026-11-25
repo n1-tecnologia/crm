@@ -10,6 +10,11 @@
  * O endereço é controlável: `navegacao.rota` (caminho e busca) e um `replace`
  * que troca a busca de verdade (`useSearchParams` por `useSyncExternalStore`),
  * para o recorte de Minhas Tarefas seguir o endereço como no Next.
+ *
+ * Da fusão com o WP4: o endereço sem `?recorte=` (que a página abre em
+ * "Abertas") também acende Minhas Tarefas, a Tarefa não encontrada leva ao
+ * mesmo endereço do painel, e a busca de Minhas Tarefas é a busca da tela do
+ * "/" (a da Lixeira tem o caso em `busca-e-lixeira-do-crm.test.tsx`).
  */
 
 import type { ReactElement } from "react";
@@ -23,8 +28,10 @@ import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import AprovacoesPage from "@/app/(shell)/ia/aprovacoes/page";
 import TarefasPage from "@/app/(shell)/estrutura/tarefas/page";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { AppShell } from "@/features/shell/app-shell";
 import { aprovacoesPendentes } from "@/features/shell/assuntos-do-trilho";
+import { MINHAS_TAREFAS_HREF } from "@/features/shell/barra-global";
 import { ServidorIndisponivel } from "@/features/shell/servidor-indisponivel";
 
 vi.mock("@/features/shell/robo-flutuante", () => ({ RoboFlutuante: () => null }));
@@ -206,6 +213,26 @@ describe("WP2 — Minhas Tarefas", () => {
     act(() => navegacao.definirBusca(new URLSearchParams("recorte=abertas")));
     await waitFor(() => expect(within(painel()).getByRole("link", { name: "Minhas Tarefas" }).getAttribute("aria-current")).toBe("page"));
     expect(barra().getByRole("link", { name: /^Minhas Tarefas/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("sem ?recorte= (um link antigo, um endereço salvo) a tela abre em «Abertas» e acende no painel e na barra; com um recorte desconhecido, também", async () => {
+    await abrirCasca("/estrutura/tarefas", <TarefasPage />);
+    const abertas = () => screen.getByRole("tab", { name: /^Abertas/ });
+    await waitFor(() => expect(abertas().getAttribute("aria-selected")).toBe("true"));
+    expect(within(painel()).getByRole("link", { name: "Minhas Tarefas" }).getAttribute("aria-current")).toBe("page");
+    expect(barra().getByRole("link", { name: /^Minhas Tarefas/ }).getAttribute("aria-current")).toBe("page");
+
+    act(() => navegacao.definirBusca(new URLSearchParams("recorte=que-nao-existe")));
+    await waitFor(() => expect(abertas().getAttribute("aria-selected")).toBe("true"));
+    expect(within(painel()).getByRole("link", { name: "Minhas Tarefas" }).getAttribute("aria-current")).toBe("page");
+    expect(barra().getByRole("link", { name: /^Minhas Tarefas/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("a Tarefa não encontrada leva a Minhas Tarefas pelo mesmo endereço do painel e da barra", async () => {
+    await abrirCasca("/estrutura/tarefas/tsk_que_nao_existe", <NaoEncontrado oQue="Tarefa" />);
+    const saida = await within(screen.getByRole("main")).findByRole("link", { name: "Minhas Tarefas" });
+    expect(saida.getAttribute("href")).toBe(MINHAS_TAREFAS_HREF);
+    expect(within(painel()).getByRole("link", { name: "Minhas Tarefas" }).getAttribute("href")).toBe(MINHAS_TAREFAS_HREF);
   });
 
   it("o recorte É o do endereço: os links com ?recorte= funcionam de dentro da tela, e a aba grava o ?recorte=", async () => {
@@ -498,6 +525,19 @@ describe("WP2 — a barra global", () => {
     const pilula = screen.getByRole("link", { name: "Buscar em tudo" });
     await waitFor(() => expect(pilula.hasAttribute("aria-keyshortcuts")).toBe(false));
     expect(pilula.querySelector("kbd")).toBeNull();
+  });
+
+  it("em Minhas Tarefas (a tela de verdade), o '/' foca «Buscar no recorte» em vez de ir a /buscar, e quem anuncia a tecla é o campo, não a pílula", async () => {
+    await abrirCasca(MINHAS_TAREFAS_HREF, <TarefasPage />);
+    const campo = await screen.findByRole("searchbox", { name: "Buscar no recorte" });
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("/");
+    const pilula = screen.getByRole("link", { name: "Buscar em tudo" });
+    await waitFor(() => expect(pilula.hasAttribute("aria-keyshortcuts")).toBe(false));
+    expect(pilula.querySelector("kbd")).toBeNull();
+
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect(document.activeElement).toBe(campo);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("o avatar da conta não tem o balão nativo (title): o nome do Membro é o rótulo", async () => {
