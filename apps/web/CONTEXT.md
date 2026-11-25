@@ -1483,3 +1483,136 @@ Registro de ciclo de vida ou de prioridade, o resto como foi escrito), números 
 do cabeçalho que escolhe o Recurso pelo nome de agora dos que os Registros citam (U-198). Desde a fusão, a ação e o detalhe
 do Registro saem sem o código de regra que o domínio grava neles ("… não muda (RN-GRP-04).", "(B87)"), pelo mesmo
 `semCodigoDeRegra` das fichas da IA: o mesmo Registro aparecia limpo na ficha e com o código aqui.
+
+<!-- Segunda passada · G2 (Página da Lista, lente financeira, Tabela, Calendário, Linha do tempo e Quadro). Acrescentado no fim; nada acima mudou. -->
+
+## Segunda passada · G2: a página da Lista, a lente financeira e as Visualizações
+
+**O desenho da página (`estrutura/listas/[lista]/page.tsx`).** Parados no topo ficam só o cabeçalho, as abas e UMA barra:
+a de criação, com as Visualizações no fim dela (U-246). `useBarraDeVisualizacoes` (`features/estrutura/view-bar.tsx`) devolve
+as peças: os `controles` (chips, "Filtros", "Salvar Visualização" e "Limpar", um fragmento que a página põe no `fim` da
+`BarraDeCriacao`, antes do "Selecionar várias"), o `painel` dos filtros e os `dialogos` de salvar e excluir. O painel flutua sobre
+o corpo numa âncora de altura zero logo abaixo da barra (`--z-conteudo`, acima do cabeçalho fixo da tabela): aberto, não empurra a
+tabela (U-193), é SÓLIDO (`painelFlutuante`, o `.painel-solido`: o `.painel` comum é quase transparente e deixava a tabela e os
+cartões aparecerem através dos rótulos), e fecha pelo Esc (o Esc de um seletor aberto fecha primeiro a lista dele; com o foco no
+"Filtros", fora do painel, ou em lugar nenhum, também fecha, depois de um diálogo aberto por cima) ou por um clique fora dele e
+fora do "Filtros" que o aponta (`aria-controls`). Os diálogos moram FORA da barra: ela sobe com `transform` na chegada da tela, e um
+diálogo `fixed` dentro dela ficaria preso (Lei 2). "Salvar Visualização" só aparece com o filtro ou a ordem mudados (sem uma
+Visualização aberta) e nunca numa Lista fora do ativo; o chip de uma Visualização mostra só o nome e "padrão", com o tipo e de
+quem ela é no `title` e no leitor de tela; salvar uma leva o foco ao chip dela ("Salvar Visualização" some no mesmo gesto). Na
+lente financeira, o painel não repete a busca (a da `FinanceToolbar`) nem "Só vencidas" (é o cartão), A NÃO SER que o filtro deles
+esteja ligado (uma Visualização salva antes, "Minhas vencidas"): aí eles voltam ao painel até ele fechar, para dar para ver e
+desligar. **Em Contas a receber, "Só vencidas" não é o cartão Vencidas:** o filtro (`isOverdue`) pega também a conta vencida em
+cobrança ou disponível para saque, que a lente põe no grupo dela (`receberGroupOf`) e não em Vencidas. As Visualizações seguem
+escondidas na barra enquanto o painel está fechado e nenhum filtro dele vale (a regra de antes). `ViewBar` continua: desenha as
+três peças juntas, como antes.
+
+- **A aba acende no clique** (U-166): a Visualização à vista é `useDeferredValue(view)`; enquanto a nova se desenha, a de antes
+  fica, o corpo tem `aria-busy` e o lado das abas diz "Carregando <Visualização>…". **A altura fica reservada na troca** (U-068):
+  o clique guarda a altura do corpo que sai e a nova Visualização nasce com ela como `min-height`, solta no quadro seguinte. A
+  primeira medida da `RolagemNoTopo` passou ao efeito de layout (a faixa que aparecia depois da pintura empurrava o quadro).
+- **Os cartões da lente rolam com a lista** (U-194): moram no começo do `CorpoDeTela`, e parados ficam só a barra e o cabeçalho
+  da tabela. **Eles somam o que a página lhes entrega** (U-174): as contas já filtradas pela barra (busca, Empresa, período) e
+  pelo painel, SEM o filtro do próprio cartão (escolher um não zera os outros); a tabela recebe as mesmas, recortadas pelo
+  grupo. O ponto de encontro `financeiro/filtros-da-barra.ts` saiu, e a nota "os filtros do painel valem só para a tabela"
+  também (agora valem para os dois). O cabeçalho da lente conta as contas sem as arquivadas e segue o filtro ("23 de 3.034
+  contas"); fora da lente, a contagem do filtro continua sob a barra (`ContagemFiltrada`, com os números em pt-BR).
+- **A Lista arquivada ou na lixeira** (o estado PRÓPRIO, U-263) tem a faixa "Lista arquivada: só leitura." com a volta ao lado (a
+  mesma primária do cabeçalho, de `useCicloDeVidaDoConteiner`), o vazio diz por quê, e a barra fica só com as Visualizações.
+- **As Solicitações de pagamento** (`ehListaDeSolicitacoes`, U-175) continuam a `TabelaDeTarefas` e o popup da Tarefa (o vídeo do
+  Financeiro depende dele): o cabeçalho diz "N solicitações", a tabela ganha Valor e "Quem recebe" (`valorDaSolicitacao` e
+  `quemRecebeDaSolicitacao`, acréscimos de `lens.ts` sobre os Campos do catálogo da Solicitação, `fld_sp_*`, achados pelo rótulo)
+  e a Prioridade e o Tipo somem quando são iguais em toda a Lista (decidido sobre a Lista inteira: a coluna não pisca com o
+  filtro).
+- **Textos:** o aviso de criação não flexiona pelo Tipo ("Bug “X” entrou na Lista."; saía "Bug criada"), a série diz "3 contas
+  a receber criadas", e a célula vazia não escreve travessão em nenhuma tabela do grupo: fica vazia para os olhos, com a frase
+  em `sr-only` ("Sem vencimento", "Sem Responsável").
+
+**As Visualizações com milhares de Tarefas (U-166, resto do WP6b).**
+
+- **Tabela** (`tabela-plana.tsx`, U-022): uma página de `PAGINA_DE_CONTAS` (50) linhas e "Mostrar mais", com a recém-mudada, a
+  não confirmada e a aberta no popup à vista além do corte (`useContasAVista`, `fatiaDaPagina`). Cada célula é TEXTO, um botão
+  com o nome da Tarefa ("Vencimento de X: 05/12/2026"), e vira o editor no clique ou no Enter (`EmEdicao`: foca o controle e abre
+  a lista do seletor); escolher o Status ou a Prioridade grava e devolve a célula ao texto com o foco nela, e o Esc, o Enter do
+  campo de data e o foco que sai também. Os cabeçalhos ordenam (botão e `aria-sort`, o vazio sempre no fim). Nas Listas
+  financeiras as colunas são as da conta (Conta, Status, Vencimento, Valor, Fornecedor ou Cliente, Empresa, Prioridade,
+  Responsáveis), a Tabela abre na ordem da lente (`naOrdemDaLente`, em `pagina-de-contas.ts`: o que pede ação primeiro, nunca nas
+  pagas de 2025) quando nem a Visualização nem um cabeçalho ordenam, e a conta que saiu do fluxo (`contaEncerrada`) não muda de
+  Prioridade nem de Vencimento (`MOTIVO_DA_CONTA_ENCERRADA`). O Status de uma conta, escolhido na célula, pede a confirmação da
+  tabela da lente antes de gravar (o diálogo fora do `@container`, Lei 2; o foco volta à célula, confirmando ou não).
+- **Calendário** (`calendario-mensal.tsx`): no máximo `POR_DIA` (3) Tarefas por dia e um "+N" que abre a lista do dia inteiro (um
+  `ActionMenu` na camada do topo, que sai do corte da célula; o nome começa pelo que está à vista, "+2: 5 Tarefas em
+  05/12/2026", WCAG 2.5.3); a faixa "Sem vencimento" desenha 30 por vez, com "Mostrar mais".
+  Numa Lista financeira as palavras são da conta, e soltar uma conta noutro dia (ou na faixa) pergunta antes, porque muda o
+  vencimento.
+- **Linha do tempo** (`planning-views.tsx`, U-023): um PERÍODO à vista, a semana (de segunda a domingo) ou o mês (`Segmentos`), com
+  anterior, próximo e "Hoje"; a conta do período mora em `calendario.ts` (`inicioDoPeriodo`, `diasDoPeriodo`, `periodoVizinho`,
+  `trechoDaTarefa`, `cruzaOPeriodo`). A largura do dia é medida para o período caber no painel (mínimo por escala). Só entram as
+  Tarefas que cruzam o período, 50 linhas por vez com "Mostrar mais", e a linha diz quantas ficam fora; a barra que continua fora
+  do período fica com a ponta reta. Mover a barra de uma conta (o arraste ou as setas) pede confirmação. Numa Lista de contas ou
+  de solicitações, as palavras são dela (`substantivo`, o mesmo par da página): "Conta" no cabeçalho, "1 conta com data fica fora
+  deste período".
+
+**O Quadro (U-049, U-216, U-034).** `CartaoDeQuadro` (`features/shell/quadro.tsx`) ganhou props opcionais, sem mudar quem não as
+passa (o cartão de Negócio do CRM): `nome` (o nome curto, o título e o código, com o resto do cartão em `aria-describedby`), `menu`
+(o ⋯ IRMÃO do botão, no canto que o título reserva), `selos` (as pílulas numa linha, com "+N" para as que não cabem, os nomes no
+`title` e no leitor de tela; a conta é a do "Mais" das Abas, `abasQueCabem`, medida no efeito de layout, e sem medida tudo cabe) e
+`alinhado` (o título reserva duas linhas, o subtítulo a dele e a fila dos selos a altura de uma pílula: os cartões de um quadro
+ficam da mesma altura; a anatomia e a largura do quadro padrão não mudam). `CartaoDeTarefa` e `CartaoConversacional` usam as
+quatro; o ⋯ ("Mais opções de …") é montado pelo `QuadroDeTarefas` e pelo `QuadroConversacional`, com "Mover para outra Lista…"
+(fora da lente: conta não muda de Lista por aqui) e a seção "Mudar Status". O Status escolhido ali pede a MESMA confirmação da
+tabela ("Mudar o Status de “X” para “Y”?", "Mudar para “Y”"; na lente, com o valor e o vencimento), e na lente o ARRASTE de uma
+conta também pergunta: "em lançamento omie" ou "pago" põem o Financeiro para andar. Confirmado, o foco segue o cartão até a
+coluna nova (o de origem desmonta com o ⋯ que tinha o foco); se a Tarefa sai do filtro, ele vai ao "+" da coluna de destino. Quem
+faz isso é `useMudarStatusNoQuadro` (`quadro-de-tarefas.tsx`, usado pelos dois Quadros): o diálogo mora fora da `RolagemNoTopo`
+(Lei 2), o cartão é achado pelo `data-cartao` (a prop nova `CartaoDeQuadro.idDoCartao`) e a coluna pela posição no trilho. Fechar o
+compositor de uma coluna devolve o foco ao "+" dela. O "+" do grupo (`BotaoDeMais`) se chama "Nova Tarefa em “X”" ("Nova conta em
+“X”" na lente, "Nova solicitação em “X”" nas Solicitações, na tabela e no Quadro), e quem devolve o foco a ele o acha por
+`SELETOR_DO_MAIS` (o atributo `data-mais-do-grupo`), não pelo nome. A faixa de rolagem de cima da `RolagemNoTopo` saiu do Tab
+(`tabIndex=-1`) e o corpo mostra também a barra fina do pé.
+
+**A tabela das Listas (`tabela-de-tarefas.tsx`).** Layout AUTOMÁTICO, com a largura de cada coluna (fora o título) estável: a
+largura no cabeçalho, na escala `w-*` do tema, é o MÍNIMO dela, e filtrar não a faz pular (U-246). O título não tem largura, e o
+conteúdo dele fica fora da medida da tabela (`NO_TETO`: `w-0 min-w-full`), então ele fica com TUDO o que as outras deixam e corta o
+texto longo em vez de alargar a tabela; o Status, o Tipo e o Canal usam o mesmo teto (o nome corta, com a dica). **Não voltar ao
+`table-layout: fixed`** (a primeira versão): o título ficava só com a sobra, 0 px na conversacional em 1366, cada coluna que o
+`@container` esconde e o `colSpan` das faixas conta virava uma coluna fantasma dividindo o resto com ele, e "05/12/2026, 14:30"
+com "Vencida" invadia a Prioridade. No automático, a coluna escondida não tem célula nas linhas e fica com 0, e a célula que não
+cabe alarga a própria coluna. **Nem dar `width: 100%` ao título:** o navegador encolhe as outras ao conteúdo para dar os 100% a ele.
+As colunas, as larguras e o degrau de cada uma por variante (comum, conversacional, Solicitações) moram em `COLUNAS_DA_TABELA`,
+com a conta (`degrausDaTabela`, `sobraDoTitulo`) que `tabela-de-tarefas-larguras.test.ts` confere: no menor contêiner de cada
+degrau (e em 42rem, a tela de trabalho mais estreita), o título fica com 16rem ou mais. Por isso o Responsável aparece em `@4xl` na
+comum e em `@7xl` nas outras duas, o Vencimento em `@4xl` na conversacional e nas Solicitações, o Canal em `@6xl`, "Quem recebe" em
+`@5xl` e, nessas duas, a Prioridade e o Tipo só em contêineres de 96rem e 104rem (no degrau maior da letra, o de 1408 px já não
+deixava espaço ao título). A marca de vencida na data é o ícone (`CircleAlert`, com "Vencida" no leitor de tela e na dica): a
+pílula ao lado da data com hora alargava a coluna; e "Sem prioridade" não se escreve em toda linha (U-212, como na lente). Medido
+no Chrome 158 com o CSS do app e a Inter, nos quatro degraus da letra (1366, 1440, 1760 e 2200 de tela) e em contêineres de 672 a
+1778 px: nenhuma tabela passa do contêiner, nenhuma célula invade a vizinha, não sobra faixa à direita das linhas, e o título fica
+com 16rem ou mais em toda combinação real de tela e menu (nos degraus maiores a letra cresce, e uma coluna alarga uns pixels). A
+ação rápida de levar ao Status terminal some na linha que já está nele, e a categoria do Status foi para a `Dica` do nome do grupo
+(U-195). "Abrir detalhes de X" tem o ícone do painel lateral (`PanelRightOpen`), como na lente (U-071). Fechar o compositor de um
+grupo devolve o foco ao "+" dele.
+
+**A criação (`barra-de-criacao.tsx`, U-191).** O campo recebe o foco quando ABRE, por efeito (não mais `autoFocus`, que o tirava do
+botão antes de a barra saber quem a abriu), e, fechado pelo Esc ou pelo "Cancelar" com o foco perdido, o foco volta a quem o abriu
+(o "+ Nova conta", o "+" da árvore). O motivo do "Criar" vazio é "Escreva o título da Tarefa." na barra e no grupo, e "Escreva o
+nome da conta." nos dois, na lente (`CompositorNoGrupo.motivoSemTitulo`).
+
+**Conferidos, sem mudança:** os controles do cabeçalho da lente ("Configurações" com o texto, "Acessos" à vista, o ⋯ "Ações"
+logo depois, U-196) e a pílula com o nome real do Status ("para pagar", U-212) ficam pela decisão registrada no WP6b; "Sem
+prioridade" já não se escreve. O título do cartão já quebra em duas linhas (`TextoTruncado linhas` vence o `truncate` de fora). A
+árvore já corta o nome com o texto inteiro na dica (WP2).
+
+**Sem prova no navegador:** a medida dos selos, o painel por cima do corpo, a reserva de altura na troca e o "Carregando" das
+abas foram provados no jsdom (com dublês de `offsetWidth`, `clientWidth` e `offsetHeight`) e no CSS existente; o salto ao abrir
+o popup da Tarefa (CLS 0,637 no U-068) vem do `SidePanel`, fora deste grupo. A criação nas Solicitações continua dizendo "Nova
+Tarefa" na barra (só a tabela, o Quadro, o "+" e os vazios falam em solicitação). As larguras da tabela, sim, foram medidas no
+Chrome (acima), e o fundo sólido do painel aberto foi conferido por cima da tabela de uma Lista comum e dos cartões da lente
+(Contas a pagar), as duas coisas numa página com o HTML que a tela desenha e o CSS compilado do app, não na tela autenticada.
+
+**Revisão da segunda passada (G2), o que mudou depois dos achados:** a tabela das Listas voltou ao layout automático (acima); o
+painel que flutua é sólido; o Esc fecha o painel também do "Filtros"; salvar uma Visualização leva o foco ao chip dela; na lente,
+"Só vencidas" e "Buscar" voltam ao painel quando estão ligados; o ⋯ do cartão (e o arraste da conta, e o Status da conta na
+Tabela) perguntam antes, e o foco segue o cartão até a coluna nova; o compositor do Quadro devolve o foco ao "+"; a Linha do tempo e
+o Quadro das Solicitações falam nas palavras da Lista; o "+N" do Calendário se chama pelo que mostra; e a frase da Pasta arquivada
+concorda com ela ("a Pasta “Projetos” está arquivada", na faixa e no vazio).

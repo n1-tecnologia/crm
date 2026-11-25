@@ -107,7 +107,7 @@ export function RelatorioDeLotePainel({
         {parciais.length > 0 ? (
           <div className="grid gap-2 rounded-[var(--r-controle)] p-3" style={{ background: "var(--aviso-lavado)" }}>
             <p className="app-base" style={{ color: "var(--aviso)" }}>
-              A conta mudou de Status; a ocorrência do mês seguinte não foi criada. Repetir o lote não a criaria — o
+              A conta mudou de Status; a ocorrência do mês seguinte não foi criada. Repetir o lote não a criaria: o
               conserto é abrir a conta e recriar a recorrência à mão.
             </p>
             <ul className="grid gap-1">

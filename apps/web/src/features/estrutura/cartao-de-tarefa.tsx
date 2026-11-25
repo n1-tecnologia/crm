@@ -11,8 +11,15 @@
  * prioridade, das Tags e dos alertas; o destaque — o PRAZO, ou numa Conta o
  * VALOR, com a contraparte no subtítulo —; e o rodapé — o responsável e o
  * progresso, ou numa Conta o vencimento e o responsável.
+ *
+ * Segunda passada (G2): o cartão se chama pelo título e pelo código, com o resto
+ * na descrição (U-049); o ⋯ (`menu`, quem monta é o Quadro, que sabe mudar o
+ * Status e mover) fica no canto, fora do botão; os selos ficam numa linha, com
+ * os alertas primeiro e "+N" para o que não cabe, e os cartões do quadro têm a
+ * mesma altura (U-216). O progresso vazio diz "sem Checklist", não um travessão.
  */
 
+import type { ReactNode } from "react";
 import { CalendarClock, Flag, ListChecks, User as UserIcon, Users, Wallet } from "lucide-react";
 import { checklistProgress, isBlocked, isOverdue, subtaskProgress } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
@@ -23,9 +30,14 @@ import type { FinanceProfile } from "@/features/estrutura/financeiro/lens";
 import { valorDaConta } from "@/features/estrutura/financeiro/lens";
 import { useNomesDosClientes } from "@/features/estrutura/financeiro/use-nomes-dos-clientes";
 import { PRIORITY_LABEL } from "@/features/shell/format";
-import { CartaoDeQuadro, RostoDeIcone, type CampoDoCartao } from "@/features/shell/quadro";
+import { CartaoDeQuadro, RostoDeIcone, type CampoDoCartao, type SeloDoCartao } from "@/features/shell/quadro";
 import { ActorAvatar, ConditionMarker, Icone, Pilula, StateSeal, TextoTruncado } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
+
+/** O nome curto do cartão (U-049): o título e, quando há, o código ("Fase 4 - OpEx, N1-5104"). */
+export function nomeDoCartaoDeTarefa(task: Pick<Task, "title" | "readableId">): string {
+  return task.readableId ? `${task.title}, ${task.readableId}` : task.title;
+}
 
 export function CartaoDeTarefa({
   state,
@@ -35,6 +47,7 @@ export function CartaoDeTarefa({
   onDragStart,
   onDragEnd,
   recente = false,
+  menu,
 }: {
   readonly state: DataState;
   readonly task: Task;
@@ -44,6 +57,8 @@ export function CartaoDeTarefa({
   readonly onDragStart: () => void;
   readonly onDragEnd: () => void;
   readonly recente?: boolean;
+  /** O ⋯ do cartão (Mudar Status, Mover para outra Lista…), que o Quadro monta: fora do botão do cartão. */
+  readonly menu?: ReactNode;
 }) {
   const fmt = useFormat();
   const tipo = state.taskTypes.find((t) => t.id === task.taskTypeId);
@@ -78,7 +93,7 @@ export function CartaoDeTarefa({
     ? { icone: ListChecks, rotulo: "Subtarefas", valor: `${subtarefas.done} de ${subtarefas.total}` }
     : checklist
       ? { icone: ListChecks, rotulo: "Checklist", valor: `${checklist.done} de ${checklist.total}` }
-      : { icone: ListChecks, rotulo: "Progresso", valor: "—", vazio: true };
+      : { icone: ListChecks, rotulo: "Progresso", valor: "sem Checklist", vazio: true };
 
   const prazo = task.dueDate ? fmt.taskDate(task.dueDate) : financeiro ? "sem vencimento" : "sem prazo";
   const tipoENome = [task.readableId, negocio ? `Reunião · ${negocio.titulo}` : tipo?.name].filter(Boolean).join(" · ");
@@ -86,7 +101,42 @@ export function CartaoDeTarefa({
   // não subtítulo — aí o cartão cai no identificador · Tipo (achado da revisão).
   const contraparte = financeiro?.counterpart(state, task, nomesDosClientes).trim();
   const subtitulo = (financeiro && contraparte && contraparte !== "—" ? contraparte : tipoENome) || undefined;
-  const temPilulas = task.priority !== "semPrioridade" || task.tagIds.length > 0 || vencida || bloqueada;
+
+  // Os alertas primeiro: é o que se lê de longe, e o que o "+N" nunca esconde quando há espaço para um.
+  const selos: SeloDoCartao[] = [
+    ...(vencida ? [{ chave: "vencida", texto: "Vencida", no: <ConditionMarker tone="danger">Vencida</ConditionMarker> }] : []),
+    ...(bloqueada ? [{ chave: "bloqueada", texto: "Bloqueada", no: <ConditionMarker tone="warning">Bloqueada</ConditionMarker> }] : []),
+    ...(task.priority !== "semPrioridade"
+      ? [
+          {
+            chave: "prioridade",
+            texto: PRIORITY_LABEL[task.priority] ?? task.priority,
+            no: (
+              <Pilula tom="neutro" contorno className="min-w-0">
+                <Icone de={Flag} tamanho="xs" style={{ color: "var(--acento)" }} />
+                {PRIORITY_LABEL[task.priority]}
+              </Pilula>
+            ),
+          },
+        ]
+      : []),
+    ...task.tagIds.flatMap((id) => {
+      const tag = state.tags.find((t) => t.id === id);
+      return tag
+        ? [
+            {
+              chave: `tag-${id}`,
+              texto: tag.name,
+              no: (
+                <Pilula cor={tag.color} className="min-w-0 max-w-full">
+                  <TextoTruncado>{tag.name}</TextoTruncado>
+                </Pilula>
+              ),
+            },
+          ]
+        : [];
+    }),
+  ];
 
   return (
     <CartaoDeQuadro
@@ -94,6 +144,11 @@ export function CartaoDeTarefa({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       recente={recente}
+      nome={nomeDoCartaoDeTarefa(task)}
+      {...(menu ? { menu } : {})}
+      // O Quadro acha o cartão pelo id da Tarefa para devolver o foco a ele depois do ⋯ (segunda passada).
+      idDoCartao={task.id}
+      alinhado
       rosto={
         <RostoDeIcone
           icone={doTipo.icone}
@@ -108,30 +163,10 @@ export function CartaoDeTarefa({
           {task.title}
         </TextoTruncado>
       }
-      subtitulo={subtitulo}
+      // O subtítulo cortado (a contraparte longa, o código e o Tipo) ganha o texto inteiro na dica.
+      subtitulo={subtitulo ? <TextoTruncado>{subtitulo}</TextoTruncado> : undefined}
       selo={task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} /> : undefined}
-      pilulas={
-        temPilulas ? (
-          <>
-            {task.priority !== "semPrioridade" ? (
-              <Pilula tom="neutro" contorno>
-                <Icone de={Flag} tamanho="xs" style={{ color: "var(--acento)" }} />
-                {PRIORITY_LABEL[task.priority]}
-              </Pilula>
-            ) : null}
-            {task.tagIds.map((id) => {
-              const tag = state.tags.find((t) => t.id === id);
-              return tag ? (
-                <Pilula key={id} cor={tag.color}>
-                  {tag.name}
-                </Pilula>
-              ) : null;
-            })}
-            {vencida ? <ConditionMarker tone="danger">Vencida</ConditionMarker> : null}
-            {bloqueada ? <ConditionMarker tone="warning">Bloqueada</ConditionMarker> : null}
-          </>
-        ) : undefined
-      }
+      selos={selos}
       destaque={
         financeiro
           ? { icone: Wallet, rotulo: "Valor", valor: fmt.money({ amount: valorDaConta(task), currency: "BRL" }), cor: doTipo.cor }

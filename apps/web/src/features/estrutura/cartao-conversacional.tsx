@@ -18,10 +18,12 @@
  * Responsável e o Tipo seguem do estado (a Tarefa os guarda).
  */
 
+import type { ReactNode } from "react";
 import { Building2, CalendarClock, MessageSquare, User as UserIcon } from "lucide-react";
 import { vinculosDoCrmDaTarefa } from "@n1/dominio/derive-conversacional";
 import type { SituacaoDaConversa } from "@n1/dominio/crm/conversas";
 import type { ResumoDaTarefaConversacional } from "@n1/dominio/crm/resumo-da-tarefa";
+import { PROVEDORES } from "@n1/dominio/provedores-de-canal";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import type { TomPilula } from "@/design/basicos";
@@ -29,7 +31,7 @@ import { useResumoDaTarefa } from "@/dados/crm/tarefas-conversacionais";
 import { useData } from "@/dados/store";
 import { SeloDoProvedor } from "@/features/crm/selo-do-provedor";
 import { iconeDoTipoNoQuadro } from "@/features/estrutura/icone-de-tipo";
-import { CartaoDeQuadro } from "@/features/shell/quadro";
+import { CartaoDeQuadro, type SeloDoCartao } from "@/features/shell/quadro";
 import { ActorAvatar, Esqueleto, Icone, Pilula, TextoTruncado } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
@@ -140,6 +142,7 @@ export function CartaoConversacional({
   onDragStart,
   onDragEnd,
   recente = false,
+  menu,
 }: {
   readonly data: DadosDoCartaoConversacional;
   readonly onOpen: () => void;
@@ -147,6 +150,8 @@ export function CartaoConversacional({
   readonly onDragEnd: () => void;
   /** O cartão que acabou de nascer ou mudar de coluna: acende em `--acento-lavado` e apaga (`useRecente`). */
   readonly recente?: boolean;
+  /** O ⋯ do cartão (Mudar Status, Mover para outra Lista…), que o Quadro monta: fora do botão do cartão (U-049). */
+  readonly menu?: ReactNode;
 }) {
   const fmt = useFormat();
   const { task, responsavelNome, responsavelFotoId, tipo } = data;
@@ -156,12 +161,66 @@ export function CartaoConversacional({
   const canal = resumo?.canal ?? null;
   const ultimaMensagem = resumo?.ultimaMensagem ?? null;
   const empresa = resumo?.empresa ?? null;
+  const qualificacao = useData((dados) => rotuloDaQualificacao(dados, resumo?.qualificacaoId ?? null));
+  const situacao = resumo?.conversa?.situacao;
+  const contato = resumo?.contato?.nome;
+  /*
+   * Segunda passada (U-216): as pílulas numa linha só, com "+N" para as que não cabem (os nomes no `title` e no leitor
+   * de tela). A Tarefa primeiro (o quê), o estado da Conversa (o que pede atenção), o Canal e o selo do provedor, e a
+   * qualificação por último.
+   */
+  const selos: SeloDoCartao[] = [
+    {
+      chave: "tarefa",
+      texto: task.title,
+      no: (
+        <Pilula tom="neutro" contorno className="min-w-0 max-w-full">
+          <Icone de={doTipo.icone} tamanho="xs" style={{ color: doTipo.cor }} />
+          <TextoTruncado>{task.title}</TextoTruncado>
+        </Pilula>
+      ),
+    },
+    ...(situacao ? [{ chave: "estado", texto: ROTULO_DA_SITUACAO[situacao], no: <PilulaDoEstadoDaConversa conversa={resumo?.conversa ?? null} /> }] : []),
+    ...(canal
+      ? [
+          {
+            chave: "canal",
+            texto: canal.nome,
+            no: (
+              <Pilula tom="neutro" className="min-w-0 max-w-full">
+                <span className="min-w-0 truncate">{canal.nome}</span>
+              </Pilula>
+            ),
+          },
+          { chave: "provedor", texto: PROVEDORES[canal.provedor].selo, no: <SeloDoProvedor canal={canal} /> },
+        ]
+      : []),
+    ...(qualificacao
+      ? [
+          {
+            chave: "qualificacao",
+            texto: qualificacao,
+            no: (
+              <Pilula tom="acento" className="min-w-0 max-w-full">
+                <span className="min-w-0 truncate">{qualificacao}</span>
+              </Pilula>
+            ),
+          },
+        ]
+      : []),
+  ];
   return (
     <CartaoDeQuadro
       onOpen={onOpen}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       recente={recente}
+      // U-049: o nome curto (quem e o quê); o resto do cartão vai à descrição.
+      nome={contato ? `${contato}, ${task.title}` : task.title}
+      {...(menu ? { menu } : {})}
+      // O Quadro acha o cartão pelo id da Tarefa para devolver o foco a ele depois do ⋯ (segunda passada).
+      idDoCartao={task.id}
+      alinhado
       rosto={
         resumo === undefined ? (
           <Esqueleto largura="4rem" altura="4rem" redondo />
@@ -180,18 +239,7 @@ export function CartaoConversacional({
           </span>
         ) : undefined
       }
-      pilulas={
-        <>
-          {/* O quê: a Tarefa, com o ícone do Tipo (a call, numa Reunião). */}
-          <Pilula tom="neutro" contorno className="max-w-full">
-            <Icone de={doTipo.icone} tamanho="xs" style={{ color: doTipo.cor }} />
-            <TextoTruncado>{task.title}</TextoTruncado>
-          </Pilula>
-          {canal ? <PilulasDoCanal canal={canal} /> : null}
-          <PilulaDaQualificacao qualificacaoId={resumo?.qualificacaoId ?? null} />
-          <PilulaDoEstadoDaConversa conversa={resumo?.conversa ?? null} />
-        </>
-      }
+      selos={selos}
       destaque={
         resumo === undefined
           ? { icone: MessageSquare, rotulo: "Última mensagem", valor: <Esqueleto largura="70%" altura="1rem" />, vazio: true }

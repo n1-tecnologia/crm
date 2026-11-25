@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "./cn";
 
 /**
@@ -98,10 +98,15 @@ export function CorpoDeTela({
  * UM BLOCO QUE ROLA DE LADO COM A BARRA EM CIMA.
  *
  * Um Quadro é mais alto que a tela: a barra de rolagem nativa, no pé do bloco,
- * fica abaixo da dobra e ninguém a encontra. Aqui a barra visível é uma faixa
- * fina ACIMA do conteúdo (um rolo vazio da mesma largura), sincronizada nos
- * dois sentidos com o corpo — que continua rolando por roda, arraste e
- * teclado, só sem mostrar a sua própria barra. Uma barra só, e onde se vê.
+ * fica abaixo da dobra e ninguém a encontra. Aqui há uma faixa fina ACIMA do
+ * conteúdo (um rolo vazio da mesma largura), sincronizada nos dois sentidos com
+ * o corpo, que rola por roda, arraste e teclado.
+ *
+ * Segunda passada (G2): a faixa de cima é só do ponteiro (`aria-hidden` e fora
+ * do Tab: ela parava o Tab numa faixa vazia de 12 px sem nome, U-049), e o
+ * corpo mostra também a SUA barra, fina, no pé (U-034): com o quadro curto, as
+ * colunas da direita não ficam sem sinal. A primeira medida é no efeito de
+ * layout: a faixa que aparecia depois da pintura empurrava o quadro (U-068).
  */
 export function RolagemNoTopo({ children, className }: { readonly children: ReactNode; readonly className?: string }) {
   const topo = useRef<HTMLDivElement>(null);
@@ -109,7 +114,7 @@ export function RolagemNoTopo({ children, className }: { readonly children: Reac
   const [largura, setLargura] = useState(0);
   const [transborda, setTransborda] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = corpo.current;
     if (!el) return;
     const medir = () => {
@@ -117,6 +122,7 @@ export function RolagemNoTopo({ children, className }: { readonly children: Reac
       setTransborda(el.scrollWidth > el.clientWidth + 1);
     };
     medir();
+    if (typeof ResizeObserver !== "function") return;
     const observador = new ResizeObserver(medir);
     observador.observe(el);
     for (const filho of Array.from(el.children)) observador.observe(filho);
@@ -136,10 +142,12 @@ export function RolagemNoTopo({ children, className }: { readonly children: Reac
         hidden={!transborda}
         onScroll={() => seguir(topo.current, corpo.current)}
         aria-hidden="true"
+        // Um rolo é focável pelo teclado no Chrome; este é só do ponteiro (o corpo rola pelo teclado).
+        tabIndex={-1}
       >
         <div style={{ width: largura, height: 1 }} />
       </div>
-      <div ref={corpo} className="rolagem-no-topo-corpo sem-barra" onScroll={() => seguir(corpo.current, topo.current)}>
+      <div ref={corpo} className="rolagem-no-topo-corpo" style={{ scrollbarWidth: "thin" }} onScroll={() => seguir(corpo.current, topo.current)}>
         {children}
       </div>
     </div>

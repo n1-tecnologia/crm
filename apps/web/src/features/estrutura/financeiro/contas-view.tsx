@@ -28,6 +28,13 @@
  * quatro resultados que ela produz mora em `../relatorio-de-lote.tsx`. Um
  * esboço anterior desta fase apontou a ação de lote para este arquivo; não é
  * aqui.
+ *
+ * Segunda passada (G2): os cartões do topo somam as contas que a PÁGINA lhes
+ * entrega, já filtradas pela barra e pelo painel, sem o filtro do próprio
+ * cartão (U-174): o ponto de encontro `filtros-da-barra.ts` saiu. O "+" de cada
+ * grupo se chama "Nova conta em “X”" e o compositor diz "Escreva o nome da
+ * conta." (U-049, U-191); "Abrir detalhes" tem o ícone do painel lateral (U-071);
+ * e a célula vazia não escreve travessão.
  */
 
 import {
@@ -40,10 +47,10 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  ExternalLink,
   Filter,
   HandCoins,
   Minus,
+  PanelRightOpen,
   Search,
   Send,
   ShieldCheck,
@@ -73,7 +80,6 @@ import {
   type FinanceProfile,
   type FinanceQuickAction,
   type NomesDosClientes,
-  applyFinanceFilters,
   contasPorExtenso,
   ehDocumento,
   FILTROS_INICIAIS,
@@ -89,12 +95,10 @@ import {
   textoDoCampo as textoDe,
   valorDaConta as valorDe,
 } from "./lens";
-import { publicarFiltrosDaBarra, retirarFiltrosDaBarra, useFiltrosDaBarra } from "./filtros-da-barra";
 import { fatiaDaPagina, naOrdemDoEstado, ordenarContas, primeiraDaProxima } from "./pagina-de-contas";
 import { useContasAVista } from "./use-contas-a-vista";
-import { useNomesDosClientes } from "./use-nomes-dos-clientes";
 import { PRIORITY_LABEL } from "@/features/shell/format";
-import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
+import { BotaoDeMais, CompositorNoGrupo, SELETOR_DO_MAIS } from "@/features/estrutura/novo-no-grupo";
 import { TASK_PANEL_PARAM } from "@/features/estrutura/task-panel";
 import { useFormat } from "@/features/shell/use-format";
 import { PilulaDaConferencia } from "@/features/tarefa/painel-conferencia-do-resumo";
@@ -220,31 +224,20 @@ export function FinanceIndicators({
 }: {
   readonly state: DataState;
   readonly profile: FinanceProfile;
+  /**
+   * U-174 — as contas que a página já filtrou pela barra (busca, Empresa e período) e pelo painel, SEM o filtro
+   * do cartão (o grupo): com uma Empresa escolhida, o cartão soma o que o grupo dela mostra na tabela, e escolher um
+   * cartão não zera os outros. Antes a página entregava a Lista inteira, e os cartões refaziam a busca, a Empresa e
+   * o período por um ponto de encontro com a barra (`filtros-da-barra.ts`, que saiu).
+   */
   readonly tasks: readonly Task[];
   readonly active: FinanceGroup | "";
   readonly onPick: (grupo: FinanceGroup | "") => void;
 }) {
   const fmt = useFormat();
   const now = new Date();
-  /*
-   * U-174 — os cartões seguem os filtros da barra (busca, Empresa e período):
-   * com uma Empresa escolhida, o cartão soma o que o grupo dela mostra na
-   * tabela. O filtro de GRUPO não entra: é o próprio cartão que o escolhe.
-   */
-  const daBarra = useFiltrosDaBarra(profile.listId);
-  const filtros = daBarra?.filtros;
-  const comFiltro = filtros !== undefined && (filtros.texto.trim() !== "" || filtros.empresa !== "" || filtros.periodo !== "todos");
-  /*
-   * A busca de Contas a receber casa o nome do cliente. Pede os MESMOS alvos que a
-   * página (as contas da Lista inteira, com Subtarefas e lixeira): a chave do SWR
-   * é o conjunto de alvos, então só o mesmo conjunto cai no cache da página, sem
-   * outro POST /crm/nomes a cada tecla.
-   */
-  const buscaPeloCliente = comFiltro && profile.kind === "receber" && filtros.texto.trim() !== "";
-  const nomes = useNomesDosClientes(state, buscaPeloCliente ? state.tasks.filter((t) => t.listId === profile.listId) : []);
-  const base = comFiltro ? applyFinanceFilters(state, tasks, { ...filtros, grupo: "" }, now, nomes) : tasks;
   const porGrupo = new Map<FinanceGroup, Task[]>();
-  for (const t of base) {
+  for (const t of tasks) {
     const g = profile.groupOf(state, t, now);
     const lista = porGrupo.get(g);
     if (lista) lista.push(t);
@@ -327,11 +320,6 @@ export function FinanceIndicators({
           );
         })}
       </div>
-      {daBarra && daBarra.filtrosAvancados > 0 ? (
-        <p className="app-meta mt-2">
-          Os cartões seguem a busca, a Empresa e o período; os filtros do painel valem só para a tabela.
-        </p>
-      ) : null}
     </>
   );
 }
@@ -349,6 +337,8 @@ export function FinanceToolbar({
   onOpenFilters,
   filtrosAvancados,
   fim,
+  filtrosAbertos,
+  idDoPainelDeFiltros,
 }: {
   readonly profile: FinanceProfile;
   readonly filters: FinanceFilters;
@@ -357,14 +347,13 @@ export function FinanceToolbar({
   readonly filtrosAvancados: number;
   /** O encaixe do fim da barra: a página põe o `BotaoDeSelecao` (a seleção em lote é uma peça só). */
   readonly fim?: ReactNode;
+  /** O painel dos filtros (o da página, que flutua sobre a tabela) está aberto: o «Filtros» diz isso. */
+  readonly filtrosAbertos?: boolean;
+  /** O id do painel dos filtros: o «Filtros» aponta para ele (`aria-controls`). */
+  readonly idDoPainelDeFiltros?: string;
 }) {
   const state = useData((data) => data);
   const empresas = opcoesDeEmpresa(state);
-  // Os cartões do topo leem o que a barra filtra (U-174); sem a barra, voltam à Lista inteira.
-  useEffect(() => {
-    publicarFiltrosDaBarra(profile.listId, { filtros: filters, filtrosAvancados });
-  }, [profile.listId, filters, filtrosAvancados]);
-  useEffect(() => () => retirarFiltrosDaBarra(profile.listId), [profile.listId]);
   const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
   if (filters.texto.trim())
     chips.push({
@@ -424,6 +413,8 @@ export function FinanceToolbar({
         size="sm"
         onClick={onOpenFilters}
         icon={<Icone de={Filter} tamanho="xs" />}
+        {...(filtrosAbertos !== undefined ? { "aria-expanded": filtrosAbertos } : {})}
+        {...(idDoPainelDeFiltros ? { "aria-controls": idDoPainelDeFiltros } : {})}
       >
         Filtros{filtrosAvancados > 0 ? ` (${filtrosAvancados})` : ""}
       </Button>
@@ -510,11 +501,17 @@ export function StatusBadge({
   readonly definition: StatusDefinition | undefined;
   readonly grupo: FinanceGroup;
 }) {
+  // Sem a Definição (um Status que a Lista não conhece mais), a pílula não escreve travessão: diz "sem Status".
   return (
     <Pilula cor={GROUP_TOKEN[grupo]} className="whitespace-nowrap">
-      {definition?.name ?? "—"}
+      {definition?.name ?? "sem Status"}
     </Pilula>
   );
+}
+
+/** A célula vazia (segunda passada): nada à vista, o travessão era ruído em toda linha, e a frase para o leitor de tela. */
+function Vazio({ texto }: { readonly texto: string }) {
+  return <span className="sr-only">{texto}</span>;
 }
 
 /**
@@ -535,7 +532,7 @@ function Contraparte({
 }) {
   if (profile.kind === "pagar") {
     const { nome, documento } = fornecedorDaConta(state, task);
-    if (!nome && !documento) return <span style={{ color: "var(--texto-4)" }}>—</span>;
+    if (!nome && !documento) return <Vazio texto="Sem fornecedor" />;
     return (
       <span className="block min-w-0">
         {nome ? (
@@ -550,6 +547,8 @@ function Contraparte({
     );
   }
   const texto = profile.counterpart(state, task, nomes);
+  // O "—" da lente é a conta sem cliente: a célula fica vazia para os olhos.
+  if (texto === "—") return <Vazio texto="Sem cliente" />;
   if (ehDocumento(texto)) return <span className="app-numero whitespace-nowrap">{texto}</span>;
   return (
     <span className="block max-w-[24ch] truncate" title={texto}>
@@ -747,7 +746,7 @@ export function FinanceTable({
             ? `Mudar o Status de “${aConfirmar?.title ?? ""}” para “${confirmando.status}”?`
             : `${confirmando?.label ?? ""}: “${aConfirmar?.title ?? ""}”?`
         }
-        description={`${fmt.money({ amount: aConfirmar ? valorDe(aConfirmar) : 0, currency: "BRL" })} · vence ${aConfirmar?.dueDate ? fmt.taskDate(aConfirmar.dueDate) : "—"}. A mudança de Status passa pelas regras da Lista e fica na Atividade.`}
+        description={`${fmt.money({ amount: aConfirmar ? valorDe(aConfirmar) : 0, currency: "BRL" })} · ${aConfirmar?.dueDate ? `vence ${fmt.taskDate(aConfirmar.dueDate)}` : "sem vencimento"}. A mudança de Status passa pelas regras da Lista e fica na Atividade.`}
         confirmLabel={confirmando?.label ?? "Confirmar"}
         onConfirm={() => {
           if (confirmando && aConfirmar)
@@ -832,6 +831,7 @@ export function FinanceTable({
                       return (
                         <BotaoDeMais
                           rotulo={GROUP_LABEL[grupo]}
+                          oQue="Nova conta"
                           aberto={criandoEm === grupo}
                           onClick={() => setCriandoEm((atual) => (atual === grupo ? null : grupo))}
                           onBloqueado={redirecionarCriacao}
@@ -902,11 +902,12 @@ export function FinanceTable({
                       placeholder={`${profile.labels.novaPlaceholder} em “${GROUP_LABEL[grupo]}”`}
                       onCreate={(title, taskTypeId) => onCreateInGroup(title, nascimentoNoGrupo(profile, grupo).statusId, taskTypeId)}
                       onCancel={() => {
-                        // U-191 — desistir devolve o foco ao "+" do grupo, não ao <body>.
-                        corpos.current.get(grupo)?.querySelector<HTMLButtonElement>('button[aria-label^="Nova em"]')?.focus();
+                        // U-191 — desistir devolve o foco ao "+" do grupo, não ao <body> (achado pelo atributo, não pelo nome).
+                        corpos.current.get(grupo)?.querySelector<HTMLButtonElement>(SELETOR_DO_MAIS)?.focus();
                         setCriandoEm(null);
                       }}
                       seletor={seletorDeTipo}
+                      motivoSemTitulo="Escreva o nome da conta."
                     />
                   </td>
                 </tr>
@@ -1042,7 +1043,7 @@ export function FinanceTable({
                             {empresa}
                           </span>
                         ) : (
-                          "—"
+                          <Vazio texto="Sem Empresa" />
                         )}
                       </td>
                       <td
@@ -1056,7 +1057,7 @@ export function FinanceTable({
                           fontWeight: vencida ? 500 : undefined,
                         }}
                       >
-                        {task.dueDate ? fmt.taskDate(task.dueDate) : "—"}
+                        {task.dueDate ? fmt.taskDate(task.dueDate) : <Vazio texto="Sem vencimento" />}
                       </td>
                       <td
                         className="app-numero whitespace-nowrap text-right"
@@ -1100,7 +1101,7 @@ export function FinanceTable({
                             </span>
                           </span>
                         ) : (
-                          <span style={{ color: "var(--texto-4)" }}>—</span>
+                          <Vazio texto="Sem Responsável" />
                         )}
                       </td>
                       <td>
@@ -1117,10 +1118,11 @@ export function FinanceTable({
                               cabe (abaixo de @5xl), ficam só no menu. Cada uma diz de que conta é
                               (U-185), e a dica mostra o nome e, desligada, o motivo (U-190). */}
                           <span className="invisible hidden items-center gap-0.5 group-focus-within:visible group-hover:visible @5xl:flex">
+                            {/* U-071: o painel lateral, não o link externo (que prometia outra aba). */}
                             <BotaoDeIcone
                               tamanho="xs"
                               rotulo={`Abrir detalhes de ${conta}`}
-                              icone={ExternalLink}
+                              icone={PanelRightOpen}
                               onClick={() => abrirConta(task.id)}
                             />
                             <BotaoDeIcone
@@ -1327,6 +1329,8 @@ function PilhaDeCartoes({
       <ul className="cascata pilha-solta">
         {fatia.visiveis.map((task) => {
           const grupo = grupoDe.get(task.id) ?? "aPagar";
+          // O "—" da lente (sem cliente, sem fornecedor) não vai à linha: ela fica só com a data.
+          const contraparte = profile.counterpart(state, task, nomes);
           return (
             <li key={task.id} className="min-w-0">
               <button
@@ -1357,8 +1361,8 @@ function PilhaDeCartoes({
                 <span className="app-meta mt-0.5 block truncate">
                   <span className="app-numero">
                     {task.dueDate ? fmt.taskDate(task.dueDate) : "sem vencimento"}
-                  </span>{" "}
-                  · {profile.counterpart(state, task, nomes)}
+                  </span>
+                  {contraparte && contraparte !== "—" ? ` · ${contraparte}` : null}
                 </span>
                 <span className="mt-2 flex flex-wrap items-center gap-1.5">
                   <StatusBadge

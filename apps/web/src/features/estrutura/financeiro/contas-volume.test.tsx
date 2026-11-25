@@ -216,7 +216,7 @@ describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
   it("a conta criada pelo + de um grupo com mais de uma página nasce no topo dele e fica lá, focável, depois que o realce apaga (PADRÕES §20)", async () => {
     await montar(true);
     const grupo = grupoDe("A pagar");
-    fireEvent.click(within(grupo).getByRole("button", { name: "Nova em A pagar" }));
+    fireEvent.click(within(grupo).getByRole("button", { name: "Nova conta em “A pagar”" }));
     fireEvent.change(within(grupo).getByRole("textbox", { name: /em “A pagar”/ }), { target: { value: "Conta nova do volume" } });
     await act(async () => {
       fireEvent.click(within(grupo).getByRole("button", { name: "Criar" }));
@@ -339,6 +339,25 @@ describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
       rerender(pagina());
     });
     expect(document.activeElement).toBe(within(tabela()).getByRole("button", { name: `Conta a pagar ${A_PAGAR}` }));
+  });
+});
+
+describe("segunda passada · a Tabela e a Linha do tempo da lente não montam tudo (U-166, U-022)", FOLGA, () => {
+  it("a Tabela desenha uma página, nas colunas da conta, sem abrir nas pagas; a Linha do tempo, no máximo uma página de linhas", async () => {
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Tabela" }));
+    });
+    const linhas = document.querySelectorAll("table tbody tr");
+    expect(linhas.length).toBe(PAGINA_DE_CONTAS);
+    expect(screen.getByRole("button", { name: /^Mostrar mais \d+ contas$/ })).toBeTruthy();
+    expect(linhas[0]?.textContent).not.toMatch(/Conta paga/);
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(expect.arrayContaining(["Valor", "Fornecedor", "Empresa"]));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Linha do tempo" }));
+    });
+    expect(screen.queryAllByRole("slider").length).toBeLessThanOrEqual(50);
   });
 });
 

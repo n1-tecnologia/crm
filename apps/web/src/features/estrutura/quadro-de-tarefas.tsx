@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useRun } from "@/dados/store";
-import { changeTaskStatus } from "@n1/dominio/operations";
-import type { effectiveListConfig } from "@n1/dominio/derive";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useIdsNaoConfirmados, useRun, useSession } from "@/dados/store";
+import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
+import { effectiveLifecycleOfTask, taskWriteRefusal, type effectiveListConfig } from "@n1/dominio/derive";
 import { STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { useRecente } from "@/features/shell/recente";
 import { ColunaDeQuadro, VazioDaColuna } from "@/features/shell/quadro";
-import { Button, RolagemNoTopo } from "@/features/shell/ui";
-import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
-import { CartaoDeTarefa } from "@/features/estrutura/cartao-de-tarefa";
-import { quitacoesDaLista, statusDeHistorico, valorDaConta, type FinanceProfile } from "@/features/estrutura/financeiro/lens";
+import { ActionMenu, Button, ConfirmDialog, RolagemNoTopo, type ItemDeMenu } from "@/features/shell/ui";
+import { BotaoDeMais, CompositorNoGrupo, SELETOR_DO_MAIS } from "@/features/estrutura/novo-no-grupo";
+import { CartaoDeTarefa, nomeDoCartaoDeTarefa } from "@/features/estrutura/cartao-de-tarefa";
+import { useMoveTaskDialog } from "@/features/estrutura/move-task-dialog";
+import { MOTIVO_DA_CONTA_ARQUIVADA, quitacoesDaLista, statusDeHistorico, valorDaConta, type FinanceProfile } from "@/features/estrutura/financeiro/lens";
 import { fatiaDaPagina, naOrdemDoEstado, ordenarContas, primeiraDaProxima } from "@/features/estrutura/financeiro/pagina-de-contas";
 import { useContasAVista } from "@/features/estrutura/financeiro/use-contas-a-vista";
 import type { DataState } from "@n1/dominio/state";
@@ -20,6 +21,111 @@ import type { Task } from "@n1/dominio/types";
 type Definition = NonNullable<
   ReturnType<typeof effectiveListConfig>
 >["statusSet"]["definitions"][number];
+
+type Report = (result: { ok: boolean; error?: string }, message: string) => void;
+
+/** Uma mudança de Status do Quadro: a Tarefa e o Status de destino. */
+type MudancaDeStatus = { readonly taskId: string; readonly statusId: string };
+
+/**
+ * MUDAR O STATUS NO QUADRO (segunda passada, U-049), o mesmo para o Quadro das Listas e o conversacional:
+ *
+ * - o ⋯ do cartão pergunta antes, com a pergunta da tabela ("Mudar o Status de “X” para “Y”?", "Mudar para “Y”"): na
+ *   lente financeira, "em lançamento omie" ou "pago" põem o Financeiro para andar (o Agente lança no Omie), e a tabela,
+ *   o popup, o Calendário e a Linha do tempo já perguntavam. Na lente, o ARRASTE de uma conta também pergunta;
+ * - confirmada a mudança, o foco segue o cartão até a coluna nova: o cartão (e o ⋯ que tinha o foco) desmonta na coluna
+ *   de origem, e o foco cairia no `<body>`. Se a Tarefa sai do filtro com o Status novo, o foco vai ao "+" da coluna de
+ *   destino. O cartão é achado pelo `data-cartao` (`CartaoDeQuadro.idDoCartao`), e as colunas pelo `trilho`;
+ * - fechar o compositor de uma coluna devolve o foco ao "+" dela (U-191, como a tabela).
+ *
+ * O `dialogo` mora FORA da `RolagemNoTopo` (Lei 2: o corpo dela rola de lado, e um diálogo `fixed` lá dentro ficaria
+ * preso).
+ */
+export function useMudarStatusNoQuadro({
+  tasks,
+  definitions,
+  report,
+  onError,
+  financeiro,
+}: {
+  readonly tasks: readonly Task[];
+  readonly definitions: readonly Pick<Definition, "id" | "name">[];
+  readonly report: Report | undefined;
+  readonly onError: (message: string | null) => void;
+  readonly financeiro?: FinanceProfile;
+}): {
+  /** O contêiner das colunas (o filho da `RolagemNoTopo`): cada filho `.trilho` é uma coluna, na ordem das definições. */
+  readonly trilho: RefObject<HTMLDivElement | null>;
+  readonly dialogo: ReactNode;
+  /** Grava na hora (o arraste fora da lente); `focar` leva o foco ao cartão na coluna nova. */
+  readonly mudarStatus: (task: Task, statusId: string, focar: boolean) => void;
+  /** Pergunta antes de gravar (o ⋯ do cartão, o arraste de uma conta). */
+  readonly pedirConfirmacao: (task: Task, statusId: string) => void;
+  /** O "+" de uma coluna recebe o foco (o compositor dela vai fechar). */
+  readonly focarMaisDaColuna: (statusId: string) => void;
+} {
+  const run = useRun();
+  const fmt = useFormat();
+  const trilho = useRef<HTMLDivElement>(null);
+  const [confirmando, setConfirmando] = useState<MudancaDeStatus | null>(null);
+  /** O cartão que recebe o foco depois do desenho em que a Tarefa já está no Status novo. */
+  const focarDepois = useRef<MudancaDeStatus | null>(null);
+
+  const colunaDe = (statusId: string): Element | undefined => {
+    const indice = definitions.findIndex((definition) => definition.id === statusId);
+    if (indice < 0 || !trilho.current) return undefined;
+    return [...trilho.current.children].filter((no) => no.classList.contains("trilho"))[indice];
+  };
+  const focarMaisDaColuna = (statusId: string) => colunaDe(statusId)?.querySelector<HTMLElement>(SELETOR_DO_MAIS)?.focus();
+
+  useEffect(() => {
+    const pedido = focarDepois.current;
+    if (pedido === null) return;
+    const tarefa = tasks.find((task) => task.id === pedido.taskId);
+    // O Status novo ainda não chegou a esta tela: o pedido espera o próximo desenho.
+    if (tarefa && tarefa.statusId !== pedido.statusId) return;
+    focarDepois.current = null;
+    const cartao = [...(trilho.current?.querySelectorAll<HTMLElement>("[data-cartao]") ?? [])].find((no) => no.dataset.cartao === pedido.taskId);
+    if (cartao) cartao.focus();
+    else focarMaisDaColuna(pedido.statusId);
+  });
+
+  const mudarStatus = (task: Task, statusId: string, focar: boolean) => {
+    if (task.statusId === statusId) return;
+    const destino = definitions.find((definition) => definition.id === statusId);
+    const result = run((data, eu) => changeTaskStatus(data, eu, task.id, statusId));
+    if (result.ok && focar) focarDepois.current = { taskId: task.id, statusId };
+    if (result.ok && report) report(result, `“${task.title}” foi para ${destino?.name ?? "outro Status"}.`);
+    else onError(result.ok ? null : result.error);
+  };
+  const pedirConfirmacao = (task: Task, statusId: string) => {
+    if (task.statusId !== statusId) setConfirmando({ taskId: task.id, statusId });
+  };
+
+  const aConfirmar = confirmando ? tasks.find((task) => task.id === confirmando.taskId) : undefined;
+  const destino = confirmando ? definitions.find((definition) => definition.id === confirmando.statusId) : undefined;
+  const vence = aConfirmar?.dueDate ? fmt.taskDate(aConfirmar.dueDate) : undefined;
+  const regras = "A mudança de Status passa pelas regras da Lista e fica na Atividade.";
+  const dialogo = (
+    <ConfirmDialog
+      open={confirmando !== null}
+      title={`Mudar o Status de “${aConfirmar?.title ?? ""}” para “${destino?.name ?? ""}”?`}
+      description={
+        financeiro
+          ? `${fmt.money({ amount: aConfirmar ? valorDaConta(aConfirmar) : 0, currency: "BRL" })} · ${vence ? `vence ${vence}` : "sem vencimento"}. ${regras}`
+          : `${vence ? `Vence ${vence}. ` : ""}${regras}`
+      }
+      confirmLabel={destino ? `Mudar para “${destino.name}”` : "Confirmar"}
+      onConfirm={() => {
+        if (confirmando && aConfirmar) mudarStatus(aConfirmar, confirmando.statusId, true);
+        setConfirmando(null);
+      }}
+      onCancel={() => setConfirmando(null)}
+    />
+  );
+
+  return { trilho, dialogo, mudarStatus, pedirConfirmacao, focarMaisDaColuna };
+}
 
 /**
  * Quantos cartões uma coluna de uma Lista FINANCEIRA desenha por vez. Contas a
@@ -42,6 +148,14 @@ export const CARTOES_POR_COLUNA = 30;
  * coluna soma o valor das Contas e o cartão destaca o valor. O "+" do cabeçalho
  * da coluna é o único gatilho de criação: a coluna vazia só diz que está vazia
  * (como no quadro de Negócios, WP5) e continua sendo o alvo do arraste.
+ *
+ * Segunda passada (G2, U-049): cada cartão tem o ⋯ ("Mais opções de …"), fora do
+ * botão dele, com a seção "Mudar Status" e "Mover para outra Lista…": pelo
+ * teclado o cartão não tinha como mudar de coluna. O Status escolhido ali pede a
+ * confirmação da tabela, e o foco segue o cartão até a coluna nova
+ * (`useMudarStatusNoQuadro`); na lente, o arraste de uma conta também pergunta.
+ * O "+" se chama "Nova Tarefa em “X”" ("Nova conta em “X”" na lente, "Nova
+ * solicitação em “X”" nas Solicitações de pagamento).
  */
 export function QuadroDeTarefas({
   state,
@@ -54,6 +168,7 @@ export function QuadroDeTarefas({
   seletorDeTipo,
   criacaoRecusada,
   report,
+  solicitacoes = false,
 }: {
   readonly state: DataState;
   readonly tasks: readonly Task[];
@@ -68,8 +183,9 @@ export function QuadroDeTarefas({
   readonly criacaoRecusada?: string;
   /** O aviso do arraste que gravou (WP4, escritor-A-22): a Tarefa e para onde foi. A recusa segue por `onError`. */
   readonly report?: (result: { ok: boolean; error?: string }, message: string) => void;
+  /** A Lista das Solicitações de pagamento (U-175): o "+" e o vazio falam em solicitação, como a tabela dela. */
+  readonly solicitacoes?: boolean;
 }) {
-  const run = useRun();
   const fmt = useFormat();
   const [dragging, setDragging] = useState<string | null>(null);
   const recente = useRecente();
@@ -89,7 +205,56 @@ export function QuadroDeTarefas({
     alvo.coluna.querySelectorAll<HTMLElement>(".card-negocio")[alvo.indice]?.focus();
   });
   const motivoDoMais = onCreateInGroup ? criacaoRecusada : (criacaoRecusada ?? "Esta Lista não recebe Tarefas novas.");
-  const nomeDoItem = financeiro ? "conta" : "Tarefa";
+  // As palavras do que a Lista guarda: a conta (na lente), a solicitação (U-175) ou a Tarefa.
+  const nomeDoItem = financeiro ? "conta" : solicitacoes ? "solicitação" : "Tarefa";
+  const novoItem = financeiro ? "Nova conta" : solicitacoes ? "Nova solicitação" : "Nova Tarefa";
+  const { memberId } = useSession();
+  // D-15: a Tarefa que o servidor ainda não confirmou não muda de Status nem de Lista pelo ⋯.
+  const naoConfirmados = useIdsNaoConfirmados();
+  const { openMove } = useMoveTaskDialog();
+  const { trilho, dialogo, mudarStatus, pedirConfirmacao, focarMaisDaColuna } = useMudarStatusNoQuadro({
+    tasks,
+    definitions,
+    report,
+    onError,
+    ...(financeiro ? { financeiro } : {}),
+  });
+  /** O ⋯ do cartão (U-049): o caminho do teclado para o que o arraste faz. Na lente, as contas não mudam de Lista. */
+  const menuDoCartao = (task: Task) => {
+    const salvando = naoConfirmados.has(task.id);
+    const escreve = taskWriteRefusal(state, memberId, task.id) === undefined;
+    const ativa = effectiveLifecycleOfTask(state, task.id) === "ativo";
+    const recusa = salvando
+      ? "Salvando…"
+      : !escreve
+        ? financeiro
+          ? "Você não altera esta conta."
+          : "Você não altera esta Tarefa."
+        : !ativa
+          ? financeiro
+            ? MOTIVO_DA_CONTA_ARQUIVADA
+            : "Uma Tarefa arquivada ou na lixeira é somente leitura."
+          : undefined;
+    const itens: ItemDeMenu[] = [
+      ...(financeiro ? [] : [{ label: "Mover para outra Lista…", onSelect: () => openMove(task.id), ...(recusa ? { disabledReason: recusa } : {}) }]),
+      ...[...definitions]
+        .filter((d) => d.id !== task.statusId)
+        .sort((a, b) => a.order - b.order)
+        .map((d, i): ItemDeMenu => {
+          const motivo = recusa ?? statusOptionRefusal(state, memberId, task, d.id);
+          return {
+            label: d.name,
+            chave: `status-${d.id}`,
+            // A pergunta da tabela antes de gravar (U-049): o foco volta ao cartão, já na coluna nova.
+            onSelect: () => pedirConfirmacao(task, d.id),
+            motivoNaDica: true,
+            ...(i === 0 ? { secao: "Mudar Status" } : {}),
+            ...(motivo ? { disabledReason: motivo } : {}),
+          };
+        }),
+    ];
+    return <ActionMenu label={`Mais opções de ${nomeDoCartaoDeTarefa(task)}`} menuClassName="w-72" items={itens} />;
+  };
   /*
    * A ordem antes do corte (PADRÕES §15), só na Lista financeira: a da
    * Visualização, quando ela ordena; senão, as colunas abertas por vencimento e
@@ -109,20 +274,19 @@ export function QuadroDeTarefas({
   const drop = (statusId: string) => {
     if (!dragging) return;
     const arrastada = tasks.find((task) => task.id === dragging);
-    const destino = definitions.find((definition) => definition.id === statusId);
     setDragging(null);
     // Soltar na própria coluna não muda nada: nada a gravar, nada a avisar.
     if (!arrastada || arrastada.statusId === statusId) return;
-    const result = run((data, memberId) =>
-      changeTaskStatus(data, memberId, dragging, statusId),
-    );
-    if (result.ok && report) report(result, `“${arrastada.title}” foi para ${destino?.name ?? "outro Status"}.`);
-    else onError(result.ok ? null : result.error);
+    // A conta pergunta antes, como na tabela da lente: o Status dela põe o Financeiro para andar.
+    if (financeiro) pedirConfirmacao(arrastada, statusId);
+    else mudarStatus(arrastada, statusId, false);
   };
 
   return (
+    <>
+      {dialogo}
     <RolagemNoTopo>
-      <div className="flex gap-4">
+      <div ref={trilho} className="flex gap-4">
         {definitions.map((definition) => {
           const group = tasks.filter((task) => task.statusId === definition.id);
           const soma = financeiro ? group.reduce((total, task) => total + valorDaConta(task), 0) : 0;
@@ -143,6 +307,7 @@ export function QuadroDeTarefas({
               mais={
                 <BotaoDeMais
                   rotulo={definition.name}
+                  oQue={novoItem}
                   aberto={criandoEm === definition.id}
                   onClick={() => setCriandoEm((atual) => (atual === definition.id ? null : definition.id))}
                   {...(motivoDoMais ? { motivo: motivoDoMais } : {})}
@@ -174,10 +339,15 @@ export function QuadroDeTarefas({
             >
               {criandoEm === definition.id && onCreateInGroup ? (
                 <CompositorNoGrupo
-                  placeholder={`Nova em ${definition.name}`}
+                  placeholder={financeiro ? `${financeiro.labels.novaPlaceholder} em “${definition.name}”` : `${novoItem} em “${definition.name}”`}
                   onCreate={(title, taskTypeId) => onCreateInGroup(title, definition.id, taskTypeId)}
                   seletor={seletorDeTipo}
-                  onCancel={() => setCriandoEm(null)}
+                  onCancel={() => {
+                    // Desistir (ou criar) devolve o foco ao "+" da coluna, não ao <body> (U-191, como a tabela).
+                    focarMaisDaColuna(definition.id);
+                    setCriandoEm(null);
+                  }}
+                  {...(financeiro ? { motivoSemTitulo: "Escreva o nome da conta." } : {})}
                 />
               ) : null}
               {group.length === 0 ? (
@@ -193,6 +363,7 @@ export function QuadroDeTarefas({
                     onDragStart={() => setDragging(task.id)}
                     onDragEnd={() => setDragging(null)}
                     recente={task.id === recente}
+                    menu={menuDoCartao(task)}
                   />
                 ))
               )}
@@ -201,5 +372,6 @@ export function QuadroDeTarefas({
         })}
       </div>
     </RolagemNoTopo>
+    </>
   );
 }

@@ -34,8 +34,15 @@ describe("textoDaContagem", () => {
     expect(textoDaContagem(1, 1, true)).toBe("Mostrando 1 de 1 conta.");
   });
 
-  it("a contagem segue o total, mesmo com Y grande", () => {
-    expect(textoDaContagem(1, 1200, false)).toBe("Mostrando 1 de 1200 Tarefas.");
+  it("a contagem segue o total, mesmo com Y grande, e escreve o número em pt-BR (segunda passada)", () => {
+    expect(textoDaContagem(1, 1200, false)).toBe("Mostrando 1 de 1.200 Tarefas.");
+    expect(textoDaContagem(1034, 3034, true)).toBe("Mostrando 1.034 de 3.034 contas.");
+  });
+
+  it("uma Lista que lista outra coisa usa o substantivo dela (as Solicitações de pagamento, U-175)", () => {
+    const solicitacao = { um: "solicitação", varios: "solicitações" };
+    expect(textoDaContagem(3, 19, false, solicitacao)).toBe("Mostrando 3 de 19 solicitações.");
+    expect(textoDaContagem(1, 1, false, solicitacao)).toBe("Mostrando 1 de 1 solicitação.");
   });
 });
 

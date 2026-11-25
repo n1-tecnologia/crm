@@ -24,15 +24,17 @@
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { DIFERENCA_VAZIA } from "@n1/dominio";
+import { CATALOGO_SOLICITACAO_DE_PAGAMENTO, DIFERENCA_VAZIA } from "@n1/dominio";
 import { effectiveListConfig, isTerminalCategory } from "@n1/dominio/derive";
-import { CP, archiveContainer, changeTaskStatus } from "@n1/dominio/operations";
+import { CP, archiveContainer, changeTaskStatus, createTask, statusOptionRefusal } from "@n1/dominio/operations";
+import { evoluirConfiguracaoDeSolicitacoes, LISTA_ID as LISTA_SOLICITACOES } from "@n1/dominio/solicitacao-de-pagamento-evolver";
 import { buildSeed } from "@n1/dominio/seed";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import { StoreProvider, useRun } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
+import { COLUNAS_DA_TABELA } from "@/features/estrutura/tabela-de-tarefas";
 
 const roteador = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 /** A busca do endereço que a página lê. O `replace` deste teste não a muda: no Next ela chega depois, numa transição. */
@@ -120,6 +122,9 @@ async function montar(listaId = LISTA, extra: React.ReactNode = null) {
 
 /** O ⋯ do cabeçalho: o primeiro "Ações" da página (as linhas têm "Mais opções de …"). */
 const acoesDoCabecalho = () => screen.getAllByRole("button", { name: "Ações" })[0]!;
+/** A coluna do Quadro pelo nome do Status: o título dela é "<nome>, <contagem>". */
+const colunaDoQuadro = (nome: string) =>
+  screen.getByRole("heading", { name: new RegExp(`^${nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, \\d+$`) }).closest("div.trilho") as HTMLElement;
 const nomesDoMenu = () => screen.getAllByRole("menuitem").map((i) => i.querySelector("span.block")?.textContent ?? "");
 const umaTarefa = (listaId = LISTA): Task => state.tasks.find((t) => t.listId === listaId && t.parentTaskId === undefined && t.lifecycle === "ativo")!;
 
@@ -218,7 +223,8 @@ describe("Página da Lista — as Listas do Financeiro ficam como eram (outro pa
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
     // O campo da conta nova abre pela primária da lente e traz "De modelo", como antes.
-    fireEvent.click(screen.getByRole("button", { name: /Nova conta/ }));
+    // (Os "+" dos grupos se chamam "Nova conta em “X”" desde a segunda passada: o nome exato é o da primária.)
+    fireEvent.click(screen.getByRole("button", { name: "+ Nova conta" }));
     expect(screen.getByRole("button", { name: "De modelo" })).toBeTruthy();
   });
 });
@@ -433,7 +439,349 @@ describe("Página da Lista — a coluna vazia do Quadro (o quadro padrão, como 
     const coluna = screen.getByRole("heading", { name: new RegExp(vazio.name) }).closest("div.trilho") as HTMLElement;
     const texto = within(coluna).getByText(`Nenhuma Tarefa em “${vazio.name}”.`);
     expect(texto.closest("button")).toBeNull();
-    // Um controle só na coluna: o "+" do cabeçalho, com o nome da ação (o tracejado se chamava pelo texto do vazio).
-    expect(within(coluna).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([`Nova em ${vazio.name}`]);
+    // Um controle só na coluna: o "+" do cabeçalho, com o nome da ação e do lugar (U-049: era "Nova em X").
+    expect(within(coluna).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([`Nova Tarefa em “${vazio.name}”`]);
+  });
+});
+
+/* ── Segunda passada · G2 ────────────────────────────────────────────────── */
+
+describe("Página da Lista — uma barra só, e o painel dos filtros por cima (U-246, U-193)", () => {
+  it("as Visualizações moram na barra da criação, e «Salvar Visualização» só aparece com o filtro mudado", async () => {
+    await montar();
+    const filtros = screen.getByRole("button", { name: /^Filtros/ });
+    const barra = filtros.closest(".barra-de-filtros") as HTMLElement;
+    expect(within(barra).getByLabelText("Título da nova Tarefa")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Salvar Visualização" })).toBeNull();
+
+    fireEvent.click(filtros);
+    const painel = screen.getByRole("group", { name: "Filtros" });
+    // O painel flutua sobre o corpo: ele não está dentro do que rola, e a tabela não desce.
+    expect(painel.closest(".corpo-de-tela")).toBeNull();
+    fireEvent.change(within(painel).getByLabelText("Buscar"), { target: { value: "Marina" } });
+    expect(within(barra).getByRole("button", { name: "Salvar Visualização" })).toBeTruthy();
+
+    // O Esc fecha o painel e devolve o foco ao "Filtros".
+    fireEvent.keyDown(within(painel).getByLabelText("Buscar"), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Filtros/ }));
+  });
+
+  it("a tabela tem layout automático: as colunas têm a largura estável da conta, e o título fica com o resto sem alargá-la", async () => {
+    await montar();
+    const tabela = document.querySelector("table.tabela") as HTMLTableElement;
+    // Revisão da segunda passada: o layout fixo deixava o título com 0 px e fazia colunas fantasmas.
+    expect(tabela.style.tableLayout).toBe("");
+    const cabecalhos = [...tabela.querySelectorAll<HTMLElement>("thead th")];
+    const titulo = cabecalhos.find((th) => th.textContent === "Tarefa")!;
+    expect([...titulo.classList].some((classe) => /(^|:)w-/.test(classe))).toBe(false);
+    const vencimento = cabecalhos.find((th) => th.textContent === "Vencimento")!;
+    expect(vencimento.className).toContain(COLUNAS_DA_TABELA.comum.vencimento!.largura);
+    const responsavel = cabecalhos.find((th) => th.textContent === "Responsável")!;
+    expect(responsavel.className).toContain(COLUNAS_DA_TABELA.comum.responsavel!.visivel);
+    // O conteúdo do título fica fora da medida da tabela (o título longo corta em vez de empurrar as colunas).
+    const conteudoDoTitulo = tabela.querySelector("tbody tr:not([data-faixa]) td:nth-child(2) > span") as HTMLElement;
+    expect(conteudoDoTitulo.classList.contains("w-0")).toBe(true);
+    expect(conteudoDoTitulo.classList.contains("min-w-full")).toBe(true);
+  });
+
+  it("o painel que flutua é sólido: a tabela não aparece através dos rótulos", async () => {
+    await montar();
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    const painel = screen.getByRole("group", { name: "Filtros" });
+    expect(painel.querySelector(".painel-solido")).not.toBeNull();
+    expect(painel.querySelector(".painel")).toBeNull();
+  });
+
+  it("o Esc com o foco no «Filtros» (fora do painel) também o fecha, e o foco fica no «Filtros»", async () => {
+    await montar();
+    const filtros = screen.getByRole("button", { name: /^Filtros/ });
+    filtros.focus();
+    fireEvent.click(filtros);
+    expect(screen.getByRole("group", { name: "Filtros" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Ocultar filtros" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Filtros/ }));
+  });
+
+  it("salvar a Visualização pelo teclado leva o foco ao chip dela («Salvar Visualização» some no mesmo gesto)", async () => {
+    await montar();
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    fireEvent.change(within(screen.getByRole("group", { name: "Filtros" })).getByLabelText("Buscar"), { target: { value: "Marina" } });
+    const salvar = screen.getByRole("button", { name: "Salvar Visualização" });
+    salvar.focus();
+    fireEvent.click(salvar);
+    const dialogo = screen.getByRole("alertdialog", { name: "Salvar Visualização" });
+    fireEvent.change(within(dialogo).getByLabelText("Nome"), { target: { value: "Só a Marina" } });
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+    });
+    expect(screen.queryByRole("button", { name: "Salvar Visualização" })).toBeNull();
+    const chip = screen.getByRole("button", { name: /^Só a Marina/ });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(chip);
+  });
+});
+
+describe("Página da Lista — a Lista arquivada diz que é só leitura (U-263)", () => {
+  it("a faixa diz «só leitura» com a volta, e nem com filtro se salva Visualização", async () => {
+    expect(archiveContainer(state, dono, "list", LISTA).ok).toBe(true);
+    await montar();
+    const faixa = screen.getByText(/^Lista arquivada: só leitura\./).closest("[role=status]") as HTMLElement;
+    expect(within(faixa).getByRole("button", { name: "Desarquivar" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    fireEvent.change(within(screen.getByRole("group", { name: "Filtros" })).getByLabelText("Buscar"), { target: { value: "x" } });
+    expect(screen.queryByRole("button", { name: "Salvar Visualização" })).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(within(faixa).getByRole("button", { name: "Desarquivar" }));
+    });
+    expect(await screen.findByText("Lista desarquivada.")).toBeTruthy();
+    expect(screen.queryByText(/^Lista arquivada: só leitura\./)).toBeNull();
+  });
+
+  it("o vazio de uma Lista arquivada diz por quê", async () => {
+    const vazia = { ...state.lists.find((l) => l.id === LISTA)!, id: "lst_vazia_g2", name: "Vazia do teste", lifecycle: "arquivado" as const };
+    state.lists.push(vazia);
+    await montar(vazia.id);
+    expect(screen.getByText("Nenhuma Tarefa nesta Lista ainda.")).toBeTruthy();
+    expect(screen.getByText("A Lista está arquivada: desarquive-a para voltar a criar Tarefas.")).toBeTruthy();
+  });
+
+  it("na Lista de uma Pasta arquivada, as frases concordam com a Pasta («arquivada»; saía «a Pasta … está arquivado»)", async () => {
+    const pasta = state.folders.find((f) => f.lifecycle === "ativo" && state.lists.some((l) => l.parentType === "folder" && l.parentId === f.id))!;
+    const vazia = { ...state.lists.find((l) => l.parentType === "folder" && l.parentId === pasta.id)!, id: "lst_vazia_da_pasta_g2", name: "Vazia da Pasta", lifecycle: "ativo" as const };
+    state.lists.push(vazia);
+    expect(archiveContainer(state, dono, "folder", pasta.id).ok).toBe(true);
+    await montar(vazia.id);
+    expect(screen.getByText(`A Pasta “${pasta.name}” está arquivada, e a Lista não recebe Tarefas até ela voltar.`)).toBeTruthy();
+    const faixa = screen.getByText(pasta.name, { selector: "em" }).closest("p") as HTMLElement;
+    expect(faixa.textContent).toBe(`Arquivada porque a Pasta ${pasta.name} está arquivada.`);
+  });
+});
+
+describe("Página da Lista — as ações rápidas da linha (U-195, U-071)", () => {
+  it("«Abrir detalhes» diz de qual Tarefa é; a de levar ao Status terminal some na linha que já está nele", async () => {
+    const config = effectiveListConfig(state, LISTA)!;
+    const terminal = [...config.statusSet.definitions].sort((a, b) => a.order - b.order).find((d) => isTerminalCategory(d.category))!;
+    const aberta = umaTarefa();
+    const concluida = state.tasks.find((t) => t.listId === LISTA && t.parentTaskId === undefined && t.lifecycle === "ativo" && t.id !== aberta.id)!;
+    concluida.statusId = terminal.id;
+    concluida.title = "Concluída do teste";
+    await montar();
+
+    const linhaAberta = screen.getAllByRole("button", { name: aberta.title })[0]!.closest("tr") as HTMLElement;
+    expect(within(linhaAberta).getByRole("button", { name: `Abrir detalhes de ${aberta.title}` })).toBeTruthy();
+    expect(within(linhaAberta).getByRole("button", { name: `Mudar ${aberta.title} para “${terminal.name}”` })).toBeTruthy();
+
+    const linhaConcluida = screen.getByRole("button", { name: "Concluída do teste" }).closest("tr") as HTMLElement;
+    expect(within(linhaConcluida).queryByRole("button", { name: new RegExp(`^Mudar Concluída do teste para`) })).toBeNull();
+    expect(within(linhaConcluida).getByRole("button", { name: "Abrir detalhes de Concluída do teste" })).toBeTruthy();
+  });
+
+  it("a categoria do Status saiu de solta ao lado da contagem e foi para a dica do nome do grupo", async () => {
+    await montar();
+    const definicao = effectiveListConfig(state, LISTA)!.statusSet.definitions.find((d) => state.tasks.some((t) => t.listId === LISTA && t.statusId === d.id))!;
+    const grupo = screen.getAllByRole("button", { expanded: true }).find((b) => b.textContent === definicao.name)!;
+    const descricao = (grupo.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    expect(descricao).toMatch(/^Categoria: /);
+    const faixa = grupo.closest("tr") as HTMLElement;
+    expect(within(faixa).queryByText(/^(não iniciado|em andamento|concluído|fechado)$/i)).toBeNull();
+  });
+});
+
+describe("Página da Lista — o cartão do Quadro pelo teclado (U-049)", () => {
+  it("o cartão se chama pelo título, o resto é descrição, e o ⋯ ao lado muda o Status e move de Lista", async () => {
+    const tarefa = umaTarefa();
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const nome = tarefa.readableId ? `${tarefa.title}, ${tarefa.readableId}` : tarefa.title;
+    const cartao = screen.getByRole("button", { name: nome });
+    expect(cartao.classList.contains("card-negocio")).toBe(true);
+    const descricao = cartao.getAttribute("aria-describedby") ?? "";
+    expect(descricao.split(" ").every((id) => document.getElementById(id) !== null)).toBe(true);
+
+    const mais = screen.getByRole("button", { name: `Mais opções de ${nome}` });
+    // Irmão do cartão, nunca dentro dele (um botão dentro de outro não é HTML válido).
+    expect(cartao.contains(mais)).toBe(false);
+    fireEvent.click(mais);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Mover para outra Lista…" })).toBeTruthy();
+    expect(within(menu).getByText("Mudar Status")).toBeTruthy();
+    const nomes = new Set(effectiveListConfig(state, LISTA)!.statusSet.definitions.map((d) => d.name));
+    const destino = within(menu)
+      .getAllByRole("menuitem")
+      .find((i) => nomes.has(i.querySelector("span.block")?.textContent ?? "") && i.getAttribute("aria-disabled") !== "true")!;
+    const nomeDoDestino = destino.querySelector("span.block")?.textContent ?? "";
+    await act(async () => {
+      fireEvent.click(destino);
+    });
+    // Revisão da segunda passada: o ⋯ pergunta antes, com a pergunta da tabela, e nada grava até a confirmação.
+    const pergunta = screen.getByRole("alertdialog", { name: `Mudar o Status de “${tarefa.title}” para “${nomeDoDestino}”?` });
+    expect(screen.queryByText(`“${tarefa.title}” foi para ${nomeDoDestino}.`)).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(pergunta).getByRole("button", { name: `Mudar para “${nomeDoDestino}”` }));
+    });
+    expect(await screen.findByText(`“${tarefa.title}” foi para ${nomeDoDestino}.`)).toBeTruthy();
+    // O cartão desmontou na coluna de origem: o foco vai a ele, já na coluna nova (não cai no <body>).
+    const naColunaNova = colunaDoQuadro(nomeDoDestino);
+    const cartaoNovo = screen.getByRole("button", { name: nome });
+    expect(naColunaNova.contains(cartaoNovo)).toBe(true);
+    expect(document.activeElement).toBe(cartaoNovo);
+  });
+
+  it("desistir da pergunta do ⋯ não muda nada", async () => {
+    const tarefa = umaTarefa();
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const nome = tarefa.readableId ? `${tarefa.title}, ${tarefa.readableId}` : tarefa.title;
+    fireEvent.click(screen.getByRole("button", { name: `Mais opções de ${nome}` }));
+    const nomes = new Set(effectiveListConfig(state, LISTA)!.statusSet.definitions.map((d) => d.name));
+    const destino = within(screen.getByRole("menu"))
+      .getAllByRole("menuitem")
+      .find((i) => nomes.has(i.querySelector("span.block")?.textContent ?? "") && i.getAttribute("aria-disabled") !== "true")!;
+    fireEvent.click(destino);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText(/ foi para /)).toBeNull();
+  });
+
+  it("fechar o compositor de uma coluna devolve o foco ao «+» dela (não ao <body>)", async () => {
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const definicao = effectiveListConfig(state, LISTA)!.statusSet.definitions[0]!;
+    const mais = screen.getByRole("button", { name: `Nova Tarefa em “${definicao.name}”` });
+    fireEvent.click(mais);
+    const campo = screen.getByLabelText(`Nova Tarefa em “${definicao.name}”`, { selector: "input" });
+    fireEvent.keyDown(campo, { key: "Escape" });
+    expect(screen.queryByLabelText(`Nova Tarefa em “${definicao.name}”`, { selector: "input" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: `Nova Tarefa em “${definicao.name}”` }));
+  });
+
+  it("na lente financeira, o arraste de uma conta para outra coluna pergunta antes (o Status dela põe o Financeiro para andar)", async () => {
+    await montar(CP.listId);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const definicoes = effectiveListConfig(state, CP.listId)!.statusSet.definitions;
+    const naColuna = (id: string) => colunaDoQuadro(definicoes.find((d) => d.id === id)!.name);
+    // Um cartão à vista (a coluna da lente pagina) cuja conta aceita sair do Status dela, e o destino que ela aceita
+    // (sem a Forma de pagamento, a conta não sai de "para pagar").
+    const par = [...document.querySelectorAll<HTMLElement>("[data-cartao]")]
+      .map((cartao) => ({ cartao, conta: state.tasks.find((t) => t.id === cartao.getAttribute("data-cartao"))! }))
+      .map(({ cartao, conta }) => ({ cartao, conta, destino: definicoes.find((d) => d.id !== conta.statusId && statusOptionRefusal(state, dono, conta, d.id) === undefined) }))
+      .find((candidato) => candidato.destino !== undefined)!;
+    expect(par).toBeDefined();
+    const { cartao, conta } = par;
+    const destino = par.destino!;
+    fireEvent.dragStart(cartao);
+    fireEvent.drop(naColuna(destino.id));
+    const pergunta = screen.getByRole("alertdialog", { name: `Mudar o Status de “${conta.title}” para “${destino.name}”?` });
+    expect(screen.queryByText(`“${conta.title}” foi para ${destino.name}.`)).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(pergunta).getByRole("button", { name: `Mudar para “${destino.name}”` }));
+    });
+    expect(await screen.findByText(`“${conta.title}” foi para ${destino.name}.`)).toBeTruthy();
+  });
+
+  it("a faixa de rolagem de cima do Quadro é só do ponteiro: fora do Tab", async () => {
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const faixa = document.querySelector(".rolagem-no-topo-barra") as HTMLElement;
+    expect(faixa.getAttribute("aria-hidden")).toBe("true");
+    expect(faixa.tabIndex).toBe(-1);
+    // U-034: o corpo do Quadro mostra também a barra do pé (era `sem-barra`): as colunas da direita têm sinal.
+    expect(document.querySelector(".rolagem-no-topo-corpo")?.classList.contains("sem-barra")).toBe(false);
+  });
+});
+
+describe("Página da Lista — a troca de Visualização não derruba a altura (U-068)", () => {
+  it("a altura da Visualização que sai fica reservada na nova até o quadro seguinte", async () => {
+    const altura = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 640 });
+    try {
+      await montar();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Calendário" }));
+      });
+      const corpo = document.querySelector(".corpo-de-tela > .aparecer") as HTMLElement;
+      expect(corpo.style.minHeight).toBe("640px");
+      await act(async () => {
+        await new Promise((resolver) => setTimeout(resolver, 50));
+      });
+      expect((document.querySelector(".corpo-de-tela > .aparecer") as HTMLElement).style.minHeight).toBe("");
+    } finally {
+      if (altura) Object.defineProperty(HTMLElement.prototype, "offsetHeight", altura);
+    }
+  });
+});
+
+describe("Página da Lista — as Solicitações de pagamento (U-175)", () => {
+  const campo = (rotulo: string) => CATALOGO_SOLICITACAO_DE_PAGAMENTO.campos.find((c) => c.rotulo === rotulo)!.id;
+
+  function comSolicitacoes(): readonly Task[] {
+    const evoluida = evoluirConfiguracaoDeSolicitacoes(state, CP.financeiroId);
+    if (!evoluida.ok) throw new Error(evoluida.error);
+    return ["Notebook para o time de design", "Coffee break do workshop"].map((title, i) => {
+      const criada = createTask(state, CP.financeiroId, { listId: LISTA_SOLICITACOES, title });
+      if (!criada.ok) throw new Error(criada.error);
+      const tarefa = state.tasks.find((t) => t.id === criada.value.id)!;
+      tarefa.fieldValues = [
+        { definitionId: campo("Valor"), value: i === 0 ? 5890 : 320, state: "ativo" },
+        { definitionId: campo("Nome do fornecedor"), value: i === 0 ? "Loja Exemplo de Informática" : "Padaria Central", state: "ativo" },
+        { definitionId: campo("Fornecedor"), value: "CNPJ", state: "ativo" },
+        { definitionId: campo("CNPJ"), value: "12.345.678/0001-95", state: "ativo" },
+      ] as Task["fieldValues"];
+      return tarefa;
+    });
+  }
+
+  it("conta solicitações, mostra o Valor e quem recebe, e tira a Prioridade e o Tipo iguais em todas", async () => {
+    comSolicitacoes();
+    await montar(LISTA_SOLICITACOES);
+    const cabecalho = screen.getByRole("heading", { level: 1 }).closest(".cabecalho-de-tela") as HTMLElement;
+    expect(cabecalho.textContent).toContain("2 solicitações");
+
+    const colunas = screen.getAllByRole("columnheader").map((th) => th.textContent ?? "");
+    expect(colunas).toEqual(expect.arrayContaining(["Solicitação", "Valor", "Quem recebe"]));
+    expect(colunas).not.toContain("Prioridade");
+    expect(colunas).not.toContain("Tipo");
+
+    const linha = screen.getByRole("button", { name: "Notebook para o time de design" }).closest("tr") as HTMLElement;
+    expect(within(linha).getByText("Loja Exemplo de Informática")).toBeTruthy();
+    expect(within(linha).getByText("12.345.678/0001-95")).toBeTruthy();
+    expect(linha.textContent).toMatch(/R\$\s?5\.890,00/);
+  });
+
+  it("o Quadro das Solicitações também fala em solicitação: o «+» e a coluna vazia (como a tabela delas)", async () => {
+    comSolicitacoes();
+    await montar(LISTA_SOLICITACOES);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const definicoes = effectiveListConfig(state, LISTA_SOLICITACOES)!.statusSet.definitions;
+    const vazio = definicoes.find((d) => !state.tasks.some((t) => t.listId === LISTA_SOLICITACOES && t.statusId === d.id))!;
+    expect(vazio).toBeDefined();
+    const coluna = colunaDoQuadro(vazio.name);
+    expect(within(coluna).getByText(`Nenhuma solicitação em “${vazio.name}”.`)).toBeTruthy();
+    expect(within(coluna).getByRole("button", { name: `Nova solicitação em “${vazio.name}”` })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Nova Tarefa em “/ })).toBeNull();
+  });
+
+  it("o popup continua o da Tarefa (o vídeo do Financeiro depende dele), não o da conta", async () => {
+    const [primeira] = comSolicitacoes();
+    endereco.busca = new URLSearchParams({ tarefa: primeira!.id });
+    await montar(LISTA_SOLICITACOES);
+    expect(screen.queryByRole("region", { name: "Resumo da conta" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: primeira!.title })).toBeTruthy();
   });
 });
