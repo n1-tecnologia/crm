@@ -11,16 +11,25 @@
  * 12.4.4 — Papéis personalizados se criam e editam aqui: nome, base e os seis
  * módulos (decisões 12.1.3 A e 12.1.4 B). A lista de permissões por ação não
  * é oferecida; a que já existe aparece só para leitura.
+ *
+ * Pente fino de 2026-11-24 (U-182, U-185, U-222): os módulos aparecem pelo que
+ * FALTA ("Todos os módulos", ou "Sem: IA, Financeiro"), com o aviso de que ainda
+ * não restringem o acesso dito uma vez, no topo; "imutável" é dito uma vez, na
+ * seção dos Papéis de sistema; a tabela de permissões fala português; Editar e
+ * Excluir de um Papel personalizado moram no ⋯ dele, com o nome do Papel; e o
+ * Papel recém-criado rola à vista e acende.
  */
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Role } from "@n1/dominio";
-import { ROTULO_DO_MODULO, modulosDoPapel } from "@n1/dominio/derive-modulos";
+import { MODULOS, ROTULO_DO_MODULO, modulosDoPapel } from "@n1/dominio/derive-modulos";
 import { useData, useSession } from "@/dados/store";
 import { DeleteRoleDialog, useDeleteRoleDialog } from "@/features/configuracoes/delete-role-dialog";
 import { PapelDialog } from "@/features/configuracoes/papel-dialog";
-import { Button, CorpoDeTela, EmptyState, PageHeader, Painel, Pilula, Section, Toast } from "@/features/shell/ui";
+import { RESOURCE_TYPE_LABEL } from "@/features/shell/format";
+import { useRecente } from "@/features/shell/recente";
+import { ActionMenu, Button, CorpoDeTela, EmptyState, PageHeader, Painel, Pilula, Section, Toast } from "@/features/shell/ui";
 
 const ACTION_LABEL: Record<string, string> = {
   ver: "ver",
@@ -32,10 +41,11 @@ const ACTION_LABEL: Record<string, string> = {
   executar: "executar",
 };
 
+/** O alcance em palavras (U-182): "subárvore" e "próprios" eram vocabulário de quem escreveu a regra. */
 const SCOPE_LABEL: Record<string, string> = {
-  registro: "registro",
-  subarvore: "subárvore",
-  proprios: "próprios",
+  registro: "só o registro",
+  subarvore: "o registro e tudo dentro dele",
+  proprios: "só os seus",
 };
 
 const BASE_DESCRIPTION: Record<string, string> = {
@@ -46,6 +56,41 @@ const BASE_DESCRIPTION: Record<string, string> = {
   convidado: "Acesso restrito ao que foi compartilhado com ele; não pode ser Proprietário de nada.",
 };
 
+const NOME_DA_BASE: Record<string, string> = {
+  proprietario: "Proprietário",
+  administrador: "Administrador",
+  membro: "Membro",
+  convidado: "Convidado",
+};
+
+const NAO_GOVERNA_EDITAR = "Só um Administrador ou o Proprietário edita um Papel.";
+const NAO_GOVERNA_EXCLUIR = "Só um Administrador ou o Proprietário exclui um Papel.";
+
+/** Os módulos pelo que falta: os seis viram "Todos os módulos", e os selos repetidos somem (U-182). */
+function ModulosDoPapel({ role }: { readonly role: Role }) {
+  const liberados = modulosDoPapel(role);
+  const faltam = MODULOS.filter((m) => !liberados.includes(m));
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 px-1">
+      <span className="app-meta">Módulos:</span>
+      {faltam.length === 0 ? (
+        <Pilula tom="neutro">Todos os módulos</Pilula>
+      ) : liberados.length === 0 ? (
+        <Pilula tom="neutro">Nenhum módulo</Pilula>
+      ) : (
+        <>
+          <span className="app-meta">todos, menos</span>
+          {faltam.map((modulo) => (
+            <Pilula key={modulo} tom="neutro" contorno>
+              {ROTULO_DO_MODULO[modulo]}
+            </Pilula>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function PapeisPage() {
   const state = useData((data) => data);
   const { deletingRoleId, openDeleteRole, closeDeleteRole } = useDeleteRoleDialog();
@@ -53,6 +98,7 @@ export default function PapeisPage() {
   /** O Papel em edição; `"novo"` abre o diálogo vazio. `aberturas` remonta o diálogo a cada abertura. */
   const [emEdicao, setEmEdicao] = useState<Role | "novo" | null>(null);
   const [aberturas, setAberturas] = useState(0);
+  const recente = useRecente();
   const abrir = (alvo: Role | "novo") => {
     setAberturas((n) => n + 1);
     setEmEdicao(alvo);
@@ -63,86 +109,89 @@ export default function PapeisPage() {
   const system = state.roles.filter((role) => role.system);
   const custom = state.roles.filter((role) => !role.system);
 
+  // O Papel que acabou de nascer (ou mudar) rola à vista: ele nasce no fim da página (U-182).
+  useEffect(() => {
+    if (!recente) return;
+    document.getElementById(`papel-${recente}`)?.scrollIntoView({ block: "nearest" });
+  }, [recente]);
+
   const holdersOf = (roleId: string): number =>
     state.members.filter((member) => member.roleId === roleId && member.state !== "removido").length;
 
-  const renderRole = (role: (typeof state.roles)[number]) => (
-    <li key={role.id}>
-      <Painel>
-        {/* O cabeçalho do painel é composto à mão porque carrega o selo do teto
-            ao lado do nome — o CabecalhoDePainel só aceita título em texto. */}
-        <div
-          className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"
-          style={{ borderBottom: "1px solid var(--linha)" }}
-        >
-          <div className="min-w-0">
-            <h3 className="app-md flex flex-wrap items-center gap-2" style={{ color: "var(--texto)" }}>
-              {role.name}
-              {role.system ? <Pilula tom="neutro">sistema</Pilula> : <Pilula tom="info">teto {role.base}</Pilula>}
-            </h3>
-            <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
-              {BASE_DESCRIPTION[role.base] ?? ""}
-            </p>
-          </div>
-          <span className="flex shrink-0 items-center gap-3">
-            <span className="app-meta app-numero">
-              {holdersOf(role.id)} Membro(s) com este Papel
+  const renderRole = (role: (typeof state.roles)[number]) => {
+    const titulares = holdersOf(role.id);
+    return (
+      <li key={role.id} id={`papel-${role.id}`}>
+        <Painel data-recente={role.id === recente ? "true" : undefined}>
+          {/* O cabeçalho do painel é composto à mão porque carrega o selo do teto
+              ao lado do nome — o CabecalhoDePainel só aceita título em texto. */}
+          <div
+            className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"
+            style={{ borderBottom: "1px solid var(--linha)" }}
+          >
+            <div className="min-w-0">
+              <h3 className="app-md flex flex-wrap items-center gap-2" style={{ color: "var(--texto)" }}>
+                {role.name}
+                {role.system ? <Pilula tom="neutro">sistema</Pilula> : <Pilula tom="info">teto {NOME_DA_BASE[role.base] ?? role.base}</Pilula>}
+              </h3>
+              <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
+                {role.system
+                  ? (BASE_DESCRIPTION[role.base] ?? "")
+                  : `Nunca pode mais do que o Papel ${NOME_DA_BASE[role.base] ?? role.base}, que é a base dele.`}
+              </p>
+            </div>
+            <span className="flex shrink-0 items-center gap-3">
+              <span className="app-meta app-numero">
+                {titulares} {titulares === 1 ? "Membro com este Papel" : "Membros com este Papel"}
+              </span>
+              {!role.system ? (
+                <ActionMenu
+                  label={`Ações do Papel ${role.name}`}
+                  items={[
+                    { label: "Editar", onSelect: () => abrir(role), ...(mayGovern ? {} : { disabledReason: NAO_GOVERNA_EDITAR }) },
+                    {
+                      label: "Excluir…",
+                      destructive: true,
+                      separador: true,
+                      onSelect: () => openDeleteRole(role.id),
+                      ...(mayGovern ? {} : { disabledReason: NAO_GOVERNA_EXCLUIR }),
+                    },
+                  ]}
+                />
+              ) : null}
             </span>
-            {!role.system ? (
-              <Button size="sm" onClick={() => abrir(role)} disabled={!mayGovern} disabledReason="Só um Administrador ou o Proprietário edita um Papel.">
-                Editar
-              </Button>
-            ) : null}
-            {!role.system ? (
-              <Button variant="danger" size="sm" onClick={() => openDeleteRole(role.id)}>
-                Excluir
-              </Button>
-            ) : null}
-          </span>
-        </div>
-
-        <div className="p-3">
-          <div className="flex flex-wrap items-center gap-1.5 px-1">
-            <span className="app-meta">Módulos:</span>
-            {modulosDoPapel(role).map((modulo) => (
-              <Pilula key={modulo} tom="neutro">
-                {ROTULO_DO_MODULO[modulo]}
-              </Pilula>
-            ))}
           </div>
-          {role.permissions.length === 0 ? null : (
-            <>
-            <p className="app-meta mt-3 px-1">Permissões por ação, só para leitura:</p>
-            <table className="tabela">
-              <thead>
-                <tr>
-                  <th className="app-coluna">Ação</th>
-                  <th className="app-coluna">Tipo de Recurso</th>
-                  <th className="app-coluna">Escopo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {role.permissions.map((permission, index) => (
-                  <tr key={`${permission.action}-${permission.resourceType}-${index}`}>
-                    <td>{ACTION_LABEL[permission.action] ?? permission.action}</td>
-                    <td>{permission.resourceType}</td>
-                    <td>{SCOPE_LABEL[permission.scope] ?? permission.scope}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </>
-          )}
 
-          {role.system ? (
-            <p className="app-meta mt-2 px-1">
-              Um Papel de sistema é imutável: nada aqui se edita.
-            </p>
-          ) : null}
-        </div>
-      </Painel>
-    </li>
-  );
+          <div className="p-3">
+            <ModulosDoPapel role={role} />
+            {role.permissions.length === 0 ? null : (
+              <>
+              <p className="app-meta mt-3 px-1">Permissões por ação, só para leitura:</p>
+              <table className="tabela">
+                <thead>
+                  <tr>
+                    <th className="app-coluna">Ação</th>
+                    <th className="app-coluna">Sobre</th>
+                    <th className="app-coluna">Alcance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {role.permissions.map((permission, index) => (
+                    <tr key={`${permission.action}-${permission.resourceType}-${index}`}>
+                      <td>{ACTION_LABEL[permission.action] ?? permission.action}</td>
+                      <td>{RESOURCE_TYPE_LABEL[permission.resourceType] ?? permission.resourceType}</td>
+                      <td>{SCOPE_LABEL[permission.scope] ?? permission.scope}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </>
+            )}
+          </div>
+        </Painel>
+      </li>
+    );
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -153,7 +202,7 @@ export default function PapeisPage() {
           </Link>
         }
         title="Papéis"
-        meta={`${system.length} de sistema · ${custom.length} personalizado(s)`}
+        meta={`${system.length} de sistema · ${custom.length} ${custom.length === 1 ? "personalizado" : "personalizados"}`}
         actions={
           <Button variant="primary" onClick={() => abrir("novo")} disabled={!mayGovern} disabledReason="Só um Administrador ou o Proprietário cria um Papel.">
             Novo Papel
@@ -166,7 +215,7 @@ export default function PapeisPage() {
           key={aberturas}
           {...(emEdicao === "novo" ? {} : { papel: emEdicao })}
           onClose={() => setEmEdicao(null)}
-          onDone={setNotice}
+          onDone={(frase) => setNotice(frase)}
         />
       ) : null}
 
@@ -179,7 +228,14 @@ export default function PapeisPage() {
           </Toast>
         ) : null}
 
+        {/* U-222: dito uma vez, onde se lê os módulos de todos os Papéis. */}
+        <p role="note" className="app-sm mb-4 rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
+          Os módulos dos Papéis ainda não restringem o acesso: quem tem um Papel sem um módulo continua vendo esse módulo no menu
+          e nas páginas.
+        </p>
+
         <Section title="Papéis de sistema" count={system.length}>
+          <p className="app-meta mb-2 px-1">Vêm com o Espaço de Trabalho e não se editam.</p>
           <ul className="grid gap-3">{system.map(renderRole)}</ul>
         </Section>
 

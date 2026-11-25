@@ -1,0 +1,400 @@
+// @vitest-environment jsdom
+/**
+ * Pente fino de 2026-11-24 (U-166, S1) — Contas a pagar com milhares de contas.
+ *
+ * A Lista desenhava as 3.034 contas de uma vez (158 mil nós; cada clique levava
+ * mais de 8 s). Agora: um grupo de HISTÓRICO grande nasce recolhido, nenhum
+ * grupo desenha mais que uma página (`PAGINA_DE_CONTAS`) e "Mostrar mais"
+ * acrescenta a seguinte, com o nome do grupo e o foco na primeira conta que
+ * chegou; a ordem vem antes do corte (o histórico do pagamento mais recente
+ * para o mais antigo); a conta criada, a solta numa coluna e a aberta no popup
+ * ficam à vista mesmo além da página; a conta arquivada fica no grupo
+ * "Arquivadas", recolhido. E, de quebra: as ações rápidas dizem de que conta são,
+ * com o vencimento (U-185), os cartões do topo seguem o filtro de Empresa
+ * (U-174) e, ao fechar o popup, o foco volta à conta que estava aberta (U-206).
+ *
+ * Molde de `conta-salvando.test.tsx`: `buildSeed()` com contas a mais, o
+ * `StoreProvider` de verdade, a página da Lista e `next/navigation` mockado.
+ */
+
+import { Suspense } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { buildSeed } from "@n1/dominio/seed";
+import { CP } from "@n1/dominio/operations";
+import { effectiveListConfig } from "@n1/dominio/derive";
+import type { DataState } from "@n1/dominio/state";
+import type { Task } from "@n1/dominio/types";
+import { StoreProvider } from "@/dados/store";
+import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
+import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
+import { PAGINA_DE_CONTAS } from "./lens";
+
+const navegacao = vi.hoisted(() => ({ params: new URLSearchParams() }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/estrutura/listas/lst_contas_a_pagar",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => navegacao.params,
+}));
+
+const PAGAS = 60;
+const A_PAGAR = 55;
+const DA_EMPRESA = 10;
+const EMPRESA = "Empresa do Volume";
+
+let state: DataState;
+let dono: string;
+
+const daqui = (dias: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** A conta do seed em "para pagar" como molde: as contas a mais só mudam id, título, Status, vencimento e Empresa. */
+function maisContas(estado: DataState): void {
+  const molde = estado.tasks.find((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.statusId === CP.status.paraPagar);
+  if (!molde) throw new Error("o seed não tem conta em para pagar");
+  const empresa = estado.fieldDefinitions.find((d) => d.id === CP.fields.empresa);
+  if (empresa) estado.fieldDefinitions[estado.fieldDefinitions.indexOf(empresa)] = { ...empresa, options: [...(empresa.options ?? []), EMPRESA] };
+  const conta = (id: string, title: string, statusId: string, dias: number, extra: Partial<Task> = {}): Task => {
+    const { readableId: _semCodigo, ...semCodigo } = molde;
+    void _semCodigo;
+    return {
+      ...semCodigo,
+      id,
+      title,
+      statusId,
+      dueDate: { form: "civilDay", value: daqui(dias) },
+      fieldValues: molde.fieldValues.filter((v) => v.definitionId !== CP.fields.empresa),
+      ...extra,
+    } as Task;
+  };
+  for (let i = 1; i <= PAGAS; i += 1) estado.tasks.push(conta(`tsk_vol_pg_${i}`, `Conta paga ${i}`, CP.status.pago, -30));
+  for (let i = 1; i <= A_PAGAR; i += 1) {
+    estado.tasks.push(
+      conta(`tsk_vol_ap_${i}`, `Conta a pagar ${i}`, CP.status.paraPagar, 20, i <= DA_EMPRESA
+        ? { fieldValues: [...molde.fieldValues.filter((v) => v.definitionId !== CP.fields.empresa), { definitionId: CP.fields.empresa, value: EMPRESA, state: "ativo" } as Task["fieldValues"][number]] }
+        : {}),
+    );
+  }
+  estado.tasks.push(conta("tsk_vol_arq", "Conta arquivada do volume", CP.status.paraPagar, 20, { lifecycle: "arquivado" }));
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  navegacao.params = new URLSearchParams();
+  state = buildSeed();
+  dono = state.workspace.ownerMemberId;
+  maisContas(state);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** `confirma`: o servidor devolve a cópia gravada (a conta criada fica); sem ele, nada é gravado. */
+function transporte(confirma = false): Transporte {
+  return {
+    gravar: confirma
+      ? vi.fn(async (pedido): Promise<RespostaDeGravacao> => ({
+          tipo: "estado",
+          resultado: pedido.resultado,
+          estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" },
+        }))
+      : vi.fn(),
+    hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+  };
+}
+
+function pagina(confirma = false) {
+  return (
+    <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte(confirma)}>
+      <Suspense fallback="carregando">
+        <ListaPage params={Promise.resolve({ lista: CP.listId })} />
+      </Suspense>
+    </StoreProvider>
+  );
+}
+
+async function montar(confirma = false) {
+  let resultado: ReturnType<typeof render> | undefined;
+  await act(async () => {
+    resultado = render(pagina(confirma));
+  });
+  return resultado!;
+}
+
+const tabela = () => document.querySelector("table") as HTMLElement;
+const linhasDe = (prefixo: string) => within(tabela()).queryAllByRole("button", { name: new RegExp(`^${prefixo} \\d+$`) });
+const grupoDe = (rotulo: string) => within(tabela()).getByRole("button", { name: rotulo }).closest("tbody") as HTMLElement;
+/** A data de um vencimento como a tela a escreve (dd/mm/aaaa), para os nomes das ações. */
+const DATA = "\\d{2}/\\d{2}/\\d{4}";
+
+/** Um registro de "pago" na Atividade, no instante dado. */
+function pagaEm(id: string, instante: number): void {
+  const nomeDoPago = effectiveListConfig(state, CP.listId)!.statusSet.definitions.find((d) => d.id === CP.status.pago)!.name;
+  state.activity.push({
+    ...state.activity[0]!,
+    id: `act_vol_${id}`,
+    action: "Status alterado",
+    objectType: "task",
+    objectId: id,
+    objectName: id,
+    at: new Date(instante).toISOString(),
+    result: "ok",
+    after: nomeDoPago,
+  });
+}
+const pagaHa = (id: string, horas: number) => pagaEm(id, Date.now() - horas * 3_600_000);
+/** Depois de toda Atividade do seed: a conta paga "agora", mais recente que as pagas de lá. */
+const depoisDeTudo = () => Math.max(Date.now(), ...state.activity.map((a) => Date.parse(a.at)).filter((t) => !Number.isNaN(t))) + 60_000;
+
+/* A página inteira da Lista, com mais de cem contas, leva alguns segundos no jsdom: folga de tempo por bloco. */
+const FOLGA = { timeout: 30_000 };
+
+describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
+  it("o histórico grande nasce recolhido: o grupo Pagas mostra a contagem e nenhuma linha", async () => {
+    await montar();
+    const pagas = within(tabela()).getByRole("button", { name: "Pagas" });
+    expect(pagas.getAttribute("aria-expanded")).toBe("false");
+    expect(linhasDe("Conta paga")).toHaveLength(0);
+  });
+
+  it("um grupo desenha uma página, e 'Mostrar mais', com o nome do grupo, traz a seguinte e leva o foco à primeira que chegou", async () => {
+    await montar();
+    expect(linhasDe("Conta a pagar").length).toBeLessThan(A_PAGAR);
+    const aviso = within(tabela()).getByText(new RegExp(`Mostrando ${PAGINA_DE_CONTAS} de \\d+`));
+    expect(aviso).toBeTruthy();
+    const grupo = grupoDe("A pagar");
+    fireEvent.click(within(grupo).getByRole("button", { name: /^Mostrar mais \d+ em A pagar$/ }));
+    expect(linhasDe("Conta a pagar")).toHaveLength(A_PAGAR);
+    expect(within(tabela()).queryByText(/Mostrando \d+ de \d+/)).toBeNull();
+    // O botão sumiu com a última página: o foco foi para a primeira conta nova, não para o <body>.
+    const focado = document.activeElement as HTMLElement;
+    expect(focado).not.toBe(document.body);
+    expect(grupo.contains(focado)).toBe(true);
+    expect(focado.closest("tr")?.querySelector("td:nth-child(2) button")).toBe(focado);
+  });
+
+  it("abrir o histórico desenha só a primeira página dele", async () => {
+    await montar();
+    const pagas = within(tabela()).getByRole("button", { name: "Pagas" });
+    fireEvent.click(pagas);
+    expect(pagas.getAttribute("aria-expanded")).toBe("true");
+    expect(linhasDe("Conta paga").length).toBeGreaterThan(0);
+    expect(linhasDe("Conta paga").length).toBeLessThanOrEqual(PAGINA_DE_CONTAS);
+    const grupoDasPagas = pagas.closest("tbody") as HTMLElement;
+    expect(within(grupoDasPagas).getByText(new RegExp(`Mostrando ${PAGINA_DE_CONTAS} de`))).toBeTruthy();
+    expect(within(grupoDasPagas).getByRole("button", { name: /^Mostrar mais \d+ em Pagas$/ })).toBeTruthy();
+  });
+
+  it("o histórico vem do pagamento mais recente para o mais antigo: a ordem antes do corte (PADRÕES §15)", async () => {
+    pagaHa("tsk_vol_pg_7", 30);
+    pagaHa("tsk_vol_pg_3", 2);
+    await montar();
+    fireEvent.click(within(tabela()).getByRole("button", { name: "Pagas" }));
+    const nomes = linhasDe("Conta paga").map((b) => b.textContent);
+    expect(nomes.indexOf("Conta paga 3")).toBeGreaterThanOrEqual(0);
+    expect(nomes.indexOf("Conta paga 3")).toBeLessThan(nomes.indexOf("Conta paga 7"));
+    expect(nomes.indexOf("Conta paga 7")).toBeLessThan(nomes.indexOf("Conta paga 1"));
+  });
+
+  it("a conta criada pelo + de um grupo com mais de uma página nasce no topo dele e fica lá, focável, depois que o realce apaga (PADRÕES §20)", async () => {
+    await montar(true);
+    const grupo = grupoDe("A pagar");
+    fireEvent.click(within(grupo).getByRole("button", { name: "Nova em A pagar" }));
+    fireEvent.change(within(grupo).getByRole("textbox", { name: /em “A pagar”/ }), { target: { value: "Conta nova do volume" } });
+    await act(async () => {
+      fireEvent.click(within(grupo).getByRole("button", { name: "Criar" }));
+    });
+    // O realce (`useRecente`) apaga sozinho: no jsdom, sem os tokens de tempo, na hora. A conta fica.
+    await act(async () => {
+      await new Promise((resolver) => setTimeout(resolver, 0));
+    });
+    const titulo = within(grupoDe("A pagar")).getByRole("button", { name: "Conta nova do volume" });
+    const linha = titulo.closest("tr") as HTMLElement;
+    // Sem vencimento, ela viveria depois do corte; à vista, sobe para a primeira linha do grupo.
+    expect(grupoDe("A pagar").querySelector("tr:not([data-faixa])")).toBe(linha);
+    titulo.focus();
+    expect(document.activeElement).toBe(titulo);
+  });
+
+  it("a conta arquivada fica em Arquivadas, recolhida, e se diz arquivada na linha (U-177)", async () => {
+    await montar();
+    const arquivadas = within(tabela()).getByRole("button", { name: "Arquivadas" });
+    expect(arquivadas.getAttribute("aria-expanded")).toBe("false");
+    expect(within(tabela()).queryByRole("button", { name: "Conta arquivada do volume" })).toBeNull();
+    fireEvent.click(arquivadas);
+    const linha = within(tabela()).getByRole("button", { name: "Conta arquivada do volume" }).closest("tr") as HTMLElement;
+    expect(within(linha).getByText("arquivado")).toBeTruthy();
+    // A ação rápida diz o motivo certo: arquivada, não um Campo que falta.
+    const pagar = within(linha).getByRole("button", { name: new RegExp(`^Marcar Conta arquivada do volume, vence ${DATA}, como paga$`) });
+    expect(pagar.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("as ações rápidas dizem de que conta são, com o vencimento: títulos se repetem todo mês (U-185)", async () => {
+    await montar();
+    const linha = within(tabela()).getByRole("button", { name: "Conta a pagar 1" }).closest("tr") as HTMLElement;
+    expect(within(linha).getByRole("button", { name: new RegExp(`^Abrir detalhes de Conta a pagar 1, vence ${DATA}$`) })).toBeTruthy();
+    expect(within(linha).getByRole("button", { name: new RegExp(`^Autorizar o pagamento de Conta a pagar 1, vence ${DATA}$`) })).toBeTruthy();
+    expect(within(linha).getByRole("button", { name: new RegExp(`^Marcar Conta a pagar 1, vence ${DATA}, como paga$`) })).toBeTruthy();
+    expect(within(linha).getByRole("button", { name: new RegExp(`^Mais opções de Conta a pagar 1, vence ${DATA}$`) })).toBeTruthy();
+    // O ⋯ leva à página da conta pelo mesmo nome do popup: um destino, um nome.
+    fireEvent.click(within(linha).getByRole("button", { name: /^Mais opções de Conta a pagar 1/ }));
+    expect(screen.getByRole("menuitem", { name: "Abrir em página cheia" })).toBeTruthy();
+  });
+
+  it("os cartões do topo seguem o filtro de Empresa da barra (U-174)", async () => {
+    await montar();
+    const cartaoAPagar = () => screen.getByRole("button", { name: /^A pagar: [\d.]+ contas?/ });
+    expect(cartaoAPagar().getAttribute("aria-label")).not.toContain(`: ${DA_EMPRESA} contas`);
+    fireEvent.click(screen.getByRole("combobox", { name: "Empresa" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("option", { name: EMPRESA }));
+    });
+    expect(cartaoAPagar().getAttribute("aria-label")).toContain(`: ${DA_EMPRESA} contas`);
+    // "Todas as Empresas" é uma opção de verdade (U-179): volta ao total sem "limpar".
+    fireEvent.click(screen.getByRole("combobox", { name: "Empresa" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("option", { name: "Todas as Empresas" }));
+    });
+    expect(cartaoAPagar().getAttribute("aria-label")).not.toContain(`: ${DA_EMPRESA} contas`);
+  });
+
+  it("ao fechar o popup, o foco volta à conta que estava aberta (U-206)", async () => {
+    navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_ap_1" });
+    const { rerender } = await montar();
+    expect(screen.getByRole("dialog", { name: "Conta" })).toBeTruthy();
+    navegacao.params = new URLSearchParams();
+    await act(async () => {
+      rerender(pagina());
+    });
+    expect(document.activeElement).toBe(within(tabela()).getByRole("button", { name: "Conta a pagar 1" }));
+  });
+
+  it("a conta aberta além da página fica à vista, e fechar o popup devolve o foco à linha dela (U-206)", async () => {
+    navegacao.params = new URLSearchParams({ tarefa: `tsk_vol_ap_${A_PAGAR}` });
+    const { rerender } = await montar();
+    navegacao.params = new URLSearchParams();
+    await act(async () => {
+      rerender(pagina());
+    });
+    expect(document.activeElement).toBe(within(tabela()).getByRole("button", { name: `Conta a pagar ${A_PAGAR}` }));
+  });
+});
+
+describe("no celular, a ação primeiro e o histórico recolhido (U-166)", FOLGA, () => {
+  it("as contas em aberto vêm primeiro e o histórico grande fica atrás de 'Mostrar o histórico'", async () => {
+    await montar();
+    const celular = document.querySelector(".sm\\:hidden") as HTMLElement;
+    expect(within(celular).getAllByRole("listitem")[0]?.textContent).not.toMatch(/Conta paga/);
+    expect(within(celular).queryAllByText(/^Conta paga \d+$/)).toHaveLength(0);
+    const historico = within(celular).getByRole("button", { name: /^Mostrar o histórico \(\d+\)$/ });
+    expect(historico.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(historico);
+    expect(within(celular).getAllByText(/^Conta paga \d+$/).length).toBeGreaterThan(0);
+    expect(within(celular).getByRole("button", { name: /^Recolher o histórico/ }).getAttribute("aria-expanded")).toBe("true");
+    // O "Mostrar mais" do celular também diz de que pilha é.
+    expect(within(celular).getByRole("button", { name: /^Mostrar mais \d+ em aberto$/ })).toBeTruthy();
+  });
+});
+
+describe("o Quadro também não monta milhares de cartões (U-166)", FOLGA, () => {
+  it("cada coluna desenha uma página de cartões e 'Mostrar mais', com o nome da coluna, traz a seguinte; a coluna vazia fala em conta (U-216)", async () => {
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const colunaPaga = screen.getByRole("heading", { name: /^pago,/ }).closest(".trilho") as HTMLElement;
+    const cartoes = () => colunaPaga.querySelectorAll<HTMLElement>(".card-negocio");
+    expect(cartoes()).toHaveLength(30);
+    fireEvent.click(within(colunaPaga).getByRole("button", { name: "Mostrar mais 30 em pago" }));
+    expect(cartoes()).toHaveLength(60);
+    // O foco vai ao primeiro cartão que chegou.
+    expect(document.activeElement).toBe(cartoes()[30]);
+    expect(screen.getAllByText(/^Nenhuma conta em “/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Nenhuma Tarefa em “/)).toBeNull();
+  });
+
+  it("a coluna de histórico vem do pagamento mais recente: a conta paga por último abre a coluna", async () => {
+    pagaEm(`tsk_vol_pg_${PAGAS}`, depoisDeTudo());
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const colunaPaga = screen.getByRole("heading", { name: /^pago,/ }).closest(".trilho") as HTMLElement;
+    expect(colunaPaga.querySelector(".card-negocio")?.textContent).toContain(`Conta paga ${PAGAS}`);
+  });
+});
+
+describe("o popup da conta (U-167, U-168, U-177)", FOLGA, () => {
+  it("abre com o resumo à vista: valor, quem recebe com o documento e a forma com o dado dela", async () => {
+    const conta = state.tasks.find((t) => t.id === "tsk_vol_ap_2")!;
+    state.tasks[state.tasks.indexOf(conta)] = {
+      ...conta,
+      fieldValues: [
+        ...conta.fieldValues.filter(
+          (v) => !([CP.fields.forma, CP.fields.chavePix, CP.fields.nomeFornecedor, CP.fields.cnpj, CP.fields.pessoa, CP.fields.fornecedor] as readonly string[]).includes(v.definitionId),
+        ),
+        { definitionId: CP.fields.forma, value: "Chave Pix", state: "ativo" },
+        { definitionId: CP.fields.chavePix, value: "pix@globaltel.exemplo", state: "ativo" },
+        { definitionId: CP.fields.nomeFornecedor, value: "Globaltel Internet", state: "ativo" },
+        { definitionId: CP.fields.fornecedor, value: "CNPJ", state: "ativo" },
+        { definitionId: CP.fields.cnpj, value: "30.831.075/0001-85", state: "ativo" },
+      ] as Task["fieldValues"],
+    };
+    navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_ap_2" });
+    await montar();
+    const resumo = within(screen.getByRole("dialog", { name: "Conta" })).getByRole("region", { name: "Resumo da conta" });
+    expect(within(resumo).getByText("Valor")).toBeTruthy();
+    // "Quem recebe", não "Fornecedor": o Campo "Fornecedor" da ficha guarda o tipo do documento.
+    expect(within(resumo).getByText("Quem recebe")).toBeTruthy();
+    expect(within(resumo).queryByText("Fornecedor")).toBeNull();
+    expect(within(resumo).getByText("Globaltel Internet")).toBeTruthy();
+    expect(within(resumo).getByText("CNPJ 30.831.075/0001-85")).toBeTruthy();
+    expect(within(resumo).getByText("Chave Pix")).toBeTruthy();
+    expect(within(resumo).getByText("Chave Pix: pix@globaltel.exemplo")).toBeTruthy();
+  });
+
+  it("sem Valor, o resumo diz 'não informado' (não R$ 0,00); com a Chave Pix escolhida e vazia, diz que a chave falta", async () => {
+    const conta = state.tasks.find((t) => t.id === "tsk_vol_ap_3")!;
+    state.tasks[state.tasks.indexOf(conta)] = {
+      ...conta,
+      fieldValues: [
+        ...conta.fieldValues.filter((v) => !([CP.fields.valor, CP.fields.forma, CP.fields.chavePix] as readonly string[]).includes(v.definitionId)),
+        { definitionId: CP.fields.forma, value: "Chave Pix", state: "ativo" },
+      ] as Task["fieldValues"],
+    };
+    navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_ap_3" });
+    await montar();
+    const resumo = within(screen.getByRole("dialog", { name: "Conta" })).getByRole("region", { name: "Resumo da conta" });
+    const valor = within(resumo).getByText("Valor").parentElement as HTMLElement;
+    expect(within(valor).getByText("não informado")).toBeTruthy();
+    expect(within(valor).queryByText(/R\$/)).toBeNull();
+    expect(within(resumo).getByText("Chave Pix: não informada")).toBeTruthy();
+  });
+
+  it("numa conta arquivada, a ação do rodapé fica desligada dizendo que está arquivada (U-177)", async () => {
+    navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_arq" });
+    await montar();
+    const popup = screen.getByRole("dialog", { name: "Conta" });
+    const acao = within(popup).getByRole("button", { name: "Marcar como paga" });
+    expect(acao.getAttribute("aria-disabled")).toBe("true");
+    const motivo = (acao.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(motivo).toMatch(/arquivada/);
+    expect(motivo).not.toMatch(/desarquiv/i);
+    expect(within(popup).getByRole("link", { name: "Abrir em página cheia" })).toBeTruthy();
+  });
+});

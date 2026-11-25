@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Fase 12, D-15 (GRV-05) — a Conta recém-criada na lente financeira aparece na
- * hora, mas "Editar conta (página completa)" faz `router.push` direto para
+ * hora, mas "Abrir em página cheia" (o antigo "Editar conta (página completa)") faz `router.push` direto para
  * `/estrutura/tarefas/<id>`: um caminho que a guarda de âncoras não alcança.
  * Enquanto o servidor não confirma o id, o item fica desligado com o motivo
  * "Salvando…"; depois da confirmação, navega como sempre.
@@ -91,21 +91,24 @@ async function montar() {
   });
 }
 
+/** "Mais opções de {título}" e, quando a conta tem vencimento, ", vence {data}" (U-185). */
+const nomeDoMenu = (titulo: string) => new RegExp(`^Mais opções de ${titulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, vence .+)?$`);
+
 const abrirMenuDaConta = (titulo: string) => {
   const tabela = document.querySelector("table") as HTMLElement;
-  fireEvent.click(within(tabela).getAllByRole("button", { name: `Mais opções de ${titulo}` })[0] as HTMLElement);
+  fireEvent.click(within(tabela).getAllByRole("button", { name: nomeDoMenu(titulo) })[0] as HTMLElement);
 };
 
-describe("a Conta nova na lente financeira — 'Editar conta (página completa)' espera o servidor (D-15, GRV-05)", () => {
+describe("a Conta nova na lente financeira — 'Abrir em página cheia' espera o servidor (D-15, GRV-05)", () => {
   it("segurando o transporte: o item está desligado com 'Salvando…' e não navega; depois de confirmada, navega para a página", async () => {
     await montar();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "criar-conta" }));
     });
-    await waitFor(() => expect(within(document.querySelector("table") as HTMLElement).getAllByRole("button", { name: `Mais opções de ${TITULO}` }).length).toBeGreaterThan(0));
+    await waitFor(() => expect(within(document.querySelector("table") as HTMLElement).getAllByRole("button", { name: nomeDoMenu(TITULO) }).length).toBeGreaterThan(0));
 
     abrirMenuDaConta(TITULO);
-    const editar = screen.getByRole("menuitem", { name: /Editar conta \(página completa\)/ });
+    const editar = screen.getByRole("menuitem", { name: /Abrir em página cheia/ });
     expect(editar.getAttribute("aria-disabled")).toBe("true");
     expect(editar.textContent).toContain("Salvando…");
     fireEvent.click(editar);
@@ -117,10 +120,10 @@ describe("a Conta nova na lente financeira — 'Editar conta (página completa)'
     // Confirmada, o item volta a navegar. O menu se fechou ao clicar: abre de novo.
     await waitFor(() => {
       abrirMenuDaConta(TITULO);
-      const item = screen.getByRole("menuitem", { name: /Editar conta \(página completa\)/ });
+      const item = screen.getByRole("menuitem", { name: /Abrir em página cheia/ });
       if (item.getAttribute("aria-disabled") === "true") throw new Error("ainda salvando");
     });
-    fireEvent.click(screen.getByRole("menuitem", { name: /Editar conta \(página completa\)/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Abrir em página cheia/ }));
     expect(roteador.push).toHaveBeenCalledTimes(1);
     expect(String(roteador.push.mock.calls[0]?.[0])).toMatch(/^\/estrutura\/tarefas\/tsk_/);
   });
@@ -130,7 +133,7 @@ describe("a Conta nova na lente financeira — 'Editar conta (página completa)'
     const existente = state.tasks.find((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo");
     if (!existente) throw new Error("o seed não tem Conta ativa em Contas a pagar");
     abrirMenuDaConta(existente.title);
-    const editar = screen.getByRole("menuitem", { name: /Editar conta \(página completa\)/ });
+    const editar = screen.getByRole("menuitem", { name: /Abrir em página cheia/ });
     expect(editar.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(editar);
     // O seed repete títulos de Conta (um por mês): o primeiro menu achado pode ser o de outra, então vale o caminho da página.

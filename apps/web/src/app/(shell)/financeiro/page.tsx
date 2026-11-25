@@ -20,7 +20,7 @@ export default async function FinanceiroDashboardPage({
 
   return (
     <div className="flex h-full flex-col">
-      <MolduraDeLeitura leitura={leitura}>
+      <MolduraDeLeitura leitura={leitura} cabecalho={<PageHeader title="Financeiro" />}>
         {(dashboard, lidoEm) => (
           <>
             <PageHeader title="Financeiro" actions={<BotaoAtualizar lidoEm={lidoEm} />} />

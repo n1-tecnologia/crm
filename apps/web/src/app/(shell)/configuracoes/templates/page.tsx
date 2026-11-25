@@ -14,6 +14,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { TextoRecolhivel } from "@/features/configuracoes/texto-recolhivel";
 import { useData, useRun, useSession } from "@/dados/store";
 import { renameTemplate, setTemplateArchived } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
@@ -75,7 +76,15 @@ export default function TemplatesPage() {
           </Link>
         }
         title="Templates"
-        meta={`${state.templates.length} Template(s)`}
+        meta={`${state.templates.length} ${state.templates.length === 1 ? "Template" : "Templates"}`}
+        // U-203: aqui não há botão de criar, e a tela diz de onde um Template nasce. "Salvar como modelo" só existe
+        // no ⋯ da Lista e no da Tarefa (o domínio só salva Lista e Tarefa como Template).
+        details={
+          <span className="app-meta">
+            Um Template de Lista ou de Tarefa nasce de “Salvar como modelo”, no menu ⋯ da Lista ou da Tarefa. Os de Espaço e
+            de Pasta ainda não se criam pela tela. O que se cria a partir de um Template não muda quando ele muda.
+          </span>
+        }
       />
 
       <CorpoDeTela>
@@ -159,9 +168,7 @@ export default function TemplatesPage() {
                             ) : null}
                           </p>
                           {template.description ? (
-                            <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
-                              {template.description}
-                            </p>
+                            <TextoRecolhivel texto={template.description} contexto={`da descrição de ${template.name}`} className="app-base mt-0.5" />
                           ) : null}
                         </div>
                         <span className="flex shrink-0 items-center gap-2">
@@ -196,9 +203,9 @@ export default function TemplatesPage() {
                         </span>
                       </div>
 
-                      <p className="app-sm mt-2" style={{ color: "var(--texto-3)" }}>
-                        {template.body}
-                      </p>
+                      {/* O conteúdo inteiro de um Template (8.820 caracteres e 14 fases) virava um muro: três linhas,
+                          com as quebras respeitadas, e "Ver tudo" para o resto (U-203). */}
+                      <TextoRecolhivel texto={template.body} contexto={`do conteúdo de ${template.name}`} className="app-sm mt-2" />
 
                       {template.containsSubfolders ? (
                         <p

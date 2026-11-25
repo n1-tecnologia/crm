@@ -18,8 +18,10 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { alterarEmailDoConvite, alterarPapelDoMembro, previewSuccession } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
 import { AcessoDoMembro } from "@/features/membros/acesso-do-membro";
-import { AVAILABILITY_LABEL, PERMISSION_ORIGIN_LABEL, RESOURCE_TYPE_LABEL } from "@/features/shell/format";
+import { AVAILABILITY_LABEL } from "@/features/shell/format";
+import { fraseDaConcessao } from "@/features/membros/concessao";
 import {
+  BotaoLink,
   Button,
   CabecalhoDePainel,
   CorpoDeTela,
@@ -75,14 +77,33 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   const sucessaoNoCrm = useSucessaoNoCrm(consultaOCrm ? member.id : undefined);
 
   if (!member) {
+    // U-183: o não encontrado mantém a trilha e oferece a volta.
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Membro não encontrado" />
+        <PageHeader
+          path={
+            <>
+              <Link href="/configuracoes" className="hover:underline">
+                Configurações
+              </Link>
+              {" › "}
+              <Link href="/configuracoes/membros" className="hover:underline">
+                Membros
+              </Link>
+            </>
+          }
+          title="Membro não encontrado"
+        />
         <CorpoDeTela>
           <EmptyState
             title="Membro não encontrado."
             hint="Este identificador não existe neste Espaço de Trabalho."
           />
+          <p className="mt-3 text-center">
+            <BotaoLink href="/configuracoes/membros" size="sm">
+              Voltar para Membros
+            </BotaoLink>
+          </p>
         </CorpoDeTela>
       </div>
     );
@@ -105,6 +126,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
     (record) => record.actor.kind === "member" && record.actor.id === member.id,
   );
   const successor = state.members.find((m) => m.id === member.successorId);
+  const convidadoPor = state.members.find((m) => m.id === member.invitedBy)?.displayName;
 
   const noCrm = sucessaoNoCrm.data;
   // O que mora em `registros` vem do estado; o do CRM, das tabelas (nada é contado em dobro).
@@ -126,6 +148,12 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   const totalPossuido = Object.values(owned).reduce((soma, quantos) => soma + quantos, 0);
   // Atender uma Conversa passa ao Sucessor na remoção, mas não é propriedade: não impede o rebaixamento a Convidado.
   const registrosDePropriedade = totalPossuido - (owned.conversation ?? 0);
+  /*
+   * O zero só se afirma com o CRM contado sem erro. Carregando, com a leitura
+   * falhando ou para quem não administra (a api recusa a sucessão a ele, e o CRM
+   * nem é lido), a tela não sabe o que o Membro possui no CRM.
+   */
+  const crmContado = consultaOCrm && noCrm !== undefined && !sucessaoNoCrm.error;
 
   const changeRole = (roleId: string) => {
     const nextRole = state.roles.find((r) => r.id === roleId);
@@ -133,7 +161,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
     if (nextRole.base === "convidado" && registrosDePropriedade > 0) {
       setNotice(null);
       setError(
-        `Rebaixar para um Papel de base Convidado exige transferir ${registrosDePropriedade} registro(s) de propriedade no mesmo ato. Encerre a participação com Sucessor ou transfira a propriedade antes.`,
+        `Rebaixar para um Papel de base Convidado exige transferir ${registrosDePropriedade === 1 ? "1 registro" : `${registrosDePropriedade} registros`} de propriedade no mesmo ato. Encerre a participação com Sucessor ou transfira a propriedade antes.`,
       );
       return;
     }
@@ -189,7 +217,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
         }
         title={member.displayName}
         seal={<StateSeal state={member.state} />}
-        meta={`${activity.length} Registro(s) de Atividade`}
+        meta={`${fmt.number(activity.length)} ${activity.length === 1 ? "Registro de Atividade" : "Registros de Atividade"}`}
       />
 
       {removed ? (
@@ -216,8 +244,10 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
           </Toast>
         ) : null}
 
+        {/* U-176: cada coluna é uma trilha que encolhe (minmax(0, 1fr)) e cada peça dela também (min-w-0): o
+            texto comprido corta dentro da coluna, em vez de esticar o painel por baixo do aside. */}
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
-          <div className="grid min-w-0 content-start gap-3">
+          <div className="grid min-w-0 grid-cols-1 content-start gap-3 *:min-w-0">
             <Painel>
               <CabecalhoDePainel titulo="Papel" />
               <div className="p-4">
@@ -262,11 +292,13 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             <Painel>
               <CabecalhoDePainel titulo="O que este Membro possui" contagem={totalPossuido} />
               <div className="p-3">
-                {totalPossuido === 0 && !sucessaoNoCrm.error && !(consultaOCrm && !noCrm) ? (
+                {totalPossuido === 0 && (crmContado || removed) ? (
+                  <EmptyState compact title="Este Membro não é Proprietário de nada." />
+                ) : totalPossuido === 0 && !consultaOCrm ? (
                   <EmptyState
                     compact
-                    title="Este Membro não é Proprietário de nada."
-                    hint="Encerrar a participação não transferiria nenhum registro."
+                    title="Fora do CRM, este Membro não é Proprietário de nada."
+                    hint="O que ele possui no CRM só aparece para quem administra o Espaço de Trabalho."
                   />
                 ) : (
                   <ul className="grade-solta sm:grid-cols-2">
@@ -289,15 +321,25 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                 ) : consultaOCrm && !noCrm ? (
                   <p className="app-base mt-2 px-1" style={{ color: "var(--texto-3)" }}>Contando o que está no CRM…</p>
                 ) : null}
-                <p className="app-meta mt-2 px-1">
-                  Encerrar a participação transfere tudo isto ao Sucessor, e libera{" "}
-                  {soltasDoEstado.length} atribuição(ões) sem Responsável (Tarefas e itens de Checklist); as
-                  Conversas que ele atende passam ao Sucessor como Atribuído.{" "}
-                  <Link href="/configuracoes/membros" className="underline">
-                    Encerrar a partir da lista de Membros
-                  </Link>
-                  .
-                </p>
+                {/* U-202: uma frase só, a do caso: sem nada possuído, não se fala em transferir "tudo isto"; e o "nada"
+                    só com o CRM contado. */}
+                {removed ? null : (
+                  <p className="app-meta mt-2 px-1">
+                    {totalPossuido > 0
+                      ? "Encerrar a participação passa tudo isto ao Sucessor"
+                      : crmContado
+                        ? "Encerrar a participação não passa propriedade a ninguém"
+                        : "Encerrar a participação passa ao Sucessor o que este Membro possui"}
+                    {soltasDoEstado.length > 0
+                      ? ` e deixa ${fmt.number(soltasDoEstado.length)} ${soltasDoEstado.length === 1 ? "atribuição" : "atribuições"} sem Responsável (Tarefas e itens de Checklist)`
+                      : ""}
+                    ; as Conversas que ele atende passam ao Sucessor como Atribuído.{" "}
+                    <Link href="/configuracoes/membros" className="underline">
+                      Encerrar a partir da lista de Membros
+                    </Link>
+                    .
+                  </p>
+                )}
               </div>
             </Painel>
 
@@ -332,19 +374,27 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             </Painel>
           </div>
 
-          <aside className="grid min-w-0 content-start gap-3">
+          <aside className="grid min-w-0 grid-cols-1 content-start gap-3 *:min-w-0">
             <RecordPanel title="Participação">
               <dl>
-                <RecordRow label="Papel">{role?.name ?? "Papel não encontrado"}</RecordRow>
-                {isOwner ? <RecordRow label="Propriedade">Proprietário do Espaço de Trabalho</RecordRow> : null}
+                {/* U-202: Papel e Propriedade numa linha só quando dizem o mesmo, no termo do glossário (Proprietário).
+                    O Papel de sistema já se chama "Proprietário do Espaço de Trabalho": o nome não se repete. */}
+                <RecordRow label="Papel">
+                  {isOwner && role?.base === "proprietario"
+                    ? role.name.includes("Espaço de Trabalho")
+                      ? role.name
+                      : `${role.name} do Espaço de Trabalho`
+                    : (role?.name ?? "Papel não encontrado")}
+                </RecordRow>
+                {isOwner && role?.base !== "proprietario" ? <RecordRow label="Propriedade">Proprietário do Espaço de Trabalho</RecordRow> : null}
                 <RecordRow label="Disponibilidade">
                   {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
                 </RecordRow>
                 <RecordRow label="Estado">{member.state}</RecordRow>
                 <RecordRow label="Entrou em">{member.joinedAt ? fmt.instant(member.joinedAt) : "—"}</RecordRow>
-                <RecordRow label="Convidado por">
-                  {state.members.find((m) => m.id === member.invitedBy)?.displayName ?? "—"}
-                </RecordRow>
+                {/* Linha vazia não aparece (U-202): quem convidou, o convite, a remoção e o Sucessor, só quando há. */}
+                {convidadoPor ? <RecordRow label="Convidado por">{convidadoPor}</RecordRow> : null}
+                {member.invitedIdentity || podeAlterarEmail ? (
                 <RecordRow label="Identidade do convite">
                   {novoEmail !== null ? (
                     <form
@@ -370,7 +420,8 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                     </form>
                   ) : (
                     <span className="flex flex-wrap items-center gap-2">
-                      <span>{member.invitedIdentity?.value ?? "—"}</span>
+                      {/* O e-mail quebra em qualquer ponto em vez de sair cortado (U-176). */}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{member.invitedIdentity?.value ?? "—"}</span>
                       {podeAlterarEmail ? (
                         <Button size="sm" variant="ghost" onClick={() => setNovoEmail(member.invitedIdentity?.value ?? "")}>
                           Alterar e-mail
@@ -379,8 +430,9 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                     </span>
                   )}
                 </RecordRow>
-                <RecordRow label="Removido em">{member.removedAt ? fmt.instant(member.removedAt) : "—"}</RecordRow>
-                <RecordRow label="Sucessor">{successor?.displayName ?? "—"}</RecordRow>
+                ) : null}
+                {member.removedAt ? <RecordRow label="Removido em">{fmt.instant(member.removedAt)}</RecordRow> : null}
+                {successor ? <RecordRow label="Sucessor">{successor.displayName}</RecordRow> : null}
               </dl>
             </RecordPanel>
 
@@ -430,9 +482,8 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                   {grants.map((grant) => (
                     <li key={grant.id} className="item-solto" data-estatico="true" data-bloco="true">
                       <span className="app-base" style={{ color: "var(--texto-1)" }}>
-                        {grant.action} em {RESOURCE_TYPE_LABEL[grant.resourceType] ?? grant.resourceType} · escopo{" "}
-                        {grant.scope === "subarvore" ? "subárvore" : grant.scope} · origem:{" "}
-                        {PERMISSION_ORIGIN_LABEL[grant.origin] ?? grant.origin}
+                        {/* O nome do Recurso só para quem o vê (`memberId`, a sessão): um contêiner privado não se nomeia aqui. */}
+                        {fraseDaConcessao(state, grant, memberId)}
                       </span>
                     </li>
                   ))}
@@ -443,7 +494,10 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             <RecordPanel title="Memória de Usuário">
               <p className="app-base" style={{ color: "var(--texto-3)" }}>
                 {member.userMemory.enabled ? "Ativa" : "Desativada"} ·{" "}
-                {member.userMemory.items.filter((item) => item.state === "ativo").length} item(ns) ativo(s).
+                {(() => {
+                  const ativos = member.userMemory.items.filter((item) => item.state === "ativo").length;
+                  return `${ativos} ${ativos === 1 ? "item ativo" : "itens ativos"}.`;
+                })()}
               </p>
               <p className="app-meta mt-1">
                 É interna ao Membro e só ele a lê. Não aparece aqui em conteúdo.

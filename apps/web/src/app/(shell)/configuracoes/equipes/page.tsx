@@ -13,13 +13,17 @@
  */
 
 import Link from "next/link";
-import { useState } from "react";
+import { X } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Team } from "@n1/dominio";
 import { addMemberToTeam, deleteTeam, removeMemberFromTeam } from "@n1/dominio/operations";
 import { useData, useRun, useSession } from "@/dados/store";
 import { EquipeDialog } from "@/features/configuracoes/equipe-dialog";
 import { useFormat } from "@/features/shell/use-format";
+import { useRecente } from "@/features/shell/recente";
 import {
+  ActionMenu,
+  BotaoDeIcone,
   Button,
   CabecalhoDePainel,
   ConfirmDialog,
@@ -45,6 +49,12 @@ export default function EquipesPage() {
   const [emEdicao, setEmEdicao] = useState<Team | "nova" | null>(null);
   const [aberturas, setAberturas] = useState(0);
   const [excluindo, setExcluindo] = useState<Team | null>(null);
+  // A Equipe que acabou de nascer (ou mudar) rola à vista e acende, como o Papel novo (U-182).
+  const recente = useRecente();
+  useEffect(() => {
+    if (!recente) return;
+    document.getElementById(`equipe-${recente}`)?.scrollIntoView({ block: "nearest" });
+  }, [recente]);
 
   const acting = state.members.find((m) => m.id === memberId);
   const actingBase = state.roles.find((r) => r.id === acting?.roleId)?.base;
@@ -78,7 +88,7 @@ export default function EquipesPage() {
           </Link>
         }
         title="Equipes"
-        meta={`${teams.length} Equipe(s)`}
+        meta={`${teams.length} ${teams.length === 1 ? "Equipe" : "Equipes"}`}
         actions={
           <Button variant="primary" onClick={() => abrir("nova")} disabled={!mayGovern} disabledReason={naoGoverna}>
             Nova Equipe
@@ -142,19 +152,27 @@ export default function EquipesPage() {
               );
               const quemPodeEntrar = candidatos(team);
               return (
-                <li key={team.id}>
-                  <Painel>
+                <li key={team.id} id={`equipe-${team.id}`}>
+                  <Painel data-recente={team.id === recente ? "true" : undefined}>
                     <CabecalhoDePainel
                       titulo={team.name}
                       acao={
                         <span className="flex shrink-0 items-center gap-2">
                           <span className="app-meta app-numero">criada em {fmt.instant(team.createdAt)}</span>
-                          <Button size="sm" variant="ghost" onClick={() => abrir(team)} disabled={!mayGovern} disabledReason={naoGoverna}>
-                            Editar
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setExcluindo(team)} disabled={!mayGovern} disabledReason={naoGoverna}>
-                            Excluir
-                          </Button>
+                          {/* U-182 e U-185: Editar e Excluir no ⋯ da Equipe, que diz de qual é; Excluir no fim, em vermelho. */}
+                          <ActionMenu
+                            label={`Ações da Equipe ${team.name}`}
+                            items={[
+                              { label: "Editar", onSelect: () => abrir(team), ...(mayGovern ? {} : { disabledReason: naoGoverna }) },
+                              {
+                                label: "Excluir…",
+                                destructive: true,
+                                separador: true,
+                                onSelect: () => setExcluindo(team),
+                                ...(mayGovern ? {} : { disabledReason: naoGoverna }),
+                              },
+                            ]}
+                          />
                         </span>
                       }
                     />
@@ -185,19 +203,17 @@ export default function EquipesPage() {
                                 </Pilula>
                               </Link>
                               {mayGovern ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
+                                <BotaoDeIcone
+                                  tamanho="xs"
+                                  rotulo={`Tirar ${member.displayName} da Equipe ${team.name}`}
+                                  icone={X}
                                   onClick={() =>
                                     desfecho(
                                       run((data, me) => removeMemberFromTeam(data, me, team.id, member.id)),
                                       `${member.displayName} saiu de ${team.name}.`,
                                     )
                                   }
-                                >
-                                  <span aria-hidden="true">×</span>
-                                  <span className="sr-only">Tirar {member.displayName} da Equipe</span>
-                                </Button>
+                                />
                               ) : null}
                             </li>
                           ))}
@@ -224,7 +240,9 @@ export default function EquipesPage() {
                         <p>
                           {grants.length === 0
                             ? "Nenhuma Concessão direta a esta Equipe."
-                            : `${grants.length} Concessão(ões) direta(s) sobre Recursos.`}
+                            : grants.length === 1
+                              ? "1 Concessão direta de acesso."
+                              : `${grants.length} Concessões diretas de acesso.`}
                         </p>
                         <p>
                           {queues.length === 0

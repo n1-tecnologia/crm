@@ -13,25 +13,8 @@ import { useData } from "@/dados/store";
 import { useContatos } from "@/dados/crm/contatos";
 import { useFunis } from "@/dados/crm/funis";
 import { useFormat } from "@/features/shell/use-format";
+import { SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
 import { CorpoDeTela, PageHeader, RecordPanel, RecordRow, Section, StateSeal } from "@/features/shell/ui";
-
-const SECTIONS: ReadonlyArray<{
-  readonly href: string;
-  readonly title: string;
-  readonly description: string;
-}> = [
-  { href: "/configuracoes/membros", title: "Membros", description: "Quem participa, com que Papel e em que estado." },
-  { href: "/configuracoes/equipes", title: "Equipes", description: "Agrupam Membros para conceder permissão de uma vez." },
-  { href: "/configuracoes/papeis", title: "Papéis", description: "Os quatro Papéis de sistema e os personalizados, com o teto de cada um." },
-  { href: "/configuracoes/tags", title: "Tags", description: "Vocabulário transversal do Espaço de Trabalho." },
-  { href: "/configuracoes/campos", title: "Campos", description: "Definições de Campo e onde cada uma se aplica." },
-  { href: "/configuracoes/catalogos", title: "Catálogos", description: "Origens, qualificações, finalidades de consentimento e motivos." },
-  { href: "/configuracoes/templates", title: "Templates", description: "Estruturas reutilizáveis; instanciar não cria vínculo vivo." },
-  { href: "/configuracoes/integracoes", title: "Integrações", description: "Conexões com sistemas externos e as Ferramentas que expõem." },
-  { href: "/crm/caixa-de-entrada/configuracoes", title: "Caixa de Entrada", description: "Canais conectados (WhatsApp, Instagram, E-mail) e Filas de atendimento." },
-  { href: "/configuracoes/lixeira", title: "Lixeira", description: "O que foi enviado à lixeira e quanto tempo resta." },
-  { href: "/configuracoes/auditoria", title: "Auditoria", description: "Todo Registro de Atividade do Espaço de Trabalho." },
-];
 
 export default function ConfiguracoesPage() {
   const state = useData((data) => data);
@@ -48,7 +31,9 @@ export default function ConfiguracoesPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title={workspace.name} seal={<StateSeal state={workspace.state} />} />
+      {/* U-183: a raiz tem o nome que o painel de Configurações e a aba do navegador dão a ela (a casca, WP2),
+          "Espaço de Trabalho", e o nome do Espaço vem ao lado, como contexto. Antes, só o nome do Espaço. */}
+      <PageHeader title="Espaço de Trabalho" meta={workspace.name} seal={<StateSeal state={workspace.state} />} />
 
       {/* A faixa de aviso fica entre o cabeçalho e o corpo: o Espaço suspenso é
           somente leitura, e isso se lê antes de qualquer área. */}
@@ -77,14 +62,14 @@ export default function ConfiguracoesPage() {
       <CorpoDeTela>
         <Section title="Áreas">
           <ul className="grade-solta sm:grid-cols-2 lg:grid-cols-3">
-            {SECTIONS.map((section) => (
+            {SECOES_DAS_CONFIGURACOES.map((section) => (
               <li key={section.href}>
                 <Link href={section.href} className="item-solto h-full" data-bloco="true">
                   <span className="app-md block" style={{ color: "var(--texto)" }}>
-                    {section.title}
+                    {section.titulo}
                   </span>
                   <span className="app-base mt-1 block" style={{ color: "var(--texto-3)" }}>
-                    {section.description}
+                    {section.descricao}
                   </span>
                 </Link>
               </li>

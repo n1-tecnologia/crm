@@ -7,13 +7,14 @@
 import { MolduraDeLeitura } from "@/features/financeiro/componentes/moldura-de-leitura";
 import { TabelaDeProdutos } from "@/features/financeiro/componentes/tabela-de-produtos";
 import { lerProdutos } from "@/features/financeiro/dados/produtos";
+import { PageHeader } from "@/features/shell/ui";
 
 export default async function ProdutosPage() {
   const leitura = await lerProdutos();
 
   return (
     <div className="flex h-full flex-col">
-      <MolduraDeLeitura leitura={leitura}>
+      <MolduraDeLeitura leitura={leitura} cabecalho={<PageHeader title="Produtos" />}>
         {(produtos, lidoEm) => <TabelaDeProdutos produtos={produtos} lidoEm={lidoEm} />}
       </MolduraDeLeitura>
     </div>

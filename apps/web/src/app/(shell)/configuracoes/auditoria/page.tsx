@@ -7,6 +7,13 @@
  * delegate ("em nome de"). A6.4 / INV-ET-12 — the record survives both the
  * removal of the Member who acted and the elimination of the object, which is
  * why the object NAME is stored on the record instead of being looked up.
+ *
+ * Pente fino de 2026-11-24: o tipo de objeto e os valores da mudança saem em
+ * português (U-197: "approvalRequest", "fieldDefinition" e "naLixeira" eram
+ * código), os números com separador de milhar e o plural certo; e o Ato de
+ * governança, raro e poderoso, saiu do topo da consulta para um botão do
+ * cabeçalho (U-198), que pede o Recurso pelo NOME (os que os Registros citam) e
+ * só na falta dele pelo identificador.
  */
 
 import Link from "next/link";
@@ -20,6 +27,7 @@ import { useFormat } from "@/features/shell/use-format";
 import {
   BarraDeFiltros,
   Button,
+  ConfirmDialog,
   CorpoDeTela,
   EmptyState,
   Field,
@@ -52,6 +60,49 @@ const RESULT_TONE: Record<string, TomPilula> = {
 
 const PAGE_SIZE = 50;
 
+/** Os tipos que o rótulo do domínio ainda não nomeia: sem isto, o filtro e a coluna mostravam o código (U-197). */
+const ROTULO_DO_TIPO: Readonly<Record<string, string>> = {
+  ...OBJECT_TYPE_LABEL,
+  // O termo do glossário, o mesmo da ação da própria linha ("Solicitação de Aprovação aprovada").
+  approvalRequest: "Solicitação de Aprovação",
+  chatFolder: "Pasta do Chat",
+  chatSession: "Sessão de Chat",
+  fieldDefinition: "Definição de Campo",
+  fieldDefinitionOption: "Opção de Campo",
+  integration: "Integração",
+  tag: "Tag",
+  template: "Template",
+  form: "Formulário",
+  view: "Visualização",
+  catalogItem: "Item de catálogo",
+  tool: "Ferramenta",
+  source: "Fonte de Conhecimento",
+  sprint: "Sprint",
+};
+
+const rotuloDoTipo = (tipo: string): string => ROTULO_DO_TIPO[tipo] ?? tipo;
+
+/** Os estados do ciclo de vida que um Registro grava como antes e depois (`ativo`, `arquivado`, `naLixeira`). */
+const CICLO_DE_VIDA: ReadonlySet<string> = new Set(["ativo", "arquivado", "naLixeira"]);
+
+/**
+ * Os CÓDIGOS que aparecem como antes e depois de uma mudança, em palavras (U-197:
+ * "naLixeira"), e só no Registro que os grava: o de ciclo de vida (os dois lados
+ * são estados) e o de prioridade. Fora dele, o texto é dado: um Campo que mudou
+ * de "ok" para "nok" sai como foi escrito, nunca "concluída → nok".
+ */
+function rotuloDoCodigo(record: ActivityRecord, valor: string): string | undefined {
+  if (valor === "naLixeira") {
+    const lados = [record.before, record.after].filter((v): v is string => v !== undefined && v !== "");
+    return lados.every((lado) => CICLO_DE_VIDA.has(lado)) ? "na lixeira" : undefined;
+  }
+  if (valor === "semPrioridade") return /prioridade/i.test(record.action) ? "sem prioridade" : undefined;
+  return undefined;
+}
+
+/** O Recurso que o ato de governança alcança: os contêineres e as Coleções. */
+const TIPOS_DE_RECURSO = new Set(["space", "folder", "list", "collection"]);
+
 export default function AuditoriaPage() {
   const state = useData((data) => data);
   const fmt = useFormat();
@@ -66,6 +117,8 @@ export default function AuditoriaPage() {
   const [doCrm, setDoCrm] = useState<ReadonlyMap<string, ActivityRecord>>(new Map());
   const { data: paginaDoCrm, error: erroDoCrm } = useAtividadesDoCrm({ limite: PAGE_SIZE, ...(cursor ?? {}) });
   const [resourceProbe, setResourceProbe] = useState("");
+  const [recursoEscolhido, setRecursoEscolhido] = useState("");
+  const [escolhendoRecurso, setEscolhendoRecurso] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const idAtor = useId();
   const idTipo = useId();
@@ -102,6 +155,30 @@ export default function AuditoriaPage() {
     );
 
   const visible = filtered.slice(0, shown);
+  const registros = (n: number) => `${fmt.number(n)} ${n === 1 ? "registro" : "registros"}`;
+
+  /** Uma data (dia civil ou instante) no formato da tela; um código do Registro que o grava, em palavras; o resto, como veio. */
+  const textoDoValor = (record: ActivityRecord, valor: string | undefined): string => {
+    if (valor === undefined || valor === "") return "—";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return fmt.civilDate(valor);
+    if (/^\d{4}-\d{2}-\d{2}T/.test(valor) && !Number.isNaN(Date.parse(valor))) return fmt.instant(valor);
+    return rotuloDoCodigo(record, valor) ?? valor;
+  };
+
+  // Os Recursos que os Registros citam, pelo nome: é o rastro por onde o ato de governança entra (B38b). `todas` vem
+  // do mais novo ao mais velho, e fica a PRIMEIRA ocorrência de cada id: a Lista renomeada aparece pelo nome de agora.
+  const porRecurso = new Map<string, { readonly value: string; readonly label: string; readonly detail: string }>();
+  for (const record of todas) {
+    if (!TIPOS_DE_RECURSO.has(record.objectType) || !record.objectId || porRecurso.has(record.objectId)) continue;
+    porRecurso.set(record.objectId, { value: record.objectId, label: record.objectName, detail: rotuloDoTipo(record.objectType) });
+  }
+  const recursosCitados = [...porRecurso.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+  const recursoDoAto = recursoEscolhido || resourceProbe.trim();
+  const fecharEscolha = () => {
+    setEscolhendoRecurso(false);
+    setRecursoEscolhido("");
+    setResourceProbe("");
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -112,7 +189,12 @@ export default function AuditoriaPage() {
           </Link>
         }
         title="Auditoria"
-        meta={`${todas.length} Registro(s) de Atividade`}
+        meta={registros(todas.length)}
+        actions={
+          <Button size="sm" onClick={() => setEscolhendoRecurso(true)}>
+            Ato de governança…
+          </Button>
+        }
       />
 
       <BarraDeFiltros>
@@ -156,7 +238,9 @@ export default function AuditoriaPage() {
               }}
               options={[
                 { value: "todos", label: "Todos" },
-                ...objectTypes.map((type) => ({ value: type, label: OBJECT_TYPE_LABEL[type] ?? type })),
+                ...objectTypes
+                  .map((type) => ({ value: type, label: rotuloDoTipo(type) }))
+                  .sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
               ]}
             />
           </div>
@@ -203,7 +287,7 @@ export default function AuditoriaPage() {
         </div>
 
         <span className="app-meta app-numero shrink-0">
-          {filtered.length} de {todas.length}
+          {fmt.number(filtered.length)} de {fmt.number(todas.length)}
         </span>
       </BarraDeFiltros>
 
@@ -212,6 +296,50 @@ export default function AuditoriaPage() {
         onClose={closeGovernance}
         onDone={setNotice}
       />
+
+      <ConfirmDialog
+        open={escolhendoRecurso}
+        title="Ato de governança sobre Recurso privado"
+        description="Um Espaço, uma Pasta, uma Lista ou uma Coleção privada não aparece para ninguém, nem para o Proprietário do Espaço de Trabalho. Este ato é a única forma de entrar sem ter sido convidado: ele pede um motivo e fica registrado para quem tem acesso ao Recurso."
+        confirmLabel="Continuar"
+        wide
+        {...(recursoDoAto === "" ? { confirmDisabledReason: "Escolha o Recurso ou informe o identificador dele." } : {})}
+        onConfirm={() => {
+          const id = recursoDoAto;
+          fecharEscolha();
+          if (id) openGovernance(id);
+        }}
+        onCancel={fecharEscolha}
+      >
+        <div className="grid gap-3">
+          <Field label="Recurso" hint="Os Espaços, Pastas, Listas e Coleções que aparecem nos Registros desta Auditoria.">
+            {(id) => (
+              <Select
+                id={id}
+                value={recursoEscolhido}
+                onChange={setRecursoEscolhido}
+                searchable
+                placeholder={recursosCitados.length === 0 ? "Nenhum Recurso citado nos Registros" : "Escolher pelo nome"}
+                semOpcoes="Nenhum Recurso citado nos Registros."
+                options={recursosCitados}
+              />
+            )}
+          </Field>
+          <Field label="Ou o identificador do Recurso" hint="Para um Recurso que os Registros não citam: o código que aparece no endereço da página dele.">
+            {(id) => (
+              <TextInput
+                id={id}
+                value={resourceProbe}
+                onChange={(valor) => {
+                  setResourceProbe(valor);
+                  if (valor.trim()) setRecursoEscolhido("");
+                }}
+                placeholder="Ex.: spc_com"
+              />
+            )}
+          </Field>
+        </div>
+      </ConfirmDialog>
 
       <CorpoDeTela>
         {notice ? (
@@ -222,42 +350,10 @@ export default function AuditoriaPage() {
 
         {/*
           B38a esconde o contêiner privado de todo mundo, então não existe uma
-          listagem navegável dele. A via de B38b entra por aqui: pelo rastro que
-          o Registro deixa, ou por um identificador recebido por fora.
+          listagem navegável dele. A via de B38b entra pelo botão do cabeçalho:
+          pelo rastro que o Registro deixa (o nome do Recurso), ou por um
+          identificador recebido por fora.
         */}
-        <details className="painel mb-4">
-          <summary className="app-md cursor-pointer px-4 py-3" style={{ color: "var(--texto)" }}>
-            Ato de governança sobre Recurso privado
-          </summary>
-          <div className="px-4 pb-4">
-            <p className="app-base max-w-[74ch]" style={{ color: "var(--texto-3)" }}>
-              Um contêiner privado não aparece em listagem nenhuma — nem para o Proprietário do Espaço de
-              Trabalho. A única via de entrada sem concessão prévia é este ato, e ele nunca é silencioso:
-              exige motivo e gera Registro visível a quem tem acesso ao Recurso.
-            </p>
-            <div className="mt-3 flex flex-wrap items-end gap-2">
-              <div className="min-w-64 flex-1">
-                <Field label="Identificador do Recurso" hint="Espaço, Pasta, Lista, Funil ou Coleção.">
-                  {(id) => (
-                    <TextInput
-                      id={id}
-                      value={resourceProbe}
-                      onChange={setResourceProbe}
-                      placeholder="Ex.: spc_com"
-                    />
-                  )}
-                </Field>
-              </div>
-              <Button
-                onClick={() => openGovernance(resourceProbe.trim())}
-                disabled={resourceProbe.trim() === ""}
-                disabledReason="Informe o identificador do Recurso."
-              >
-                Abrir ato de governança
-              </Button>
-            </div>
-          </div>
-        </details>
 
         {erroDoCrm ? (
           <p className="app-meta mb-2" role="status">
@@ -301,13 +397,13 @@ export default function AuditoriaPage() {
                     </td>
                     <td style={{ color: "var(--texto)" }}>
                       {record.objectName}
-                      <span className="app-meta block">{OBJECT_TYPE_LABEL[record.objectType] ?? record.objectType}</span>
+                      <span className="app-meta block">{rotuloDoTipo(record.objectType)}</span>
                     </td>
                     <td>
                       <span className="app-meta">
                         {/* D-10: a Auditoria não tem onde expandir; o texto da descrição continua no registro. */}
                         {!ehAlteracaoDeDescricao(record) && (record.before || record.after)
-                          ? `${record.before ?? "—"} → ${record.after ?? "—"}`
+                          ? `${textoDoValor(record, record.before)} → ${textoDoValor(record, record.after)}`
                           : "—"}
                       </span>
                     </td>
@@ -323,7 +419,7 @@ export default function AuditoriaPage() {
 
             <div className="flex items-center justify-between gap-4 px-1 pt-2">
               <span className="app-meta app-numero">
-                Mostrando {visible.length} de {filtered.length}
+                Mostrando {fmt.number(visible.length)} de {fmt.number(filtered.length)}
               </span>
               {shown < filtered.length || haMaisNoCrm ? (
                 <Button

@@ -101,7 +101,8 @@ describe("Auditoria — as duas fontes (D-15-09)", () => {
     render(<AuditoriaPage />);
 
     expect(acoes()).toEqual(["Conversa movida para outro Contato", "Contato editado"]);
-    expect(screen.getByText("2 Registro(s) de Atividade")).toBeTruthy();
+    // A contagem em pt-BR, com o plural certo (U-197): "2 registros", não "2 Registro(s) de Atividade".
+    expect(screen.getByText("2 registros")).toBeTruthy();
     expect(screen.getByText("Ana → Bia")).toBeTruthy();
     // A primeira consulta da fonte nova é a primeira página, sem cursor.
     expect(chamadasDoHook[0]).toEqual({ limite: 50 });
@@ -160,5 +161,42 @@ describe("Auditoria — as duas fontes (D-15-09)", () => {
 
     expect(acoes()).toEqual(["Contato editado"]);
     expect(screen.getByText(/CRM novo não carregou/)).toBeTruthy();
+  });
+});
+
+describe("Auditoria — as palavras do glossário (pente fino, U-197)", () => {
+  /** O texto da coluna de mudança (antes → depois) de cada linha. */
+  const mudancas = (): string[] => screen.getAllByRole("row").slice(1).map((linha) => within(linha).getAllByRole("cell")[4]!.textContent ?? "");
+
+  it("o tipo da Solicitação de Aprovação sai no termo do glossário", () => {
+    definirEstado([atividade("act_apr", "2026-11-02T10:00:00.000Z", { action: "Solicitação de Aprovação aprovada", objectType: "approvalRequest" })]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    expect(screen.getAllByText("Solicitação de Aprovação").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Pedido de aprovação")).toBeNull();
+  });
+
+  it("os códigos viram palavras só no Registro que os grava; um Campo de texto sai como foi escrito", () => {
+    definirEstado([
+      atividade("act_lixo", "2026-11-03T10:00:00.000Z", { action: "Lista enviada à lixeira", objectType: "list", before: "ativo", after: "naLixeira" }),
+      atividade("act_prio", "2026-11-02T10:00:00.000Z", { action: "Prioridade alterada", objectType: "task", before: "semPrioridade", after: "alta" }),
+      atividade("act_campo", "2026-11-01T10:00:00.000Z", { action: "Campo alterado", objectType: "task", before: "ok", after: "nok" }),
+    ]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    expect(mudancas()).toEqual(["ativo → na lixeira", "sem prioridade → alta", "ok → nok"]);
+  });
+
+  it("o Recurso do ato de governança aparece pelo nome de agora, não pelo de um Registro antigo", () => {
+    definirEstado([
+      atividade("act_novo", "2026-11-04T10:00:00.000Z", { action: "Lista renomeada", objectType: "list", objectId: "lst_1", objectName: "Contas 2026" }),
+      atividade("act_velho", "2026-10-01T10:00:00.000Z", { action: "Lista criada", objectType: "list", objectId: "lst_1", objectName: "Contas antigas" }),
+    ]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Ato de governança…" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Recurso" }));
+    expect(screen.getByRole("option", { name: /Contas 2026/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Contas antigas/ })).toBeNull();
   });
 });

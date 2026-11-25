@@ -1296,3 +1296,135 @@ quem vier depois:
   sem o código.
 
 <!-- WP6a · IA, Ferramentas e Painéis (fim do bloco) -->
+
+<!-- WP6b (pente fino de UI, 2026-11-24): Financeiro e Configurações. Bloco acrescentado no fim; nada acima mudou. -->
+
+## Financeiro e Configurações no pente fino (WP6b, 2026-11-24)
+
+**Contas a pagar com milhares de contas (U-166).** A Lista desenhava as 3.034 contas de uma vez (158 mil nós; cada
+clique passava de 8 s e o popup herdava a lentidão). Sem mudar a api nem a página da Lista:
+
+- `FinanceTable` (`features/estrutura/financeiro/contas-view.tsx`) desenha no máximo `PAGINA_DE_CONTAS` (50) linhas por
+  grupo, com "Mostrando N de M" e "Mostrar mais" (PADRÕES §15). Um grupo de HISTÓRICO (`GRUPOS_DE_HISTORICO`: pagas,
+  negadas, recebidas, descartadas e arquivadas) com mais de uma página nasce recolhido, e "Arquivadas" nasce sempre
+  recolhido; o grupo que o cartão escolheu nasce aberto, e a escolha da pessoa (abrir, recolher) vale até sair da tela.
+  O seed tem 4 pagas, então nos testes de sempre nada recolhe.
+- A ORDEM vem antes do corte (`pagina-de-contas.ts`, puro): a da Visualização quando ela ordena; senão, abertas por
+  vencimento crescente e histórico pela quitação (ou pelo vencimento) mais recente primeiro, sem data no fim. Abrir
+  "Pagas" mostrava as 50 mais antigas. A página da Lista não entrega o `sortBy` à lente, então `naOrdemDoEstado` decide:
+  contas na ordem de `state.tasks` são "sem ordenação" (limite: a ordenação por criação crescente que coincide com a do
+  estado é lida assim). Pendente da Estrutura: a página passar o `sortBy` (e as contas já filtradas) à lente.
+- AS CONTAS À VISTA (`use-contas-a-vista.ts`): a recém-criada ou recém-mudada (`useRecente`), a não confirmada
+  (`useIdsNaoConfirmados`) e a aberta no popup (`?tarefa=`) entram na página mesmo além do corte, no topo do grupo
+  (`fatiaDaPagina`), e ficam até a tela sair: o realce apaga em `--dur-realce`, a conta não some junto (PADRÕES §20). Num
+  grupo recolhido, fechar o popup leva o foco ao cabeçalho do grupo da conta.
+- "Mostrar mais" diz de que grupo é ("Mostrar mais 50 em Pagas", o grupo em `sr-only` com o espaço fora dele) e leva o foco
+  à primeira conta que chegou (na última página o botão some, U-206/C7). O mesmo na pilha do celular e na coluna do Quadro.
+- `FinanceCards` (o celular, e a tela estreita) põe os grupos na ordem da Lista, os que pedem ação primeiro, cada um na
+  ordem da lente, e o histórico grande atrás de "Mostrar o histórico (N)" (`aria-expanded`); sem conta em aberto (o cartão
+  Pagas escolhido), o histórico aparece direto. Cada pilha tem a sua página.
+- `QuadroDeTarefas` pagina (`CARTOES_POR_COLUNA`, 30), ordena (as colunas de histórico, `statusDeHistorico`, do mais
+  recente) e guarda as contas à vista SÓ na Lista financeira: o Quadro das outras Listas operacionais segue como era. É
+  arquivo do pacote da Estrutura, e a paginação de todo Quadro fica como pendência dele. A coluna vazia de uma Lista
+  financeira diz "Nenhuma conta em".
+- Tabela, Calendário e Linha do tempo (`tabela-plana`, `calendario-mensal`, `planning-views`) seguem montando tudo:
+  são do pacote da Estrutura.
+- O JAVASCRIPT de cada render também caiu. A nota "neste mês" chamava `pagoEm` por conta paga, e cada chamada varria a
+  Atividade inteira; `quitacoesDaLista` monta, numa passada, `id da conta → última entrada no Status quitado`, e `pagoEm`
+  recebe o índice. O `groupOf` de Contas a pagar não resolve mais a configuração da Lista para as pagas e negadas (o
+  Status basta; `isOverdue` já ignora a categoria terminal). Medido com a lente (vite-node, 3.034 contas, 2.902 pagas,
+  19 mil registros de Atividade): os cartões de 1.597 ms para 3,6 ms por render, a mesma soma; o `groupOf` de todas as
+  contas de 12,1 para 0,8 ms; ordenar e cortar as 2.902 pagas, 3,3 ms. Sem cache entre renders, de propósito: o store
+  aplica a diferença do servidor no lugar (`aplicarDiferenca`), e um cache pela referência do estado ficaria velho.
+- A conta ARQUIVADA (o ciclo de vida próprio dela) cai no grupo "Arquivadas" (`groupOf` da lente), fora dos cartões e de
+  "A pagar", com o selo na linha; as ações rápidas, o ⋯ e o rodapé do popup dizem `MOTIVO_DA_CONTA_ARQUIVADA`, não o Campo
+  que falta (U-177). O motivo diz só o fato ("o Status não muda enquanto ela estiver arquivada"), e o "+" de Arquivadas
+  recusa com "Uma conta não nasce arquivada.": nenhuma tela arquiva nem desarquiva uma conta (o domínio não tem a
+  operação), então nenhum dos dois aponta esse caminho. O total do cabeçalho ("3034 contas") é da página e ainda as conta.
+
+**Os cartões do topo seguem a barra (U-174).** A página entrega a `FinanceIndicators` a Lista inteira, e os filtros só à
+barra. A `FinanceToolbar` publica busca, Empresa, período e quantos filtros do painel estão ligados em
+`filtros-da-barra.ts` (por Lista, `useSyncExternalStore`), e os cartões aplicam os três primeiros: o número do cartão
+volta a ser o subtotal do grupo na tabela. Com filtro do painel ligado, uma linha diz que os cartões não o aplicam. É um
+ponto de encontro de duas peças da mesma lente: quando a página passar aos cartões as contas já filtradas, o módulo sai.
+Cada cartão tem duas linhas (rótulo e quantidade; valor e nota), a mesma altura nos quatro (U-213), a quantidade junto do
+valor (U-196) e um `aria-label` com tudo ("A pagar: 45 contas, R$ …"). "Em cobrança" conta as vencidas na nota. A busca
+pelo cliente (Contas a receber) pede os nomes com o MESMO conjunto de alvos da página (as contas da Lista inteira), porque
+a chave de `useNomesDoCrm` é o conjunto: outro conjunto seria outro `POST /crm/nomes`. O popup faz o mesmo.
+
+**A tabela.** O fornecedor é a Pessoa ou o Nome do fornecedor, com o CNPJ ou CPF embaixo (`fornecedorDaConta`, U-168: o
+Campo "Fornecedor" guarda o tipo do documento); o número nunca corta (U-173) e o nome corta com `title`. Toda data
+passada de conta não quitada fica vermelha, inclusive em cobrança (U-196); "Sem prioridade" não se escreve (U-212). As
+ações rápidas são `BotaoDeIcone` com desenhos distintos (escudo para autorizar, cédula para pagar, U-190) e o nome diz de
+quem são, com o vencimento, porque títulos se repetem todo mês ("Marcar Aluguel, vence 05/12/2026, como paga",
+`rotuloDaAcaoNaLinha` e `nomeDaContaNaLinha`, U-185); o ⋯ é "Mais opções de {conta}, vence {data}", e o item que leva à
+página da conta se chama "Abrir em página cheia", como no popup e na Lista de Tarefas. A busca acha a conta também pelo
+CNPJ ou CPF que a linha mostra (só dígitos dos dois lados, quando a busca é só de números e pontuação). Fechar o popup
+devolve o foco ao título da conta que estava aberta (U-206), e cancelar o compositor de um grupo, ao "+" dele (U-191). O
+`ConfirmDialog` da tabela saiu de dentro do `@container` (Lei 2). Na barra: "Todas as Empresas" é opção de verdade
+(U-179), "Só vencidas" saiu do período (é o cartão, U-193) e "Automatizar" virou o link "Automações" (U-192).
+
+**O popup da conta (U-167, U-169).** `ContaDrawer` abre com o `ResumoDaConta` acima da ficha: Valor (sem o Campo,
+"não informado", nunca R$ 0,00: `valorInformado`), Vencimento, quem recebe (com o documento) ou o cliente, a forma com o
+dado DELA (`pagamentoDaConta`: com Chave Pix, a chave; com Boleto, o código de barras, U-204; a forma escolhida com o dado
+vazio diz "Chave Pix: não informada", em aviso, e nunca mostra o dado de outra forma) e a Empresa. Em Contas a pagar o
+item se chama "Quem recebe": o Campo "Fornecedor" da ficha, logo abaixo, guarda o TIPO do documento (CNPJ, CPF), e trocar
+o nome dele para "Tipo de documento" é pendência do dado das Listas do Financeiro. Quando a conta importada traz um Campo
+de data "Data Vencimento" (ou "Data de Vencimento") com outro dia, ou numa conta sem vencimento (`vencimentoDivergente`
+devolve o dia e o nome do Campo), a faixa diz qual vale: o da Lista. O link do rodapé é o `BotaoLink` "Abrir em página
+cheia", com dica (U-217). As propriedades e os Campos da ficha são da `TarefaCompleta` (Estrutura) e não mudaram.
+
+**As telas do Financeiro.** `MolduraDeLeitura` aceita `cabecalho`: na falha (e sem acesso) o título, os filtros e os
+links ficam e só o corpo vira o cartão (U-170; as sete telas passam o seu, o Plano de contas com os dois filtros por
+`CabecalhoDoPlanoDeContas`). `Leitura` `indisponivel` traz o `status`; `TentarDeNovo` diz o motivo em linguagem de quem
+usa (`fraseDaFalha`, sem "backend"), não oferece tentar de novo na leitura não configurada (503) nem na que o serviço
+recusou (4xx, com a frase da api e "Confira os filtros da tela") e, tentando, fica "Tentando de novo…" (`useTransition`
+em volta de `router.refresh()`) e, falhando de novo, diz "A tentativa das HH:MM também falhou." (U-186, U-187). Sem
+`status` não houve resposta, e quem não a recebeu foi o SERVIDOR do Next (`lerDoFinanceiro` é server-only): a frase não
+manda conferir a internet, pede o time técnico e mostra a causa em pt-BR (`causaDaQueda`, pelo código do Node:
+"o serviço recusou a conexão.", "a conexão demorou demais."), nunca o "fetch failed" cru.
+Plano de contas: os filtros têm nome (U-033), a Empresa fala com os nomes do N1 achados pelo banco de categorias do
+catálogo do domínio e sem "Todas" (U-179), a nota do .csv foi para a dica do botão (U-209; o motivo de desligado é do
+`Button`, a dica não o repete) e o campo de arquivo segue o botão (fora do Tab, desligado junto; confirmar sem Empresa e
+Tipo diz o que falta, U-178). Extratos: escolher o arquivo não envia; a tela mostra Origem, nome e tamanho, "Enviar
+extrato" sobe e o aviso de sucesso fica até a próxima escolha (U-172, U-210); o cabeçalho diz o que a tela faz (U-189).
+"Cancelar envio" só vale enquanto o arquivo sobe: pedido antes de a sessão ser lida, o envio nem abre; chegado o arquivo
+(`xhr.upload.onload`), vira "Processando no servidor…", sem cancelar (a api lê o corpo inteiro e o repassa mesmo que o
+navegador aborte); a conexão que cai depois disso é resultado INCERTO, que pede para conferir na conciliação antes de
+reenviar (reenviar duplicaria a importação). A recusa diz a frase do servidor (`motivoDaRecusa`: a da api em 400 e 403,
+uma frase própria em 401, 413, 415, 502, 503 e no resto). Os rótulos do menu do Financeiro (`navegacao-financeiro.ts`)
+são do pacote da casca.
+
+**Configurações (U-183, U-185, U-201, U-202, U-218, U-222 e vizinhos).** Não há faixa de seções nem `layout.tsx` em
+`/configuracoes`: a navegação entre as seções é o painel do assunto Configurações, na casca (WP2), e uma faixa aqui daria
+dois menus das mesmas seções na mesma tela. A raiz se chama "Espaço de Trabalho", o nome que o painel e a aba do navegador
+dão a ela, com o nome do Espaço ao lado; os cartões leem `SECOES_DAS_CONFIGURACOES` (`secoes-das-configuracoes.tsx`). Na
+integração, o trilho já acende Configurações, não Trabalho (a casca, WP2), e o painel tem a lista dele
+(`ASSUNTO_CONFIGURACOES` em `app-shell.tsx`): os mesmos nomes na mesma ordem, sem a Caixa de Entrada, que mora no CRM; um
+nome que muda, muda nas duas. Membros: "Convidar Membro" é a primária e "Transferir propriedade…" mora no fim
+do ⋯ (`AcoesDoCabecalho`); a ação da linha é o ícone "Encerrar a participação de {nome}"; a contagem diz "N Membros ·
+limite do plano: 25"; os vazios concordam ("Nenhum Membro pendente."). Ficha do Membro: as duas colunas não se invadem
+(`grid-cols-1` e `*:min-w-0`, U-176), uma frase só sobre o encerramento, e o "não passa propriedade a ninguém" só com o CRM
+contado sem erro (carregando, com erro ou para quem não administra, que nem lê o CRM, a tela não afirma o zero); Papel e
+Propriedade numa linha quando iguais, no termo do glossário (o Papel de sistema já se chama "Proprietário do Espaço de
+Trabalho"); linhas vazias somem; "Voltar para Membros" é `BotaoLink`; a contagem fala em Registros de Atividade. A
+Concessão vira frase (`fraseDaConcessao(state, grant, quemVe)`, `features/membros/concessao.ts`) pelo `resourceType`:
+Espaço, Pasta ou Subpasta, Lista, Tarefa, Coleção, Agente, Habilidade, Painel, Equipe e Sessão de Chat pelo nome, só para
+quem o vê (a regra do domínio de cada tipo; para os outros, "uma Tarefa que você não vê"), os registros do CRM pelo tipo
+("um Negócio"), e o alcance só no que contém algo ("e nas Subtarefas dela", "e em tudo dentro dela" com o verbo que pede
+"em"). Os módulos do Papel dizem que ainda não restringem o acesso, uma vez em cada lugar (a frase no diálogo e na ficha,
+sem a pílula repetindo; uma vez no topo de Papéis); em Papéis, os módulos aparecem pelo que falta, "imutável" é dito uma
+vez e Editar e Excluir moram no ⋯ "Ações do Papel {nome}" (Equipes, no "Ações da Equipe {nome}"). Campos: o alcance é dito
+uma vez, os números saem formatados ("N Campos") e a Família filtra a tela (com uma família do CRM some a parte de
+Tarefa); a seção de CRM diz sempre, com Campos ou sem, que Campo de CRM ainda não se cria aqui. Tags: a nota do CRM uma
+vez, plural certo, e o nome que o domínio recusaria (`nomeDeTagEmUso`: sem caixa, fora da lixeira) desliga "Criar
+Tag"/"Gravar" com o motivo; o igual só sem acento é aviso. Templates: o texto longo recolhe em três linhas com as quebras
+respeitadas (`texto-recolhivel.tsx`, pela medida, como o `TextoTruncado`, com `aria-expanded`, `aria-controls` e o nome
+de qual texto é) e a tela diz de onde um Template nasce (só a Lista e a Tarefa têm "Salvar como modelo"; os de Espaço e de
+Pasta ainda não se criam pela tela). Integrações: "Conectar" à vista na fora do ar, com o nome da Integração no botão,
+pede confirmação (PADRÕES §12; o "Conectar" do ⋯ de IA › Personalizar segue direto, pendência do pacote da IA) e, conectada,
+leva o foco ao ⋯ do cartão; a faixa do topo não manda usar Conectar; identificadores em "Detalhes técnicos". Catálogos: o
+cabeçalho diz que os itens ainda não se criam aqui (criar é backend), e o vazio de cada seção não repete. Auditoria: tipos
+e valores em português ("Solicitação de Aprovação"; os códigos `naLixeira` e `semPrioridade` só no Registro de ciclo de
+vida ou de prioridade, o resto como foi escrito), números com milhar, e o ato de governança num botão do cabeçalho que
+escolhe o Recurso pelo nome de agora dos que os Registros citam (U-198).

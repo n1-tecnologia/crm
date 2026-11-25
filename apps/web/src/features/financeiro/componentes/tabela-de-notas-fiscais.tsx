@@ -201,8 +201,13 @@ export function TabelaDeNotasFiscais({ notas, lidoEm }: { readonly notas: readon
             placeholder="Buscar por pedido ou cliente"
           />
         </div>
+        {/* Cada seletor diz o que filtra ao leitor de tela (U-033), não só o valor escolhido. */}
         <div className="w-44">
+          <label htmlFor="notas-fiscais-status" className="sr-only">
+            Status do pedido
+          </label>
           <Select
+            id="notas-fiscais-status"
             size="sm"
             value={status}
             onChange={setStatus}
@@ -211,7 +216,11 @@ export function TabelaDeNotasFiscais({ notas, lidoEm }: { readonly notas: readon
           />
         </div>
         <div className="w-44">
+          <label htmlFor="notas-fiscais-pagamento" className="sr-only">
+            Forma de pagamento
+          </label>
           <Select
+            id="notas-fiscais-pagamento"
             size="sm"
             value={pagamento}
             onChange={setPagamento}
@@ -250,7 +259,7 @@ export function TabelaDeNotasFiscais({ notas, lidoEm }: { readonly notas: readon
       <ConfirmDialog
         open={confirmandoEmitir}
         title="Emitir as notas fiscais pendentes"
-        description="Dispara a emissão de nota de produto e de serviço para todos os pedidos pendentes agora. É a mesma rotina que roda sozinha todo dia — disparar de novo não duplica nota já emitida, mas processa em lote e pode levar alguns minutos."
+        description="Dispara a emissão de nota de produto e de serviço para todos os pedidos pendentes agora. É a mesma rotina que roda sozinha todo dia: disparar de novo não duplica nota já emitida, mas processa em lote e pode levar alguns minutos."
         confirmLabel="Emitir agora"
         destructive={false}
         {...(enviando ? { confirmDisabledReason: "Enviando…" } : {})}
