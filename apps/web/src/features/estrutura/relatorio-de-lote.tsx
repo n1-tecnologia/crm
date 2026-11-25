@@ -24,6 +24,7 @@
 import { useState } from "react";
 import { useLastResult } from "@/dados/store";
 import { Button, CabecalhoDePainel, Painel, Pilula } from "@/features/shell/ui";
+import { comoContinuacao } from "@/features/estrutura/como-continuacao";
 import type { ItemDeLote, RelatorioDeLote } from "@n1/dominio/operations/lote";
 
 /** Quando os dois faltam é porque o domínio decidiu não contar a quem não
@@ -52,6 +53,9 @@ export function RelatorioDeLotePainel({
   const [mostradoEm] = useState(() => Date.now());
   const lastResult = useLastResult();
   const erroDoServidor = lastResult && !lastResult.ok && lastResult.at > mostradoEm ? lastResult.error : undefined;
+  // Fechamento · Frente A (revisão): a gravação que ficou sem resposta (`doServidor` "incerta") não foi recusada: o
+  // servidor pode tê-la gravado, e a frase não pode dizer o contrário do que a releitura ainda vai provar.
+  const semConfirmacao = erroDoServidor !== undefined && lastResult?.doServidor === "incerta";
 
   const parciais = relatorio.itens.filter((item) => item.resultado === "parcial");
   const recusadas = relatorio.itens.filter((item) => item.resultado === "recusada");
@@ -60,12 +64,16 @@ export function RelatorioDeLotePainel({
     <Painel>
       <CabecalhoDePainel titulo="Resultado do lote" contagem={relatorio.solicitadas === 1 ? "1 solicitada" : `${relatorio.solicitadas} solicitadas`} />
       <div className="p-3 grid gap-3">
-        {erroDoServidor ? (
+        {erroDoServidor === undefined ? null : semConfirmacao ? (
+          <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
+            {`Não deu para confirmar a última alteração do lote: ${comoContinuacao(erroDoServidor)}. Confira o estado das Tarefas antes de repetir.`}
+          </p>
+        ) : (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
             O servidor recusou depois: {erroDoServidor}. O relatório abaixo é o valor calculado localmente no momento do
             clique.
           </p>
-        ) : null}
+        )}
 
         {/* WP4 (escritor-A-23) — só os números que não são zero, com o plural certo. */}
         <div className="flex flex-wrap items-center gap-2">

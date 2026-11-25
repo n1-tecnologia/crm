@@ -2213,3 +2213,174 @@ da conta. **Pendências:** a `ReservaFixaDoRobo` mora em `features/crm/` e o edi
 onde ela caberia, é de outro pacote); a faixa estreita em que as duas reservas se somam só some com o robô reservando o
 espaço também na tela que não rola; a busca da Caixa e a reserva fixa só foram provadas no jsdom (o roteador que confirma
 depois é um dublê; o `ResizeObserver` e o `getComputedStyle` também).
+
+<!-- Fechamento · Frente A (U-226 e o resto do U-005: a gravação que fica sem resposta e a faixa de sincronia). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Fechamento · Frente A: a gravação sem resposta (U-226) e a faixa de sincronia (resto do U-005)
+
+**O achado.** Criando Tarefas em sequência com o servidor lento, a Tarefa 06 e depois a 07 sumiam da Lista e a tela dizia só
+"Sem conexão com o servidor. / O servidor demorou demais para responder.", sem dizer qual; um minuto depois as duas voltavam
+(estavam gravadas) e o aviso seguia dizendo "Sem conexão". Quem acreditava no erro digitava de novo e criava duplicadas. A causa:
+a gravação que ficava sem resposta era tratada como recusa (D-14 tirava a Tarefa), nada conferia quando ela reaparecia pela
+revisão, e o aviso de erro da página não expira.
+
+**Os três desfechos de uma gravação (`dados/transporte.ts`).** `RespostaDeGravacao` ganhou a variante `incerta` (a `falha` perdeu
+a marca `incerta?`), e `desfechoDaGravacao` diz qual é: **confirmada** (`diferenca`/`estado` com `ok`), **recusada** (o domínio em
+`diferenca` com `ok: false`; `conflito`; `falha`: sem token, 401, 400, 403, 404, 500, nenhuma chamada, argumento que não
+serializa; nada foi gravado lá, e D-14 vale como sempre) e **incerta** (o pedido SAIU e a resposta não veio: o prazo estourou, a
+rede caiu com o pedido a caminho, 502/503/504 do caminho, o corpo do 200 que não chegou inteiro). A rede que cai deixou de ser
+"Sem conexão com o servidor." e virou incerta ("A conexão com o servidor caiu antes da resposta."): o `fetch` não diz se o pedido
+chegou à api, e na auditoria o proxy abortou em 30 s com as Tarefas nascendo mesmo assim. O 500 continua recusa (a api desfaz a
+transação na exceção). Depois de uma incerta, a chamada seguinte do mesmo gesto não sai, como depois de uma recusa. Revisão do
+fechamento: o navegador que já se sabe sem rede (`navigator.onLine === false`, perguntado ANTES do token e do `fetch`, nunca no
+`catch`, onde o Wi-Fi pode ter caído depois do envio) não manda nada, e isso é recusa: "Sem conexão com a internet: nada foi
+enviado." (`FRASE_SEM_INTERNET`), sem selo nem janela.
+
+**Por que o id não basta para reconciliar.** A Tarefa nasce com id do SERVIDOR: `createTask` chama `nextId`, cujo contador a
+Unidade de Trabalho sincroniza com o estado inteiro (`syncIdSequence`); a cópia do navegador calcula o mesmo id só se ninguém
+gravou no meio (o piso `sequenciaDoServidor`, PRIV-03). A api não aceita id do navegador (o esquema de `createTask` é `strict`,
+sem id) nem recusa uma criação repetida: reenviar cria outra Tarefa. Então a conferência acha a Tarefa pelo id previsto SE o
+conteúdo bate, e senão pelo conteúdo: a mesma Lista, o mesmo título, o Tipo pedido, Tarefa raiz e criada pelo Membro da sessão,
+que não existia quando a resposta se perdeu (`antes`) e que nenhuma outra gravação desta aba confirmou (`reclamados`). E nada sai
+de novo sem antes provar que ela não existe.
+
+**O store (`dados/store.ts`).** Uma gravação incerta que é um `createTask` sozinho, de Tarefa raiz e otimista
+(`entradaDaCriacao`), NÃO volta ao `confirmado`: sai da fila para as `incertas` (fora de `pendentes` depois da releitura logo
+depois da falha, então a pergunta da revisão segue), continua em `data` (refeita antes da fila, com o id da cópia; D-15 segue
+guardando esse id) e a promessa de `runConfirmado` espera a conferência. Logo em seguida, uma releitura em silêncio. Toda leitura boa confere
+(`conferirNaoConfirmadas`, com a hora em que a leitura SAIU): `GET /estado`, e a pergunta da revisão que acha o servidor na MESMA
+revisão desta tela (o `confirmado` é o servidor daquele instante). Achou: a Tarefa vira confirmada sem sair de novo, uma vez só na
+tela, e `runConfirmado` resolve com ela (o aviso "… “X” entrou na Lista." da página). Não achou: "semResposta" enquanto nenhuma
+leitura deu certo desde a falha; "conferindo" se o servidor respondeu sem ela dentro da janela; "naoGravada" quando uma leitura que
+saiu depois da janela (`JANELA_DA_GRAVACAO_INCERTA_MS`, 90 s, o dobro do prazo do cliente, contados de quando a tela soube da
+falha) veio sem ela. Só a "naoGravada" aceita `tentarNaoConfirmadaDeNovo`: relê pela fila e, se ainda ausente, a MESMA entrada sai
+de novo, refeita sobre a tela de agora, com a promessa original; se a releitura não vem, nada sai. `descartarNaoConfirmada` tira da
+tela e resolve com `CRIACAO_DESCARTADA` (se o servidor a tinha gravado, ela volta pela releitura, uma vez só). A gravação da fila
+que cita o id da incerta não sai. A conferência que acontece no meio do envio de outra gravação (D-06, conflito) espera ele
+terminar (`emEnvio`, `conferenciaAdiada`) e corre dentro de `terminar`, depois de a gravação sair da fila e antes da reconstrução:
+no meio, a gravação em voo seria refeita por cima de um `confirmado` que já a tinha, e depois, a incerta que a releitura achou
+apareceria duas vezes (o caso da auditoria, a 06 sem resposta e a 07 confirmada por D-06).
+Fechar a aba com uma não confirmada pede confirmação, como com `pendentes`. Leitura: `useNaoConfirmadas`,
+`useAcoesDasNaoConfirmadas` e `useNaoConfirmadasPorId` (o mapa id na tela → a criação, com situação e causa; era
+`useSituacoesNaoConfirmadas`, só com a situação). As outras gravações incertas releem em silêncio e saem com `lastResult.doServidor`
+"incerta" (`OrigemDaRecusa` ganhou o valor): o que o servidor tem aparece na releitura, e a tela não diz que a mudança "foi desfeita".
+
+**Revisão do fechamento, no store.** (1) A tela é refeita depois da releitura logo depois da falha (o ramo `FICOU_INCERTA` de
+`processarFila`, como o "rehidratar" já fazia): sem achar a Tarefa, a conferência só mudava a situação, o `data` ficava calculado
+sobre o `confirmado` velho (o que outras pessoas, a ponte e as automações gravaram não aparecia) e, se o servidor tinha dado o id
+previsto a OUTRO registro, a linha incerta perdia o selo e os gestos nela gravavam no registro de outra pessoa. Refeita, ela ganha o
+id seguinte ao do servidor e continua não confirmada. (2) Durante essa releitura a criação fica `relendo`: conta em `pendentes` (o
+aviso ao fechar a aba segue valendo e a pergunta da revisão espera), não entra no retrato e a linha segue "Salvando…"; a que a
+releitura acha vira confirmada sem que a tela anuncie um erro que já não valia (antes o "semResposta" saía antes da releitura e
+piscava). (3) A tentativa à mão cuja releitura não veio guarda a hora em `tentativaSemRespostaEm` (na `Incerta` e na
+`CriacaoNaoConfirmada`): `tentarSincronizar` que falha anota as "semResposta" ("Conferir agora" do aviso e "Tentar de novo" da
+faixa), e `tentarNaoConfirmadaDeNovo` que fica sem releitura anota a dela, que não saiu; a hora some quando a situação muda. A
+gravação da fila que cita o id da incerta sai com "…ainda não se sabe se o servidor gravou a criação." (a frase não flexiona).
+
+**A página da Lista.** `AvisosDeCriacaoNaoConfirmada` (`features/estrutura/avisos-de-criacao-incerta.tsx`, dentro dos
+`AvisosFlutuantes`) diz as criações não confirmadas DESTA Lista pelo título, em frases curtas que não flexionam pelo título (o molde
+do "entrou na Lista": o Tipo pode ser masculino, "Marco"). As "semResposta" viram UM aviso, de erro ("Não deu para confirmar se
+“Tarefa 06” e “Tarefa 07” entraram na Lista. Podem ter entrado: não crie de novo."; com uma só, "…se “Tarefa 06” entrou na Lista.
+Pode ter entrado…"), com UM "Conferir agora", a mesma releitura do "Tentar de novo" da faixa (`useSincronia`); as "conferindo",
+outro, neutro ("Conferindo se “X” entrou na Lista. Não crie de novo enquanto isso."), sem ação. Cada aviso cita até três títulos e
+conta o resto no substantivo da Lista ("“A”, “B”, “C” e mais 1 conta"). A "naoGravada" tem um aviso por criação, de erro ("“X” não
+entrou na Lista: o servidor não tem esse registro."), com "Tentar de novo" (girando, e o aviso neutro, enquanto relê antes de
+mandar) e "Descartar". A tentativa à mão que ficou sem resposta diz a hora dela, no fuso do Espaço como a faixa: "Não deu para
+confirmar se “X” entrou na Lista. A conferência das HH:MM também ficou sem resposta: não crie de novo." e "“X” não entrou na Lista.
+A tentativa das HH:MM não saiu: o servidor não respondeu à conferência." (antes, a frase de antes voltava igual e era anunciada de
+novo, como se o servidor tivesse respondido). Os botões ficam numa linha embaixo da frase, e a causa da falha ("O servidor demorou
+demais para responder.") saiu dos avisos e foi para o `title` do selo da linha. Medido no Chrome headless em 1366×768 (a marcação
+real do componente, tirada do jsdom com o store de verdade, e o CSS do app compilado pelo Tailwind do worktree): duas criações sem
+resposta ocupavam 300 px de pilha e três, 454 px; agora duas, três ou quatro ocupam um aviso de 126 px, e a "naoGravada" com a hora
+da tentativa caiu de 166 px para 126 px. Os nomes acessíveis levam os títulos ("Conferir agora se “X” e “Y” entraram na Lista",
+"Tentar de novo a criação de “X”", "Descartar “X”"). Cada frase nova remonta o aviso (a chave leva a situação, as criações, o
+"reenviando" e a hora da tentativa: o leitor de tela anuncia a frase nova, e só ela), e o foco que estava nele vai ao primeiro botão
+do aviso novo (o do grupo tem id estável, `grupo-<situação>`) ou ao campo de criar (`#nova-tarefa`). No máximo três avisos à vista;
+a linha do resto usa o substantivo da página ("Mais 1 conta desta Lista sem confirmação: o aviso aparece quando os de cima se
+resolverem.") e não diz mais que todas esperam o servidor (a escondida pode estar "não gravada", esperando a pessoa). O aviso de
+erro da criação some quando a sincronia volta: a primeira leitura boa já confere. A linha da Visualização Lista
+(`titulo-ainda-nao-gravado.tsx`, em `tabela-de-tarefas.tsx`) diz "Não confirmada" ou "Não gravada" (selo à vista e lido pelo leitor
+de tela) no lugar do "Salvando…", com o motivo próprio nos controles desligados. `aoConfirmarCriacao` não mostra erro para
+`CRIACAO_DESCARTADA`. O popup da conta nova do Financeiro só abre sozinho como resposta ao clique: a confirmação só o PEDE
+(`contaParaAbrir`), e quem decide é um efeito da página, que só corre com ela montada e lê o endereço de AGORA (o do clique desfaria
+a Visualização e o filtro escolhidos depois); ele abre com a confirmação dentro de `PRAZO_DO_PEDIDO_MS` desde o clique e nenhum popup
+aberto. (Uma ref lida na confirmação seria o caminho curto, mas o `criarNoGrupo` desce como prop e o lint do React Compiler barra
+ler ref numa função que pode rodar no desenho.) A confirmação que chega pela conferência, minutos depois, fica no aviso "… entrou na
+Lista." com o "Abrir": antes ela arrastava de volta para a Lista quem já tinha saído e trocava o popup de outra conta aberta. A
+alteração incerta fora da criação diz "Não deu para confirmar a última alteração: o servidor demorou demais para responder. Confira
+se ela entrou antes de refazer." (a frase do transporte entra com a inicial baixa, por `comoContinuacao`,
+`features/estrutura/como-continuacao.ts`, a mesma regra do relatório do lote) e sai quando a sincronia volta (a hora da última
+leitura boa, que só anda quando uma queda acaba, passa a dela), levando o aviso verde junto. O relatório do lote
+(`relatorio-de-lote.tsx`) com a última alteração incerta diz "Não deu para confirmar a última alteração do lote: … Confira o estado
+das Tarefas antes de repetir.", e não mais "O servidor recusou depois".
+
+**A faixa de sincronia (resto do U-005, pendência do G4).** O 403 da leitura de fundo (o Membro suspenso, removido ou fora do
+Espaço) é `semAcesso` (`LeituraDaRevisao` e a falha de `hidratar` ganharam o caso, com a frase da api), e o token que não chega a
+tempo é `sessaoLenta`: nenhum dos dois conta em `falhasDeLeitura`, cada leitura deixa ligado só o motivo dela, e
+`tentarSincronizar` dá `false` com eles. A faixa (`FaixaDeSincronia`, `app-shell.tsx`) diz, na hora e sem o limiar: "Seu acesso
+foi suspenso. A tela parou de se atualizar e nada novo é gravado: fale com quem administra o Espaço de Trabalho." (a frase da api,
+com ponto final se ela vier sem; sem "Tentar de novo" nem "tentando de novo", porque tentar não devolve o acesso; a leitura boa
+tira a faixa se o Membro for reativado) e "A sessão demorou demais para responder, tentando de novo · atualizado às HH:MM" com
+"Tentar de novo" (a pergunta seguinte pede o token outra vez; a hora é a da última leitura boa de verdade). A sessão que acabou
+continua vindo antes de tudo. `useSincronia()` devolve `semAcesso` e `sessaoLenta` (aditivo).
+
+**Testes.** `dados/transporte.test.ts` (os três desfechos, o 403 e o token atrasado em `lerRevisao` e `hidratar`, e o caso do
+`lerRevisao` que o G4 tinha posto em `features/shell/casca-wp2.test.ts`, movido para cá), `dados/store.test.ts` (a incerta
+confirmada pela releitura sem duplicar, com o mesmo id e com outro; ausente vira "naoGravada" só depois da janela; "Tentar de novo"
+relê antes e manda a mesma entrada, ou confirma sem mandar; "Descartar"; a pergunta da revisão na mesma revisão; dois títulos
+iguais; a fila que cita o id; a conferência que espera o envio de outra gravação; o caso da auditoria, sem a 06 duas vezes em
+nenhum estado publicado; recusa e falha seguem D-14; o 403 e o token
+atrasado não contam como queda), `features/estrutura/pagina-da-lista-criacao-incerta.test.tsx` (o aviso com o título, as ações, a
+linha, o foco, o `beforeunload` e a alteração incerta fora da criação) e `features/shell/faixa-de-sincronia.test.tsx` (a faixa do
+403 e a do token atrasado). Mudou de propósito: os casos do transporte que diziam que a rede caída "NÃO é incerta" e o WR-03 do
+store, que montava a `falha` com a marca `incerta`. Checagem de mutação feita nas nove correções principais: cada uma, desfeita,
+derruba os testes dela, e o diff voltou idêntico depois.
+
+Na revisão do fechamento, a mais: `dados/transporte.test.ts` (o navegador sem rede não manda nada e é recusa; com a rede de volta, o
+pedido sai), `dados/store.test.ts` (a releitura sem a Tarefa e com OUTRO registro no id previsto: o `data` traz o registro do
+servidor e a linha incerta continua em `idsNaoConfirmados`, com outro id; a releitura logo depois da falha não publica a criação e a
+conta em `pendentes`, e a que a acha confirma sem nenhum estado publicado com ela não confirmada; a hora da tentativa sem resposta,
+na conferência e no "Tentar de novo", e a situação que muda apagando-a), `features/estrutura/pagina-da-lista-criacao-incerta.test.tsx`
+(as frases novas; o selo com a causa; o caso da auditoria num aviso só, com um "Conferir agora"; três títulos e "e mais 1 conta"; a
+linha do resto em contas; "Tentar de novo" e "Conferir agora" sem resposta dizendo a hora, e o aviso remontado; no Financeiro, a
+conta confirmada na hora abre o popup, e não abre com outro popup aberto, depois de sair da Lista nem fora do prazo),
+`features/estrutura/bulk-status-bar.test.tsx` (o relatório do lote com a origem "incerta") e
+`features/estrutura/como-continuacao.test.ts`. Mudou de propósito: as frases dos testes da página e a espera do retrato no caso da
+fila que cita o id (ele só aparece depois da releitura). Checagem de mutação nas correções: o ramo `FICOU_INCERTA` só publicando
+(cai o caso do outro registro no id previsto), o `relendo` desligado, a hora não anotada, o `openTask` de volta na confirmação (caem
+os três casos do popup), a guarda do prazo, a do popup aberto, a origem "incerta" no lote, a hora fora da frase e fora da chave, o
+aviso sem juntar e o `comoContinuacao` fora da alteração: cada uma derruba o teste dela, e os arquivos voltaram idênticos
+(conferido por hash).
+
+**Decisões para o dono vetar:** a rede que cai num POST (o `fetch` que rejeita depois de o pedido sair) é incerta, nunca "não
+gravou". O custo real, quando o pedido nem tinha saído (a api reiniciando recusa a conexão, e o navegador não sabe que está sem
+rede): na criação de Tarefa, o selo "Não confirmada", o aviso de que ela pode ter entrado, a janela de 90 s e o "Tentar de novo" à
+mão para CADA Tarefa criada com a api fora do ar; nas outras alterações, "Não deu para confirmar…" no lugar de dizer que nada foi
+enviado. Só o navegador que já se sabe sem rede (`navigator.onLine === false`) evita isso, porque aí nada sai; 502/503/504 são
+incertas e o 500 é recusa; a janela de 90 s, contada de quando a tela soube da falha, antes de uma releitura sem a Tarefa provar que
+ela não existe (até lá o aviso diz "Conferindo"); só o `createTask` de Tarefa raiz é conferido (Subtarefa, Lista, Pasta, Espaço,
+Comentário e o resto releem e saem com "não deu para confirmar": cada um pediria a sua chave de conferência e um lugar na tela para
+"Tentar de novo"); a conferência pelo conteúdo pode tomar por ela uma Tarefa de mesmo título, Lista e autor criada pela mesma pessoa
+noutra aba no mesmo minuto; "Descartar" só existe na "naoGravada" (antes disso não há o que descartar com certeza); "Conferir agora"
+é a mesma releitura da faixa; a faixa do 403 não tem botão (só diz a quem recorrer) e a do token atrasado aparece na hora, sem o
+limiar de três; no máximo três avisos de criação à vista. Da revisão do fechamento: as criações "semResposta" de uma Lista num aviso
+só, e as "conferindo" noutro, com até três títulos (a "naoGravada" continua uma por criação); os botões desses avisos embaixo da
+frase (os outros avisos da tela seguem com a ação ao lado); a causa da falha só no `title` do selo da linha; o aviso neutro enquanto
+o "Tentar de novo" relê; a falha do "Tentar de novo" da FAIXA também anota a hora nos avisos "semResposta" (é a mesma releitura); a
+criação na releitura logo depois da falha conta em `pendentes` (a pergunta da revisão espera por ela) e segue "Salvando…" até essa
+releitura voltar (o custo: com o servidor lento também para o `GET /estado`, até `PRAZO_DO_PEDIDO_MS` a mais de "Salvando…" antes do
+aviso, em vez de um aviso de erro que piscava e sumia quando a releitura achava a Tarefa); o popup da conta nova só abre
+sozinho com a confirmação dentro de `PRAZO_DO_PEDIDO_MS` desde o clique e sem outro popup aberto (a criação incerta confirmada logo,
+por uma rede que caiu num instante, ainda abre).
+
+**Pendências:** o "Tentar de novo" seguro de verdade é do backend (a api aceitar um id ou uma chave de idempotência do navegador e
+recusar a criação repetida; aí reenviar com o MESMO id dispensaria a janela); o 500 que a api devolve DEPOIS do commit (uma exceção no
+recorte da resposta) aparece como recusa; o selo "Não confirmada" só está na Visualização Lista (no Quadro, no Calendário, na Tabela,
+na Linha do tempo e na lente financeira, `contas-view.tsx` de outra frente, a Tarefa aparece como "salvando"), e o aviso mora só na
+página da Lista (a criação incerta feita pelo fio da Conversa ou pela Nova Tarefa avulsa é conferida igual, mas só a página da Lista
+dela mostra o aviso); numa aba escondida a pergunta da revisão para, e a conferência espera a aba voltar; a sessão que não renova
+porque a rede caiu (o `getSession` do Supabase devolve sessão vazia) ainda diz "Sua sessão expirou" (pede mudar o `obterToken` de
+`sessao-provider.tsx`, que hoje só devolve o token); nada disto foi aberto no app rodando: o proxy que aborta, o `blur` que o Chrome
+dispara ou não quando o aviso com o foco sai, e o leitor de tela real só foram provados no jsdom (a altura dos avisos foi medida no
+Chrome, mas numa página de prova com a marcação do componente e o CSS do app, fora da casca). O `navigator.onLine` só sabe da placa
+de rede: com Wi-Fi ligado e sem internet ele diz `true`, e o pedido segue o caminho da incerta.

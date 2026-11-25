@@ -4,7 +4,7 @@
  * Sobre o `buildSeed()`, sem DOM.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
 import { memberSeesTask } from "@n1/dominio/derive";
 import type { ApprovalRequest } from "@n1/dominio/types";
@@ -12,7 +12,7 @@ import { alcancaAAprovacao, aprovacoesPendentes, detalheDeMinhasTarefas, plural 
 import { NOTA_SO_CONTEUDO, codigoDoTermo, notaDoCasamento, ocorrencias, ordenarEmLotes, ordenarPorCasamento, resumoDaBusca } from "./busca-global";
 import { MARCA, nomeDaRota, tituloDaRota } from "./titulo-da-aba";
 import { ESPERA_MAXIMA_DA_REVISAO_MS, INTERVALO_DA_REVISAO_MS, LIMIAR_SEM_SINCRONIA, criarStore, intervaloDaRevisao } from "@/dados/store";
-import { transporteHttp, type LeituraDaRevisao, type Transporte } from "@/dados/transporte";
+import type { LeituraDaRevisao, Transporte } from "@/dados/transporte";
 
 const TELAS = [
   { href: "/", rotulo: "Início" },
@@ -286,34 +286,8 @@ describe("revisão do U-005 — a sessão que acabou não é queda do servidor",
     expect(store.getState().falhasDeLeitura).toBe(0);
   });
 
-  it("o transporte de produção diz o porquê: sem token ou 401 é `semSessao`; 500, rede e corpo estranho são `falha`; `revisaoAtual` segue em `undefined`", async () => {
-    const buscar = vi.fn();
-    vi.stubGlobal("fetch", buscar);
-    const resposta = (status: number, corpo: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => corpo }) as Response;
-    try {
-      const semToken = transporteHttp({ apiUrl: "http://api", obterToken: async () => undefined });
-      expect(await semToken.lerRevisao?.()).toEqual({ tipo: "semSessao" });
-      expect(await semToken.revisaoAtual?.()).toBeUndefined();
-      expect(await semToken.hidratar()).toEqual({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
-      expect(buscar).not.toHaveBeenCalled();
-
-      const comToken = transporteHttp({ apiUrl: "http://api", obterToken: async () => "tok" });
-      buscar.mockResolvedValueOnce(resposta(401, {}));
-      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "semSessao" });
-      buscar.mockResolvedValueOnce(resposta(500, {}));
-      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
-      buscar.mockRejectedValueOnce(new Error("rede"));
-      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
-      buscar.mockResolvedValueOnce(resposta(200, { revisao: "9" }));
-      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "falha" });
-      buscar.mockResolvedValueOnce(resposta(200, { revisao: 42 }));
-      expect(await comToken.lerRevisao?.()).toEqual({ tipo: "revisao", revisao: 42 });
-      buscar.mockResolvedValueOnce(resposta(401, {}));
-      expect(await comToken.hidratar()).toEqual({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+  // Fechamento · Frente A: o caso do transporte de produção (`lerRevisao` dizendo o porquê) foi para
+  // `dados/transporte.test.ts`, o lugar dele, junto com o 403 e o token que não chega a tempo.
 });
 
 describe("revisão do U-050 — só o prefixo do Espaço faz um código", () => {
