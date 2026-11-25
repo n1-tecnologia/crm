@@ -7,6 +7,10 @@
  * B54 — only a `finalidadeConsentimento` carries "exige consentimento para
  * enviar", and that flag is what makes a send be refused, so it is shown as a
  * consequence and not as a checkbox label.
+ *
+ * U-200: nenhuma operação do domínio cria item de Catálogo nem a api tem rota
+ * para isso. Até existirem, a tela diz que os itens ainda não se criam aqui (em
+ * vez de um beco sem saída com seções vazias e nenhum controle).
  */
 
 import Link from "next/link";
@@ -65,7 +69,12 @@ export default function CatalogosPage() {
           </Link>
         }
         title="Catálogos"
-        meta={`${state.catalog.length} item(ns)`}
+        meta={`${state.catalog.length} ${state.catalog.length === 1 ? "item" : "itens"}`}
+        details={
+          <span className="app-meta">
+            Os itens de catálogo vêm com o Espaço de Trabalho e ainda não se criam nem se editam por aqui.
+          </span>
+        }
       />
 
       <CorpoDeTela>
@@ -76,6 +85,7 @@ export default function CatalogosPage() {
           return (
             <Section key={group.kind} title={group.title} count={items.length}>
               <p className="app-meta mb-2">{group.description}</p>
+              {/* O cabeçalho já diz que os itens não se criam aqui: o vazio de cada seção não repete. */}
               {items.length === 0 ? (
                 <EmptyState title={`Nenhum item em ${group.title}.`} />
               ) : (

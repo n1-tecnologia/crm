@@ -25,7 +25,7 @@ vi.mock("@/autenticacao/cliente-servidor", () => ({
   })),
 }));
 
-import { lerDoFinanceiro } from "./leitura";
+import { causaDaQueda, lerDoFinanceiro } from "./leitura";
 
 function respostaFalsa(status: number, corpo: unknown): Response {
   return {
@@ -82,7 +82,16 @@ describe("lerDoFinanceiro", () => {
 
     const resultado = await lerDoFinanceiro("/financeiro/dashboard");
 
-    expect(resultado).toEqual({ tipo: "indisponivel", erro: "Erro interno." });
+    expect(resultado).toEqual({ tipo: "indisponivel", erro: "Erro interno.", status: 500 });
+  });
+
+  it("(d2) 503 da leitura sem credencial -> indisponivel com o status, para a tela não mandar tentar de novo", async () => {
+    getSessionMock.mockResolvedValueOnce({ data: { session: { access_token: "tok" } } });
+    fetchMock.mockResolvedValueOnce(respostaFalsa(503, { error: "A leitura do Financeiro não está configurada." }));
+
+    const resultado = await lerDoFinanceiro("/financeiro/dashboard");
+
+    expect(resultado).toEqual({ tipo: "indisponivel", erro: "A leitura do Financeiro não está configurada.", status: 503 });
   });
 
   it("(e) fetch que rejeita -> indisponivel, sem lançar", async () => {
@@ -92,6 +101,21 @@ describe("lerDoFinanceiro", () => {
     const resultado = await lerDoFinanceiro("/financeiro/dashboard");
 
     expect(resultado.tipo).toBe("indisponivel");
+  });
+
+  it("(e2) a causa da queda vai em pt-BR, pelo código do Node, nunca o 'fetch failed' cru", async () => {
+    getSessionMock.mockResolvedValueOnce({ data: { session: { access_token: "tok" } } });
+    fetchMock.mockRejectedValueOnce(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }));
+
+    const resultado = await lerDoFinanceiro("/financeiro/dashboard");
+
+    expect(resultado).toEqual({ tipo: "indisponivel", erro: "o serviço recusou a conexão." });
+  });
+
+  it("(e3) o tempo esgotado e a causa desconhecida também saem em pt-BR", () => {
+    expect(causaDaQueda(Object.assign(new Error("x"), { name: "TimeoutError" }))).toBe("a conexão demorou demais.");
+    expect(causaDaQueda(new TypeError("fetch failed"))).toBe("sem conexão com o servidor.");
+    expect(causaDaQueda("qualquer coisa")).toBe("sem conexão com o servidor.");
   });
 
   it("(f) sessão sem token -> semSessao e fetch NÃO foi chamado", async () => {

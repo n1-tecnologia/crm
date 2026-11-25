@@ -7,10 +7,13 @@
  * silencioso — mostra a tela com o filtro já visível e um `EmptyState`
  * pedindo a escolha, decisão que `TabelaDoPlanoDeContas` sabe renderizar
  * quando `linhas` chega `null`.
+ *
+ * Na falha da leitura o título e os filtros ficam (U-170): a Empresa que levou
+ * à falha se troca ali mesmo.
  */
 
 import { MolduraDeLeitura } from "@/features/financeiro/componentes/moldura-de-leitura";
-import { TabelaDoPlanoDeContas } from "@/features/financeiro/componentes/tabela-do-plano-de-contas";
+import { CabecalhoDoPlanoDeContas, TabelaDoPlanoDeContas } from "@/features/financeiro/componentes/tabela-do-plano-de-contas";
 import { lerPlanoDeContas } from "@/features/financeiro/dados/plano-contas";
 
 export default async function PlanoContasPage({
@@ -32,7 +35,7 @@ export default async function PlanoContasPage({
 
   return (
     <div className="flex h-full flex-col">
-      <MolduraDeLeitura leitura={leitura}>
+      <MolduraDeLeitura leitura={leitura} cabecalho={<CabecalhoDoPlanoDeContas />}>
         {(linhas, lidoEm) => <TabelaDoPlanoDeContas linhas={linhas} lidoEm={lidoEm} />}
       </MolduraDeLeitura>
     </div>

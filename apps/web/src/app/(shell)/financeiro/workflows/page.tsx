@@ -13,7 +13,7 @@ export default async function WorkflowsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <MolduraDeLeitura leitura={leitura}>
+      <MolduraDeLeitura leitura={leitura} cabecalho={<PageHeader title="Workflows" />}>
         {(dados, lidoEm) => (
           <>
             <PageHeader

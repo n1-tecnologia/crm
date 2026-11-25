@@ -164,7 +164,12 @@ export function SerieDeParcelasDialog({
       open={open}
       title="Nova série de parcelas"
       description="Cria de uma vez a Entrada (se houver) e cada parcela como contas “para receber”, com Vínculo ao cliente e o Financeiro como Responsável. Uma série sobre outra do mesmo cliente é recusada."
-      confirmLabel={parcelas >= 1 ? `Criar ${valorEntrada !== undefined ? "entrada + " : ""}${parcelas} parcela(s)` : "Criar série"}
+      // U-214: o plural certo ("Criar 1 parcela", "Criar 3 parcelas").
+      confirmLabel={
+        Number.isInteger(parcelas) && parcelas >= 1
+          ? `Criar ${valorEntrada !== undefined ? "entrada + " : ""}${parcelas} ${parcelas === 1 ? "parcela" : "parcelas"}`
+          : "Criar série"
+      }
       {...(faltando ? { confirmDisabledReason: faltando } : {})}
       onConfirm={() => {
         const result = run((data, me) =>
@@ -243,6 +248,14 @@ export function SerieDeParcelasDialog({
             {(id) => <input id={id} type="date" value={form.primeiroVencimento} onChange={(event) => set({ primeiroVencimento: event.target.value })} className="campo" />}
           </Field>
         </div>
+        {/* O total vem antes da prévia (U-214): no pé do corpo ele ficava meio escondido sob o rodapé. */}
+        <p className="app-sm" style={{ color: "var(--texto-3)" }}>
+          As parcelas seguintes vencem no mesmo dia dos meses seguintes. Total da série:{" "}
+          <strong className="app-numero" style={{ color: "var(--texto)", fontWeight: 600 }}>
+            {fmtMoeda.format(total)}
+          </strong>
+          .
+        </p>
         {podeMostrarPreview ? (
           <div className="max-h-48 overflow-y-auto rounded-[var(--r-controle)] px-3" style={{ background: "var(--superficie-1)" }}>
             <dl>
@@ -259,13 +272,6 @@ export function SerieDeParcelasDialog({
             </dl>
           </div>
         ) : null}
-        <p className="app-sm" style={{ color: "var(--texto-3)" }}>
-          As parcelas seguintes vencem no mesmo dia dos meses seguintes. Total da série:{" "}
-          <strong className="app-numero" style={{ color: "var(--texto)", fontWeight: 600 }}>
-            {fmtMoeda.format(total)}
-          </strong>
-          .
-        </p>
       </div>
     </ConfirmDialog>
   );

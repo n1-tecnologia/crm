@@ -70,13 +70,16 @@ export function DeleteRoleDialog({
     (option) => option.base !== "proprietario" && option.base !== "administrador",
   );
 
+  const membros = (n: number) => `${n} ${n === 1 ? "Membro" : "Membros"}`;
+  const naoHumanos = (n: number) => `${n} ${n === 1 ? "Agente ou Automação" : "Agentes ou Automações"}`;
   const blockedReason = role.system
     ? "Um Papel de sistema não pode ser excluído."
     : holders.members.length > 0 && memberRoleId === ""
-      ? `${holders.members.length} Membro(s) ainda sem Papel de destino.`
+      ? `Escolha o Papel de destino: ${membros(holders.members.length)} ainda sem ele.`
       : nonHuman.length > 0 && agentRoleId === ""
-        ? `${nonHuman.length} Agente(s) ou Automação(ões) ainda sem Papel de destino.`
+        ? `Escolha o Papel de destino: ${naoHumanos(nonHuman.length)} ainda sem ele.`
         : undefined;
+  const temTitulares = holders.members.length + nonHuman.length > 0;
 
   const reset = () => {
     setMemberRoleId("");
@@ -93,9 +96,14 @@ export function DeleteRoleDialog({
     );
     if (result.ok) {
       onDone(
-        holders.members.length + nonHuman.length === 0
+        !temTitulares
           ? `Papel ${role.name} excluído.`
-          : `Papel ${role.name} excluído. ${holders.members.length} Membro(s) e ${nonHuman.length} Agente(s)/Automação(ões) receberam novo Papel.`,
+          : `Papel ${role.name} excluído. ${[
+              holders.members.length > 0 ? membros(holders.members.length) : "",
+              nonHuman.length > 0 ? naoHumanos(nonHuman.length) : "",
+            ]
+              .filter(Boolean)
+              .join(" e ")} com o Papel novo.`,
       );
       reset();
       onClose();
@@ -108,10 +116,11 @@ export function DeleteRoleDialog({
     <ConfirmDialog
       open={roleId !== null}
       title={`Excluir o Papel “${role.name}”`}
+      // U-182: sem o termo "titular" e sem travessão.
       description={
-        holders.members.length + nonHuman.length === 0
-          ? "Nenhum titular usa este Papel."
-          : "Todo titular recebe o Papel de destino no mesmo ato — nenhum fica sem Papel."
+        !temTitulares
+          ? "Ninguém tem este Papel: ele sai sem mudar o Papel de ninguém."
+          : "Quem tem este Papel recebe o Papel de destino no mesmo ato: ninguém fica sem Papel."
       }
       confirmLabel="Excluir Papel"
       destructive
@@ -122,12 +131,14 @@ export function DeleteRoleDialog({
         onClose();
       }}
     >
+      {/* Sem quem tenha o Papel e sem erro, o diálogo não abre uma faixa vazia embaixo do texto (U-182). */}
+      {temTitulares || error ? (
       <div className="grid gap-3">
         {holders.members.length > 0 ? (
           <>
             <Painel className="px-3 py-2">
               <p className="app-coluna">
-                Membros titulares ({holders.members.length})
+                Membros com este Papel ({holders.members.length})
               </p>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {holders.members.map((holder) => holder.name).join(", ")}
@@ -156,7 +167,7 @@ export function DeleteRoleDialog({
           <>
             <Painel className="px-3 py-2">
               <p className="app-coluna">
-                Agentes e Automações titulares ({nonHuman.length})
+                Agentes e Automações com este Papel ({nonHuman.length})
               </p>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {nonHuman.map((holder) => holder.name).join(", ")}
@@ -190,6 +201,7 @@ export function DeleteRoleDialog({
           </p>
         ) : null}
       </div>
+      ) : null}
     </ConfirmDialog>
   );
 }

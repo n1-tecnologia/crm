@@ -7,13 +7,14 @@
 import { MolduraDeLeitura } from "@/features/financeiro/componentes/moldura-de-leitura";
 import { TabelaDeNotasFiscais } from "@/features/financeiro/componentes/tabela-de-notas-fiscais";
 import { lerNotasFiscais } from "@/features/financeiro/dados/notas-fiscais";
+import { PageHeader } from "@/features/shell/ui";
 
 export default async function NotasFiscaisPage() {
   const leitura = await lerNotasFiscais();
 
   return (
     <div className="flex h-full flex-col">
-      <MolduraDeLeitura leitura={leitura}>
+      <MolduraDeLeitura leitura={leitura} cabecalho={<PageHeader title="Notas fiscais" />}>
         {(notas, lidoEm) => <TabelaDeNotasFiscais notas={notas} lidoEm={lidoEm} />}
       </MolduraDeLeitura>
     </div>

@@ -3,7 +3,8 @@
 /**
  * 12.3.2, 12.3.7 e 12.5.1 — o painel "Acesso" da ficha do Membro: o estado da
  * participação, "Reenviar convite" (pendente), "Suspender" (ativo) e
- * "Reativar" (suspenso), e os módulos que o Papel dele libera, só para leitura.
+ * "Reativar" (suspenso), e os módulos que o Papel dele libera, só para leitura
+ * (e ditos como informativos: o menu e as páginas ainda não os escondem, U-222).
  *
  * Quem decide é o domínio (`suspenderMembro`, `reativarMembro`) e a api
  * (`POST /membros/:id/convite`); esconder um botão aqui é só a consequência
@@ -114,11 +115,15 @@ export function AcessoDoMembro({
         ) : null}
 
         <div>
-          <p className="rotulo">Módulos que o Papel libera</p>
+          <p className="rotulo">Módulos do Papel</p>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {modulos.length === 0 ? <span className="app-meta">Nenhum.</span> : modulos.map((m) => <Pilula key={m}>{ROTULO_DO_MODULO[m]}</Pilula>)}
           </div>
-          <p className="app-meta mt-1">Vêm do Papel{role ? ` ${role.name}` : ""}: para mudar os módulos, mude o Papel ou edite-o em Papéis. O menu e as páginas ainda não escondem os módulos que o Papel não libera.</p>
+          {/* U-222: a tela diz o efeito real, sem prometer uma restrição que ainda não existe, e uma vez só (sem a pílula de antes). */}
+          <p role="note" className="app-meta mt-1">
+            Vêm do Papel{role ? ` ${role.name}` : ""}. Hoje são só informativos: quem tem este Papel continua vendo todos os módulos
+            no menu e nas páginas. Para mudá-los, mude o Papel ou edite-o em Papéis.
+          </p>
         </div>
       </div>
 

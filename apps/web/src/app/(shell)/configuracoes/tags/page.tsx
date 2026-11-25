@@ -13,12 +13,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Plus } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { archiveTag, createTag, restoreTag, updateTag } from "@n1/dominio/operations";
 import { administraOEspaco } from "@n1/dominio/operations/ia/permissoes-ia";
 import type { Tag } from "@n1/dominio/types";
-import { ActionMenu, BarraDeFiltros, Button, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, MultiSelect, PageHeader, Pilula, Section, StateSeal, TextInput, Toast } from "@/features/shell/ui";
+import { useFormat } from "@/features/shell/use-format";
+import { ActionMenu, BarraDeFiltros, Button, ConfirmDialog, CorpoDeTela, EmptyState, Field, MultiSelect, PageHeader, Pilula, Section, StateSeal, TextInput, Toast } from "@/features/shell/ui";
 
 const TARGET_LABEL: Record<string, string> = {
   task: "Tarefas",
@@ -34,9 +34,21 @@ const TARGET_LABEL: Record<string, string> = {
 type Alvo = NonNullable<Tag["appliesTo"]>[number];
 const ALVOS = Object.keys(TARGET_LABEL) as Alvo[];
 
+/**
+ * O nome como o DOMÍNIO o compara (`nomeDeTagEmUso`: sem espaço nas pontas e sem
+ * caixa): igual por este critério, a gravação é recusada, então o botão já nasce
+ * desligado com o motivo (PADRÕES §10). A comparação sem acento, logo abaixo, é
+ * só aviso: "Conta Tria" e "Conta Triá" o domínio aceita.
+ */
+const nomeDoDominio = (nome: string): string => nome.trim().toLocaleLowerCase("pt-BR");
+
+/** Nome sem caixa nem acento: "Conta Tria" e "conta tria" são o mesmo nome para quem lê a lista. */
+const nomeComparavel = (nome: string): string => nome.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+
 export default function TagsPage() {
   const state = useData((data) => data);
   const run = useRun();
+  const fmt = useFormat();
   const { memberId } = useSession();
   const [includeArchived, setIncludeArchived] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +78,20 @@ export default function TagsPage() {
   // Só o uso em Tarefas vem do estado: Contato, Empresa, Negócio e Conversa moram nas tabelas do
   // CRM (3.4.7), e contá-los no CRM antigo mostraria um número que não é o do Espaço.
   const usoEmTarefas = (tagId: string): number => state.tasks.filter((task) => task.tagIds.includes(tagId)).length;
+  // U-215: duas Tags com o mesmo nome não se distinguem na lista; a linha avisa, e o diálogo avisa antes de criar outra.
+  // Contam só as fora da lixeira, como no domínio (a da lixeira pode repetir o nome).
+  const foraDaLixeira = state.tags.filter((tag) => tag.lifecycle !== "naLixeira");
+  const quantasComONome = new Map<string, number>();
+  for (const tag of foraDaLixeira) {
+    const chave = nomeComparavel(tag.name);
+    quantasComONome.set(chave, (quantasComONome.get(chave) ?? 0) + 1);
+  }
+  const nomeRepetido = (tag: Tag): boolean => tag.lifecycle !== "naLixeira" && (quantasComONome.get(nomeComparavel(tag.name)) ?? 0) > 1;
+  const outras = foraDaLixeira.filter((tag) => tag.id !== editando);
+  /** A Tag que já tem este nome pelo critério do domínio: o domínio recusaria gravar. */
+  const mesmoNome = nome.trim() === "" ? undefined : outras.find((tag) => nomeDoDominio(tag.name) === nomeDoDominio(nome));
+  /** Igual só sem acento ("Conta Triá"): o domínio aceita, a tela só avisa. */
+  const nomeParecido = nome.trim() === "" || mesmoNome ? undefined : outras.find((tag) => nomeComparavel(tag.name) === nomeComparavel(nome));
 
   const abrir = (tag?: Tag) => {
     setNome(tag?.name ?? "");
@@ -98,9 +124,10 @@ export default function TagsPage() {
           </Link>
         }
         title="Tags"
-        meta={`${tags.length} Tag(s)`}
+        meta={`${fmt.number(tags.length)} ${tags.length === 1 ? "Tag" : "Tags"}`}
         actions={
-          <Button variant="primary" size="sm" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => abrir()} disabled={!administra} disabledReason={motivo ?? ""}>
+          // Como Nova Equipe e Novo Papel (U-215): sem ícone, e o diálogo cria com "Criar Tag".
+          <Button variant="primary" size="sm" onClick={() => abrir()} disabled={!administra} disabledReason={motivo ?? ""}>
             Nova Tag
           </Button>
         }
@@ -110,8 +137,12 @@ export default function TagsPage() {
         open={editando !== null}
         title={editando === "nova" ? "Nova Tag" : "Editar Tag"}
         description="A mesma Tag atravessa Tarefas, Contatos, Empresas, Negócios e Conversas. Sem família marcada, aplica-se a todas."
-        confirmLabel="Salvar"
-        {...(nome.trim() === "" ? { confirmDisabledReason: "Dê um nome à Tag." } : {})}
+        confirmLabel={editando === "nova" ? "Criar Tag" : "Gravar"}
+        {...(nome.trim() === ""
+          ? { confirmDisabledReason: "Dê um nome à Tag." }
+          : mesmoNome
+            ? { confirmDisabledReason: `Já existe uma Tag “${mesmoNome.name.trim()}”.` }
+            : {})}
         onConfirm={salvar}
         onCancel={fechar}
       >
@@ -121,7 +152,15 @@ export default function TagsPage() {
               {erroDoDialogo}
             </p>
           ) : null}
-          <Field label="Nome" required>
+          <Field
+            label="Nome"
+            required
+            {...(mesmoNome
+              ? { hint: `Já existe uma Tag “${mesmoNome.name.trim()}”: escolha outro nome.` }
+              : nomeParecido
+                ? { hint: `Há uma Tag de nome parecido, “${nomeParecido.name.trim()}”.` }
+                : {})}
+          >
             {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Ex.: Urgente" />}
           </Field>
           <Field label="Cor">
@@ -175,7 +214,7 @@ export default function TagsPage() {
                 <tr>
                   <th className="app-coluna">Tag</th>
                   <th className="app-coluna">Aplica-se a</th>
-                  <th className="app-coluna">Em uso</th>
+                  <th className="app-coluna">Em uso nas Tarefas</th>
                   <th className="app-coluna">Estado</th>
                   <th className="app-coluna" />
                 </tr>
@@ -187,22 +226,29 @@ export default function TagsPage() {
                   return (
                     <tr key={tag.id}>
                       <td>
-                        <Pilula cor={tag.color}>
-                          {tag.name}
-                        </Pilula>
+                        <span className="flex flex-wrap items-center gap-2">
+                          <Pilula cor={tag.color}>
+                            {tag.name}
+                          </Pilula>
+                          {nomeRepetido(tag) ? <span className="app-meta" style={{ color: "var(--aviso)" }}>nome repetido</span> : null}
+                        </span>
                       </td>
                       <td>
-                        {tag.appliesTo === undefined
-                          ? "todas as famílias"
-                          : tag.appliesTo.map((target) => TARGET_LABEL[target] ?? target).join(", ")}
+                        {/* "Todas" é o padrão: apagado, para a restrição (quando há) ser o que se vê (U-215). */}
+                        {tag.appliesTo === undefined ? (
+                          <span style={{ color: "var(--texto-3)" }}>todas</span>
+                        ) : (
+                          tag.appliesTo.map((target) => TARGET_LABEL[target] ?? target).join(", ")
+                        )}
                       </td>
                       <td>
                         {tarefas === 0 ? (
                           <span style={{ color: "var(--texto-4)" }}>em nenhuma Tarefa</span>
                         ) : (
-                          <span className="app-numero">{tarefas} Tarefas</span>
+                          <span className="app-numero">
+                            {fmt.number(tarefas)} {tarefas === 1 ? "Tarefa" : "Tarefas"}
+                          </span>
                         )}
-                        <span className="app-meta block">O uso no CRM não aparece aqui.</span>
                       </td>
                       <td>
                         {ativa ? (
@@ -236,7 +282,9 @@ export default function TagsPage() {
                 })}
               </tbody>
             </table>
-            <p className="app-meta mt-2">
+            {/* Dito uma vez, embaixo da tabela, e não em cada linha (U-215). */}
+            <p className="app-meta mt-2">O uso no CRM não aparece aqui.</p>
+            <p className="app-meta mt-1">
               Arquivar uma Tag em uso não a retira dos registros: ela deixa de ser oferecida em novas
               atribuições e continua legível onde já está.
             </p>

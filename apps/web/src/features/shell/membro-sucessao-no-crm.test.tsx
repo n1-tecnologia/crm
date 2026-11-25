@@ -103,7 +103,8 @@ describe("a página do Membro lê a sucessão do CRM nas tabelas", () => {
     sucessao.atual = { data: { contatos: 0, empresas: 0, negocios: 0, conversasPassadas: 4 }, error: undefined };
     montar();
     const soltas = previewSuccession(state, alvoId).releases.length;
-    expect(screen.getByText(new RegExp(`libera ${soltas} atribuição\\(ões\\) sem Responsável`))).toBeTruthy();
+    // U-202: uma frase só, com o plural certo ("deixa 1 atribuição sem Responsável").
+    expect(screen.getByText(new RegExp(`deixa ${soltas} ${soltas === 1 ? "atribuição" : "atribuições"} sem Responsável`))).toBeTruthy();
     expect(screen.getByText(/as Conversas que ele atende passam ao Sucessor/)).toBeTruthy();
     expect(screen.queryByText(/é liberad/)).toBeNull();
   });
@@ -124,5 +125,54 @@ describe("a página do Membro lê a sucessão do CRM nas tabelas", () => {
     chamadas.length = 0;
     montar();
     expect(chamadas).toContain(alvoId);
+  });
+});
+
+describe("a ficha do Membro só afirma o que sabe (pente fino, U-202)", () => {
+  /** Um Membro ativo que não é Proprietário de nada fora do CRM: o zero depende só do CRM. */
+  function semNadaNoEstado(): string {
+    const tipos = new Set(["contact", "company", "deal", "conversation"]);
+    const alvo = state.members.find(
+      (m) =>
+        m.state === "ativo" &&
+        m.id !== state.workspace.ownerMemberId &&
+        m.id !== "mem_julia" &&
+        previewSuccession(state, m.id).transfers.every((item) => tipos.has(item.type)),
+    );
+    if (!alvo) throw new Error("o seed precisa de um Membro sem propriedade fora do CRM");
+    return alvo.id;
+  }
+
+  it("com o CRM contado e zerado, diz que encerrar não passa propriedade a ninguém", () => {
+    sucessao.atual = { data: { contatos: 0, empresas: 0, negocios: 0, conversasPassadas: 0 }, error: undefined };
+    montar(state.workspace.ownerMemberId, semNadaNoEstado());
+    expect(screen.getByText("Este Membro não é Proprietário de nada.")).toBeTruthy();
+    expect(screen.getByText(/^Encerrar a participação não passa propriedade a ninguém/)).toBeTruthy();
+  });
+
+  it("com o CRM ainda contando, ou recusado, não afirma o zero", () => {
+    montar(state.workspace.ownerMemberId, semNadaNoEstado());
+    expect(screen.queryByText(/não passa propriedade a ninguém/)).toBeNull();
+    expect(screen.getByText(/^Encerrar a participação passa ao Sucessor o que este Membro possui/)).toBeTruthy();
+    cleanup();
+    sucessao.atual = { data: undefined, error: new ErroDeApi(500, "Falhou.") };
+    montar(state.workspace.ownerMemberId, semNadaNoEstado());
+    expect(screen.queryByText(/não passa propriedade a ninguém/)).toBeNull();
+    expect(screen.queryByText("Este Membro não é Proprietário de nada.")).toBeNull();
+  });
+
+  it("para quem não governa (o CRM nem é lido), não afirma que o Membro não possui nada", () => {
+    montar("mem_julia", semNadaNoEstado());
+    expect(screen.queryByText("Este Membro não é Proprietário de nada.")).toBeNull();
+    expect(screen.getByText("Fora do CRM, este Membro não é Proprietário de nada.")).toBeTruthy();
+    expect(screen.queryByText(/não passa propriedade a ninguém/)).toBeNull();
+  });
+
+  it("o Proprietário do Espaço tem Papel e Propriedade numa linha, no termo do glossário, e a contagem fala em Registros de Atividade", () => {
+    const dono = state.workspace.ownerMemberId;
+    montar(dono, dono);
+    expect(screen.getByText("Proprietário do Espaço de Trabalho")).toBeTruthy();
+    expect(screen.queryByText(/dono/)).toBeNull();
+    expect(screen.getByText(/^\d+ Registros? de Atividade$/)).toBeTruthy();
   });
 });

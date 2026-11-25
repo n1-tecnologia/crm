@@ -12,6 +12,16 @@
  * filtram ao clicar; a barra vive na `BarraDeFiltros` da tela; a tabela é a
  * `.tabela` do sistema, com cada conta como peça e cada grupo como faixa.
  *
+ * O VOLUME (U-166, pente fino de 2026-11-24): Contas a pagar tem 3.034 contas, e
+ * desenhar todas de uma vez dava 158 mil nós: cada clique levava mais de 8 s e o
+ * popup herdava a lentidão da Lista atrás dele. Nenhum grupo desenha mais que
+ * `PAGINA_DE_CONTAS` linhas por vez ("Mostrar mais" acrescenta outra página), e
+ * um grupo de HISTÓRICO grande (as 2.902 pagas) nasce recolhido. A conta
+ * arquivada vai para o grupo "Arquivadas", recolhido, fora dos cartões. A ordem
+ * vem antes do corte e a página guarda as contas à vista (`pagina-de-contas.ts`,
+ * `use-contas-a-vista.ts`); a nota "neste mês" lê o índice das quitações, uma
+ * passada pela Atividade por render (`quitacoesDaLista`).
+ *
  * Correção de rota (Plan 03-13): o gesto de SELEÇÃO mora neste arquivo
  * (checkbox por linha e por grupo, `onToggleMany`) — mas a AÇÃO de mudar
  * Status em lote não. Ela mora em `../bulk-status-bar.tsx`, e o relato dos
@@ -22,31 +32,37 @@
 
 import {
   AlertTriangle,
+  Archive,
   ArrowDown,
   ArrowUp,
-  Check,
+  Banknote,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   ExternalLink,
   Filter,
+  HandCoins,
   Minus,
   Search,
+  Send,
+  ShieldCheck,
   Wallet,
   Zap,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useData, useIdsNaoConfirmados, useRun, useSession } from "@/dados/store";
 import { useRecente } from "@/features/shell/recente";
 import {
   changeTaskStatus,
   CP,
+  CR,
   statusOptionRefusal,
 } from "@n1/dominio/operations";
 import {
   effectiveListConfig,
+  isOverdue,
   isTerminalCategory,
   statusCategory,
   taskWriteRefusal,
@@ -57,21 +73,36 @@ import {
   type FinanceProfile,
   type FinanceQuickAction,
   type NomesDosClientes,
+  applyFinanceFilters,
+  contasPorExtenso,
+  ehDocumento,
   FILTROS_INICIAIS,
+  fornecedorDaConta,
   GROUP_LABEL,
+  GRUPOS_DE_HISTORICO,
+  MOTIVO_DA_CONTA_ARQUIVADA,
   nascimentoNoGrupo,
   opcoesDeEmpresa,
+  PAGINA_DE_CONTAS,
   pagoEm,
+  quitacoesDaLista,
   textoDoCampo as textoDe,
   valorDaConta as valorDe,
 } from "./lens";
+import { publicarFiltrosDaBarra, retirarFiltrosDaBarra, useFiltrosDaBarra } from "./filtros-da-barra";
+import { fatiaDaPagina, naOrdemDoEstado, ordenarContas, primeiraDaProxima } from "./pagina-de-contas";
+import { useContasAVista } from "./use-contas-a-vista";
+import { useNomesDosClientes } from "./use-nomes-dos-clientes";
 import { PRIORITY_LABEL } from "@/features/shell/format";
 import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
+import { TASK_PANEL_PARAM } from "@/features/estrutura/task-panel";
 import { useFormat } from "@/features/shell/use-format";
 import { PilulaDaConferencia } from "@/features/tarefa/painel-conferencia-do-resumo";
 import {
   ActionMenu,
   ActorAvatar,
+  BotaoDeIcone,
+  BotaoLink,
   Button,
   Chip,
   ConfirmDialog,
@@ -80,6 +111,7 @@ import {
   Icone,
   Pilula,
   Select,
+  StateSeal,
 } from "@/features/shell/ui";
 import type { LucideIcon } from "lucide-react";
 import type { DataState } from "@n1/dominio/state";
@@ -116,6 +148,7 @@ const GROUP_TOKEN: Record<FinanceGroup, string> = {
   saque: "var(--acento)",
   recebidas: "var(--sucesso)",
   descartadas: "var(--texto-4)",
+  arquivadas: "var(--texto-4)",
 };
 const CARD_ICON: Record<FinanceGroup, LucideIcon> = {
   autorizacao: Clock,
@@ -129,7 +162,52 @@ const CARD_ICON: Record<FinanceGroup, LucideIcon> = {
   saque: Wallet,
   recebidas: CheckCircle2,
   descartadas: Minus,
+  arquivadas: Archive,
 };
+
+/**
+ * As ações rápidas têm desenhos distintos (U-190): autorizar é o escudo, pagar é
+ * a cédula; cobrar é o envio, receber é a mão com moedas. O visto e o visto no
+ * círculo, lado a lado, só se distinguiam pela dica.
+ */
+const ICONE_DA_ACAO: Readonly<Record<string, LucideIcon>> = {
+  [CP.status.aprovado]: ShieldCheck,
+  [CP.status.pago]: Banknote,
+  [CR.status.pendente]: Send,
+  [CR.status.recebido]: HandCoins,
+};
+
+/**
+ * A conta como as ações da linha a nomeiam: o título e, quando há, o vencimento.
+ * Títulos se repetem todo mês (o aluguel da sala, a consultoria de março e a de
+ * abril): só o título deixava várias linhas com a mesma ação (U-185).
+ */
+export function nomeDaContaNaLinha(task: Task, dataDoVencimento: string | undefined): string {
+  return dataDoVencimento ? `${task.title}, vence ${dataDoVencimento}` : task.title;
+}
+
+/**
+ * O nome da ação rápida DIZ DE QUEM ELA É (U-185): três mil linhas com
+ * "Marcar como paga" não dizem em que conta se vai agir. Com o vencimento, entre
+ * vírgulas quando a ação continua depois do nome ("Marcar Aluguel, vence
+ * 05/12/2026, como paga").
+ */
+export function rotuloDaAcaoNaLinha(acao: FinanceQuickAction, task: Task, dataDoVencimento: string | undefined): string {
+  const conta = nomeDaContaNaLinha(task, dataDoVencimento);
+  const noMeio = dataDoVencimento ? `${conta},` : conta;
+  switch (acao.statusId) {
+    case CP.status.aprovado:
+      return `Autorizar o pagamento de ${conta}`;
+    case CP.status.pago:
+      return `Marcar ${noMeio} como paga`;
+    case CR.status.pendente:
+      return `Iniciar a cobrança de ${conta}`;
+    case CR.status.recebido:
+      return `Marcar ${noMeio} como recebida`;
+    default:
+      return `${acao.label}: ${conta}`;
+  }
+}
 
 /* ───────────────────────────── Indicadores ───────────────────────────── */
 
@@ -148,74 +226,113 @@ export function FinanceIndicators({
 }) {
   const fmt = useFormat();
   const now = new Date();
-  const soma = (pred: (t: Task) => boolean) =>
-    tasks.filter(pred).reduce((s, t) => s + valorDe(t), 0);
+  /*
+   * U-174 — os cartões seguem os filtros da barra (busca, Empresa e período):
+   * com uma Empresa escolhida, o cartão soma o que o grupo dela mostra na
+   * tabela. O filtro de GRUPO não entra: é o próprio cartão que o escolhe.
+   */
+  const daBarra = useFiltrosDaBarra(profile.listId);
+  const filtros = daBarra?.filtros;
+  const comFiltro = filtros !== undefined && (filtros.texto.trim() !== "" || filtros.empresa !== "" || filtros.periodo !== "todos");
+  /*
+   * A busca de Contas a receber casa o nome do cliente. Pede os MESMOS alvos que a
+   * página (as contas da Lista inteira, com Subtarefas e lixeira): a chave do SWR
+   * é o conjunto de alvos, então só o mesmo conjunto cai no cache da página, sem
+   * outro POST /crm/nomes a cada tecla.
+   */
+  const buscaPeloCliente = comFiltro && profile.kind === "receber" && filtros.texto.trim() !== "";
+  const nomes = useNomesDosClientes(state, buscaPeloCliente ? state.tasks.filter((t) => t.listId === profile.listId) : []);
+  const base = comFiltro ? applyFinanceFilters(state, tasks, { ...filtros, grupo: "" }, now, nomes) : tasks;
+  const porGrupo = new Map<FinanceGroup, Task[]>();
+  for (const t of base) {
+    const g = profile.groupOf(state, t, now);
+    const lista = porGrupo.get(g);
+    if (lista) lista.push(t);
+    else porGrupo.set(g, [t]);
+  }
+  const soma = (lista: readonly Task[]) => lista.reduce((s, t) => s + valorDe(t), 0);
   const inicioMes = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  const settledGroup = profile.groupOf(
-    state,
-    { ...tasks[0], statusId: profile.settledStatusId } as Task,
-    now,
-  );
+  // U-166: o "pago em" das contas quitadas sai de UMA passada pela Atividade
+  // (antes, uma varredura inteira por conta paga: centenas de milissegundos por render).
+  const quitadas = porGrupo.get(profile.settledGroup) ?? [];
+  const quitacoes = quitadas.length > 0 ? quitacoesDaLista(state, profile.listId) : undefined;
   // Cada peça soma exatamente o grupo que o clique filtra — o número da peça
-  // e o subtotal do grupo na tabela são o mesmo.
-  const cards: ReadonlyArray<{
-    grupo: FinanceGroup;
-    label: string;
-    valor: number;
-    nota?: string;
-    icon: LucideIcon;
-    cor: string;
-  }> = profile.cards.map((c) => ({
-    grupo: c.grupo,
-    label: c.label,
-    valor: soma((t) => profile.groupOf(state, t, now) === c.grupo),
-    ...(tasks.length > 0 && c.grupo === settledGroup
-      ? {
-          nota: `${fmt.money({ amount: soma((t) => (pagoEm(state, t) ?? Number.NaN) >= inicioMes), currency: "BRL" })} ${profile.labels.settledNota}`,
-        }
-      : {}),
-    icon: CARD_ICON[c.grupo],
-    cor: GROUP_TOKEN[c.grupo],
-  }));
+  // e o subtotal do grupo na tabela são o mesmo. A quantidade vem junto (U-196):
+  // uma conta vencida sem valor não some do cartão.
+  const cards = profile.cards.map((c) => {
+    const doGrupo = porGrupo.get(c.grupo) ?? [];
+    const nota =
+      c.grupo === profile.settledGroup && doGrupo.length > 0
+        ? `${fmt.money({ amount: soma(doGrupo.filter((t) => (pagoEm(state, t, quitacoes) ?? Number.NaN) >= inicioMes)), currency: "BRL" })} ${profile.labels.settledNota}`
+        : c.grupo === "emCobranca"
+          ? (() => {
+              // Em cobrança com o vencimento passado: o Quadro marca "Vencida", e o cartão diz quantas são.
+              const vencidas = doGrupo.filter((t) => isOverdue(state, t, now)).length;
+              return vencidas > 0 ? `${fmt.number(vencidas)} ${vencidas === 1 ? "vencida" : "vencidas"}` : undefined;
+            })()
+          : undefined;
+    return {
+      grupo: c.grupo,
+      label: c.label,
+      quantas: doGrupo.length,
+      valor: soma(doGrupo),
+      ...(nota ? { nota } : {}),
+      icon: CARD_ICON[c.grupo],
+      cor: GROUP_TOKEN[c.grupo],
+    };
+  });
   return (
-    <div className="grade-solta grid-cols-2 xl:grid-cols-4">
-      {cards.map((c) => {
-        const ativo = active === c.grupo;
-        return (
-          <button
-            key={c.grupo}
-            type="button"
-            onClick={() => onPick(ativo ? "" : c.grupo)}
-            aria-pressed={ativo}
-            title={ativo ? "Tirar este filtro" : `Ver só “${c.label}”`}
-            className="item-solto text-left"
-            data-bloco="true"
-            data-destacado={ativo ? "true" : undefined}
-            data-atenuado={!ativo && c.valor === 0 ? "true" : undefined}
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="app-coluna truncate">{c.label}</span>
-              <Icone de={c.icon} tamanho="xs" style={{ color: c.cor }} />
-            </span>
-            <span className="mt-1 flex items-baseline gap-2">
-              <span
-                className="ed-subtitulo app-numero"
-                style={{
-                  color: c.valor === 0 ? "var(--texto-4)" : "var(--texto)",
-                }}
-              >
-                {fmt.money({ amount: c.valor, currency: "BRL" })}
+    <>
+      <div className="grade-solta grid-cols-2 xl:grid-cols-4">
+        {cards.map((c) => {
+          const ativo = active === c.grupo;
+          return (
+            <button
+              key={c.grupo}
+              type="button"
+              onClick={() => onPick(ativo ? "" : c.grupo)}
+              aria-pressed={ativo}
+              // O nome dito inteiro, com as pausas: rótulo, quantas, quanto e a nota.
+              aria-label={`${c.label}: ${contasPorExtenso(c.quantas)}, ${fmt.money({ amount: c.valor, currency: "BRL" })}${c.nota ? `, ${c.nota}` : ""}`}
+              title={ativo ? "Tirar este filtro" : `Ver só “${c.label}”`}
+              className="item-solto text-left"
+              data-bloco="true"
+              data-destacado={ativo ? "true" : undefined}
+              data-atenuado={!ativo && c.quantas === 0 ? "true" : undefined}
+            >
+              {/* Duas linhas em todo cartão: o rótulo e a quantidade; o valor e a nota. Os quatro ficam da mesma altura (U-213). */}
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="app-coluna truncate">{c.label}</span>
+                  <span className="app-meta app-numero shrink-0">{contasPorExtenso(c.quantas)}</span>
+                </span>
+                <Icone de={c.icon} tamanho="xs" style={{ color: c.cor }} />
               </span>
-            </span>
-            {c.nota ? (
-              <span className="app-meta app-numero block truncate">
-                {c.nota}
+              <span className="mt-1 flex min-w-0 items-baseline gap-2">
+                <span
+                  className="ed-subtitulo app-numero shrink-0"
+                  style={{
+                    color: c.quantas === 0 ? "var(--texto-4)" : "var(--texto)",
+                  }}
+                >
+                  {fmt.money({ amount: c.valor, currency: "BRL" })}
+                </span>
+                {c.nota ? (
+                  <span className="app-meta app-numero min-w-0 truncate" title={c.nota}>
+                    {c.nota}
+                  </span>
+                ) : null}
               </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
+            </button>
+          );
+        })}
+      </div>
+      {daBarra && daBarra.filtrosAvancados > 0 ? (
+        <p className="app-meta mt-2">
+          Os cartões seguem a busca, a Empresa e o período; os filtros do painel valem só para a tabela.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -242,8 +359,12 @@ export function FinanceToolbar({
   readonly fim?: ReactNode;
 }) {
   const state = useData((data) => data);
-  const router = useRouter();
   const empresas = opcoesDeEmpresa(state);
+  // Os cartões do topo leem o que a barra filtra (U-174); sem a barra, voltam à Lista inteira.
+  useEffect(() => {
+    publicarFiltrosDaBarra(profile.listId, { filtros: filters, filtrosAvancados });
+  }, [profile.listId, filters, filtrosAvancados]);
+  useEffect(() => () => retirarFiltrosDaBarra(profile.listId), [profile.listId]);
   const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
   if (filters.texto.trim())
     chips.push({
@@ -310,19 +431,21 @@ export function FinanceToolbar({
         <label htmlFor="filtro-empresa" className="sr-only">
           Empresa
         </label>
+        {/* "Todas as Empresas" é uma opção de verdade (U-179): aparece como valor, em cor normal, e volta a todas sem "limpar". */}
         <Select
           id="filtro-empresa"
           size="sm"
           value={filters.empresa}
           onChange={(empresa) => onFilters({ ...filters, empresa })}
           placeholder="Todas as Empresas"
-          options={empresas.map((e) => ({ value: e, label: e }))}
+          options={[{ value: "", label: "Todas as Empresas" }, ...empresas.map((e) => ({ value: e, label: e }))]}
         />
       </span>
       <span className="w-44">
         <label htmlFor="filtro-periodo" className="sr-only">
           Período
         </label>
+        {/* "Só vencidas" saiu daqui (U-193): é o cartão Vencidas, um clique só, com o mesmo recorte. */}
         <Select
           id="filtro-periodo"
           size="sm"
@@ -337,27 +460,15 @@ export function FinanceToolbar({
             { value: "todos", label: "Todo o período" },
             { value: "mes", label: "Este mês" },
             { value: "30dias", label: "Próximos 30 dias" },
-            { value: "vencidas", label: "Só vencidas" },
           ]}
         />
       </span>
       <Divisor vertical className="mx-1" />
       {fim}
-      <ActionMenu
-        label="Automatizar"
-        trigger={
-          <span className="btn btn-fantasma btn-sm">
-            <Icone de={Zap} tamanho="xs" />
-            Automatizar
-          </span>
-        }
-        items={[
-          {
-            label: "Ver Automações desta Lista",
-            onSelect: () => router.push("/ia/personalizar/automacao"),
-          },
-        ]}
-      />
+      {/* Um link, não um menu de um item só (U-192): leva direto às Automações. */}
+      <BotaoLink href="/ia/personalizar/automacao" size="sm" variant="ghost" icon={<Icone de={Zap} tamanho="xs" />}>
+        Automações
+      </BotaoLink>
       {chips.length > 0 ? (
         <span className="flex basis-full flex-wrap items-center gap-1.5 pb-2">
           <span className="app-meta">Filtros aplicados:</span>
@@ -371,7 +482,7 @@ export function FinanceToolbar({
             onClick={() => onFilters(FILTROS_INICIAIS)}
             className="app-meta underline transition-colors hover:text-[var(--texto)]"
           >
-            limpar todos
+            Limpar todos
           </button>
         </span>
       ) : null}
@@ -406,36 +517,44 @@ export function StatusBadge({
   );
 }
 
-function QuickAction({
-  label,
-  onClick,
-  icone,
-  disabledReason,
+/**
+ * A outra ponta da conta na tabela. Em Contas a pagar, o fornecedor de verdade
+ * (Pessoa ou Nome do fornecedor) com o CNPJ ou CPF embaixo (U-168); o número
+ * nunca é cortado (U-173), o nome corta com o texto inteiro no `title`.
+ */
+function Contraparte({
+  state,
+  profile,
+  task,
+  nomes,
 }: {
-  readonly label: string;
-  readonly onClick: () => void;
-  readonly icone: LucideIcon;
-  readonly disabledReason?: string;
+  readonly state: DataState;
+  readonly profile: FinanceProfile;
+  readonly task: Task;
+  readonly nomes: NomesDosClientes;
 }) {
-  const off = disabledReason !== undefined;
+  if (profile.kind === "pagar") {
+    const { nome, documento } = fornecedorDaConta(state, task);
+    if (!nome && !documento) return <span style={{ color: "var(--texto-4)" }}>—</span>;
+    return (
+      <span className="block min-w-0">
+        {nome ? (
+          <span className="block max-w-[24ch] truncate" title={nome}>
+            {nome}
+          </span>
+        ) : null}
+        {documento ? (
+          <span className={nome ? "app-meta app-numero block whitespace-nowrap" : "app-numero block whitespace-nowrap"}>{documento}</span>
+        ) : null}
+      </span>
+    );
+  }
+  const texto = profile.counterpart(state, task, nomes);
+  if (ehDocumento(texto)) return <span className="app-numero whitespace-nowrap">{texto}</span>;
   return (
-    <button
-      type="button"
-      onClick={off ? undefined : onClick}
-      aria-disabled={off}
-      aria-label={label}
-      title={off ? disabledReason : label}
-      className="btn-icone btn-icone-nu"
-      style={{
-        width: "1.75rem",
-        height: "1.75rem",
-        ...(off
-          ? { cursor: "not-allowed", color: "var(--texto-4)", opacity: 0.6 }
-          : {}),
-      }}
-    >
-      <Icone de={icone} tamanho="xs" />
-    </button>
+    <span className="block max-w-[24ch] truncate" title={texto}>
+      {texto}
+    </span>
   );
 }
 
@@ -466,7 +585,7 @@ export function FinanceTable({
   readonly onToggle: (taskId: string) => void;
   readonly onToggleMany: (ids: readonly string[], on: boolean) => void;
   readonly selecionando: boolean;
-  /** O grupo escolhido no filtro aparece mesmo vazio: é a resposta à pergunta. */
+  /** O grupo escolhido no filtro aparece mesmo vazio (e aberto): é a resposta à pergunta. */
   readonly grupoFiltrado: FinanceGroup | "";
   readonly openTask: (taskId: string) => void;
   readonly report: Report;
@@ -482,38 +601,116 @@ export function FinanceTable({
   // pelo compositor inline já entra acesa, sem cascata.
   const recente = useRecente();
   const router = useRouter();
+  const query = useSearchParams();
   // D-15: a Conta que o servidor ainda não confirmou não tem página; o `router.push`
   // direto abaixo não passa pela guarda de âncoras (dados/guarda-de-navegacao.ts).
   const naoConfirmados = useIdsNaoConfirmados();
   const [acao1, acao2] = profile.quickActions;
   const { memberId } = useSession();
   const now = useMemo(() => new Date(), []);
-  const [fechados, setFechados] = useState<ReadonlySet<FinanceGroup>>(
-    new Set(),
-  );
+  /** O que a pessoa escolheu abrir (`true`) ou recolher (`false`); sem escolha, vale o padrão do grupo. */
+  const [escolhaDoGrupo, setEscolhaDoGrupo] = useState<ReadonlyMap<FinanceGroup, boolean>>(new Map());
+  /** Quantas linhas cada grupo desenha: uma página, e mais uma a cada "Mostrar mais". */
+  const [limites, setLimites] = useState<ReadonlyMap<FinanceGroup, number>>(new Map());
   const [confirmando, setConfirmando] = useState<{
     taskId: string;
     statusId: string;
     label: string;
   } | null>(null);
+  /** O botão do título de cada conta desenhada: o foco volta para ele quando o popup dela fecha. */
+  const titulos = useRef(new Map<string, HTMLButtonElement>());
+  /** O corpo de cada grupo: o "+" dele recebe o foco quando o compositor é cancelado. */
+  const corpos = useRef(new Map<FinanceGroup, HTMLTableSectionElement>());
+  const tabela = useRef<HTMLTableElement>(null);
+  /** A conta que o "Mostrar mais" acabou de trazer: o foco vai para ela (na última página, o botão some). */
+  const focarDepois = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focarDepois.current;
+    if (id === null) return;
+    focarDepois.current = null;
+    titulos.current.get(id)?.focus();
+  });
 
-  const alternar = (grupo: FinanceGroup) =>
-    setFechados((atual) => {
-      const n = new Set(atual);
-      if (n.has(grupo)) n.delete(grupo);
-      else n.add(grupo);
-      return n;
-    });
+  /*
+   * U-206 — o popup fechou: o foco volta à conta que estava aberta, nunca ao
+   * <body> (o "Abrir detalhes" que abriu some com o hover) nem à linha de outra
+   * conta (a última focada antes de abrir pelo endereço). A conta aberta fica à
+   * vista mesmo além da página (`useContasAVista`); num grupo recolhido, o foco
+   * vai ao cabeçalho do grupo dela. Se a pessoa já levou o foco para fora da
+   * tabela (a barra, o menu), ele fica onde ela pôs.
+   */
+  const aberta = query.get(TASK_PANEL_PARAM);
+  const abertaAntes = useRef(aberta);
+  useEffect(() => {
+    const antes = abertaAntes.current;
+    abertaAntes.current = aberta;
+    if (!antes || aberta) return;
+    const daConta = tasks.find((t) => t.id === antes);
+    const alvo =
+      titulos.current.get(antes) ??
+      (daConta ? corpos.current.get(profile.groupOf(state, daConta, now))?.querySelector<HTMLElement>("button[aria-expanded]") : null);
+    if (!alvo) return;
+    const ativo = document.activeElement;
+    const naLinhaDoAlvo = alvo.closest("tr")?.contains(ativo) ?? false;
+    const perdido = ativo === null || ativo === document.body;
+    const emOutraConta = !naLinhaDoAlvo && ativo !== null && (tabela.current?.contains(ativo) ?? false);
+    if (perdido || emOutraConta) alvo.focus();
+  }, [aberta, tasks, profile, state, now]);
+
+  // O botão de onde a conta é aberta continua visível e focado: o "Abrir detalhes" só aparece no hover.
+  const abrirConta = (taskId: string) => {
+    titulos.current.get(taskId)?.focus({ preventScroll: true });
+    openTask(taskId);
+  };
+
+  /* Um grupo de histórico grande nasce recolhido (U-166); "Arquivadas", sempre.
+     O grupo que o cartão escolheu nasce aberto: é a resposta à pergunta. */
+  const recolhidoPorPadrao = (grupo: FinanceGroup, quantas: number) =>
+    grupo !== grupoFiltrado && (grupo === "arquivadas" || (GRUPOS_DE_HISTORICO.has(grupo) && quantas > PAGINA_DE_CONTAS));
+  const fechadoDe = (grupo: FinanceGroup, quantas: number) => {
+    const escolha = escolhaDoGrupo.get(grupo);
+    return escolha === undefined ? recolhidoPorPadrao(grupo, quantas) : !escolha;
+  };
+  const alternar = (grupo: FinanceGroup, quantas: number) => {
+    const abrir = fechadoDe(grupo, quantas);
+    setEscolhaDoGrupo((atual) => new Map(atual).set(grupo, abrir));
+  };
+  const limiteDe = (grupo: FinanceGroup) => limites.get(grupo) ?? PAGINA_DE_CONTAS;
+  /** A conta recém-criada, a não confirmada e a aberta: à vista mesmo além da página, no topo do grupo. */
+  const aVista = useContasAVista(tasks);
+  /** "Mostrar mais": uma página a mais, e o foco na primeira conta que chegou. */
+  const mostrarMais = (grupo: FinanceGroup, ordenados: readonly Task[]) => {
+    const limite = limiteDe(grupo);
+    focarDepois.current = primeiraDaProxima(ordenados, limite, aVista, PAGINA_DE_CONTAS)?.id ?? null;
+    setLimites((atual) => new Map(atual).set(grupo, limite + PAGINA_DE_CONTAS));
+  };
+
   const [criandoEm, setCriandoEm] = useState<FinanceGroup | null>(null);
+  // Uma passada só: cada conta cai no seu grupo.
+  const porGrupo = new Map<FinanceGroup, Task[]>();
+  for (const t of tasks) {
+    const g = profile.groupOf(state, t, now);
+    const lista = porGrupo.get(g);
+    if (lista) lista.push(t);
+    else porGrupo.set(g, [t]);
+  }
   // Um grupo sem conta não aparece — a não ser que o filtro tenha escolhido
   // exatamente esse grupo (aí o vazio, e o "+" dele, são a resposta), ou que
   // o compositor esteja aberto nele.
   const grupos = profile.groups
-    .map((g) => ({
-      grupo: g,
-      itens: tasks.filter((t) => profile.groupOf(state, t, now) === g),
-    }))
+    .map((g) => ({ grupo: g, itens: porGrupo.get(g) ?? [] }))
     .filter((g) => g.itens.length > 0 || g.grupo === grupoFiltrado || g.grupo === criandoEm);
+  /*
+   * A ordem antes do corte (PADRÕES §15): a da Visualização, quando ela ordena;
+   * senão, a da lente (abertas por vencimento, histórico do mais recente para o
+   * mais antigo). Só o grupo aberto se ordena, e o índice das quitações sai uma
+   * vez por render, só se um grupo de histórico estiver aberto.
+   */
+  const ordemDaVisualizacao = !naOrdemDoEstado(state, tasks);
+  const historicoAberto = grupos.some((g) => GRUPOS_DE_HISTORICO.has(g.grupo) && g.itens.length > 1 && !fechadoDe(g.grupo, g.itens.length));
+  const quitacoes = !ordemDaVisualizacao && historicoAberto ? quitacoesDaLista(state, profile.listId) : undefined;
+  const ordenar = (grupo: FinanceGroup, itens: readonly Task[]): readonly Task[] =>
+    ordemDaVisualizacao || itens.length < 2 ? itens : ordenarContas(state, itens, GRUPOS_DE_HISTORICO.has(grupo), quitacoes);
   // O "+" de um grupo que não recebe conta nova (vencidas, pagas…) não fica
   // mudo: diz o motivo e abre o compositor no grupo onde a conta nasce.
   const berco = profile.groups.find((g) => nascimentoNoGrupo(profile, g).recusa === undefined);
@@ -537,8 +734,10 @@ export function FinanceTable({
   // ARMADILHA: sem wrapper com `overflow-x: auto` — ele viraria contêiner de
   // rolagem nos dois eixos e o `thead` fixo deixaria de grudar. Quem rola é o
   // corpo da tela; as colunas menos úteis somem por degrau de largura.
+  // O diálogo fica FORA do `@container` (Lei 2): `container-type` faz do
+  // invólucro o bloco de contenção de um `fixed`, e o diálogo ficaria preso nele.
   return (
-    <div className="@container">
+    <>
       <ConfirmDialog
         open={confirmando !== null}
         title={`${confirmando?.label ?? ""}: “${aConfirmar?.title ?? ""}”?`}
@@ -555,7 +754,8 @@ export function FinanceTable({
         }}
         onCancel={() => setConfirmando(null)}
       />
-      <table className="tabela">
+      <div className="@container">
+      <table ref={tabela} className="tabela">
         <thead>
           <tr>
             <th
@@ -583,19 +783,29 @@ export function FinanceTable({
           </tr>
         </thead>
         {grupos.map(({ grupo, itens }) => {
-          const fechado = fechados.has(grupo);
+          const fechado = fechadoDe(grupo, itens.length);
+          const limite = limiteDe(grupo);
+          const ordenados = fechado ? itens : ordenar(grupo, itens);
+          const fatia = fechado ? undefined : fatiaDaPagina(ordenados, limite, aVista, PAGINA_DE_CONTAS);
+          const visiveis = fatia?.visiveis ?? [];
           const subtotal = itens.reduce((s, t) => s + valorDe(t), 0);
           const cor = GROUP_TOKEN[grupo];
           const todos =
             itens.length > 0 && itens.every((t) => selected.has(t.id));
           return (
-            <tbody key={grupo}>
+            <tbody
+              key={grupo}
+              ref={(no) => {
+                if (no) corpos.current.set(grupo, no);
+                else corpos.current.delete(grupo);
+              }}
+            >
               <tr data-faixa="true">
                 <td colSpan={10}>
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => alternar(grupo)}
+                      onClick={() => alternar(grupo, itens.length)}
                       aria-expanded={!fechado}
                       className="app-md inline-flex items-center gap-1.5 rounded-[var(--r-controle)] px-1 py-0.5 transition-colors hover:bg-[var(--superficie-2)]"
                       style={{ color: "var(--texto)" }}
@@ -607,7 +817,7 @@ export function FinanceTable({
                       />
                       <Pilula cor={cor}>{GROUP_LABEL[grupo]}</Pilula>
                     </button>
-                    <span className="app-meta app-numero">{itens.length}</span>
+                    <span className="app-meta app-numero">{fmt.number(itens.length)}</span>
                     {(() => {
                       const berco = nascimentoNoGrupo(profile, grupo);
                       const motivo = !onCreateInGroup
@@ -629,6 +839,9 @@ export function FinanceTable({
                     >
                       {fmt.money({ amount: subtotal, currency: "BRL" })}
                     </span>
+                    {fechado && itens.length > 0 ? (
+                      <span className="app-meta">recolhido</span>
+                    ) : null}
                     <span className="flex-1" />
                     {selecionando && itens.length > 0 ? (
                       <label className="app-meta flex items-center gap-1.5">
@@ -655,10 +868,10 @@ export function FinanceTable({
                       items={[
                         {
                           label: fechado ? "Expandir" : "Recolher",
-                          onSelect: () => alternar(grupo),
+                          onSelect: () => alternar(grupo, itens.length),
                         },
                         {
-                          label: "Selecionar todas do grupo",
+                          label: itens.length > 1 ? `Selecionar as ${fmt.number(itens.length)} do grupo` : "Selecionar todas do grupo",
                           onSelect: () =>
                             onToggleMany(
                               itens.map((t) => t.id),
@@ -680,9 +893,13 @@ export function FinanceTable({
                 <tr data-faixa="true">
                   <td colSpan={10}>
                     <CompositorNoGrupo
-                      placeholder={`${profile.labels.novaPlaceholder} — em ${GROUP_LABEL[grupo].toLocaleLowerCase("pt-BR")}`}
+                      placeholder={`${profile.labels.novaPlaceholder} em “${GROUP_LABEL[grupo]}”`}
                       onCreate={(title, taskTypeId) => onCreateInGroup(title, nascimentoNoGrupo(profile, grupo).statusId, taskTypeId)}
-                      onCancel={() => setCriandoEm(null)}
+                      onCancel={() => {
+                        // U-191 — desistir devolve o foco ao "+" do grupo, não ao <body>.
+                        corpos.current.get(grupo)?.querySelector<HTMLButtonElement>('button[aria-label^="Nova em"]')?.focus();
+                        setCriandoEm(null);
+                      }}
                       seletor={seletorDeTipo}
                     />
                   </td>
@@ -696,13 +913,17 @@ export function FinanceTable({
                   </td>
                 </tr>
               ) : (
-                itens.map((task) => {
+                visiveis.map((task) => {
                   const definition = statusDe(task.statusId);
-                  const vencida = grupo === "vencidas";
+                  const ativa = task.lifecycle === "ativo";
+                  const terminal = isTerminalCategory(statusCategory(state, task));
+                  // Vermelho é toda data passada de conta não quitada, inclusive em cobrança (U-196).
+                  const vencida = ativa && !terminal && isOverdue(state, task, now);
                   const proxima =
                     !vencida &&
+                    ativa &&
                     task.dueDate !== undefined &&
-                    !isTerminalCategory(statusCategory(state, task)) &&
+                    !terminal &&
                     Date.parse(
                       task.dueDate.form === "civilDay"
                         ? `${task.dueDate.value}T23:59:59`
@@ -719,19 +940,25 @@ export function FinanceTable({
                   const escreve =
                     taskWriteRefusal(state, memberId, task.id) === undefined;
                   const motivoDe = (acao: FinanceQuickAction) =>
-                    !escreve
-                      ? "Você não altera esta conta."
-                      : (acao.notApplicable(task) ??
-                        statusOptionRefusal(
-                          state,
-                          memberId,
-                          task,
-                          acao.statusId,
-                        ));
+                    !ativa
+                      ? MOTIVO_DA_CONTA_ARQUIVADA
+                      : !escreve
+                        ? "Você não altera esta conta."
+                        : (acao.notApplicable(task) ??
+                          statusOptionRefusal(
+                            state,
+                            memberId,
+                            task,
+                            acao.statusId,
+                          ));
                   const podeAutorizar = motivoDe(acao1);
                   const podePagar = motivoDe(acao2);
                   const selecionada = selected.has(task.id);
                   const prioridade = PRIORITY_ICON[task.priority];
+                  const empresa = textoDe(task, CP.fields.empresa);
+                  // O nome que as ações da linha dizem: o título e o vencimento (títulos se repetem todo mês, U-185).
+                  const vence = task.dueDate ? fmt.taskDate(task.dueDate) : undefined;
+                  const conta = nomeDaContaNaLinha(task, vence);
                   return (
                     <tr
                       key={task.id}
@@ -744,7 +971,7 @@ export function FinanceTable({
                       onClick={(event) => {
                         const alvo = event.target as HTMLElement;
                         if (alvo.closest("button, a, input, select, textarea, [role=menu], [role=listbox]")) return;
-                        openTask(task.id);
+                        abrirConta(task.id);
                       }}
                     >
                       <td style={{ paddingInline: "var(--e-2)" }}>
@@ -778,25 +1005,39 @@ export function FinanceTable({
                         className="max-w-[22ch]"
                         style={{ paddingBlock: "var(--e-1)" }}
                       >
-                        {/* Só o nome: o identificador mora na ficha. */}
-                        <button
-                          type="button"
-                          onClick={() => openTask(task.id)}
-                          className="app-md block max-w-full truncate text-left hover:underline"
-                          style={{ color: "var(--texto)" }}
-                          title={task.readableId ? `${task.readableId} · ${task.title}` : task.title}
-                        >
-                          {task.title}
-                        </button>
+                        <span className="flex min-w-0 items-center gap-2">
+                          {/* Só o nome: o identificador mora na ficha. */}
+                          <button
+                            ref={(no) => {
+                              if (no) titulos.current.set(task.id, no);
+                              else titulos.current.delete(task.id);
+                            }}
+                            type="button"
+                            onClick={() => openTask(task.id)}
+                            className="app-md block min-w-0 max-w-full truncate text-left hover:underline"
+                            style={{ color: "var(--texto)" }}
+                            title={task.readableId ? `${task.readableId} · ${task.title}` : task.title}
+                          >
+                            {task.title}
+                          </button>
+                          {/* A arquivada se diz na própria linha, não só ao abrir (U-177). */}
+                          {ativa ? null : <StateSeal state={task.lifecycle} />}
+                        </span>
                       </td>
-                      <td className="hidden max-w-[18ch] truncate @3xl:table-cell">
-                        {profile.counterpart(state, task, nomes)}
+                      <td className="hidden @3xl:table-cell">
+                        <Contraparte state={state} profile={profile} task={task} nomes={nomes} />
                       </td>
                       <td
-                        className="hidden max-w-[14ch] truncate @6xl:table-cell"
+                        className="hidden @6xl:table-cell"
                         style={{ color: "var(--texto-3)" }}
                       >
-                        {textoDe(task, CP.fields.empresa) || "—"}
+                        {empresa ? (
+                          <span className="block max-w-[16ch] truncate" title={empresa}>
+                            {empresa}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td
                         className="app-numero whitespace-nowrap"
@@ -817,19 +1058,23 @@ export function FinanceTable({
                       >
                         {fmt.money({ amount: valorDe(task), currency: "BRL" })}
                       </td>
-                      <td className="hidden @7xl:table-cell">
-                        <span
-                          className="app-sm inline-flex items-center gap-1"
-                          style={{ color: "var(--texto-3)" }}
-                          title={PRIORITY_LABEL[task.priority]}
-                        >
-                          <Icone
-                            de={prioridade.icone}
-                            tamanho="xs"
-                            style={{ color: prioridade.cor }}
-                          />
-                          {PRIORITY_LABEL[task.priority]}
-                        </span>
+                      <td className="hidden whitespace-nowrap @7xl:table-cell">
+                        {/* Sem prioridade não se escreve em toda linha (U-212): a célula fica vazia para os olhos. */}
+                        {task.priority === "semPrioridade" ? (
+                          <span className="sr-only">{PRIORITY_LABEL[task.priority]}</span>
+                        ) : (
+                          <span
+                            className="app-sm inline-flex items-center gap-1"
+                            style={{ color: "var(--texto-3)" }}
+                          >
+                            <Icone
+                              de={prioridade.icone}
+                              tamanho="xs"
+                              style={{ color: prioridade.cor }}
+                            />
+                            {PRIORITY_LABEL[task.priority]}
+                          </span>
+                        )}
                       </td>
                       <td className="hidden @5xl:table-cell">
                         {membro ? (
@@ -844,7 +1089,7 @@ export function FinanceTable({
                                 ? { photoFileId: membro.photoFileId }
                                 : {})}
                             />
-                            <span className="max-w-[12ch] truncate">
+                            <span className="max-w-[12ch] truncate" title={membro.displayName}>
                               {membro.displayName}
                             </span>
                           </span>
@@ -863,15 +1108,19 @@ export function FinanceTable({
                         <span className="flex items-center justify-end gap-0.5">
                           {/* As ações rápidas têm o seu lugar na linha (à esquerda do "…") e só se
                               mostram no hover/foco — nunca por cima do Status. Onde a largura não
-                              cabe (abaixo de @5xl), ficam só no menu. */}
+                              cabe (abaixo de @5xl), ficam só no menu. Cada uma diz de que conta é
+                              (U-185), e a dica mostra o nome e, desligada, o motivo (U-190). */}
                           <span className="invisible hidden items-center gap-0.5 group-focus-within:visible group-hover:visible @5xl:flex">
-                            <QuickAction
-                              label="Abrir detalhes"
-                              onClick={() => openTask(task.id)}
+                            <BotaoDeIcone
+                              tamanho="xs"
+                              rotulo={`Abrir detalhes de ${conta}`}
                               icone={ExternalLink}
+                              onClick={() => abrirConta(task.id)}
                             />
-                            <QuickAction
-                              label={acao1.label}
+                            <BotaoDeIcone
+                              tamanho="xs"
+                              rotulo={rotuloDaAcaoNaLinha(acao1, task, vence)}
+                              icone={ICONE_DA_ACAO[acao1.statusId] ?? CheckCircle2}
                               onClick={() =>
                                 setConfirmando({
                                   taskId: task.id,
@@ -879,13 +1128,14 @@ export function FinanceTable({
                                   label: acao1.label,
                                 })
                               }
-                              icone={Check}
                               {...(podeAutorizar
-                                ? { disabledReason: podeAutorizar }
+                                ? { desligadoPor: podeAutorizar }
                                 : {})}
                             />
-                            <QuickAction
-                              label={acao2.label}
+                            <BotaoDeIcone
+                              tamanho="xs"
+                              rotulo={rotuloDaAcaoNaLinha(acao2, task, vence)}
+                              icone={ICONE_DA_ACAO[acao2.statusId] ?? CheckCircle2}
                               onClick={() =>
                                 setConfirmando({
                                   taskId: task.id,
@@ -893,21 +1143,21 @@ export function FinanceTable({
                                   label: acao2.label,
                                 })
                               }
-                              icone={CheckCircle2}
                               {...(podePagar
-                                ? { disabledReason: podePagar }
+                                ? { desligadoPor: podePagar }
                                 : {})}
                             />
                           </span>
                           <ActionMenu
-                            label={`Mais opções de ${task.title}`}
+                            label={`Mais opções de ${conta}`}
                             items={[
                               {
                                 label: "Abrir detalhes",
-                                onSelect: () => openTask(task.id),
+                                onSelect: () => abrirConta(task.id),
                               },
                               {
-                                label: "Editar conta (página completa)",
+                                // O mesmo nome do link do popup e do ⋯ da Lista de Tarefas: um destino, um nome.
+                                label: "Abrir em página cheia",
                                 onSelect: () =>
                                   router.push(`/estrutura/tarefas/${task.id}`),
                                 ...(naoConfirmados.has(task.id)
@@ -946,14 +1196,16 @@ export function FinanceTable({
                                     d.id !== acao2.statusId,
                                 )
                                 .map((d) => {
-                                  const motivo = escreve
-                                    ? statusOptionRefusal(
-                                        state,
-                                        memberId,
-                                        task,
-                                        d.id,
-                                      )
-                                    : "Você não altera esta conta.";
+                                  const motivo = !ativa
+                                    ? MOTIVO_DA_CONTA_ARQUIVADA
+                                    : escreve
+                                      ? statusOptionRefusal(
+                                          state,
+                                          memberId,
+                                          task,
+                                          d.id,
+                                        )
+                                      : "Você não altera esta conta.";
                                   return {
                                     label: `Mover para “${d.name}”`,
                                     onSelect: () =>
@@ -975,6 +1227,25 @@ export function FinanceTable({
                   );
                 })
               )}
+              {fatia && fatia.faltam > 0 ? (
+                <tr data-faixa="true">
+                  <td colSpan={10}>
+                    {/* Nenhuma lista corta em silêncio (PADRÕES §15): quantas aparecem, de quantas, e o caminho para o
+                        resto. O botão diz de que grupo é (o mesmo nome em todo grupo não dizia), e o foco segue para a
+                        primeira conta que chegou. */}
+                    <span className="flex flex-wrap items-center gap-3">
+                      <span className="app-meta app-numero">
+                        Mostrando {fmt.number(visiveis.length)} de {fmt.number(itens.length)}
+                      </span>
+                      <Button size="sm" variant="ghost" onClick={() => mostrarMais(grupo, ordenados)}>
+                        {/* O espaço fica no texto, fora do sr-only: o nome acessível é "Mostrar mais 50 em Pagas". */}
+                        {`Mostrar mais ${fmt.number(fatia.proximas || Math.min(PAGINA_DE_CONTAS, fatia.faltam))} `}
+                        <span className="sr-only">{`em ${GROUP_LABEL[grupo]}`}</span>
+                      </Button>
+                    </span>
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           );
         })}
@@ -986,12 +1257,132 @@ export function FinanceTable({
           hint="Limpe-os para ver todas."
         />
       ) : null}
-    </div>
+      </div>
+    </>
   );
 }
 
 /* ───────────────────────────── Cartões (mobile) ───────────────────────────── */
 
+/**
+ * Uma pilha de cartões com a página da tabela (U-166): no máximo
+ * `PAGINA_DE_CONTAS` por vez, as contas à vista no topo, "Mostrar mais" com o
+ * nome do que mostra e o foco na primeira conta que chegou.
+ */
+function PilhaDeCartoes({
+  state,
+  profile,
+  itens,
+  grupoDe,
+  aVista,
+  nomes,
+  openTask,
+  doQue,
+}: {
+  readonly state: DataState;
+  readonly profile: FinanceProfile;
+  /** Já na ordem em que aparecem. */
+  readonly itens: readonly Task[];
+  readonly grupoDe: ReadonlyMap<string, FinanceGroup>;
+  readonly aVista: ReadonlySet<string>;
+  readonly nomes: NomesDosClientes;
+  readonly openTask: (taskId: string) => void;
+  /** O que a pilha é, para o nome do "Mostrar mais": "em aberto", "do histórico". */
+  readonly doQue: string;
+}) {
+  const fmt = useFormat();
+  const recente = useRecente();
+  const [limite, setLimite] = useState(PAGINA_DE_CONTAS);
+  const botoes = useRef(new Map<string, HTMLButtonElement>());
+  /** A conta que o "Mostrar mais" acabou de trazer: o foco vai para ela (na última página, o botão some). */
+  const focarDepois = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focarDepois.current;
+    if (id === null) return;
+    focarDepois.current = null;
+    botoes.current.get(id)?.focus();
+  });
+  const config = effectiveListConfig(state, profile.listId);
+  const fatia = fatiaDaPagina(itens, limite, aVista, PAGINA_DE_CONTAS);
+  const mostrarMais = () => {
+    focarDepois.current = primeiraDaProxima(itens, limite, aVista, PAGINA_DE_CONTAS)?.id ?? null;
+    setLimite(limite + PAGINA_DE_CONTAS);
+  };
+  return (
+    <>
+      <ul className="cascata pilha-solta">
+        {fatia.visiveis.map((task) => {
+          const grupo = grupoDe.get(task.id) ?? "aPagar";
+          return (
+            <li key={task.id} className="min-w-0">
+              <button
+                ref={(no) => {
+                  if (no) botoes.current.set(task.id, no);
+                  else botoes.current.delete(task.id);
+                }}
+                type="button"
+                onClick={() => openTask(task.id)}
+                className="item-solto w-full text-left"
+                data-recente={task.id === recente ? "true" : undefined}
+                data-bloco="true"
+              >
+                <span className="flex items-baseline justify-between gap-2">
+                  <span
+                    className="app-md min-w-0 truncate"
+                    style={{ color: "var(--texto)" }}
+                  >
+                    {task.title}
+                  </span>
+                  <span
+                    className="app-md app-numero shrink-0"
+                    style={{ color: "var(--texto)" }}
+                  >
+                    {fmt.money({ amount: valorDe(task), currency: "BRL" })}
+                  </span>
+                </span>
+                <span className="app-meta mt-0.5 block truncate">
+                  <span className="app-numero">
+                    {task.dueDate ? fmt.taskDate(task.dueDate) : "sem vencimento"}
+                  </span>{" "}
+                  · {profile.counterpart(state, task, nomes)}
+                </span>
+                <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <StatusBadge
+                    definition={config?.statusSet.definitions.find(
+                      (d) => d.id === task.statusId,
+                    )}
+                    grupo={grupo}
+                  />
+                  {task.lifecycle === "ativo" ? null : <StateSeal state={task.lifecycle} />}
+                  <PilulaDaConferencia task={task} />
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {fatia.faltam > 0 ? (
+        <p className="mt-3 flex flex-wrap items-center gap-3">
+          <span className="app-meta app-numero">
+            Mostrando {fmt.number(fatia.visiveis.length)} de {fmt.number(itens.length)}
+          </span>
+          <Button size="sm" variant="ghost" onClick={mostrarMais}>
+            {`Mostrar mais ${fmt.number(fatia.proximas || Math.min(PAGINA_DE_CONTAS, fatia.faltam))} `}
+            <span className="sr-only">{doQue}</span>
+          </Button>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Os cartões do celular (e da tela estreita). Não é mais a Lista na ordem do
+ * estado, que punha as pagas antigas na frente (U-166): os grupos vêm na ordem
+ * da Lista, os que pedem ação primeiro, cada um na ordem da lente (ou na da
+ * Visualização, quando ela ordena), e o HISTÓRICO grande nasce recolhido atrás
+ * de "Mostrar o histórico", como os grupos de histórico da tabela.
+ */
 export function FinanceCards({
   state,
   profile,
@@ -1006,57 +1397,71 @@ export function FinanceCards({
   readonly openTask: (taskId: string) => void;
 }) {
   const fmt = useFormat();
-  const recente = useRecente();
-  const now = new Date();
-  const config = tasks[0] ? effectiveListConfig(state, tasks[0].listId) : null;
+  const aVista = useContasAVista(tasks);
+  /** A escolha da pessoa sobre o histórico; sem escolha, vale o padrão (recolhido quando é grande). */
+  const [historicoAberto, setHistoricoAberto] = useState<boolean | null>(null);
   if (tasks.length === 0)
     return <EmptyState compact title="Nenhuma conta passa pelos filtros." />;
+  const now = new Date();
+  const grupoDe = new Map<string, FinanceGroup>();
+  const porGrupo = new Map<FinanceGroup, Task[]>();
+  for (const t of tasks) {
+    const g = profile.groupOf(state, t, now);
+    grupoDe.set(t.id, g);
+    const lista = porGrupo.get(g);
+    if (lista) lista.push(t);
+    else porGrupo.set(g, [t]);
+  }
+  const ordemDaVisualizacao = !naOrdemDoEstado(state, tasks);
+  const daOrdem = (grupos: readonly FinanceGroup[], historico: boolean): Task[] => {
+    const quitacoes = historico && !ordemDaVisualizacao ? quitacoesDaLista(state, profile.listId) : undefined;
+    return grupos.flatMap((g) => {
+      const itens = porGrupo.get(g) ?? [];
+      return ordemDaVisualizacao || itens.length < 2 ? itens : ordenarContas(state, itens, historico, quitacoes);
+    });
+  };
+  const gruposEmAberto = profile.groups.filter((g) => !GRUPOS_DE_HISTORICO.has(g));
+  const gruposDoHistorico = profile.groups.filter((g) => GRUPOS_DE_HISTORICO.has(g));
+  const emAberto = daOrdem(gruposEmAberto, false);
+  const noHistorico = gruposDoHistorico.reduce((soma, g) => soma + (porGrupo.get(g)?.length ?? 0), 0);
+  // O histórico grande recolhe só quando há conta em aberto para ver; filtrado nele (o cartão Pagas), ele é a resposta.
+  // Sem conta em aberto não há o botão de recolher, então o histórico aparece sempre.
+  const recolhidoPorPadrao = emAberto.length > 0 && noHistorico > PAGINA_DE_CONTAS;
+  const mostraHistorico = emAberto.length === 0 || (historicoAberto ?? !recolhidoPorPadrao);
   return (
-    <ul className="cascata pilha-solta">
-      {tasks.map((task) => {
-        const grupo = profile.groupOf(state, task, now);
-        return (
-          <li key={task.id} className="min-w-0">
+    <>
+      {emAberto.length > 0 ? (
+        <PilhaDeCartoes state={state} profile={profile} itens={emAberto} grupoDe={grupoDe} aVista={aVista} nomes={nomes} openTask={openTask} doQue="em aberto" />
+      ) : null}
+      {noHistorico > 0 ? (
+        <div className={emAberto.length > 0 ? "mt-4" : undefined}>
+          {emAberto.length > 0 ? (
             <button
               type="button"
-              onClick={() => openTask(task.id)}
-              className="item-solto w-full text-left"
-              data-recente={task.id === recente ? "true" : undefined}
-              data-bloco="true"
+              onClick={() => setHistoricoAberto(!mostraHistorico)}
+              aria-expanded={mostraHistorico}
+              className="app-md mb-2 inline-flex items-center gap-1.5 rounded-[var(--r-controle)] px-1 py-0.5 transition-colors hover:bg-[var(--superficie-2)]"
+              style={{ color: "var(--texto)" }}
             >
-              <span className="flex items-baseline justify-between gap-2">
-                <span
-                  className="app-md min-w-0 truncate"
-                  style={{ color: "var(--texto)" }}
-                >
-                  {task.title}
-                </span>
-                <span
-                  className="app-md app-numero shrink-0"
-                  style={{ color: "var(--texto)" }}
-                >
-                  {fmt.money({ amount: valorDe(task), currency: "BRL" })}
-                </span>
-              </span>
-              <span className="app-meta mt-0.5 block truncate">
-                <span className="app-numero">
-                  {task.dueDate ? fmt.taskDate(task.dueDate) : "sem vencimento"}
-                </span>{" "}
-                · {profile.counterpart(state, task, nomes)}
-              </span>
-              <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge
-                  definition={config?.statusSet.definitions.find(
-                    (d) => d.id === task.statusId,
-                  )}
-                  grupo={grupo}
-                />
-                <PilulaDaConferencia task={task} />
-              </span>
+              <Icone de={mostraHistorico ? ChevronDown : ChevronRight} tamanho="xs" style={{ color: "var(--texto-3)" }} />
+              {mostraHistorico ? "Recolher o histórico" : "Mostrar o histórico"}{" "}
+              <span className="app-meta app-numero">({fmt.number(noHistorico)})</span>
             </button>
-          </li>
-        );
-      })}
-    </ul>
+          ) : null}
+          {mostraHistorico ? (
+            <PilhaDeCartoes
+              state={state}
+              profile={profile}
+              itens={daOrdem(gruposDoHistorico, true)}
+              grupoDe={grupoDe}
+              aVista={aVista}
+              nomes={nomes}
+              openTask={openTask}
+              doQue="do histórico"
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }

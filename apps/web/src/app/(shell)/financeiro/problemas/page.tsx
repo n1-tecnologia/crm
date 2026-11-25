@@ -19,7 +19,7 @@ export default async function ProblemasPage({
 
   return (
     <div className="flex h-full flex-col">
-      <MolduraDeLeitura leitura={leitura}>
+      <MolduraDeLeitura leitura={leitura} cabecalho={<PageHeader title="Problemas" />}>
         {(dados, lidoEm) => (
           <>
             <PageHeader
