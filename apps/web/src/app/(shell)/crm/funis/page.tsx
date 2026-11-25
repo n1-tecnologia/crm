@@ -11,24 +11,26 @@
  *
  * "Novo Funil" só existe para quem configura Funis — Administrador e
  * Proprietário (D-14); a api recusa o resto com 403. Na Lixeira cada linha
- * traz Restaurar (a recusa `FUNIL_NOME_EM_USO` aparece) e Excluir
- * permanentemente; nos Arquivados, Restaurar. As recusas passam por
- * `MensagemDeRecusa`.
- *
- * Funis do cadastro anterior (modelo em memória) não aparecem aqui até a
- * unificação (D-15).
+ * traz Restaurar (a recusa `FUNIL_NOME_EM_USO` aparece) e, no ⋯, Excluir
+ * permanentemente, com o diálogo na página, FORA da tabela (`useExclusaoNaLista`,
+ * Lei 2), dizendo quantas Etapas se apagam (escritor-C-14); nos Arquivados,
+ * Restaurar. As recusas passam por `MensagemDeRecusa`, num aviso que flutua sobre
+ * a lista. Sem a coluna Estado (a aba já diz); os Negócios abertos aparecem a
+ * partir de `@3xl` do contêiner da lista.
  */
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirFunilPermanentemente, restaurarFunil, useFunis } from "@/dados/crm/funis";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { AbasDeEstado, AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
+import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, oQueSeApagaDoFunil, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoFunil } from "@/features/crm/formulario-de-funil";
-import { Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader, Pilula, StateSeal, Toast } from "@/features/shell/ui";
+import { consumirChegada, lerChegada } from "@/features/shell/recente";
+import { Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader, Pilula, Toast } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
 
 const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly dica: string }> = {
@@ -54,8 +56,12 @@ export default function FunisPage() {
 
   const [criando, setCriando] = useState(false);
   const [limite, setLimite] = useState<number>(LIMITES_CRM.paginaPadrao);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // A ficha excluída de vez volta para cá com o aviso (escritor-C-14): ele viaja com a navegação.
+  const [aviso, setAviso] = useState<string | null>(() => lerChegada(pathname));
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
+  useEffect(() => {
+    consumirChegada(pathname);
+  }, [pathname]);
 
   const { data, error, isLoading, isValidating } = useFunis({ estado, limite });
 
@@ -86,6 +92,16 @@ export default function FunisPage() {
     }
   };
 
+  // A linha da Lixeira só pede; o diálogo é daqui, fora da tabela (Lei 2), e diz o que se apaga.
+  const exclusao = useExclusaoNaLista({
+    tipo: "funil",
+    excluir: (id) => excluirFunilPermanentemente(id),
+    aoExcluir: (alvo) => {
+      setRecusa(null);
+      setAviso(`${alvo.rotulo} excluído permanentemente.`);
+    },
+  });
+
   const colunaDeAcoes =
     estado === "ativo"
       ? []
@@ -97,14 +113,12 @@ export default function FunisPage() {
               const nome = item.funil.nome;
               const restaurar = () => agir(() => restaurarFunil(item.funil.id), `${nome} restaurado.`);
               return estado === "na_lixeira" ? (
-                <AcoesDeCicloDeVida
-                  compacto
-                  estado="na_lixeira"
+                <AcoesDaLinhaDaLixeira
                   rotulo={nome}
                   motivoSemPermissao={semPermissaoParaRestaurar}
-                  onRestaurar={restaurar}
+                  onRestaurar={() => void restaurar()}
                   onExcluirPermanentemente={() =>
-                    agir(() => excluirFunilPermanentemente(item.funil.id), `${nome} excluído permanentemente.`)
+                    exclusao.pedir({ id: item.funil.id, rotulo: nome, oQueSeApaga: oQueSeApagaDoFunil(nome, item.totalEtapas) })
                   }
                 />
               ) : (
@@ -146,13 +160,17 @@ export default function FunisPage() {
 
       <AbasDeEstado valor={estado} onChange={trocarEstado} />
 
+      {exclusao.dialogo}
+
       <CorpoDeTela semRespiro>
-        {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        </AvisosFlutuantes>
         {error && dados === undefined ? (
           <EmptyState
             title="Não foi possível carregar os Funis."
@@ -185,10 +203,9 @@ export default function FunisPage() {
                 {
                   key: "abertos",
                   label: "Negócios abertos",
-                  className: "hidden @6xl:table-cell",
+                  className: "hidden @3xl:table-cell",
                   render: (item) => item.negociosAbertos,
                 },
-                { key: "estado", label: "Estado", render: (item) => <StateSeal state={seloDoEstado(item.funil.estado)} /> },
                 ...colunaDeAcoes,
               ]}
             />

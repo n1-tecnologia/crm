@@ -66,8 +66,15 @@ export function RecordList<T extends { readonly id: string }>({
   // ARMADILHA: um wrapper com `overflow-x: auto` vira contêiner de rolagem nos
   // DOIS eixos, e aí o `thead` fixo passa a grudar num box de altura automática
   // — ou seja, não gruda em nada. Quem rola é o corpo da tela.
+  //
+  // O invólucro é o CONTÊINER das colunas que somem por largura (`hidden
+  // @3xl:table-cell`…, DIRECAO-VISUAL §6): sem `@container` elas mediam um
+  // contêiner que não existia e nunca apareciam (as de Contatos, Empresas e
+  // Funis). A contenção de layout prende um `fixed` de dentro (Lei 2): célula
+  // nenhuma desenha diálogo. A linha só PEDE (um ⋯, um botão) e o diálogo mora
+  // na página, fora da tabela (`useExclusaoNaLista`, a tabela do plano de contas).
   return (
-    <div>
+    <div className="@container">
       <table className="tabela">
         <thead>
           <tr>

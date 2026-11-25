@@ -8,10 +8,21 @@
  * gravação passa pelas mutações de `dados/crm/funis.ts`, que revalidam
  * `/funis` — o dado novo volta pela mesma prop.
  *
- * D-07: excluir ou arquivar um Funil com Negócios é recusado pela api; a recusa
- * traz a contagem e o botão "Migrar Negócios", que abre o diálogo
- * (`?migrar-negocios=`). Remover uma Etapa com Negócios abre o remapeamento
- * (`?remapear-etapa=`).
+ * O CABEÇALHO (WP5 do pente fino, PADRÕES §1): "Restaurar" à vista só fora do
+ * `ativo`; no ⋯ "Ações de {nome}": Definir como padrão, Migrar Negócios,
+ * Arquivar e, no fim, separado e em vermelho, Excluir (`useCicloDeVidaDoRegistro`).
+ * O que impede é conhecido antes do clique (§10) e o item fica desligado com a
+ * frase do domínio: o Funil padrão não sai (`validarMudancaDeEstado`), Negócio
+ * aberto segura o arquivamento e qualquer Negócio segura a Lixeira (D-07), e
+ * "Migrar Negócios" está no mesmo menu. A recusa da api que ainda vier (uma
+ * corrida) fica no diálogo, com "Migrar Negócios" como saída. Remover uma Etapa
+ * passa sempre pelo diálogo (`?remapear-etapa=`), com ou sem Negócios.
+ *
+ * Três jeitos de gravar viraram um modelo só, à vista (crm-45, escritor-C-03):
+ * Nome e Descrição mostram Salvar e Descartar só quando mudaram; a Etapa grava
+ * ao sair do campo e diz "Salvo" na própria linha; as chaves gravam no clique
+ * e avisam. "Privado" não esconde nada ainda (D-10): a chave não nasce no Novo
+ * Funil e, aqui, só aparece num Funil já privado, para desligar (escritor-C-04).
  *
  * D-14: tudo que escreve só fica habilitado para Administrador e Proprietário
  * (`usePodeNoCrm(…, "funil")`); os outros Papéis leem a configuração inteira,
@@ -23,8 +34,16 @@
  */
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { validarNomeDeFunil, validarPrivacidade, type FunilDetalhado } from "@n1/dominio/crm/funis";
+import { useRef, useState } from "react";
+import {
+  fraseFunilComNegocios,
+  fraseFunilComNegociosAbertos,
+  validarMudancaDeEstado,
+  validarNomeDeFunil,
+  validarNovoPadrao,
+  validarPrivacidade,
+  type FunilDetalhado,
+} from "@n1/dominio/crm/funis";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import {
   arquivarFunil,
@@ -35,13 +54,28 @@ import {
   restaurarFunil,
 } from "@/dados/crm/funis";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
+import { MensagemDeRecusa, oQueSeApagaDoFunil, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { EtapasDoFunil } from "@/features/crm/etapas-do-funil";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { InterruptorRotulado, NOTA_DE_PRIVADO } from "@/features/crm/formulario-de-funil";
 import { MigrateFunnelDialog, useMigrateFunnelDialog } from "@/features/crm/migrate-funnel-dialog";
 import { RemoveStageDialog, useRemoveStageDialog } from "@/features/crm/remove-stage-dialog";
-import { Button, CorpoDeTela, Field, PageHeader, Pilula, RecordPanel, StateSeal, TextArea, TextInput, Toast } from "@/features/shell/ui";
+import { marcarChegada } from "@/features/shell/recente";
+import {
+  AcoesDoCabecalho,
+  Button,
+  CorpoDeTela,
+  Field,
+  PageHeader,
+  Pilula,
+  RecordPanel,
+  StateSeal,
+  TextArea,
+  TextInput,
+  Toast,
+  type ItemDeMenu,
+} from "@/features/shell/ui";
 
 /**
  * Executa uma gravação: limpa os avisos, mostra o sucesso, ou a recusa. Devolve se deu certo.
@@ -70,7 +104,7 @@ function PainelDoFunil({
   const [erro, setErro] = useState<string | undefined>(undefined);
   const sujo = nome.trim() !== funil.nome || descricao.trim() !== (funil.descricao ?? "");
   const invalido = validarNomeDeFunil(nome);
-  const porQueNao = motivo ?? (sujo ? (invalido.ok ? undefined : invalido.error) : "Nada para salvar.");
+  const porQueNao = motivo ?? (invalido.ok ? undefined : invalido.error);
   const privadoTravado = funil.padrao && !funil.privado;
   const desligado = !podeEditar ? { disabled: true, ...(motivo ? { disabledReason: motivo } : {}) } : {};
 
@@ -93,35 +127,65 @@ function PainelDoFunil({
     <RecordPanel title="Funil">
       <div className="grid gap-3">
         <Field label="Nome" {...(erro ? { error: erro } : {})}>
-          {(id) => <TextInput id={id} value={nome} onChange={setNome} invalid={erro !== undefined} {...desligado} />}
+          {(id) => (
+            <TextInput
+              id={id}
+              value={nome}
+              onChange={(texto) => {
+                setNome(texto);
+                setErro(undefined);
+              }}
+              invalid={erro !== undefined}
+              {...desligado}
+            />
+          )}
         </Field>
         <Field label="Descrição">
           {(id) => <TextArea id={id} value={descricao} onChange={setDescricao} {...desligado} />}
         </Field>
-        {podeEditar ? (
-          <div>
-            <Button
-              variant="primary"
-              onClick={() => void salvar()}
-              {...(porQueNao ? { disabled: true, disabledReason: porQueNao } : {})}
-            >
+        {/* Salvar e Descartar só com mudança por salvar: sem botão sólido desligado à toa (crm-45). */}
+        {podeEditar && sujo ? (
+          <div className="flex items-center gap-2">
+            <Button variant="primary" size="sm" onClick={() => void salvar()} {...(porQueNao ? { disabled: true, disabledReason: porQueNao } : {})}>
               Salvar alterações
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setNome(funil.nome);
+                setDescricao(funil.descricao ?? "");
+                setErro(undefined);
+              }}
+            >
+              Descartar
             </Button>
           </div>
         ) : null}
-        <InterruptorRotulado
-          rotulo="Privado"
-          nota={privadoTravado ? NOTA_DE_PADRAO_PRIVADO : NOTA_DE_PRIVADO}
-          checked={funil.privado}
-          disabled={!podeEditar || privadoTravado}
-          onChange={(privado) => {
-            const regra = validarPrivacidade(funil, privado);
-            if (!regra.ok) return;
-            void agir(() => editarFunil(funil.id, { privado }));
-          }}
-        />
+        {/* "Privado" ainda não esconde nada (D-10): a chave só existe para desligar o que já está privado. */}
+        {funil.privado ? (
+          <InterruptorRotulado
+            rotulo="Privado"
+            nota={privadoTravado ? NOTA_DE_PADRAO_PRIVADO : NOTA_DE_PRIVADO}
+            checked={funil.privado}
+            disabled={!podeEditar || privadoTravado}
+            onChange={(privado) => {
+              const regra = validarPrivacidade(funil, privado);
+              if (!regra.ok) return;
+              void agir(() => editarFunil(funil.id, { privado }), privado ? "Funil marcado como privado." : "Funil não é mais privado.");
+            }}
+          />
+        ) : null}
       </div>
     </RecordPanel>
+  );
+}
+
+/** A soma das contagens das Etapas: o que o Funil sabe dos Negócios sem ir à api. */
+function negociosDoFunil(etapas: FunilDetalhado["etapas"]): { readonly total: number; readonly abertos: number } {
+  return etapas.reduce(
+    (soma, etapa) => ({ total: soma.total + etapa.negocios.total, abertos: soma.abertos + etapa.negocios.abertos }),
+    { total: 0, abertos: 0 },
   );
 }
 
@@ -133,11 +197,19 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
   const motivoDePapel = usePodeNoCrm("editar", "funil");
   const [aviso, setAviso] = useState<string | null>(null);
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
+  // O "Adicionar Etapa": para onde vai o foco quando uma Etapa sai (a linha some com o ⋯ que abriu o diálogo).
+  const adicionarEtapa = useRef<HTMLButtonElement>(null);
+
+  const avisar = (texto: string) => {
+    setRecusa(null);
+    setAviso(texto);
+  };
 
   const ativo = funil.estado === "ativo";
   const somenteLeitura = motivoDePapel !== undefined;
   const motivoDeEdicao = motivoDePapel ?? (ativo ? undefined : MOTIVO_DE_FUNIL_INATIVO);
-  const totalDeNegocios = etapas.reduce((soma, etapa) => soma + etapa.negocios.total, 0);
+  const negocios = negociosDoFunil(etapas);
+  const totalDeNegocios = negocios.total;
 
   const agir: Agir = async (acao, sucesso, tratar) => {
     setRecusa(null);
@@ -153,16 +225,75 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
     }
   };
 
-  const saidaDaRecusa =
-    recusa?.codigo === "FUNIL_COM_NEGOCIOS" || recusa?.codigo === "FUNIL_COM_NEGOCIOS_ABERTOS" ? (
-      <Button size="sm" onClick={openMigrate}>
-        Migrar Negócios
-      </Button>
-    ) : undefined;
+  const recusaDeNegocios = (erro: ErroDeApi | null) => erro?.codigo === "FUNIL_COM_NEGOCIOS" || erro?.codigo === "FUNIL_COM_NEGOCIOS_ABERTOS";
 
-  const desligado = motivoDePapel ? { disabled: true, disabledReason: motivoDePapel } : {};
+  const saidaDaRecusa = recusaDeNegocios(recusa) ? (
+    <Button size="sm" onClick={openMigrate}>
+      Migrar Negócios
+    </Button>
+  ) : undefined;
+
+  // D-07 e o Funil padrão antes do clique (§10): o item do ⋯ fica desligado com a frase do domínio.
+  const doEstado = (alvo: "arquivado" | "na_lixeira"): string | undefined => {
+    const regra = validarMudancaDeEstado(funil, alvo);
+    return regra.ok ? undefined : regra.error;
+  };
+  const motivoParaNaoArquivar = doEstado("arquivado") ?? (negocios.abertos > 0 ? fraseFunilComNegociosAbertos(negocios.abertos) : undefined);
+  const motivoParaNaoEnviarParaLixeira = doEstado("na_lixeira") ?? (totalDeNegocios > 0 ? fraseFunilComNegocios(totalDeNegocios) : undefined);
+
+  const ciclo = useCicloDeVidaDoRegistro({
+    tipo: "funil",
+    estado: funil.estado,
+    rotulo: funil.nome,
+    motivoSemPermissao: motivoDePapel,
+    onArquivar: () => void agir(() => arquivarFunil(funilId), `${funil.nome} arquivado.`),
+    motivoParaNaoArquivar,
+    onRestaurar: () => void agir(() => restaurarFunil(funilId), `${funil.nome} restaurado.`),
+    enviarParaLixeira: () => enviarFunilParaLixeira(funilId),
+    aoEnviarParaLixeira: () => {
+      setRecusa(null);
+      setAviso(`${funil.nome} foi para a Lixeira.`);
+    },
+    motivoParaNaoEnviarParaLixeira,
+    excluirPermanentemente: () => excluirFunilPermanentemente(funilId),
+    aoExcluirPermanentemente: () => {
+      // A ficha some: o aviso viaja com a navegação até a Lixeira da lista (escritor-C-14).
+      marcarChegada("/crm/funis", `${funil.nome} excluído permanentemente.`);
+      router.push("/crm/funis?estado=na_lixeira");
+    },
+    motivoParaNaoExcluirPermanentemente: totalDeNegocios > 0 ? fraseFunilComNegocios(totalDeNegocios) : undefined,
+    oQueSeApaga: oQueSeApagaDoFunil(funil.nome, etapas.length),
+    saidaDaRecusa: (erro, fechar) =>
+      recusaDeNegocios(erro) ? (
+        <Button
+          size="sm"
+          onClick={() => {
+            fechar();
+            openMigrate();
+          }}
+        >
+          Migrar Negócios
+        </Button>
+      ) : null,
+  });
+
   const motivoDeMigrar = motivoDePapel ?? (totalDeNegocios === 0 ? "Este Funil não tem Negócios." : undefined);
-  const podeSerPadrao = ativo && !funil.privado && !funil.padrao;
+  // "Definir como padrão": só quem ainda não é o padrão; ativo e não privado (a frase do domínio).
+  const doPadrao = validarNovoPadrao(funil);
+  const motivoDePadrao = motivoDePapel ?? (doPadrao.ok ? undefined : doPadrao.error);
+  const menu: ItemDeMenu[] = [
+    ...(funil.padrao
+      ? []
+      : [
+          {
+            label: "Definir como padrão",
+            onSelect: () => void agir(() => definirFunilPadrao(funilId), `${funil.nome} é o Funil padrão.`),
+            ...(motivoDePadrao ? { disabledReason: motivoDePadrao } : {}),
+          },
+        ]),
+    { label: "Migrar Negócios", onSelect: openMigrate, ...(motivoDeMigrar ? { disabledReason: motivoDeMigrar } : {}) },
+    ...ciclo.menu,
+  ];
 
   return (
     <div className="flex h-full flex-col">
@@ -179,60 +310,45 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
           somenteLeitura ? <span className="app-meta">Só Administrador e Proprietário alteram Funis e Etapas.</span> : undefined
         }
         actions={
-          <span className="flex items-center gap-2">
-            {podeSerPadrao ? (
-              <Button
-                variant="secondary"
-                onClick={() => void agir(() => definirFunilPadrao(funilId), `${funil.nome} é o Funil padrão.`)}
-                {...desligado}
-              >
-                Definir como padrão
-              </Button>
-            ) : null}
-            <Button
-              onClick={openMigrate}
-              {...(motivoDeMigrar ? { disabled: true, disabledReason: motivoDeMigrar } : {})}
-            >
-              Migrar Negócios
-            </Button>
-            <AcoesDeCicloDeVida
-              estado={funil.estado}
-              rotulo={funil.nome}
-              motivoSemPermissao={motivoDePapel}
-              onArquivar={() => void agir(() => arquivarFunil(funilId), `${funil.nome} arquivado.`)}
-              onRestaurar={() => void agir(() => restaurarFunil(funilId), `${funil.nome} restaurado.`)}
-              onEnviarParaLixeira={() => void agir(() => enviarFunilParaLixeira(funilId), `${funil.nome} foi para a Lixeira.`)}
-              onExcluirPermanentemente={async () => {
-                if (await agir(() => excluirFunilPermanentemente(funilId))) router.push("/crm/funis");
-              }}
-            />
-          </span>
+          <AcoesDoCabecalho
+            {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
+            menu={menu}
+            destrutivas={ciclo.destrutivas}
+            rotuloDoMenu={`Ações de ${funil.nome}`}
+          />
         }
       />
+      {/* Os diálogos do cabeçalho moram fora dele (sticky com z-index, Lei 2). */}
+      {ciclo.dialogos}
 
       <RemoveStageDialog
         funilId={funil.id}
         etapaId={removingStageId}
         onClose={closeRemoveStage}
-        onDone={setAviso}
+        onDone={avisar}
+        focoAoConcluir={adicionarEtapa}
       />
-      <MigrateFunnelDialog funilId={funil.id} open={migrating} onClose={closeMigrate} onDone={setAviso} />
+      <MigrateFunnelDialog funilId={funil.id} open={migrating} onClose={closeMigrate} onDone={avisar} />
 
       <CorpoDeTela>
-        {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} {...(saidaDaRecusa ? { acao: saidaDaRecusa } : {})} />
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} {...(saidaDaRecusa ? { acao: saidaDaRecusa } : {})} />
+        </AvisosFlutuantes>
 
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <EtapasDoFunil
             detalhado={detalhado}
             podeEditar={motivoDeEdicao === undefined}
             motivo={motivoDeEdicao}
-            onRemoverComNegocios={openRemoveStage}
-            onAviso={setAviso}
+            onRemover={openRemoveStage}
+            onAviso={avisar}
+            onRecusa={setRecusa}
+            adicionarRef={adicionarEtapa}
           />
 
           <div className="grid min-w-0 content-start gap-3">
@@ -249,13 +365,13 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
                   rotulo="Exigir Motivo de Perda ao marcar como perdido"
                   checked={funil.exigeMotivoPerda}
                   disabled={motivoDeEdicao !== undefined}
-                  onChange={(exigeMotivoPerda) => void agir(() => editarFunil(funilId, { exigeMotivoPerda }))}
+                  onChange={(exigeMotivoPerda) => void agir(() => editarFunil(funilId, { exigeMotivoPerda }), "Regra de encerramento salva.")}
                 />
                 <InterruptorRotulado
                   rotulo="Exigir valor ao marcar como ganho"
                   checked={funil.exigeValorGanho}
                   disabled={motivoDeEdicao !== undefined}
-                  onChange={(exigeValorGanho) => void agir(() => editarFunil(funilId, { exigeValorGanho }))}
+                  onChange={(exigeValorGanho) => void agir(() => editarFunil(funilId, { exigeValorGanho }), "Regra de encerramento salva.")}
                 />
               </div>
             </RecordPanel>

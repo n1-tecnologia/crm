@@ -10,10 +10,13 @@
  *
  * A Empresa escolhida abre num popup por `?empresa=<id>` (a lista fica atrás) —
  * a mesma ficha da página cheia (`FichaDeEmpresa modo="popup"`), com "Abrir
- * página cheia" no rodapé. Na Lixeira cada linha traz Restaurar (que pede o
- * Contato admin, D-08) e Excluir permanentemente; nas Arquivadas, Restaurar.
- * As recusas da api (RN-EMP-09/10) aparecem por `MensagemDeRecusa`, com os
- * links do que bloqueia.
+ * página cheia" no cabeçalho dela. Na Lixeira cada linha traz Restaurar (que
+ * pede o Contato admin, D-08) e, no ⋯, Excluir permanentemente, com o diálogo
+ * na página, FORA da tabela (`useExclusaoNaLista`, Lei 2), conferindo antes o
+ * que impede (`ConferenciaDaEmpresa`); nas Arquivadas, Restaurar. As recusas
+ * da api (RN-EMP-09/10) aparecem por `MensagemDeRecusa`, com os links do que
+ * bloqueia, num aviso que flutua sobre a lista. Sem a coluna Estado (a aba já
+ * diz); o Documento aparece a partir de `@4xl` do contêiner da lista.
  *
  * Saíram desta tela, de propósito:
  *   - o `CreateRecordDialog` antigo: a criação nova é o `DialogoNovaEmpresa`,
@@ -33,11 +36,14 @@ import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum"
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirEmpresaPermanentemente, restaurarEmpresa, useEmpresa, useEmpresas } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AbasDeEstado, AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
+import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
+import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { DialogoNovaEmpresa } from "@/features/crm/formulario-de-empresa";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoDeRestauracao, FichaDeEmpresa } from "@/features/crm/ficha-de-empresa";
+import { consumirChegada, lerChegada } from "@/features/shell/recente";
 import {
   BarraDeFiltros,
   Button,
@@ -48,7 +54,6 @@ import {
   Icone,
   PageHeader,
   SidePanel,
-  StateSeal,
   Toast,
 } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
@@ -74,10 +79,19 @@ function estadoDaUrl(valor: string | null): EstadoCrm {
   return (ESTADOS_CRM as readonly string[]).includes(valor ?? "") ? (valor as EstadoCrm) : "ativo";
 }
 
-/** O popup da Empresa: lê a ficha pela api e a desenha no `SidePanel` com o rodapé "Abrir página cheia". */
-function PopupDaEmpresa({ empresaId, onFechar }: { readonly empresaId: string; readonly onFechar: () => void }) {
+/** O popup da Empresa: lê a ficha pela api e a desenha no `SidePanel`, com "Abrir página cheia" no cabeçalho dela. */
+function PopupDaEmpresa({
+  empresaId,
+  onFechar,
+  avisar,
+}: {
+  readonly empresaId: string;
+  readonly onFechar: () => void;
+  /** O aviso que fica na lista quando a ficha some (a exclusão permanente). */
+  readonly avisar: (texto: string) => void;
+}) {
   const { data, error } = useEmpresa(empresaId);
-  if (data) return <FichaDeEmpresa empresaId={empresaId} detalhado={data} modo="popup" onFechar={onFechar} />;
+  if (data) return <FichaDeEmpresa empresaId={empresaId} detalhado={data} modo="popup" onFechar={onFechar} avisarNaLista={avisar} />;
   return (
     <SidePanel title="Empresa" open onClose={onFechar}>
       {error ? (
@@ -133,9 +147,16 @@ export default function EmpresasPage() {
   const [busca, setBusca] = useState("");
   const [q, setQ] = useState("");
   const [limite, setLimite] = useState<number>(LIMITES_CRM.paginaPadrao);
-  const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly texto: string } | null>(null);
+  // A ficha excluída de vez volta para cá com o aviso (escritor-C-14): ele viaja com a navegação.
+  const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly texto: string } | null>(() => {
+    const chegada = lerChegada(pathname);
+    return chegada ? { tom: "success", texto: chegada } : null;
+  });
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
   const [restaurando, setRestaurando] = useState<{ readonly id: string; readonly nome: string } | null>(null);
+  useEffect(() => {
+    consumirChegada(pathname);
+  }, [pathname]);
 
   // Espera de 300 ms antes de trocar a chave: digitar não dispara uma ida ao servidor por letra.
   useEffect(() => {
@@ -193,6 +214,17 @@ export default function EmpresasPage() {
       ? { titulo: "Nenhuma Empresa encontrada.", dica: `Nada corresponde a “${q}”. Confira a grafia ou limpe a busca.` }
       : VAZIO_POR_ESTADO[estado];
 
+  // A linha da Lixeira só pede; o diálogo é daqui, fora da tabela (Lei 2), e confere antes o que impede.
+  const exclusao = useExclusaoNaLista({
+    tipo: "empresa",
+    excluir: (id) => excluirEmpresaPermanentemente(id),
+    aoExcluir: (alvo) => {
+      setRecusa(null);
+      setAviso({ tom: "success", texto: `${alvo.rotulo} excluída permanentemente.` });
+    },
+    conferir: (id, aoConferir) => <ConferenciaDaEmpresa empresaId={id} acao="permanente" aoConferir={aoConferir} />,
+  });
+
   const colunaDeAcoes =
     estado === "ativo"
       ? []
@@ -203,14 +235,12 @@ export default function EmpresasPage() {
             render: (item: (typeof itens)[number]) => {
               const nome = item.nomeDeExibicao;
               return estado === "na_lixeira" ? (
-                <AcoesDeCicloDeVida
-                  compacto
-                  estado="na_lixeira"
+                <AcoesDaLinhaDaLixeira
                   rotulo={nome}
                   motivoSemPermissao={semPermissaoParaRestaurar}
                   // D-08: da Lixeira a Empresa volta com um Contato admin.
                   onRestaurar={() => setRestaurando({ id: item.id, nome })}
-                  onExcluirPermanentemente={() => agir(() => excluirEmpresaPermanentemente(item.id), `${nome} excluída permanentemente.`)}
+                  onExcluirPermanentemente={() => exclusao.pedir({ id: item.id, rotulo: nome })}
                 />
               ) : (
                 <Button
@@ -268,13 +298,17 @@ export default function EmpresasPage() {
         </span>
       </BarraDeFiltros>
 
+      {exclusao.dialogo}
+
       <CorpoDeTela semRespiro>
-        {aviso ? (
-          <Toast tone={aviso.tom} onDismiss={() => setAviso(null)}>
-            {aviso.texto}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone={aviso.tom} onDismiss={() => setAviso(null)}>
+              {aviso.texto}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        </AvisosFlutuantes>
         {error && dados === undefined ? (
           <EmptyState
             title="Não foi possível carregar as Empresas."
@@ -294,10 +328,9 @@ export default function EmpresasPage() {
               columns={[
                 { key: "nome", label: "Nome de exibição", render: (item) => <span className="truncate" title={item.nomeDeExibicao}>{item.nomeDeExibicao}</span> },
                 { key: "dominio", label: "Domínio", render: (item) => item.dominioPrincipal ?? "—" },
-                { key: "documento", label: "Documento", className: "hidden @6xl:table-cell", render: (item) => item.documentoPrincipal ?? "—" },
+                { key: "documento", label: "Documento", className: "hidden @4xl:table-cell", render: (item) => item.documentoPrincipal ?? "—" },
                 { key: "matriz", label: "Empresa matriz", render: (item) => item.matriz?.nome ?? "—" },
                 { key: "proprietario", label: "Proprietário", render: (item) => nomeDoMembro(item.proprietarioId) },
-                { key: "estado", label: "Estado", render: (item) => <StateSeal state={seloDoEstado(item.estado)} /> },
                 ...colunaDeAcoes,
               ]}
             />
@@ -312,7 +345,16 @@ export default function EmpresasPage() {
         )}
       </CorpoDeTela>
 
-      {aberta !== null ? <PopupDaEmpresa empresaId={aberta} onFechar={fecharPopup} /> : null}
+      {aberta !== null ? (
+        <PopupDaEmpresa
+          empresaId={aberta}
+          onFechar={fecharPopup}
+          avisar={(texto) => {
+            setRecusa(null);
+            setAviso({ tom: "success", texto });
+          }}
+        />
+      ) : null}
       {restaurando !== null ? (
         <RestauracaoDaLinha
           empresaId={restaurando.id}

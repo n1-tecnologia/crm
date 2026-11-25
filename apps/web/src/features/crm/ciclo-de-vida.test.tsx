@@ -1,0 +1,246 @@
+// @vitest-environment jsdom
+/**
+ * WP5 do pente fino — as peças do ciclo de vida do CRM: `useCicloDeVidaDoRegistro`
+ * (a primária "Restaurar" só fora do `ativo`; "Arquivar" no ⋯; "Excluir" no fim,
+ * separado e em vermelho), o diálogo de exclusão (a conferência antes do clique e a
+ * recusa da api DENTRO dele, escritor-C-13), o texto da exclusão permanente por tipo
+ * (escritor-C-14), os avisos que flutuam (escritor-C-16), a linha de ficha que quebra
+ * em vez de cortar e a raiz do CRM que leva à Caixa de Entrada (escritor-C-20).
+ */
+
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { EstadoCrm } from "@n1/dominio/crm/comum";
+import { ErroDeApi } from "@/dados/crm/cliente-crm";
+import { AcoesDoCabecalho, RecordPanel, RecordRow, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes } from "./avisos-flutuantes";
+import { oQueSeApagaDoFunil, useCicloDeVidaDoRegistro, type ConferenciaDaExclusao, type OpcoesDoCicloDeVida } from "./ciclo-de-vida";
+
+const { redirecionar } = vi.hoisted(() => ({ redirecionar: vi.fn() }));
+
+vi.mock("next/navigation", () => ({
+  redirect: redirecionar,
+  usePathname: () => "/crm/contatos/c1",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import CrmPage from "@/app/(shell)/crm/page";
+
+afterEach(() => {
+  cleanup();
+});
+
+type Opcoes = Partial<OpcoesDoCicloDeVida> & { readonly estado: EstadoCrm };
+
+/** O cabeçalho de uma ficha montado com o ciclo de vida, como as fichas o montam. */
+function Cabecalho(opcoes: Opcoes) {
+  const ciclo = useCicloDeVidaDoRegistro({
+    tipo: "contato",
+    rotulo: "Ana",
+    onRestaurar: vi.fn(),
+    onArquivar: vi.fn(),
+    enviarParaLixeira: vi.fn(async () => undefined),
+    excluirPermanentemente: vi.fn(async () => undefined),
+    ...opcoes,
+  });
+  return (
+    <>
+      <AcoesDoCabecalho
+        {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
+        menu={[{ label: "Mesclar com…", onSelect: vi.fn() }, ...ciclo.menu]}
+        destrutivas={ciclo.destrutivas}
+        rotuloDoMenu="Ações de Ana"
+      />
+      {ciclo.dialogos}
+    </>
+  );
+}
+
+function abrirMenu(): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: "Ações de Ana" }));
+  return screen.getByRole("menu", { name: "Ações de Ana" });
+}
+
+describe("useCicloDeVidaDoRegistro — as peças do cabeçalho", () => {
+  it("ativo: sem primária; o ⋯ tem os itens da tela, Arquivar e, no fim, separado e em vermelho, Excluir", () => {
+    render(<Cabecalho estado="ativo" />);
+    expect(screen.queryByRole("button", { name: "Restaurar" })).toBeNull();
+    const menu = abrirMenu();
+    const itens = within(menu).getAllByRole("menuitem");
+    expect(itens.map((item) => item.textContent)).toEqual(["Mesclar com…", "Arquivar", "Excluir"]);
+    expect(itens[2]?.getAttribute("data-destrutivo")).toBe("true");
+    expect(within(menu).getAllByRole("separator")).toHaveLength(1);
+  });
+
+  it("arquivado: Restaurar é a primária, sólida; o ⋯ não tem Arquivar", () => {
+    const onRestaurar = vi.fn();
+    render(<Cabecalho estado="arquivado" onRestaurar={onRestaurar} />);
+    const restaurar = screen.getByRole("button", { name: "Restaurar" });
+    expect(restaurar.className).toContain("btn-solido");
+    fireEvent.click(restaurar);
+    expect(onRestaurar).toHaveBeenCalledTimes(1);
+    const menu = abrirMenu();
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Mesclar com…", "Excluir"]);
+  });
+
+  it("na Lixeira: Restaurar à vista e Excluir permanentemente no fim do ⋯", () => {
+    render(<Cabecalho estado="na_lixeira" />);
+    expect(screen.getByRole("button", { name: "Restaurar" })).toBeTruthy();
+    const menu = abrirMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Excluir permanentemente" }).getAttribute("data-destrutivo")).toBe("true");
+    expect(within(menu).queryByRole("menuitem", { name: "Excluir" })).toBeNull();
+  });
+
+  it("sem permissão, tudo desligado com o motivo; um impedimento conhecido (§10) desliga só o item dele", () => {
+    const motivo = "Peça editar a quem administra o CRM.";
+    const { unmount } = render(<Cabecalho estado="arquivado" motivoSemPermissao={motivo} />);
+    expect(screen.getByRole("button", { name: "Restaurar" }).getAttribute("title")).toBe(motivo);
+    expect(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }).getAttribute("title")).toBe(motivo);
+    unmount();
+
+    render(<Cabecalho estado="ativo" motivoParaNaoArquivar="O Funil padrão não pode ser arquivado." />);
+    const menu = abrirMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Arquivar" }).getAttribute("title")).toBe("O Funil padrão não pode ser arquivado.");
+    expect(within(menu).getByRole("menuitem", { name: "Excluir" }).getAttribute("aria-disabled")).toBeNull();
+  });
+});
+
+describe("useCicloDeVidaDoRegistro — o diálogo de exclusão", () => {
+  it("escritor-C-13: a recusa 409 da api fica DENTRO do diálogo, com a frase e os links, e trava o confirmar", async () => {
+    const frase = "Este Contato não pode ir para a lixeira: é o Contato de 1 Negócio. Antes, troque o Contato do Negócio.";
+    const recusa = new ErroDeApi(409, frase, { codigo: "CONTATO_BLOQUEADO", bloqueios: { negocios: { total: 1, itens: [{ id: "n1", titulo: "Contrato" }] } } });
+    const aoEnviar = vi.fn();
+    render(<Cabecalho estado="ativo" enviarParaLixeira={vi.fn(async () => Promise.reject(recusa))} aoEnviarParaLixeira={aoEnviar} />);
+
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Ana vai para a Lixeira.");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }));
+
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText(frase)).toBeTruthy();
+    expect(within(caixa).getByRole("link", { name: "Contrato" }).getAttribute("href")).toBe("/crm/negocios/n1");
+    expect(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }).getAttribute("title")).toBe(frase);
+    expect(aoEnviar).not.toHaveBeenCalled();
+  });
+
+  it("uma falha de rede deixa tentar de novo; o sucesso fecha o diálogo e avisa quem chamou", async () => {
+    let tentativa = 0;
+    const enviar = vi.fn(async () => {
+      tentativa += 1;
+      if (tentativa === 1) throw new ErroDeApi(0, "Sem conexão com o servidor.");
+    });
+    const aoEnviar = vi.fn();
+    render(<Cabecalho estado="ativo" enviarParaLixeira={enviar} aoEnviarParaLixeira={aoEnviar} />);
+
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }));
+    expect(await within(dialogo).findByText("Sem conexão com o servidor.")).toBeTruthy();
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    expect(confirmar.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(aoEnviar).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("escritor-C-13: com a conferência, o confirmar espera a leitura e trava com o impedimento que ela achou", async () => {
+    const impedimento = new ErroDeApi(409, "Este Contato tem 2 Negócios.", { codigo: "CONFERENCIA_DA_EXCLUSAO" });
+    let responder: ((achou: boolean) => void) | undefined;
+    function Conferencia({ aoConferir }: { readonly aoConferir: Parameters<ConferenciaDaExclusao>[0] }): ReactNode {
+      responder = (achou) => aoConferir({ conferindo: false, impedimento: achou ? impedimento : null });
+      return null;
+    }
+    const enviar = vi.fn(async () => undefined);
+    render(<Cabecalho estado="ativo" enviarParaLixeira={enviar} conferirLixeira={(aoConferir) => <Conferencia aoConferir={aoConferir} />} />);
+
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    expect(confirmar.getAttribute("title")).toBe("Conferindo o que impede a exclusão…");
+    expect(within(dialogo).getByRole("status").textContent).toBe("Conferindo o que impede a exclusão…");
+
+    responder?.(true);
+    await waitFor(() => expect(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }).getAttribute("title")).toBe("Este Contato tem 2 Negócios."));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }));
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it("WP5: a conferência mora FORA do corpo do diálogo: quando ela termina sem impedimento e sem nota, não sobra faixa vazia", async () => {
+    let responder: (() => void) | undefined;
+    function Conferencia({ aoConferir }: { readonly aoConferir: Parameters<ConferenciaDaExclusao>[0] }): ReactNode {
+      responder = () => aoConferir({ conferindo: false, impedimento: null });
+      return null;
+    }
+    render(<Cabecalho estado="ativo" conferirLixeira={(aoConferir) => <Conferencia aoConferir={aoConferir} />} />);
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    // Conferindo: o corpo diz que confere.
+    expect(dialogo.children.length).toBe(3);
+    responder?.();
+    // Sem impedimento e sem nota: só o cabeçalho e o rodapé (antes, um `div.grid` vazio abria 32 px entre os dois).
+    await waitFor(() => expect(dialogo.children.length).toBe(2));
+    expect(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("WP5 (§10): um impedimento de restaurar conhecido antes do clique desliga a primária com a frase; o Papel vem antes", () => {
+    const onRestaurar = vi.fn();
+    const { unmount } = render(<Cabecalho estado="arquivado" onRestaurar={onRestaurar} motivoParaNaoRestaurar="O Funil deste Negócio está arquivado. Restaure o Funil antes." />);
+    const restaurar = screen.getByRole("button", { name: "Restaurar" });
+    expect(restaurar.getAttribute("aria-disabled")).toBe("true");
+    expect(restaurar.getAttribute("title")).toBe("O Funil deste Negócio está arquivado. Restaure o Funil antes.");
+    fireEvent.click(restaurar);
+    expect(onRestaurar).not.toHaveBeenCalled();
+    unmount();
+
+    render(<Cabecalho estado="arquivado" motivoSemPermissao="Peça editar a quem administra o CRM." motivoParaNaoRestaurar="O Funil deste Negócio está arquivado. Restaure o Funil antes." />);
+    expect(screen.getByRole("button", { name: "Restaurar" }).getAttribute("title")).toBe("Peça editar a quem administra o CRM.");
+  });
+
+  it("escritor-C-14: a exclusão permanente diz o que se apaga pelo tipo, e o Funil conta as Etapas", async () => {
+    render(<Cabecalho estado="na_lixeira" tipo="negocio" rotulo="Contrato" />);
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Ana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Isto não pode ser desfeito. Contrato será apagado de vez, com o valor, a Etapa e o encerramento registrados.");
+    expect(dialogo.textContent).not.toMatch(/Identificadores|Endereços/);
+
+    expect(oQueSeApagaDoFunil("Vendas", 1)).toBe("Vendas e a Etapa dele serão apagados de vez.");
+    expect(oQueSeApagaDoFunil("Vendas", 3)).toBe("Vendas e as 3 Etapas dele serão apagados de vez.");
+  });
+});
+
+describe("as peças de tela do WP5", () => {
+  it("escritor-C-16: os avisos moram numa camada que flutua sobre o corpo (sticky de altura zero, pilha por cima)", () => {
+    const { container } = render(
+      <AvisosFlutuantes>
+        <Toast tone="success" onDismiss={vi.fn()}>
+          Identificador removido.
+        </Toast>
+      </AvisosFlutuantes>,
+    );
+    const camada = container.querySelector(".avisos-flutuantes");
+    expect(camada?.firstElementChild?.className).toBe("avisos-flutuantes-pilha");
+    expect(within(camada as HTMLElement).getByRole("status").textContent).toContain("Identificador removido.");
+  });
+
+  it("a linha de ficha (RecordRow) quebra o valor longo em vez de cortar com reticências", () => {
+    render(
+      <RecordPanel title="Dados">
+        <dl>
+          <RecordRow label="E-mail">um.endereco.de.email.bem.comprido@uma-empresa-com-dominio-longo.com.br</RecordRow>
+        </dl>
+      </RecordPanel>,
+    );
+    const valor = screen.getByText("um.endereco.de.email.bem.comprido@uma-empresa-com-dominio-longo.com.br");
+    expect(valor.className).not.toContain("truncate");
+    expect(valor.className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("escritor-C-20: a raiz do CRM leva à Caixa de Entrada", () => {
+    CrmPage();
+    expect(redirecionar).toHaveBeenCalledWith("/crm/caixa-de-entrada");
+  });
+});

@@ -6,6 +6,7 @@
  * de antes; só a fonte muda. Nenhuma rede: `fetch` roteado por URL, sessão falsa.
  */
 
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
@@ -195,6 +196,49 @@ describe("RemoveStageDialog — remapear e remover pela api", () => {
     rotear(() => resposta(200, { ok: true, dados: ORIGEM }));
     montar(<RemoveStageDialog funilId="f1" etapaId={null} onClose={vi.fn()} onDone={vi.fn()} />);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("(d) WP5: sem Negócios a Etapa só confirma (sem corpo vazio), remove por DELETE /etapas/e2 e o foco vai ao Adicionar Etapa", async () => {
+    // "Proposta" sem Negócio nenhum: o caminho de TODA remoção sem Negócios, que agora passa sempre pelo diálogo.
+    const semNegociosNaProposta = funil("f1", "Vendas", [etapa("f1", "e1", 1, "Novo", 10, { abertos: 2 }), etapa("f1", "e2", 2, "Proposta", 50)]);
+    // A leitura da ficha e o DELETE devolvem o Funil (o `invalidarCrm` é espiado: nada relê).
+    fetchMock.mockImplementation(async () => resposta(200, { ok: true, dados: semNegociosNaProposta }));
+    const onDone = vi.fn();
+    const onClose = vi.fn();
+    function ComOAdicionar({ etapaId }: { readonly etapaId: string | null }) {
+      const adicionar = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={adicionar} type="button">
+            Adicionar Etapa
+          </button>
+          <RemoveStageDialog funilId="f1" etapaId={etapaId} onClose={onClose} onDone={onDone} focoAoConcluir={adicionar} />
+        </>
+      );
+    }
+    const { rerender } = montar(<ComOAdicionar etapaId="e2" />);
+
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Nenhum Negócio ocupa esta Etapa");
+    // Sem Negócios e sem recusa o diálogo não tem corpo: só o cabeçalho e o rodapé (nada de faixa vazia de 32 px).
+    expect(dialogo.children.length).toBe(2);
+    expect(within(dialogo).queryByRole("combobox", { name: "Etapa de destino" })).toBeNull();
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Remover Etapa" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("Etapa Proposta removida."));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const [[url, init]] = escritas() as [[string, RequestInit]];
+    expect(url).toBe("http://api/etapas/e2");
+    expect(init.method).toBe("DELETE");
+
+    // A URL perde o parâmetro (a página fecha o diálogo): a linha da Etapa saiu com o ⋯, e o foco vai ao Adicionar Etapa.
+    rerender(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ComOAdicionar etapaId={null} />
+      </SWRConfig>,
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Etapa" }));
   });
 });
 

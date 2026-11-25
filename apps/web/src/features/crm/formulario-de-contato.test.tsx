@@ -93,15 +93,57 @@ describe("DialogoNovoContato", () => {
     await waitFor(() => expect(onCriado).toHaveBeenCalledTimes(1));
   });
 
-  it("(a) sem Nome e sem Identificador mostra o erro do domínio e não chama o fetch", async () => {
+  it("(a) crm-40: sem Nome e sem Identificador o Criar Contato nasce desligado com a frase do domínio e não chama o fetch", async () => {
     montar(<DialogoNovoContato open onClose={vi.fn()} onCriado={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Criar Contato" }));
-
     const validacao = validarContato({});
     expect(validacao.ok).toBe(false);
     const frase = validacao.ok ? "" : validacao.error;
-    expect(await screen.findByText(frase)).toBeTruthy();
+
+    const criar = screen.getByRole("button", { name: "Criar Contato" });
+    expect(criar.getAttribute("aria-disabled")).toBe("true");
+    expect(criar.getAttribute("title")).toBe(frase);
+    fireEvent.click(criar);
     expect(fetchMock).not.toHaveBeenCalled();
+
+    // Um Identificador basta para ligar (INV-CON-01), e a descrição não tem travessão.
+    digitar("E-mail", "ana@x.com");
+    expect(screen.getByRole("button", { name: "Criar Contato" }).getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.getByRole("alertdialog").textContent).not.toContain("—");
+  });
+
+  it("(a) WP5: com dois campos inválidos, mexer em outro campo não tira os erros, e corrigir um só tira o DELE", () => {
+    montar(<DialogoNovoContato open onClose={vi.fn()} onCriado={vi.fn()} />);
+    digitar("E-mail", "isto-nao-e-email");
+    digitar("Instagram", "@@@");
+    fireEvent.click(screen.getByRole("button", { name: "Criar Contato" }));
+    const invalido = (rotulo: string) => screen.getByLabelText(rotulo).getAttribute("aria-invalid");
+    expect(invalido("E-mail")).toBe("true");
+    expect(invalido("Instagram")).toBe("true");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // O Nome não é nenhum dos dois: os dois continuam marcados (antes, qualquer tecla apagava todos).
+    digitar("Nome", "Ana");
+    expect(invalido("E-mail")).toBe("true");
+    expect(invalido("Instagram")).toBe("true");
+
+    digitar("E-mail", "ana@x.com");
+    expect(invalido("E-mail")).toBe("false");
+    expect(invalido("Instagram")).toBe("true");
+  });
+
+  it("(a) crm-40: a Qualificação é um item do Catálogo (como no painel da Conversa), não texto livre", async () => {
+    montar(<DialogoNovoContato open onClose={vi.fn()} onCriado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Qualificação" }));
+    const opcoes = screen.getAllByRole("option").map((opcao) => opcao.textContent ?? "");
+    expect(opcoes).toEqual(expect.arrayContaining(["Sem Qualificação", "Lead", "Cliente"]));
+
+    fetchMock.mockResolvedValue(resposta(201, CRIADO));
+    fireEvent.click(screen.getByRole("option", { name: "Lead" }));
+    digitar("Nome", "Ana");
+    fireEvent.click(screen.getByRole("button", { name: "Criar Contato" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ nome: "Ana", qualificacao: "cat_qual_lead" });
   });
 
   it("(b) 409 IDENTIFICADOR_EM_USO mostra a frase e o link do detentor, e o diálogo fica aberto com os campos", async () => {

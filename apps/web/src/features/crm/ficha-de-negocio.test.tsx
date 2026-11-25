@@ -199,8 +199,9 @@ function texto(): string {
 async function abrirFicha(servidor: NegocioDetalhado = detalhado(), memberId = "mem_julia") {
   rotas["GET /negocios/n1"] = () => resposta(200, { ok: true, dados: servidor });
   await montarPagina("n1", memberId);
-  // `vi.waitFor` (e não o do Testing Library): a falha é a asserção, sem o dump do DOM.
-  await vi.waitFor(() => expect(texto()).toContain("Vendas · "), { timeout: 3000 });
+  // `vi.waitFor` (e não o do Testing Library): a falha é a asserção, sem o dump do DOM. A ficha chegou quando o
+  // cabeçalho diz o Proprietário (WP5: a meta é ele; o Funil está na trilha e a Etapa na seção dela).
+  await vi.waitFor(() => expect(texto()).toContain("Proprietário: "), { timeout: 3000 });
 }
 
 function gravacoes(): string[] {
@@ -225,7 +226,13 @@ function botao(nome: string): HTMLElement {
 describe("FichaDeNegocio — leitura (a)", () => {
   it("(a) mostra título, Aberto, Funil e Etapa, valor na moeda, probabilidade efetiva, Proprietário e o Contato com link", async () => {
     await abrirFicha();
-    expect(texto()).toContain("Vendas · Prospecção");
+    // O Funil na trilha (que leva à ficha dele) e a Etapa na seção dela, uma vez cada (WP5: o topo repetia o Funil três vezes).
+    expect(screen.getByRole("link", { name: "Vendas" }).getAttribute("href")).toBe("/crm/funis/f2");
+    expect(screen.getByRole("combobox", { name: "Etapa" }).textContent).toContain("Prospecção");
+    expect(texto()).not.toContain("Vendas · Prospecção");
+    // O Proprietário uma vez só, no cabeçalho (PADRÕES §1), e não de novo em Dados.
+    expect(texto()).toContain("Proprietário: Júlia Prado");
+    expect(screen.getAllByText(/^Proprietário/).length).toBe(1);
     expect(screen.getByText("Aberto")).toBeTruthy();
     expect(texto()).toContain("R$ 1.500,00");
     expect(texto()).toContain("10%");
@@ -319,18 +326,22 @@ describe("FichaDeNegocio — edição (c)", () => {
     expect(gravacoes()).toEqual([]);
   });
 
-  it("(c) trocar o dono de Contato para Empresa envia { empresaId, contatoId: null }", async () => {
+  it("(c) trocar o cliente de Contato para Empresa, num diálogo, envia { empresaId, contatoId: null }", async () => {
     await abrirFicha();
-    fireEvent.click(botao("Trocar dono"));
-    fireEvent.click(screen.getByRole("button", { name: "Empresa" }));
-    fireEvent.change(screen.getByLabelText("Buscar Empresa"), { target: { value: "alfa" } });
-    fireEvent.click(await screen.findByRole("option", { name: /Alfa Comércio/ }, { timeout: 3000 }));
+    // crm-48: "Cliente" (não "Dono", sinônimo proibido) e o formulário num diálogo, à vista.
+    expect(screen.queryByText("Dono")).toBeNull();
+    fireEvent.click(botao("Trocar cliente"));
+    const dialogo = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Empresa" }));
+    fireEvent.change(within(dialogo).getByLabelText("Buscar Empresa"), { target: { value: "alfa" } });
+    fireEvent.click(await within(dialogo).findByRole("option", { name: /Alfa Comércio/ }, { timeout: 3000 }));
 
     rotas["PATCH /negocios/n1"] = () =>
       resposta(200, { ok: true, dados: detalhado({ contatoId: null, empresaId: "emp1" }, { contato: null, empresa: { id: "emp1", nome: "Alfa Comércio", estado: "ativo" } }) });
-    fireEvent.click(botao("Salvar dono"));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cliente" }));
     await waitFor(() => expect(gravacoes()).toEqual(["PATCH /negocios/n1"]));
     expect(corpoDa("PATCH /negocios/n1")).toEqual({ empresaId: "emp1", contatoId: null });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 });
 
@@ -379,16 +390,17 @@ describe("FichaDeNegocio — encerramento (d)", () => {
 });
 
 describe("FichaDeNegocio — ciclo de vida (e) e D-02 (f)", () => {
-  it("(e) Negócio arquivado é só leitura: sem Editar, Trocar dono, Select de Etapa nem encerramento; só Restaurar e Excluir", async () => {
+  it("(e) Negócio arquivado é só leitura: sem Editar, Trocar cliente, Select de Etapa nem encerramento; Restaurar à vista e Excluir no ⋯", async () => {
     await abrirFicha(detalhado({ estado: "arquivado" }));
     expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Trocar dono" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trocar cliente" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Etapa" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Mudar de Funil" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Marcar como ganho" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Marcar como perdido" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Arquivar" })).toBeNull();
-    expect(botao("Excluir")).toBeTruthy();
+    fireEvent.click(botao("Ações de Proposta Alfa"));
+    expect(screen.queryByRole("menuitem", { name: "Arquivar" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Excluir" }).getAttribute("data-destrutivo")).toBe("true");
     // A Etapa continua legível, só não se troca.
     expect(texto()).toContain("Prospecção");
 
@@ -397,17 +409,70 @@ describe("FichaDeNegocio — ciclo de vida (e) e D-02 (f)", () => {
     await waitFor(() => expect(gravacoes()).toEqual(["POST /negocios/n1/restaurar"]));
   });
 
-  it("(e) Negócio ativo arquiva pelo cabeçalho e Excluir manda para a Lixeira depois de confirmar", async () => {
+  it("(e) WP5 (§10): o Negócio aberto não restaura com o Funil fora do ativo nem com a Empresa na Lixeira; Restaurar diz por quê", async () => {
+    // O Funil arquivado: a frase da api (INV-NEG-03), antes do clique.
+    await abrirFicha(detalhado({ estado: "arquivado" }, { funil: { ...FUNIL_VENDAS, estado: "arquivado" } }));
+    const restaurar = botao("Restaurar");
+    expect(restaurar.getAttribute("aria-disabled")).toBe("true");
+    expect(restaurar.getAttribute("title")).toBe("O Funil deste Negócio está arquivado. Restaure o Funil antes.");
+    fireEvent.click(restaurar);
+    expect(gravacoes()).toEqual([]);
+    cleanup();
+
+    // A Empresa na Lixeira vem antes (RN-NEG-18, a ordem da api).
+    await abrirFicha(
+      detalhado(
+        { estado: "na_lixeira", contatoId: null, empresaId: "emp1" },
+        { contato: null, empresa: { id: "emp1", nome: "Alfa Comércio", estado: "na_lixeira" }, funil: { ...FUNIL_VENDAS, estado: "na_lixeira" } },
+      ),
+    );
+    expect(botao("Restaurar").getAttribute("title")).toBe("A Empresa deste Negócio está na Lixeira. Restaure a Empresa antes.");
+    cleanup();
+
+    // Encerrado restaura sempre: as duas regras são só do Negócio aberto.
+    await abrirFicha(detalhado({ estado: "arquivado", ...GANHO }, { funil: { ...FUNIL_VENDAS, estado: "arquivado" } }));
+    expect(botao("Restaurar").getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("(e) Negócio ativo arquiva pelo ⋯ do cabeçalho e Excluir manda para a Lixeira depois de confirmar", async () => {
     await abrirFicha();
     rotas["POST /negocios/n1/arquivar"] = () => resposta(200, { ok: true, dados: detalhado({ estado: "arquivado" }) });
-    fireEvent.click(botao("Arquivar"));
+    fireEvent.click(botao("Ações de Proposta Alfa"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
     await waitFor(() => expect(gravacoes()).toEqual(["POST /negocios/n1/arquivar"]));
 
     rotas["DELETE /negocios/n1"] = () => resposta(200, { ok: true, dados: detalhado({ estado: "na_lixeira" }) });
-    fireEvent.click(botao("Excluir"));
+    fireEvent.click(botao("Ações de Proposta Alfa"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
     const dialogo = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }));
     await waitFor(() => expect(gravacoes()).toEqual(["POST /negocios/n1/arquivar", "DELETE /negocios/n1"]));
+  });
+
+  it("(e) escritor-C-10: Ganhar (primária) e Perder estão no cabeçalho; Arquivar e Excluir não ficam à vista", async () => {
+    await abrirFicha();
+    const ganhar = botao("Marcar como ganho");
+    expect(ganhar.className).toContain("btn-solido");
+    expect(botao("Marcar como perdido")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Arquivar" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Excluir" })).toBeNull();
+    // O caminho de volta leva ao quadro do Funil deste Negócio (escritor-C-11).
+    expect(screen.getByRole("link", { name: "Negócios" }).getAttribute("href")).toBe("/crm/negocios?funil=f2");
+  });
+
+  it("(e) escritor-C-15: na Lixeira, só o selo da Lixeira; a situação (Aberto) não aparece junto", async () => {
+    await abrirFicha(detalhado({ estado: "na_lixeira" }));
+    expect(screen.getByText("na lixeira")).toBeTruthy();
+    expect(screen.queryByText("Aberto")).toBeNull();
+  });
+
+  it("(e) escritor-C-14: excluir de vez fala do Negócio, não de Identificadores nem Endereços", async () => {
+    await abrirFicha(detalhado({ estado: "na_lixeira" }));
+    fireEvent.click(botao("Ações de Proposta Alfa"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Proposta Alfa será apagado de vez, com o valor, a Etapa e o encerramento registrados.");
+    expect(dialogo.textContent).not.toMatch(/Identificadores|Endereços/);
   });
 
   it("(f) a ficha não renderiza Tags, Comentários, Anexos nem Requisitos (D-02)", async () => {

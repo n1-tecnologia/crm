@@ -22,7 +22,7 @@
  */
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { SituacaoNegocio } from "@n1/dominio/crm/comum";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
 import { useFunil } from "@/dados/crm/funis";
@@ -31,7 +31,7 @@ import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoNegocio } from "@/features/crm/formulario-de-negocio";
 import type { RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { Button, EmptyState, EsqueletoDeLinhas, Painel, Pilula, Section, Toast } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Painel, Pilula, Section } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A seção carrega até 50 Negócios do registro; acima disso diz "Mostrando 50 de N". */
@@ -75,11 +75,18 @@ function LinhaDeNegocio({ negocio }: { readonly negocio: NegocioResumo }) {
 export function NegociosDoRegistro({
   empresa,
   contato,
+  avisar,
 }: {
   /** A Empresa da ficha; exclusivo com `contato`. */
   readonly empresa?: RegistroEscolhido;
   /** O Contato da ficha; exclusivo com `empresa`. */
   readonly contato?: RegistroEscolhido;
+  /**
+   * O aviso "Negócio criado." (com "Abrir Negócio") vai para a camada da FICHA
+   * (`AvisosFlutuantes`, filha do corpo): dentro da seção o bloco de contenção do
+   * sticky seria ela, e o aviso pararia no fim dela, por cima da lista.
+   */
+  readonly avisar: (texto: string, acao?: ReactNode) => void;
 }) {
   const dono = empresa ? { tipo: "empresa" as const, registro: empresa } : contato ? { tipo: "contato" as const, registro: contato } : null;
   const filtro: FiltroDeNegocios = {
@@ -90,7 +97,6 @@ export function NegociosDoRegistro({
   const lista = useNegocios(filtro, { pausado: dono === null });
   const semCriar = usePodeNoCrm("criar", "negocio");
   const [criando, setCriando] = useState(false);
-  const [criado, setCriado] = useState<{ readonly id: string } | null>(null);
 
   // Sem dono não há o que listar: a ficha passa sempre um dos dois.
   if (dono === null) return null;
@@ -134,26 +140,19 @@ export function NegociosDoRegistro({
         ) : undefined
       }
     >
-      {criado ? (
-        <Toast
-          tone="success"
-          onDismiss={() => setCriado(null)}
-          acao={
-            <Link href={`/crm/negocios/${criado.id}`} className="btn btn-contorno btn-sm shrink-0">
-              Abrir Negócio
-            </Link>
-          }
-        >
-          Negócio criado.
-        </Toast>
-      ) : null}
       {corpo()}
       <DialogoNovoNegocio
         open={criando}
         onClose={() => setCriando(false)}
         onCriado={(detalhado) => {
           setCriando(false);
-          setCriado({ id: detalhado.negocio.id });
+          // O aviso flutua na camada da ficha e não empurra a lista (escritor-C-16).
+          avisar(
+            "Negócio criado.",
+            <Link href={`/crm/negocios/${detalhado.negocio.id}`} className="btn btn-contorno btn-sm shrink-0">
+              Abrir Negócio
+            </Link>,
+          );
           // A mutação já invalida `/negocios`; revalidar a chave desta lista é o cinto além do suspensório.
           void lista.mutate();
         }}

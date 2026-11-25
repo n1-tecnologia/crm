@@ -121,4 +121,64 @@ describe("DialogoNovoFunil", () => {
     expect(remover.getAttribute("aria-disabled")).toBe("true");
     expect(document.body.textContent).toContain("Um Funil precisa de ao menos uma Etapa.");
   });
+
+  it("escritor-C-01: a probabilidade fora de 0 a 100 cai NA LINHA da Etapa, diz qual Etapa e leva o foco ao campo", () => {
+    render(<DialogoNovoFunil open onClose={vi.fn()} onCriado={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Nome( \*)?$/), { target: { value: "Vendas" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar Etapa" }));
+    fireEvent.change(screen.getByLabelText("Nome da Etapa 2"), { target: { value: "Proposta" } });
+    fireEvent.change(screen.getByLabelText("Probabilidade padrão da Etapa 2 (%)"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar Funil" }));
+
+    const campo = screen.getByLabelText("Probabilidade padrão da Etapa 2 (%)");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(campo);
+    const erro = screen.getByText("Etapa 2: A probabilidade da Etapa é um número inteiro de 0 a 100.");
+    // O erro mora na linha da Etapa, não solto abaixo da lista.
+    expect(erro.closest("li")).toBe(campo.closest("li"));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // escritor-C-02: corrigir o campo tira o erro na hora, sem precisar enviar de novo.
+    fireEvent.change(campo, { target: { value: "60" } });
+    expect(screen.queryByText(/Etapa 2: A probabilidade/)).toBeNull();
+    expect(screen.getByLabelText("Probabilidade padrão da Etapa 2 (%)").getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("WP5: o \"Etapa N:\" do erro acompanha a posição da linha; mover a Etapa para cima renumera a frase", () => {
+    render(<DialogoNovoFunil open onClose={vi.fn()} onCriado={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Nome( \*)?$/), { target: { value: "Vendas" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar Etapa" }));
+    fireEvent.change(screen.getByLabelText("Nome da Etapa 2"), { target: { value: "Proposta" } });
+    fireEvent.change(screen.getByLabelText("Probabilidade padrão da Etapa 2 (%)"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar Funil" }));
+    expect(screen.getByText("Etapa 2: A probabilidade da Etapa é um número inteiro de 0 a 100.")).toBeTruthy();
+
+    // Subir a Etapa com erro: a linha vira a 1ª, o erro vai junto com ela e a frase diz a posição nova.
+    fireEvent.click(screen.getAllByRole("button", { name: "Subir" })[1]!);
+    expect(screen.queryByText(/^Etapa 2: A probabilidade/)).toBeNull();
+    const erro = screen.getByText("Etapa 1: A probabilidade da Etapa é um número inteiro de 0 a 100.");
+    expect(erro.closest("li")).toBe(screen.getByLabelText("Probabilidade padrão da Etapa 1 (%)").closest("li"));
+    expect((screen.getByLabelText("Probabilidade padrão da Etapa 1 (%)") as HTMLInputElement).value).toBe("150");
+  });
+
+  it("escritor-C-02: sem Nome, o envio leva o foco ao Nome; digitar o nome tira o erro", () => {
+    render(<DialogoNovoFunil open onClose={vi.fn()} onCriado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Criar Funil" }));
+    const nome = screen.getByLabelText(/^Nome( \*)?$/);
+    expect(screen.getByText("O Funil precisa de um nome.")).toBeTruthy();
+    expect(document.activeElement).toBe(nome);
+    fireEvent.change(nome, { target: { value: "Vendas" } });
+    expect(screen.queryByText("O Funil precisa de um nome.")).toBeNull();
+  });
+
+  it("escritor-C-22 e C-04: os rótulos das colunas das Etapas aparecem uma vez, e o Novo Funil não tem a chave Privado", () => {
+    render(<DialogoNovoFunil open onClose={vi.fn()} onCriado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar Etapa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar Etapa" }));
+    expect(screen.getAllByText("Probabilidade padrão (%)").length).toBe(1);
+    // Cada campo guarda o nome acessível dele.
+    expect(screen.getByLabelText("Probabilidade padrão da Etapa 3 (%)")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Privado" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Nesta fase/);
+  });
 });

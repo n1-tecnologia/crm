@@ -27,7 +27,7 @@ import type {
   NovaEtapa,
   NovoFunil,
 } from "@n1/dominio/crm/funis";
-import { chamarCrm, ErroDeApi, invalidarCrm } from "./cliente-crm";
+import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmSemORegistro } from "./cliente-crm";
 
 export interface FiltroDeFunis {
   readonly estado?: EstadoCrm;
@@ -167,9 +167,11 @@ export function enviarFunilParaLixeira(id: string): Promise<FunilDetalhado> {
   return gravar(chaveDoFunil(id), "DELETE");
 }
 
-/** Só parte da Lixeira; o corpo da resposta é `{ id }`, não o Funil. */
-export function excluirFunilPermanentemente(id: string): Promise<{ readonly id: string }> {
-  return gravar(`${chaveDoFunil(id)}/permanente`, "DELETE");
+/** Só parte da Lixeira; o corpo da resposta é `{ id }`, não o Funil. Revalida `/funis` sem reler o próprio Funil (a ficha aberta não pisca o 404). */
+export async function excluirFunilPermanentemente(id: string): Promise<{ readonly id: string }> {
+  const resposta = await chamarCrm<{ ok: true; dados: { readonly id: string } }>(`${chaveDoFunil(id)}/permanente`, { method: "DELETE" });
+  await invalidarCrmSemORegistro("/funis", chaveDoFunil(id));
+  return resposta.dados;
 }
 
 /** D-07: migra os Negócios para outro Funil `ativo` com o mapeamento explícito de Etapa para Etapa. */

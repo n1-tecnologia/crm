@@ -8,14 +8,15 @@
  *
  * Funis do cadastro anterior (modelo em memória) não têm recuo de ficha: só a
  * ficha antiga de Negócio e o editor de Automação apontam para esses ids, e o
- * 404 da api cai em "Funil não encontrado" com a explicação (D-15).
+ * 404 da api cai em "Funil não encontrado" (D-15), com a saída "Voltar para
+ * Funis" e sem o texto de migração interna ("cadastro anterior", escritor-C-20).
  */
 
 import { use } from "react";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useFunil } from "@/dados/crm/funis";
 import { FichaDeFunil } from "@/features/crm/ficha-de-funil";
-import { CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
+import { BotaoLink, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
 
 export default function FunilPage({ params }: { params: Promise<{ funil: string }> }) {
   const { funil } = use(params);
@@ -29,7 +30,12 @@ export default function FunilPage({ params }: { params: Promise<{ funil: string 
         <CorpoDeTela>
           <EmptyState
             title="Funil não encontrado."
-            hint="Pode ter sido excluído permanentemente, ou ser um Funil do cadastro anterior, que ainda não aparece aqui."
+            hint="Ele pode ter sido excluído permanentemente."
+            action={
+              <BotaoLink href="/crm/funis" size="sm">
+                Voltar para Funis
+              </BotaoLink>
+            }
           />
         </CorpoDeTela>
       </div>

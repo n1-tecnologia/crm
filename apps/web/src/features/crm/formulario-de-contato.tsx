@@ -28,9 +28,27 @@ import {
 } from "@n1/dominio/crm/contatos";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { criarContato } from "@/dados/crm/contatos";
+import { useData } from "@/dados/store";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
-import { ConfirmDialog, Field, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+
+/** Um item do Catálogo como a tela o lê: a Qualificação é um item `qualificacao` (OQ7). */
+interface ItemDoCatalogo {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly lifecycle?: string;
+}
+
+/**
+ * O nome de uma Qualificação: a Caixa de Entrada grava o id do item do Catálogo
+ * (`coluna-do-contato.tsx`), e um Contato antigo pode ter texto livre. O id
+ * vira o nome; o texto livre aparece como está.
+ */
+export function nomeDaQualificacao(catalogo: readonly ItemDoCatalogo[], valor: string): string {
+  return catalogo.find((item) => item.kind === "qualificacao" && item.id === valor)?.name ?? valor;
+}
 
 export interface ValoresDoContato {
   readonly nome: string;
@@ -67,6 +85,27 @@ export const VALORES_VAZIOS: ValoresDoContato = {
 };
 
 export type ErrosDoContato = Partial<Record<keyof ValoresDoContato, string>>;
+
+/** O Nome e os Identificadores: a regra de INV-CON-01 ("Nome ou um Identificador") é dos dois. */
+const NOME_OU_IDENTIFICADOR: readonly (keyof ValoresDoContato)[] = ["nome", "email", "telefone", "whatsapp", "instagram"];
+
+/**
+ * Os erros depois de uma mudança (escritor-C-02): sai SÓ o do campo que mudou;
+ * o outro campo inválido continua marcado até o próximo envio. O erro do Nome é
+ * o de INV-CON-01 e sai quando o Nome OU um Identificador muda (um dos dois
+ * basta). Sem nada a tirar, devolve o mesmo objeto.
+ */
+export function errosSemOQueMudou(erros: ErrosDoContato, antes: ValoresDoContato, depois: ValoresDoContato): ErrosDoContato {
+  const mudou = (chave: keyof ValoresDoContato) => antes[chave] !== depois[chave];
+  const proximos: ErrosDoContato = {};
+  let tirou = false;
+  for (const chave of Object.keys(erros) as (keyof ValoresDoContato)[]) {
+    const resolvido = chave === "nome" ? NOME_OU_IDENTIFICADOR.some(mudou) : mudou(chave);
+    if (resolvido) tirou = true;
+    else proximos[chave] = erros[chave];
+  }
+  return tirou ? proximos : erros;
+}
 
 const IDENTIFICADORES: ReadonlyArray<{ readonly campo: "email" | "telefone" | "whatsapp" | "instagram"; readonly tipo: TipoIdentificadorContato }> = [
   { campo: "email", tipo: "email" },
@@ -185,9 +224,19 @@ export function FormularioDeContato({
   /** Na criação os Identificadores nascem junto; na edição eles têm seção própria. */
   readonly comIdentificadores: boolean;
 }) {
+  const catalogo = useData((data) => data.catalog);
   const campo = (rotulo: string, chave: keyof ValoresDoContato, tipo?: "email") => (
     <CampoDeTexto rotulo={rotulo} campo={chave} valores={valores} erros={erros} onChange={onChange} {...(tipo ? { tipo } : {})} />
   );
+  // A Qualificação é um item do Catálogo, como no painel da Conversa (crm-40), e não texto livre. Um valor
+  // que não está entre os itens ativos (o texto livre de antes, um item arquivado) continua escolhido.
+  const qualificacoes = catalogo.filter((item) => item.kind === "qualificacao" && item.lifecycle === "ativo");
+  const atual = valores.qualificacao.trim();
+  const opcoesDeQualificacao = [
+    { value: "", label: "Sem Qualificação" },
+    ...qualificacoes.map((item) => ({ value: item.id, label: item.name })),
+    ...(atual !== "" && !qualificacoes.some((item) => item.id === atual) ? [{ value: atual, label: nomeDaQualificacao(catalogo, atual) }] : []),
+  ];
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {campo("Nome", "nome")}
@@ -214,7 +263,16 @@ export function FormularioDeContato({
       {campo("Idioma", "idioma")}
       {campo("Fuso horário", "fusoHorario")}
       {campo("Origem", "origem")}
-      {campo("Qualificação", "qualificacao")}
+      <Field label="Qualificação">
+        {(id) => (
+          <Select
+            id={id}
+            value={atual}
+            options={opcoesDeQualificacao}
+            onChange={(qualificacao) => onChange({ ...valores, qualificacao })}
+          />
+        )}
+      </Field>
       <Field label="Proprietário">
         {(id) => (
           <SeletorDeProprietario
@@ -290,19 +348,38 @@ export function DialogoNovoContato({
     }
   };
 
+  // INV-CON-01 antes do clique (crm-40, PADRÕES §10): sem Nome e sem nenhum Identificador o
+  // "Criar Contato" fica desligado com a frase do domínio, a mesma que a api daria.
+  const vazio = (["nome", "email", "telefone", "whatsapp", "instagram"] as const).every((chave) => aparado(valores[chave]) === "");
+  const semNomeNemIdentificador = validarContato({ nome: "", identificadores: [] });
+  const motivo = enviando
+    ? "Gravando o Contato…"
+    : vazio && !semNomeNemIdentificador.ok
+      ? semNomeNemIdentificador.error
+      : undefined;
+
   return (
     <ConfirmDialog
       open={open}
       wide
       title="Novo Contato"
-      description="Nome ou Identificador — um dos dois basta, e sem nenhum dos dois o Contato não é ninguém."
+      description="Informe o Nome ou ao menos um Identificador: um dos dois basta."
       confirmLabel="Criar Contato"
-      {...(enviando ? { confirmDisabledReason: "Gravando o Contato…" } : {})}
+      {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => void enviar()}
       onCancel={cancelar}
     >
       <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
-      <FormularioDeContato valores={valores} onChange={setValores} erros={erros} comIdentificadores />
+      <FormularioDeContato
+        valores={valores}
+        onChange={(proximo) => {
+          // O erro do campo que mudou some (escritor-C-02); o de outro campo inválido continua até o próximo envio.
+          setErros(errosSemOQueMudou(erros, valores, proximo));
+          setValores(proximo);
+        }}
+        erros={erros}
+        comIdentificadores
+      />
     </ConfirmDialog>
   );
 }

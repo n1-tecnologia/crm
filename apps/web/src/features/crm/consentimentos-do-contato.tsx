@@ -23,7 +23,7 @@
  * Todo texto vindo da api é renderizado como texto React (escapado).
  */
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   consentimentoVigente,
   DECISOES_DE_CONSENTIMENTO,
@@ -43,7 +43,8 @@ import { useNomeDoMembro } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { Button, EmptyState, EsqueletoDeLinhas, Field, Painel, Pilula, Section, Select, Toast } from "@/features/shell/ui";
+import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
+import { Button, EmptyState, EsqueletoDeLinhas, Field, Painel, Pilula, Section, Select } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 const ROTULO_DO_TIPO: Record<TipoDeCanalDoConsentimento, string> = {
@@ -247,12 +248,13 @@ function FormularioDeRegistro({
       <Field label="Origem" {...(erros.origem ? { error: erros.origem } : {})}>
         {(id) => <Select id={id} value={origem} onChange={setOrigem} placeholder="Escolher origem" options={OPCOES_DE_ORIGEM} />}
       </Field>
-      <div className="flex items-center gap-2 sm:col-span-2">
-        <Button variant="primary" onClick={() => void registrar()} {...(faltando ? { disabled: true, disabledReason: faltando } : {})}>
-          Registrar
-        </Button>
+      {/* A ordem dos diálogos (crm-43): Cancelar e, à direita, a ação principal. */}
+      <div className="flex items-center justify-end gap-2 sm:col-span-2">
         <Button variant="ghost" onClick={onFechar}>
           Cancelar
+        </Button>
+        <Button variant="primary" onClick={() => void registrar()} {...(faltando ? { disabled: true, disabledReason: faltando } : {})}>
+          Registrar
         </Button>
       </div>
     </Painel>
@@ -263,16 +265,29 @@ export function ConsentimentosDoContato({
   contatoId,
   estado,
   motivo,
+  avisar,
 }: {
   readonly contatoId: string;
   readonly estado: EstadoDoContato;
   /** A frase do Papel quando ele não deixa registrar (`usePodeNoCrm`); `undefined` quando deixa. */
   readonly motivo: string | undefined;
+  /**
+   * O aviso de sucesso vai para a camada da FICHA (`AvisosFlutuantes`, filha do
+   * corpo): dentro da seção o bloco de contenção do sticky seria ela, e o aviso
+   * pararia no fim da seção, por cima do histórico.
+   */
+  readonly avisar: (texto: string) => void;
 }) {
   const lista = useConsentimentosDoContato(contatoId);
   const finalidades = useFinalidadesAtivas();
   const [registrando, setRegistrando] = useState(false);
-  const [registrado, setRegistrado] = useState(false);
+  const idDoFormulario = useId();
+  // Fechar o formulário devolve o foco a quem o abriu (crm-43: ao cancelar, o foco caía no <body>).
+  const abrir = useRef<HTMLButtonElement>(null);
+  const fechar = () => {
+    setRegistrando(false);
+    abrir.current?.focus();
+  };
 
   const registros = Array.isArray(lista.data?.itens) ? maisRecentePrimeiro(lista.data.itens) : [];
   // O Contato `mesclado` nunca chega aqui (a ficha não o desenha); a lixeira recusa como a api.
@@ -300,35 +315,39 @@ export function ConsentimentosDoContato({
     );
   };
 
+  // Com o formulário aberto o botão da seção não o fecha (fechava e descartava a escolha): quem fecha é o Cancelar.
+  const motivoDoBotao = semEscrita ?? (registrando ? FORMULARIO_JA_ABERTO : undefined);
+
   return (
     <Section
       title="Consentimentos"
       {...(lista.data !== undefined ? { count: registros.length } : {})}
       action={
         <Button
+          ref={abrir}
           size="sm"
-          onClick={() => setRegistrando((aberto) => !aberto)}
-          {...(semEscrita ? { disabled: true, disabledReason: semEscrita } : {})}
+          onClick={() => setRegistrando(true)}
+          aria-expanded={registrando}
+          {...(registrando ? { "aria-controls": idDoFormulario } : {})}
+          {...(motivoDoBotao ? { disabled: true, disabledReason: motivoDoBotao } : {})}
         >
           Registrar consentimento
         </Button>
       }
     >
-      {registrado ? (
-        <Toast tone="success" onDismiss={() => setRegistrado(false)}>
-          Consentimento registrado.
-        </Toast>
-      ) : null}
       {registrando && !semEscrita ? (
-        <FormularioDeRegistro
-          finalidades={finalidades}
-          contatoId={contatoId}
-          onRegistrado={() => {
-            setRegistrando(false);
-            setRegistrado(true);
-          }}
-          onFechar={() => setRegistrando(false)}
-        />
+        <div id={idDoFormulario}>
+          <FormularioDeRegistro
+            finalidades={finalidades}
+            contatoId={contatoId}
+            onRegistrado={() => {
+              fechar();
+              // O aviso flutua na camada da ficha e não empurra o histórico (escritor-C-16).
+              avisar("Consentimento registrado.");
+            }}
+            onFechar={fechar}
+          />
+        </div>
       ) : null}
       {lista.data !== undefined ? <QuadroDoVigente finalidades={finalidades} registros={registros} /> : null}
       {historico()}

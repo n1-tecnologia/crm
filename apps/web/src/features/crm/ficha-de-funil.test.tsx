@@ -13,7 +13,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { podeNoCrm } from "@n1/dominio/crm/permissoes";
-import type { ContagemDeNegocios, EtapaDetalhada, FunilDetalhado } from "@n1/dominio/crm/funis";
+import {
+  fraseFunilComNegocios,
+  fraseFunilComNegociosAbertos,
+  validarNovoPadrao,
+  type ContagemDeNegocios,
+  type EtapaDetalhada,
+  type FunilDetalhado,
+} from "@n1/dominio/crm/funis";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { useFunil } from "@/dados/crm/funis";
@@ -198,19 +205,27 @@ describe("FichaDeFunil — Etapas", () => {
     expect(corpoDa("PUT /funis/f1/etapas/ordem")).toEqual({ etapaIds: ["e2", "e1"] });
   });
 
-  it("(c) Remover Etapa sem Negócios manda DELETE; com Negócios abre o remapeamento em vez de apagar", async () => {
+  it("(c) crm-45: Remover mora no ⋯ da Etapa e SEMPRE passa pelo diálogo (com Negócios remapeia, sem Negócios confirma)", async () => {
     rotear(funil());
     montar();
 
     await screen.findByRole("list", { name: "Etapas do Funil" });
     const [novo, proposta] = linhasDeEtapa();
-    fireEvent.click(within(novo!).getByRole("button", { name: "Remover" }));
+    // Nenhum Remover vermelho solto na linha.
+    expect(within(novo!).queryByRole("button", { name: "Remover" })).toBeNull();
+    fireEvent.click(within(novo!).getByRole("button", { name: "Ações da Etapa Novo" }));
+    const remover = screen.getByRole("menuitem", { name: "Remover" });
+    expect(remover.getAttribute("data-destrutivo")).toBe("true");
+    fireEvent.click(remover);
     expect(trocarUrl).toHaveBeenCalledTimes(1);
     expect(String(trocarUrl.mock.calls[0]?.[0])).toContain("remapear-etapa=e1");
     expect(escritas()).toEqual([]);
 
-    fireEvent.click(within(proposta!).getByRole("button", { name: "Remover" }));
-    await waitFor(() => expect(escritas()).toEqual(["DELETE /etapas/e2"]));
+    // Sem Negócios também confirma: o Remover não apaga mais no clique.
+    fireEvent.click(within(proposta!).getByRole("button", { name: "Ações da Etapa Proposta" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Ações da Etapa Proposta" })).getByRole("menuitem", { name: "Remover" }));
+    expect(String(trocarUrl.mock.calls.at(-1)?.[0])).toContain("remapear-etapa=e2");
+    expect(escritas()).toEqual([]);
   });
 
   it("(c) a única Etapa tem Remover desabilitado com o motivo", async () => {
@@ -218,11 +233,35 @@ describe("FichaDeFunil — Etapas", () => {
     montar();
 
     await screen.findByRole("list", { name: "Etapas do Funil" });
-    const remover = within(linhasDeEtapa()[0]!).getByRole("button", { name: "Remover" });
+    fireEvent.click(within(linhasDeEtapa()[0]!).getByRole("button", { name: "Ações da Etapa Novo" }));
+    const remover = screen.getByRole("menuitem", { name: "Remover" });
     expect(remover.getAttribute("aria-disabled")).toBe("true");
     expect(remover.getAttribute("title")).toBe("Um Funil precisa de ao menos uma Etapa.");
     fireEvent.click(remover);
     expect(escritas()).toEqual([]);
+    expect(trocarUrl).not.toHaveBeenCalled();
+  });
+
+  it("(c) escritor-C-03: a Etapa grava ao sair do campo, diz Salvo na linha e não é remontada (o foco segue)", async () => {
+    let ficha = funil();
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      if (init.method === "PATCH") {
+        // O servidor devolve o nome novo: a leitura seguinte já o traz.
+        ficha = funil({}, [etapa("e2", 2, "Proposta", 50), etapa("e1", 1, "Entrada", 10, { abertos: 2, ganhos: 1, arquivados: 1 })]);
+      }
+      return resposta(200, { ok: true, dados: ficha });
+    });
+    montar();
+
+    const nome = await screen.findByLabelText("Nome da Etapa Novo");
+    const linha = nome.closest("li") as HTMLElement;
+    fireEvent.change(nome, { target: { value: "Entrada" } });
+    fireEvent.blur(nome);
+    await waitFor(() => expect(escritas()).toEqual(["PATCH /etapas/e1"]));
+    expect(await within(linha).findByText("Salvo")).toBeTruthy();
+    // A mesma linha (o mesmo nó), com o valor do servidor: a gravação não a remontou.
+    expect(linha.isConnected).toBe(true);
+    expect((within(linha).getByRole("textbox") as HTMLInputElement).value).toBe("Entrada");
   });
 
   it("(h) renomear a Etapa sai por PATCH /etapas/:id e a probabilidade também", async () => {
@@ -249,8 +288,52 @@ describe("FichaDeFunil — Etapas", () => {
     const nome = await screen.findByLabelText("Nome da Etapa Novo");
     fireEvent.change(nome, { target: { value: " proposta " } });
     fireEvent.blur(nome);
-    await screen.findByText('Já existe uma Etapa chamada "proposta" neste Funil.');
+    // A frase começa pela Etapa (WP5): o leitor de tela a ouve sem ver a linha.
+    await screen.findByText('Etapa “Novo”: Já existe uma Etapa chamada "proposta" neste Funil.');
     expect(escritas()).toEqual([]);
+  });
+
+  it("(h) WP5: a probabilidade fora de 0 a 100 marca o campo DELA (não o nome), ligada a ele e dizendo a Etapa", async () => {
+    rotear(funil());
+    montar();
+
+    const nome = await screen.findByLabelText("Nome da Etapa Proposta");
+    const probabilidade = screen.getByLabelText("Probabilidade padrão da Etapa Proposta (%)");
+    fireEvent.change(probabilidade, { target: { value: "150" } });
+    fireEvent.blur(probabilidade);
+
+    const erro = await screen.findByText("Etapa “Proposta”: A probabilidade da Etapa é um número inteiro de 0 a 100.");
+    expect(probabilidade.getAttribute("aria-invalid")).toBe("true");
+    expect(nome.getAttribute("aria-invalid")).toBe("false");
+    expect(probabilidade.getAttribute("aria-describedby")).toBe(erro.id);
+    expect(nome.getAttribute("aria-describedby")).toBeNull();
+    expect(escritas()).toEqual([]);
+
+    // Corrigir o campo tira o erro na hora (escritor-C-02).
+    fireEvent.change(probabilidade, { target: { value: "60" } });
+    expect(screen.queryByText(/A probabilidade da Etapa é um número inteiro/)).toBeNull();
+    expect(probabilidade.getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("(i) WP5: \"Adicionar Etapa\" abre o formulário com o foco no nome, não o fecha (diz que está aberto) e o Cancelar devolve o foco", async () => {
+    rotear(funil());
+    montar();
+
+    const abrir = await screen.findByRole("button", { name: "Adicionar Etapa" });
+    expect(abrir.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(abrir);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Nome da nova Etapa")));
+    expect(abrir.getAttribute("aria-expanded")).toBe("true");
+    expect(abrir.getAttribute("aria-disabled")).toBe("true");
+    expect(abrir.getAttribute("title")).toBe("O formulário já está aberto.");
+    // Clicar de novo não fecha (nem descarta) o que foi digitado.
+    fireEvent.change(screen.getByLabelText("Nome da nova Etapa"), { target: { value: "Fechamento" } });
+    fireEvent.click(abrir);
+    expect((screen.getByLabelText("Nome da nova Etapa") as HTMLInputElement).value).toBe("Fechamento");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByLabelText("Nome da nova Etapa")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Etapa" }));
   });
 
   it("(i) Adicionar Etapa manda POST com nome, probabilidade e posição", async () => {
@@ -269,23 +352,58 @@ describe("FichaDeFunil — Etapas", () => {
 });
 
 describe("FichaDeFunil — Funil", () => {
-  it("(d) Excluir com Negócios: 409 mostra a contagem e o botão que abre a migração", async () => {
+  it("(d) Excluir com Negócios: o item do ⋯ nasce desligado com a contagem (§10), e Migrar Negócios está no mesmo menu", async () => {
+    rotear(funil());
+    montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Vendas" }));
+    const excluir = screen.getByRole("menuitem", { name: "Excluir" });
+    expect(excluir.getAttribute("aria-disabled")).toBe("true");
+    expect(excluir.getAttribute("title")).toBe(fraseFunilComNegocios(4));
+    fireEvent.click(excluir);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // Arquivar também: há Negócio aberto (RN-FUN-12).
+    expect(screen.getByRole("menuitem", { name: "Arquivar" }).getAttribute("title")).toBe(fraseFunilComNegociosAbertos(2));
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Migrar Negócios" }));
+    expect(String(trocarUrl.mock.calls.at(-1)?.[0])).toContain("migrar-negocios=");
+    expect(escritas()).toEqual([]);
+  });
+
+  it("(d) a recusa da api numa corrida (FUNIL_COM_NEGOCIOS) fica no diálogo, com o botão que abre a migração", async () => {
     const frase = "Este Funil ainda tem 3 Negócios. Migre os Negócios para outro Funil antes de removê-lo.";
-    rotear(funil(), (_url, init) =>
+    const vazio = funil({}, [etapa("e2", 2, "Proposta", 50), etapa("e1", 1, "Novo", 10)]);
+    rotear(vazio, (_url, init) =>
       init.method === "DELETE"
         ? resposta(409, { ok: false, error: frase, codigo: "FUNIL_COM_NEGOCIOS", bloqueios: { negocios: { total: 3, itens: [] } } })
-        : resposta(200, { ok: true, dados: funil() }),
+        : resposta(200, { ok: true, dados: vazio }),
     );
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Excluir" }));
-    fireEvent.click(screen.getByRole("button", { name: "Enviar para a Lixeira" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Vendas" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }));
 
-    const aviso = await screen.findByText(frase);
-    const caixa = aviso.closest('[role="alert"]') as HTMLElement;
+    const caixa = await within(dialogo).findByRole("alert");
+    expect(within(caixa).getByText(frase)).toBeTruthy();
     expect(escritas()).toEqual(["DELETE /funis/f1"]);
     fireEvent.click(within(caixa).getByRole("button", { name: "Migrar Negócios" }));
     expect(String(trocarUrl.mock.calls.at(-1)?.[0])).toContain("migrar-negocios=");
+    // O diálogo da exclusão fecha antes de o da migração abrir.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("(d) escritor-C-14: excluir de vez fala das Etapas do Funil, não de Identificadores nem Endereços", async () => {
+    const naLixeira = funil({ estado: "na_lixeira" }, [etapa("e2", 2, "Proposta", 50), etapa("e1", 1, "Novo", 10)]);
+    rotear(naLixeira);
+    montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Vendas" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Vendas e as 2 Etapas dele serão apagados de vez.");
+    expect(dialogo.textContent).not.toMatch(/Identificadores|Endereços/);
   });
 
   it("(e) um Membro vê a ficha inteira, sem nenhum botão de escrita habilitado, e a linha de apoio", async () => {
@@ -297,33 +415,48 @@ describe("FichaDeFunil — Funil", () => {
     expect(container.textContent).toContain("Novo");
     expect(container.textContent).toContain("Proposta");
     const frase = podeNoCrm("membro", "ativo", "editar", "funil");
-    for (const nome of ["Subir", "Descer", "Remover", "Adicionar Etapa", "Definir como padrão", "Migrar Negócios", "Arquivar", "Excluir"]) {
+    for (const nome of ["Subir", "Descer", "Adicionar Etapa"]) {
       const botoes = screen.getAllByRole("button", { name: nome });
       for (const botao of botoes) expect(botao.getAttribute("aria-disabled"), nome).toBe("true");
     }
     expect(typeof frase).toBe("string");
-    expect(screen.getByRole("button", { name: "Excluir" }).getAttribute("title")).toBe(frase);
+    // O ⋯ do cabeçalho: tudo desligado com a frase do Papel, nunca escondido.
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Vendas" }));
+    for (const nome of ["Definir como padrão", "Migrar Negócios", "Arquivar", "Excluir"]) {
+      expect(screen.getByRole("menuitem", { name: nome }).getAttribute("aria-disabled"), nome).toBe("true");
+    }
+    expect(screen.getByRole("menuitem", { name: "Excluir" }).getAttribute("title")).toBe(frase);
     for (const chave of screen.getAllByRole("switch")) expect((chave as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByLabelText("Nome da Etapa Novo")).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: "Remover" })[0]!);
+    fireEvent.click(within(linhasDeEtapa()[0]!).getByRole("button", { name: "Ações da Etapa Novo" }));
+    const remover = within(screen.getByRole("menu", { name: "Ações da Etapa Novo" })).getByRole("menuitem", { name: "Remover" });
+    expect(remover.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(remover);
     expect(escritas()).toEqual([]);
   });
 
-  it("(f) Definir como padrão aparece só para Funil ativo, não privado e não padrão, e manda POST /padrao", async () => {
+  it("(f) Definir como padrão (no ⋯) manda POST /padrao", async () => {
     rotear(funil());
     montar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Definir como padrão" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Vendas" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Definir como padrão" }));
     await waitFor(() => expect(escritas()).toEqual(["POST /funis/f1/padrao"]));
     await screen.findByText("Vendas é o Funil padrão.");
   });
 
-  it("(f) não há Definir como padrão para o Funil que já é o padrão, o privado nem o arquivado", async () => {
+  it("(f) o Funil padrão não oferece Definir como padrão; o privado e o arquivado o mostram desligado com a frase do domínio", async () => {
     for (const sobre of [{ padrao: true }, { privado: true }, { estado: "arquivado" as const }]) {
       rotear(funil(sobre));
-      const { container, unmount } = montar();
-      await vi.waitFor(() => expect(container.textContent).toContain("Proposta"));
-      expect(screen.queryByRole("button", { name: "Definir como padrão" })).toBeNull();
+      const { unmount } = montar();
+      fireEvent.click(await screen.findByRole("button", { name: "Ações de Vendas" }));
+      const item = screen.queryByRole("menuitem", { name: "Definir como padrão" });
+      if (sobre.padrao) expect(item).toBeNull();
+      else {
+        const regra = validarNovoPadrao({ estado: sobre.estado ?? "ativo", privado: sobre.privado ?? false });
+        expect(item?.getAttribute("aria-disabled")).toBe("true");
+        expect(item?.getAttribute("title")).toBe(regra.ok ? undefined : regra.error);
+      }
       unmount();
     }
   });
@@ -347,10 +480,11 @@ describe("FichaDeFunil — Funil", () => {
     );
     montar();
 
-    const salvar = await screen.findByRole("button", { name: "Salvar alterações" });
-    expect(salvar.getAttribute("aria-disabled")).toBe("true");
-    expect(salvar.getAttribute("title")).toBe("Nada para salvar.");
+    // crm-45: sem mudança, nenhum botão sólido desligado à toa; com mudança, Salvar e Descartar.
+    await screen.findByLabelText("Nome");
+    expect(screen.queryByRole("button", { name: "Salvar alterações" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Pós-venda" } });
+    expect(screen.getByRole("button", { name: "Descartar" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
 
     await waitFor(() => expect(escritas()).toEqual(["PATCH /funis/f1"]));
@@ -363,9 +497,24 @@ describe("FichaDeFunil — Funil", () => {
     rotear(funil({}, [etapa("e1", 1, "Novo", 10)]));
     montar();
 
-    const migrar = await screen.findByRole("button", { name: "Migrar Negócios" });
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Vendas" }));
+    const migrar = screen.getByRole("menuitem", { name: "Migrar Negócios" });
     expect(migrar.getAttribute("aria-disabled")).toBe("true");
     expect(migrar.getAttribute("title")).toBe("Este Funil não tem Negócios.");
+  });
+
+  it("(k) escritor-C-04: a chave Privado só aparece num Funil já privado (para desligar), sem texto de fase do projeto", async () => {
+    rotear(funil());
+    const { container, unmount } = montar();
+    await screen.findByLabelText("Nome");
+    expect(screen.queryByRole("switch", { name: "Privado" })).toBeNull();
+    unmount();
+
+    rotear(funil({ privado: true }));
+    const segundo = montar();
+    expect(await screen.findByRole("switch", { name: "Privado" })).toBeTruthy();
+    expect(segundo.container.textContent).not.toMatch(/Nesta fase|chega depois/);
+    expect(container.textContent).not.toMatch(/Nesta fase/);
   });
 });
 
@@ -387,13 +536,13 @@ describe("página /crm/funis/[funil]", () => {
     return resultado.container;
   }
 
-  it("(l) 404 da api mostra Funil não encontrado com a dica do cadastro anterior (D-15)", async () => {
+  it("(l) 404 da api mostra Funil não encontrado com a saída para a lista, sem texto de migração interna (escritor-C-20)", async () => {
     fetchMock.mockResolvedValue(resposta(404, { ok: false, error: "Funil não encontrado.", codigo: "FUNIL_NAO_ENCONTRADO" }));
     const container = await montarPagina("antigo");
     await vi.waitFor(() => expect(container.textContent).toContain("Funil não encontrado."));
-    expect(container.textContent).toContain(
-      "Pode ter sido excluído permanentemente, ou ser um Funil do cadastro anterior, que ainda não aparece aqui.",
-    );
+    expect(container.textContent).toContain("Ele pode ter sido excluído permanentemente.");
+    expect(container.textContent).not.toContain("cadastro anterior");
+    expect(screen.getByRole("link", { name: "Voltar para Funis" }).getAttribute("href")).toBe("/crm/funis");
   });
 
   it("(m) sucesso desenha a ficha pela api", async () => {

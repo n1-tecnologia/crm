@@ -21,6 +21,15 @@
  * de quem administra (RN-NEG-10, D-14): a tela desliga o botão com a frase e
  * quem barra de verdade é o backend.
  *
+ * O CABEÇALHO (WP5 do pente fino, escritor-C-10): "Marcar como ganho" é a
+ * primária e "Marcar como perdido" a secundária, sempre à vista (eram o fim da
+ * ficha, abaixo da dobra); encerrado, "Reabrir"; fora do `ativo`, "Restaurar".
+ * Arquivar e, no fim, em vermelho, Excluir moram no ⋯ "Ações de {título}"
+ * (`useCicloDeVidaDoRegistro`). "Trocar cliente" e "Mudar de Funil" abrem
+ * diálogos (crm-48: os formulários abriam fora da vista). "Cliente", não
+ * "Dono": a ficha já tem o Proprietário, e "dono" é sinônimo proibido (§21). Na
+ * Lixeira só o selo dela aparece, sem a situação (escritor-C-15).
+ *
  * A ficha recebe o `NegocioDetalhado` pronto (a página lê por `useNegocio`) e
  * toda gravação passa pelas mutações de `dados/crm/negocios.ts`, que revalidam
  * `/negocios`, `/funis`, `/contatos` e `/empresas` — o dado novo volta pela
@@ -54,7 +63,8 @@ import {
   valorDigitadoParaDecimal,
 } from "@/dados/crm/negocios";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import { AvisosFlutuantes } from "@/features/crm/avisos-flutuantes";
+import { MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { DialogoDeEncerramento, type ModoDeEncerramento } from "@/features/crm/dialogo-de-encerramento";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import {
@@ -67,8 +77,9 @@ import {
 } from "@/features/crm/formulario-de-negocio";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { consumirChegada, lerChegada } from "@/features/shell/recente";
+import { consumirChegada, lerChegada, marcarChegada } from "@/features/shell/recente";
 import {
+  AcoesDoCabecalho,
   Button,
   ConfirmDialog,
   CorpoDeTela,
@@ -83,6 +94,7 @@ import {
   TextArea,
   TextInput,
   Toast,
+  type AcaoDoCabecalho,
 } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
@@ -262,7 +274,7 @@ function CampoDeTexto({
   );
 }
 
-/** "Editar Negócio": os escalares. O dono, a Etapa, o Funil e o encerramento ficam nas seções próprias. */
+/** "Editar Negócio": os escalares. O cliente, a Etapa, o Funil e o encerramento ficam nas seções próprias. */
 function DialogoDeEdicao({ negocio, onFechar, agir }: { readonly negocio: Negocio; readonly onFechar: () => void; readonly agir: Agir }) {
   const [valores, setValores] = useState<ValoresDeEdicao>(() => valoresDeEdicao(negocio));
   const [salvando, setSalvando] = useState(false);
@@ -286,7 +298,7 @@ function DialogoDeEdicao({ negocio, onFechar, agir }: { readonly negocio: Negoci
       open
       wide
       title="Editar Negócio"
-      description="O dono, a Etapa, o Funil e o encerramento ficam nas seções próprias, logo abaixo."
+      description="O cliente, a Etapa e o Funil ficam nas seções próprias; ganhar, perder e reabrir, no cabeçalho."
       confirmLabel="Salvar alterações"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => void salvar()}
@@ -330,47 +342,96 @@ function DialogoDeEdicao({ negocio, onFechar, agir }: { readonly negocio: Negoci
   );
 }
 
-// ── Dono: Empresa OU Contato ────────────────────────────────────────────────
+// ── Cliente: Empresa OU Contato ─────────────────────────────────────────────
 
-function SecaoDoDono({
+/**
+ * "Trocar o cliente" num diálogo (crm-48): o formulário abria embaixo da seção,
+ * com o rótulo do botão virando "Cancelar". A recusa da api fica no diálogo.
+ * "Cliente" e não "Dono": a ficha já tem o Proprietário (o Membro), e "dono" é
+ * um sinônimo proibido pelo glossário (PADRÕES §21).
+ */
+function DialogoDeCliente({ detalhado, onFechar, agir }: { readonly detalhado: NegocioDetalhado; readonly onFechar: () => void; readonly agir: Agir }) {
+  const { negocio, empresa, contato } = detalhado;
+  const [tipo, setTipo] = useState<DonoDoNegocio>(empresa ? "empresa" : "contato");
+  const [escolhido, setEscolhido] = useState<RegistroEscolhido | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [recusa, setRecusa] = useState<ErroDeApi | Error | null>(null);
+
+  const salvar = async () => {
+    if (escolhido === null) return;
+    // Trocar o cliente manda os dois: o novo e o outro como `null` (`negocios_dono_ck`).
+    const edicao: EdicaoDeNegocio = tipo === "empresa" ? { empresaId: escolhido.id, contatoId: null } : { contatoId: escolhido.id, empresaId: null };
+    const validacao = validarEdicao(negocio, edicao);
+    if (!validacao.ok) {
+      setRecusa(new Error(validacao.error));
+      return;
+    }
+    setRecusa(null);
+    setSalvando(true);
+    const deuCerto = await agir(() => editarNegocio(negocio.id, edicao), "Cliente salvo.", (erro) => {
+      setRecusa(erro);
+      return true;
+    });
+    setSalvando(false);
+    if (deuCerto) onFechar();
+  };
+
+  const rotuloDaBusca = tipo === "empresa" ? "Buscar Empresa" : "Buscar Contato";
+  const motivo = salvando ? "Gravando o Negócio…" : escolhido === null ? (tipo === "empresa" ? "Escolha a Empresa." : "Escolha o Contato.") : undefined;
+
+  return (
+    <ConfirmDialog
+      open
+      wide
+      title="Trocar o cliente"
+      description={`O cliente de “${negocio.titulo}” é uma Empresa ou um Contato, um só.`}
+      confirmLabel="Salvar cliente"
+      {...(motivo ? { confirmDisabledReason: motivo } : {})}
+      confirmCarregando={salvando}
+      onConfirm={() => void salvar()}
+      onCancel={onFechar}
+    >
+      <div className="grid gap-3">
+        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <Segmentos
+          rotulo="Tipo do cliente"
+          opcoes={[
+            { valor: "empresa", rotulo: "Empresa" },
+            { valor: "contato", rotulo: "Contato" },
+          ]}
+          valor={tipo}
+          aoTrocar={(novo) => {
+            setTipo(novo);
+            setEscolhido(null);
+          }}
+        />
+        <Field label={rotuloDaBusca}>
+          {(id) =>
+            tipo === "empresa" ? (
+              <SeletorDeRegistro id={id} recurso="empresas" rotulo={rotuloDaBusca} valor={escolhido} onChange={setEscolhido} {...(empresa ? { excluirIds: [empresa.id] } : {})} />
+            ) : (
+              <SeletorDeRegistro id={id} recurso="contatos" rotulo={rotuloDaBusca} valor={escolhido} onChange={setEscolhido} {...(contato ? { excluirIds: [contato.id] } : {})} />
+            )
+          }
+        </Field>
+      </div>
+    </ConfirmDialog>
+  );
+}
+
+function SecaoDoCliente({
   detalhado,
   podeEditar,
   motivo,
-  agir,
+  onTrocar,
 }: {
   readonly detalhado: NegocioDetalhado;
   readonly podeEditar: boolean;
   readonly motivo: string | undefined;
-  readonly agir: Agir;
+  readonly onTrocar: () => void;
 }) {
-  const { negocio, empresa, contato } = detalhado;
-  const [trocando, setTrocando] = useState(false);
-  const [tipo, setTipo] = useState<DonoDoNegocio>(empresa ? "empresa" : "contato");
-  const [escolhido, setEscolhido] = useState<RegistroEscolhido | null>(null);
-  const [salvando, setSalvando] = useState(false);
-  const desligado = motivo ? { disabled: true, disabledReason: motivo } : {};
-
-  const fecharTroca = () => {
-    setTrocando(false);
-    setEscolhido(null);
-  };
-
-  const salvar = async () => {
-    if (escolhido === null) return;
-    // Trocar o dono manda os dois: o novo e o outro como `null` (`negocios_dono_ck`).
-    const edicao: EdicaoDeNegocio = tipo === "empresa" ? { empresaId: escolhido.id, contatoId: null } : { contatoId: escolhido.id, empresaId: null };
-    const validacao = validarEdicao(negocio, edicao);
-    if (!validacao.ok) return;
-    setSalvando(true);
-    const deuCerto = await agir(() => editarNegocio(negocio.id, edicao), "Alterações salvas.");
-    setSalvando(false);
-    if (deuCerto) fecharTroca();
-  };
-
-  const rotuloDaBusca = tipo === "empresa" ? "Buscar Empresa" : "Buscar Contato";
-  const motivoParaNaoSalvarDono = salvando ? "Gravando o Negócio…" : escolhido === null ? (tipo === "empresa" ? "Escolha a Empresa." : "Escolha o Contato.") : undefined;
-
-  const dono = empresa
+  const { empresa, contato } = detalhado;
+  const cliente = empresa
     ? { rotulo: "Empresa", href: `/crm/empresas/${empresa.id}`, nome: empresa.nome, estado: empresa.estado }
     : contato
       ? { rotulo: "Contato", href: `/crm/contatos/${contato.id}`, nome: contato.nome, estado: contato.estado }
@@ -378,117 +439,59 @@ function SecaoDoDono({
 
   return (
     <Section
-      title="Dono"
+      title="Cliente"
       action={
         podeEditar ? (
-          <Button size="sm" onClick={() => (trocando ? fecharTroca() : setTrocando(true))} {...desligado}>
-            {trocando ? "Cancelar" : "Trocar dono"}
+          <Button size="sm" onClick={onTrocar} {...(motivo ? { disabled: true, disabledReason: motivo } : {})}>
+            Trocar cliente
           </Button>
         ) : undefined
       }
     >
       <Painel className="px-4 py-2">
-        {dono ? (
+        {cliente ? (
           <>
-            <p className="app-meta pt-1">{dono.rotulo}</p>
+            <p className="app-meta pt-1">{cliente.rotulo}</p>
             <p className="flex items-center gap-2 py-1">
-              <Link href={dono.href} className="app-base underline" style={{ color: "var(--texto)" }}>
-                {dono.nome}
+              <Link href={cliente.href} className="app-base underline" style={{ color: "var(--texto)" }}>
+                {cliente.nome}
               </Link>
-              {dono.estado !== "ativo" ? <StateSeal state={seloDoEstado(dono.estado)} /> : null}
+              {cliente.estado !== "ativo" ? <StateSeal state={seloDoEstado(cliente.estado)} /> : null}
             </p>
           </>
         ) : (
-          <p className="app-base py-1">Este Negócio está sem dono.</p>
+          <p className="app-base py-1">Este Negócio está sem cliente.</p>
         )}
       </Painel>
-      {trocando && podeEditar ? (
-        <Painel className="mt-3 grid gap-3 p-4">
-          <Segmentos
-            rotulo="Tipo do dono"
-            opcoes={[
-              { valor: "empresa", rotulo: "Empresa" },
-              { valor: "contato", rotulo: "Contato" },
-            ]}
-            valor={tipo}
-            aoTrocar={(novo) => {
-              setTipo(novo);
-              setEscolhido(null);
-            }}
-          />
-          <Field label={rotuloDaBusca}>
-            {(id) =>
-              tipo === "empresa" ? (
-                <SeletorDeRegistro id={id} recurso="empresas" rotulo={rotuloDaBusca} valor={escolhido} onChange={setEscolhido} {...(empresa ? { excluirIds: [empresa.id] } : {})} />
-              ) : (
-                <SeletorDeRegistro id={id} recurso="contatos" rotulo={rotuloDaBusca} valor={escolhido} onChange={setEscolhido} {...(contato ? { excluirIds: [contato.id] } : {})} />
-              )
-            }
-          </Field>
-          <div>
-            <Button
-              variant="primary"
-              onClick={() => void salvar()}
-              {...(motivoParaNaoSalvarDono ? { disabled: true, disabledReason: motivoParaNaoSalvarDono } : {})}
-            >
-              Salvar dono
-            </Button>
-          </div>
-        </Painel>
-      ) : null}
     </Section>
   );
 }
 
 // ── Etapa e Funil (POST …/mover) ────────────────────────────────────────────
 
-function SecaoDeEtapa({
+/** "Mudar de Funil" num diálogo (crm-48): o formulário abria abaixo da dobra, sem rolar até ele. */
+function DialogoDeMudarDeFunil({
   detalhado,
-  podeMover,
   motivo,
+  onFechar,
   agir,
-  recusar,
 }: {
   readonly detalhado: NegocioDetalhado;
-  /** Negócio `aberto` e `ativo` (RN-NEG-04/16): fora disso a Etapa só se lê. */
-  readonly podeMover: boolean;
   readonly motivo: string | undefined;
+  readonly onFechar: () => void;
   readonly agir: Agir;
-  /** Uma recusa do domínio, antes da api, no mesmo lugar das recusas da api. */
-  readonly recusar: (frase: string) => void;
 }) {
-  const { negocio, funil, etapa } = detalhado;
-  const etapas = [...detalhado.etapasDoFunil].sort((a, b) => a.ordem - b.ordem);
-  const [mudandoFunil, setMudandoFunil] = useState(false);
+  const { negocio, funil } = detalhado;
   const [funilDestinoId, setFunilDestinoId] = useState("");
   const [etapaDestinoId, setEtapaDestinoId] = useState("");
   const [movendo, setMovendo] = useState(false);
-  const desligado = motivo ? { disabled: true, disabledReason: motivo } : {};
+  const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
 
-  // Fechado, nada vai à api; aberto, os Funis ativos (menos este) e as Etapas do escolhido.
-  const funis = useFunis(FUNIS_ATIVOS, { pausado: !mudandoFunil });
-  const funilDestino = useFunil(mudandoFunil && funilDestinoId !== "" ? funilDestinoId : undefined);
+  // Os Funis ativos (menos este) e as Etapas do escolhido; montado só com o diálogo aberto.
+  const funis = useFunis(FUNIS_ATIVOS);
+  const funilDestino = useFunil(funilDestinoId !== "" ? funilDestinoId : undefined);
   const destinos = (funis.data?.itens ?? []).filter((item) => item.funil.estado === "ativo" && item.funil.id !== funil.id);
   const etapasDoDestino = funilDestino.data?.funil.id === funilDestinoId ? [...funilDestino.data.etapas].sort((a, b) => a.ordem - b.ordem) : [];
-
-  const fecharTrocaDeFunil = () => {
-    setMudandoFunil(false);
-    setFunilDestinoId("");
-    setEtapaDestinoId("");
-  };
-
-  /** Trocar a Etapa dentro do Funil: a mesma `validarMovimento` do serviço, e depois `POST …/mover`. */
-  const moverParaEtapa = async (etapaId: string) => {
-    if (etapaId === negocio.etapaId) return;
-    const validacao = validarMovimento({ negocio, funilDestino: { id: funil.id, estado: funil.estado }, etapaDestino: { id: etapaId, funilId: funil.id } });
-    if (!validacao.ok) {
-      recusar(validacao.error);
-      return;
-    }
-    setMovendo(true);
-    await agir(() => moverNegocio(negocio.id, { etapaId }));
-    setMovendo(false);
-  };
 
   // Trocar de Funil exige a Etapa do Funil novo (RN-FUN-15): sem ela, o botão diz o porquê.
   const validacaoDaTroca =
@@ -503,10 +506,97 @@ function SecaoDeEtapa({
 
   const moverParaFunil = async () => {
     if (!validacaoDaTroca.ok) return;
+    setRecusa(null);
     setMovendo(true);
-    const deuCerto = await agir(() => moverNegocio(negocio.id, { funilId: funilDestinoId, etapaId: etapaDestinoId }));
+    const deuCerto = await agir(() => moverNegocio(negocio.id, { funilId: funilDestinoId, etapaId: etapaDestinoId }), undefined, (erro) => {
+      setRecusa(erro);
+      return true;
+    });
     setMovendo(false);
-    if (deuCerto) fecharTrocaDeFunil();
+    if (deuCerto) onFechar();
+  };
+
+  return (
+    <ConfirmDialog
+      open
+      wide
+      title="Mudar de Funil"
+      description="O Negócio sai deste Funil e entra na Etapa escolhida do outro."
+      confirmLabel="Mover para o Funil"
+      {...(motivoParaNaoTrocar ? { confirmDisabledReason: motivoParaNaoTrocar } : {})}
+      confirmCarregando={movendo}
+      onConfirm={() => void moverParaFunil()}
+      onCancel={onFechar}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        </div>
+        <Field label="Funil de destino" required>
+          {(id) => (
+            <Select
+              id={id}
+              value={funilDestinoId}
+              placeholder={funis.data === undefined && !funis.error ? "Carregando…" : "Escolher o Funil"}
+              options={destinos.map((item) => ({ value: item.funil.id, label: item.funil.nome, ...(item.funil.padrao ? { detail: "padrão" } : {}) }))}
+              onChange={(valor) => {
+                setFunilDestinoId(valor);
+                setEtapaDestinoId("");
+              }}
+            />
+          )}
+        </Field>
+        <Field label="Etapa de destino" required>
+          {(id) => (
+            <Select
+              id={id}
+              value={etapaDestinoId}
+              placeholder="Escolher a Etapa"
+              options={etapasDoDestino.map((item) => ({ value: item.id, label: item.nome, detail: `${item.probabilidadePadrao}%` }))}
+              onChange={setEtapaDestinoId}
+              disabled={funilDestinoId === "" || etapasDoDestino.length === 0}
+              disabledReason={funilDestinoId === "" ? "Escolha o Funil de destino antes." : "Carregando as Etapas…"}
+            />
+          )}
+        </Field>
+      </div>
+    </ConfirmDialog>
+  );
+}
+
+function SecaoDeEtapa({
+  detalhado,
+  podeMover,
+  motivo,
+  agir,
+  recusar,
+  onMudarDeFunil,
+}: {
+  readonly detalhado: NegocioDetalhado;
+  /** Negócio `aberto` e `ativo` (RN-NEG-04/16): fora disso a Etapa só se lê. */
+  readonly podeMover: boolean;
+  readonly motivo: string | undefined;
+  readonly agir: Agir;
+  /** Uma recusa do domínio, antes da api, no mesmo lugar das recusas da api. */
+  readonly recusar: (frase: string) => void;
+  readonly onMudarDeFunil: () => void;
+}) {
+  const { negocio, funil, etapa } = detalhado;
+  const etapas = [...detalhado.etapasDoFunil].sort((a, b) => a.ordem - b.ordem);
+  const [movendo, setMovendo] = useState(false);
+  const desligado = motivo ? { disabled: true, disabledReason: motivo } : {};
+
+  /** Trocar a Etapa dentro do Funil: a mesma `validarMovimento` do serviço, e depois `POST …/mover`. */
+  const moverParaEtapa = async (etapaId: string) => {
+    if (etapaId === negocio.etapaId) return;
+    const validacao = validarMovimento({ negocio, funilDestino: { id: funil.id, estado: funil.estado }, etapaDestino: { id: etapaId, funilId: funil.id } });
+    if (!validacao.ok) {
+      recusar(validacao.error);
+      return;
+    }
+    setMovendo(true);
+    await agir(() => moverNegocio(negocio.id, { etapaId }));
+    setMovendo(false);
   };
 
   return (
@@ -514,8 +604,8 @@ function SecaoDeEtapa({
       title="Etapa"
       action={
         podeMover ? (
-          <Button size="sm" onClick={() => (mudandoFunil ? fecharTrocaDeFunil() : setMudandoFunil(true))} {...desligado}>
-            {mudandoFunil ? "Cancelar" : "Mudar de Funil"}
+          <Button size="sm" onClick={onMudarDeFunil} {...desligado}>
+            Mudar de Funil
           </Button>
         ) : undefined
       }
@@ -544,99 +634,20 @@ function SecaoDeEtapa({
           </dl>
         )}
       </Painel>
-      {mudandoFunil && podeMover ? (
-        <Painel className="mt-3 grid gap-3 p-4 sm:grid-cols-2">
-          <Field label="Funil de destino" required hint="O Negócio sai deste Funil e entra na Etapa escolhida do outro.">
-            {(id) => (
-              <Select
-                id={id}
-                value={funilDestinoId}
-                placeholder={funis.data === undefined && !funis.error ? "Carregando…" : "Escolher o Funil"}
-                options={destinos.map((item) => ({ value: item.funil.id, label: item.funil.nome, ...(item.funil.padrao ? { detail: "padrão" } : {}) }))}
-                onChange={(valor) => {
-                  setFunilDestinoId(valor);
-                  setEtapaDestinoId("");
-                }}
-              />
-            )}
-          </Field>
-          <Field label="Etapa de destino" required>
-            {(id) => (
-              <Select
-                id={id}
-                value={etapaDestinoId}
-                placeholder="Escolher a Etapa"
-                options={etapasDoDestino.map((item) => ({ value: item.id, label: item.nome, detail: `${item.probabilidadePadrao}%` }))}
-                onChange={setEtapaDestinoId}
-                disabled={funilDestinoId === "" || etapasDoDestino.length === 0}
-                disabledReason={funilDestinoId === "" ? "Escolha o Funil de destino antes." : "Carregando as Etapas…"}
-              />
-            )}
-          </Field>
-          <div className="sm:col-span-2">
-            <Button variant="primary" onClick={() => void moverParaFunil()} {...(motivoParaNaoTrocar ? { disabled: true, disabledReason: motivoParaNaoTrocar } : {})}>
-              Mover para o Funil
-            </Button>
-          </div>
-        </Painel>
-      ) : null}
     </Section>
   );
 }
 
-// ── Encerramento ────────────────────────────────────────────────────────────
+// ── Encerramento (o registro; os gestos moram no cabeçalho) ─────────────────
 
-function SecaoDeEncerramento({
-  detalhado,
-  ativo,
-  semGanhar,
-  semPerder,
-  semReabrir,
-  abrir,
-}: {
-  readonly detalhado: NegocioDetalhado;
-  readonly ativo: boolean;
-  readonly semGanhar: string | undefined;
-  readonly semPerder: string | undefined;
-  readonly semReabrir: string | undefined;
-  readonly abrir: (modo: ModoDeEncerramento) => void;
-}) {
+/** O que o encerramento registrou. Ganhar, Perder e Reabrir estão no cabeçalho, sempre à vista (escritor-C-10). */
+function SecaoDeEncerramento({ detalhado }: { readonly detalhado: NegocioDetalhado }) {
   const fmt = useFormat();
   const { negocio } = detalhado;
-  const desligado = (frase: string | undefined) => (frase ? { disabled: true, disabledReason: frase } : {});
-
-  if (negocio.situacao === "aberto") {
-    return (
-      <Section title="Encerramento">
-        <Painel className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <p className="app-base">Este Negócio está aberto.</p>
-          {ativo ? (
-            <span className="flex items-center gap-2">
-              <Button variant="primary" onClick={() => abrir("ganhar")} {...desligado(semGanhar)}>
-                Marcar como ganho
-              </Button>
-              <Button onClick={() => abrir("perder")} {...desligado(semPerder)}>
-                Marcar como perdido
-              </Button>
-            </span>
-          ) : null}
-        </Painel>
-      </Section>
-    );
-  }
-
+  if (negocio.situacao === "aberto") return null;
   const motivo = negocio.situacao === "ganho" ? negocio.motivoGanho : negocio.motivoPerda;
   return (
-    <Section
-      title="Encerramento"
-      action={
-        ativo ? (
-          <Button size="sm" onClick={() => abrir("reabrir")} {...desligado(semReabrir)}>
-            Reabrir
-          </Button>
-        ) : undefined
-      }
-    >
+    <Section title="Encerramento">
       <Painel className="p-4">
         <dl>
           <LinhaDeDado rotulo={negocio.situacao === "ganho" ? "Motivo do ganho" : "Motivo da perda"}>{motivo ?? "—"}</LinhaDeDado>
@@ -650,6 +661,23 @@ function SecaoDeEncerramento({
 
 // ── A ficha ─────────────────────────────────────────────────────────────────
 
+/**
+ * Por que este Negócio não pode ser restaurado, conhecido antes do clique
+ * (§10): as duas regras que a api aplica ao Negócio ABERTO (RN-NEG-18, a
+ * Empresa na Lixeira; INV-NEG-03, o Funil fora do ativo), na ordem dela e com
+ * a frase dela. A ficha já tem o estado dos dois; um encerrado restaura sempre.
+ * A Empresa só se restaura pela ficha dela: o Negócio fora do ativo não troca de
+ * cliente, então a frase não oferece a troca.
+ */
+export function motivoParaNaoRestaurarONegocio(detalhado: NegocioDetalhado): string | undefined {
+  const { negocio, empresa, funil } = detalhado;
+  if (negocio.estado === "ativo" || negocio.situacao !== "aberto") return undefined;
+  if (empresa?.estado === "na_lixeira") return "A Empresa deste Negócio está na Lixeira. Restaure a Empresa antes.";
+  if (funil.estado === "na_lixeira") return "O Funil deste Negócio está na Lixeira. Restaure o Funil antes.";
+  if (funil.estado !== "ativo") return "O Funil deste Negócio está arquivado. Restaure o Funil antes.";
+  return undefined;
+}
+
 export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: string; readonly detalhado: NegocioDetalhado }) {
   const { negocio, funil, etapa } = detalhado;
   const router = useRouter();
@@ -657,6 +685,8 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
   const fmt = useFormat();
   const nomeDoMembro = useNomeDoMembro();
   const [editando, setEditando] = useState(false);
+  const [trocandoCliente, setTrocandoCliente] = useState(false);
+  const [mudandoDeFunil, setMudandoDeFunil] = useState(false);
   const [dialogo, setDialogo] = useState<ModoDeEncerramento | null>(null);
   // "Criar e abrir": o Toast "Negócio criado." viaja com a navegação e esta ficha o acende ao chegar.
   const [aviso, setAviso] = useState<string | null>(() => lerChegada(pathname));
@@ -677,6 +707,8 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
   const pilula = PILULA_DA_SITUACAO[negocio.situacao];
   const probabilidade = probabilidadeEfetiva(negocio, etapa);
   const ajustada = aberto && negocio.probabilidade !== null;
+  // A volta ao quadro leva o Funil deste Negócio (escritor-C-11): o quadro não cai no Funil padrão.
+  const quadroDoFunil = `/crm/negocios?funil=${encodeURIComponent(funil.id)}`;
 
   const agir: Agir = async (acao, sucesso, aoRecusar) => {
     setRecusa(null);
@@ -698,6 +730,39 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
     setAviso(AVISO_DO_MODO[modo]);
   };
 
+  const ciclo = useCicloDeVidaDoRegistro({
+    tipo: "negocio",
+    estado: negocio.estado,
+    rotulo: negocio.titulo,
+    motivoSemPermissao: semEditar,
+    motivoParaNaoRestaurar: motivoParaNaoRestaurarONegocio(detalhado),
+    onArquivar: () => void agir(() => arquivarNegocio(negocioId), `${negocio.titulo} arquivado.`),
+    onRestaurar: () => void agir(() => restaurarNegocio(negocioId), `${negocio.titulo} restaurado.`),
+    enviarParaLixeira: () => enviarNegocioParaLixeira(negocioId),
+    aoEnviarParaLixeira: () => {
+      setRecusa(null);
+      setAviso(`${negocio.titulo} foi para a Lixeira.`);
+    },
+    excluirPermanentemente: () => excluirNegocioPermanentemente(negocioId),
+    aoExcluirPermanentemente: () => {
+      // A ficha some: o aviso viaja com a navegação até a Lixeira do quadro (escritor-C-14).
+      marcarChegada("/crm/negocios", `${negocio.titulo} excluído permanentemente.`);
+      router.push(`${quadroDoFunil}&estado=na_lixeira`);
+    },
+  });
+
+  // Ganhar e Perder no cabeçalho, sempre à vista (escritor-C-10): eram o fim da ficha, abaixo da dobra.
+  const desligadoPor = (frase: string | undefined) => (frase ? { desligadoPor: frase } : {});
+  const encerramento: { readonly primaria?: AcaoDoCabecalho; readonly secundarias: readonly AcaoDoCabecalho[] } = !ativo
+    ? { secundarias: [] }
+    : aberto
+      ? {
+          primaria: { rotulo: "Marcar como ganho", onClick: () => setDialogo("ganhar"), ...desligadoPor(semGanhar) },
+          secundarias: [{ rotulo: "Marcar como perdido", onClick: () => setDialogo("perder"), ...desligadoPor(semPerder) }],
+        }
+      : { secundarias: [{ rotulo: "Reabrir", onClick: () => setDialogo("reabrir"), ...desligadoPor(semReabrir) }] };
+  const primaria = ciclo.primaria ?? encerramento.primaria;
+
   const desligado = semEditar ? { disabled: true, disabledReason: semEditar } : {};
 
   return (
@@ -705,7 +770,7 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
       <PageHeader
         path={
           <>
-            <Link href="/crm/negocios" className="hover:underline">
+            <Link href={quadroDoFunil} className="hover:underline">
               Negócios
             </Link>
             {" › "}
@@ -718,43 +783,48 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
         seal={
           <>
             <StateSeal state={seloDoEstado(negocio.estado)} />
-            <Pilula cor={pilula.cor}>{pilula.rotulo}</Pilula>
+            {/* Na Lixeira, só o selo dela (escritor-C-15): "na lixeira" e "Aberto" juntos se contradiziam. */}
+            {negocio.estado !== "na_lixeira" ? <Pilula cor={pilula.cor}>{pilula.rotulo}</Pilula> : null}
           </>
         }
-        meta={`${funil.nome} · ${etapa.nome}`}
+        // O Proprietário uma vez só, no cabeçalho, como no Contato e na Empresa (PADRÕES §1). O Funil já está na
+        // trilha e a Etapa na seção dela: repetir os dois aqui era a terceira vez do Funil no topo.
+        meta={`Proprietário: ${nomeDoMembro(negocio.proprietarioId)}`}
         actions={
-          <AcoesDeCicloDeVida
-            estado={negocio.estado}
-            rotulo={negocio.titulo}
-            motivoSemPermissao={semEditar}
-            onArquivar={() => void agir(() => arquivarNegocio(negocioId), `${negocio.titulo} arquivado.`)}
-            onRestaurar={() => void agir(() => restaurarNegocio(negocioId), `${negocio.titulo} restaurado.`)}
-            onEnviarParaLixeira={() => void agir(() => enviarNegocioParaLixeira(negocioId), `${negocio.titulo} foi para a Lixeira.`)}
-            onExcluirPermanentemente={async () => {
-              if (await agir(() => excluirNegocioPermanentemente(negocioId))) router.push("/crm/negocios");
-            }}
+          <AcoesDoCabecalho
+            secundarias={encerramento.secundarias}
+            {...(primaria ? { primaria } : {})}
+            menu={ciclo.menu}
+            destrutivas={ciclo.destrutivas}
+            rotuloDoMenu={`Ações de ${negocio.titulo}`}
           />
         }
       />
+      {/* Os diálogos do cabeçalho moram fora dele (sticky com z-index, Lei 2). */}
+      {ciclo.dialogos}
+      {dialogo ? (
+        <DialogoDeEncerramento
+          modo={dialogo}
+          negocio={{ id: negocio.id, titulo: negocio.titulo, valor: negocio.valor, situacao: negocio.situacao, estado: negocio.estado }}
+          funil={{ estado: funil.estado, exigeMotivoPerda: funil.exigeMotivoPerda, exigeValorGanho: funil.exigeValorGanho }}
+          etapas={[...detalhado.etapasDoFunil].sort((a, b) => a.ordem - b.ordem).map((item) => ({ id: item.id, nome: item.nome }))}
+          onClose={() => setDialogo(null)}
+          onConcluido={() => concluirDialogo(dialogo)}
+        />
+      ) : null}
+      {editando ? <DialogoDeEdicao negocio={negocio} onFechar={() => setEditando(false)} agir={agir} /> : null}
+      {trocandoCliente ? <DialogoDeCliente detalhado={detalhado} onFechar={() => setTrocandoCliente(false)} agir={agir} /> : null}
+      {mudandoDeFunil ? <DialogoDeMudarDeFunil detalhado={detalhado} motivo={semMover} onFechar={() => setMudandoDeFunil(false)} agir={agir} /> : null}
 
       <CorpoDeTela>
-        {aviso ? (
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
-
-        {dialogo ? (
-          <DialogoDeEncerramento
-            modo={dialogo}
-            negocio={{ id: negocio.id, titulo: negocio.titulo, valor: negocio.valor, situacao: negocio.situacao, estado: negocio.estado }}
-            funil={{ estado: funil.estado, exigeMotivoPerda: funil.exigeMotivoPerda, exigeValorGanho: funil.exigeValorGanho }}
-            etapas={[...detalhado.etapasDoFunil].sort((a, b) => a.ordem - b.ordem).map((item) => ({ id: item.id, nome: item.nome }))}
-            onClose={() => setDialogo(null)}
-            onConcluido={() => concluirDialogo(dialogo)}
-          />
-        ) : null}
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        </AvisosFlutuantes>
 
         <Section
           title="Dados"
@@ -783,14 +853,12 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
               </LinhaDeDado>
               <LinhaDeDado rotulo="Data prevista de fechamento">{negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "—"}</LinhaDeDado>
               <LinhaDeDado rotulo="Origem">{negocio.origem ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Proprietário">{nomeDoMembro(negocio.proprietarioId)}</LinhaDeDado>
               <LinhaDeDado rotulo="Descrição">{negocio.descricao ?? "—"}</LinhaDeDado>
             </dl>
           </Painel>
         </Section>
-        {editando ? <DialogoDeEdicao negocio={negocio} onFechar={() => setEditando(false)} agir={agir} /> : null}
 
-        <SecaoDoDono detalhado={detalhado} podeEditar={ativo} motivo={semEditar} agir={agir} />
+        <SecaoDoCliente detalhado={detalhado} podeEditar={ativo} motivo={semEditar} onTrocar={() => setTrocandoCliente(true)} />
         <SecaoDeEtapa
           key={`etapa-${negocio.funilId}-${negocio.etapaId}`}
           detalhado={detalhado}
@@ -798,8 +866,9 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
           motivo={semMover}
           agir={agir}
           recusar={(frase) => setRecusa(new Error(frase))}
+          onMudarDeFunil={() => setMudandoDeFunil(true)}
         />
-        <SecaoDeEncerramento detalhado={detalhado} ativo={ativo} semGanhar={semGanhar} semPerder={semPerder} semReabrir={semReabrir} abrir={setDialogo} />
+        <SecaoDeEncerramento detalhado={detalhado} />
       </CorpoDeTela>
     </div>
   );

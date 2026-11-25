@@ -2593,3 +2593,63 @@
   }
 
 }
+
+/* ══ WP5 (fichas e quadros do CRM) ═══════════════════════════════════════════ */
+
+/* ── Os avisos que flutuam sobre o corpo (`features/crm/avisos-flutuantes.tsx`) ──
+   Fora de camada de propósito: vence o `sticky top-2 mb-3` (utilities) do
+   Toast. O aviso entra POR CIMA do conteúdo e não empurra a tela
+   (escritor-C-16: o aviso de 58 px punha o Remover de outro Identificador sob o
+   ponteiro). Um invólucro `sticky` de altura zero e, dentro, a pilha
+   `absolute`: nenhum dos dois é ancestral de diálogo (Lei 2), e a pilha não
+   pega o clique que não é num aviso.
+
+   NO PÉ DO CORPO, À ESQUERDA, NA LARGURA DE UMA CONFIRMAÇÃO. No topo e na
+   largura toda a pilha cobria a primeira faixa de controles: o "Editar" de
+   Dados, o cabeçalho e a 1ª linha das listas (o Restaurar e o ⋯), a barra de
+   rolagem e o "+" de toda coluna do quadro; e o aviso de erro não expira. Em
+   `sticky` a porcentagem de `top` é a da área que rola, então `top: 100%`
+   cola o invólucro no pé do que se vê, role a tela ou não, com conteúdo curto
+   ou comprido (medido no Chrome 158), e a pilha cresce para cima a partir
+   dali. O canto de baixo à direita é do robô (DIRECAO-VISUAL §4): a pilha
+   termina antes da reserva dele mesmo numa coluna estreita. */
+.avisos-flutuantes {
+  position: sticky;
+  top: 100%;
+  z-index: var(--z-conteudo);
+  height: 0;
+}
+.avisos-flutuantes-pilha {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: var(--e-3);
+  width: min(calc(100% - var(--robo-flutuante-reserva)), var(--modal-sm));
+  display: grid;
+  gap: var(--e-2);
+  pointer-events: none;
+}
+.avisos-flutuantes-pilha > * {
+  pointer-events: auto;
+}
+.avisos-flutuantes .aviso {
+  position: relative;
+  top: auto;
+  margin-bottom: 0;
+  box-shadow: var(--sombra-suspensa);
+}
+/* O X de dispensar com alvo de 24 px (WCAG 2.5.8), o ícone no centro. */
+.avisos-flutuantes .aviso > button[aria-label="Dispensar aviso"] {
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--botao-icone-xs);
+  min-block-size: var(--botao-icone-xs);
+}
+
+/* ── O "Salvo" da linha de Etapa (`features/crm/etapas-do-funil.tsx`) ──────
+   A gravação ao sair do campo diz que gravou, na própria linha (escritor-C-03). */
+.etapa-salva {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-1);
+  color: var(--sucesso);
+}

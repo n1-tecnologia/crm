@@ -114,3 +114,20 @@ export function invalidarCrmComArrays(prefixo: string): Promise<unknown> {
       (Array.isArray(chave) && typeof chave[0] === "string" && chave[0].startsWith(prefixo)),
   );
 }
+
+/** A chave é a do registro ou mora sob ela (`/contatos/c1`, `/contatos/c1/notas`, `/contatos/c1?…`)? */
+export function ehChaveDoRegistro(chave: string, chaveDoRegistro: string): boolean {
+  return chave === chaveDoRegistro || chave.startsWith(`${chaveDoRegistro}/`) || chave.startsWith(`${chaveDoRegistro}?`);
+}
+
+/**
+ * A invalidação depois de EXCLUIR DE VEZ um registro (WP5, escritor-C-14):
+ * revalida o prefixo (as listas, as outras fichas) MENOS a chave do próprio
+ * registro e as que moram sob ela. Reler o que acabou de ser apagado dá 404, e a
+ * ficha ainda aberta trocaria o registro por "não encontrado" antes de a tela
+ * navegar para a Lixeira. A entrada fica no cache sem reler; quem voltar ao
+ * endereço relê ao montar (e vê o 404).
+ */
+export function invalidarCrmSemORegistro(prefixo: string, chaveDoRegistro: string): Promise<unknown> {
+  return mutate((chave) => typeof chave === "string" && chave.startsWith(prefixo) && !ehChaveDoRegistro(chave, chaveDoRegistro));
+}
