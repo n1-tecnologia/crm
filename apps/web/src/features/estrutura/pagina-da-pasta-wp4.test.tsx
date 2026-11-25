@@ -246,7 +246,8 @@ describe("Pasta — a sprint fechada e a Lista sem período (segunda passada, U-
     });
     const linha = screen.getByRole("link", { name: "Sprint 1" }).closest("li") as HTMLElement;
     expect(within(linha).getByText("fechada")).toBeTruthy();
-    expect(within(linha).queryByText("arquivado")).toBeNull();
+    // Fechamento · Frente B (U-272): o selo agora concorda ("arquivada" para a Lista); a sprint fechada não leva nenhum dos dois.
+    expect(within(linha).queryByText(/^arquivad[oa]$/)).toBeNull();
   });
 
   it("a Lista que já existia, sem período, fica fora da sequência: numa régua própria, depois das sprints, e ainda fecha pelo ⋯", async () => {

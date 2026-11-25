@@ -151,8 +151,10 @@ describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
   it("Espaço inexistente mostra «Espaço não encontrado.»", async () => {
     await montar("spc_nao_existe");
     expect(screen.getByText("Espaço não encontrado.")).toBeTruthy();
-    // O que está NA lixeira abre (com o selo): a frase não manda procurar lá o que foi eliminado de vez.
-    expect(screen.getByText("Ele pode ter sido eliminado de vez, depois do prazo da lixeira, ou você não tem acesso.")).toBeTruthy();
+    // O que está NA lixeira abre (com o selo): a frase não manda procurar lá. Fechamento · Frente B: e não fala em
+    // eliminação, porque a lixeira nunca elimina um Espaço (só Tarefas, `purgeExpiredTasks`).
+    expect(screen.getByText("O endereço pode estar errado, ou você não tem acesso.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/eliminad/);
   });
 
   it("só mostra as Pastas que o Membro alcança", async () => {

@@ -210,7 +210,7 @@ describe("ViewBar — segunda passada (U-193, U-246, U-263)", () => {
     // Um diálogo por cima (o de salvar): o Esc que o fecha não fecha o painel junto.
     fireEvent.click(screen.getByRole("button", { name: "Salvar Visualização" }));
     fireEvent.keyDown(screen.getByLabelText("Nome"), { key: "Escape" });
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Salvar Visualização" })).toBeNull();
     expect(screen.getByRole("group", { name: "Filtros" })).toBeTruthy();
     // Com o foco de volta no "Filtros", o Esc fecha o painel e o foco fica nele.
     screen.getByRole("button", { name: "Ocultar filtros" }).focus();

@@ -523,6 +523,7 @@ export default function AprovacoesPage() {
 
       {deciding && !decidingIsProcess ? (
         <ConfirmDialog
+          modo="confirmacao"
           open
           title={
             decidingKind === "aprovada" ? `Aprovar: ${decidingTool}` : `Rejeitar: ${decidingTool}`

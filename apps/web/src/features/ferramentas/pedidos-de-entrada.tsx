@@ -111,6 +111,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       )}
 
       <ConfirmDialog
+        modo="confirmacao"
         open={recusando !== null}
         title="Recusar Pedido de Entrada"
         description="A pessoa não entra; o Pedido fica na história com o motivo."
@@ -130,6 +131,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       </ConfirmDialog>
 
       <ConfirmDialog
+        modo="formulario"
         open={simulando}
         title="Simular um Pedido de Entrada"
         description="O que o provedor faria quando alguém toca no link de um Grupo que aprova entradas: o Pedido chega com o número, e o Contato é resolvido ou criado."

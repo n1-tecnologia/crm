@@ -1399,7 +1399,7 @@ function TreeSpace({
         rotuloPrivado="Espaço privado"
         active={pathname === href}
         atual={pathname === href}
-        archived={space.lifecycle === "arquivado"}
+        {...(space.lifecycle === "arquivado" ? { arquivado: "masculino" as const } : {})}
         creatable={
           inert || salvando
             ? []
@@ -1532,7 +1532,7 @@ function TreeFolder({
         icon={<Icone de={FolderIcon} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
         privateContainer={folder.isPrivate}
         rotuloPrivado={folder.parentType === "folder" ? "Subpasta privada" : "Pasta privada"}
-        archived={folder.lifecycle === "arquivado"}
+        {...(folder.lifecycle === "arquivado" ? { arquivado: "feminino" as const } : {})}
         creatable={
           inert || salvando
             ? []
@@ -1620,7 +1620,7 @@ function TreeList({
         icon={<Icone de={list.modeloDeTarefa === "conversacional" ? MessageSquare : ListTodo} tamanho="xs" style={{ color: "var(--texto-3)" }} />}
         privateContainer={list.isPrivate}
         rotuloPrivado="Lista privada"
-        archived={list.lifecycle === "arquivado"}
+        {...(list.lifecycle === "arquivado" ? { arquivado: "feminino" as const } : {})}
         active={pathname === href || daTarefaAberta}
         atual={pathname === href}
         creatable={

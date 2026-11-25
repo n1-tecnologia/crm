@@ -57,7 +57,7 @@ export default function EspacosPage() {
     { key: "pastas", label: "Pastas", render: (item) => state.folders.filter((f) => f.parentId === item.id && f.lifecycle === "ativo").length },
     { key: "listas", label: "Listas diretas", render: (item) => state.lists.filter((l) => l.parentId === item.id && l.lifecycle === "ativo").length },
     { key: "privado", label: "Privado", render: (item) => (item.isPrivate ? "sim" : "não") },
-    ...(algumInativo ? [{ key: "estado", label: "Estado", render: (item: Space) => <StateSeal state={item.lifecycle} /> }] : []),
+    ...(algumInativo ? [{ key: "estado", label: "Estado", render: (item: Space) => <StateSeal state={item.lifecycle} genero="masculino" /> }] : []),
   ];
 
   return (

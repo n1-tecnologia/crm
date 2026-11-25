@@ -260,7 +260,7 @@ const motivoDoMover = (): string | null => {
   return botao.getAttribute("aria-disabled") === "true" ? botao.getAttribute("title") : null;
 };
 
-const alerta = (): HTMLElement | null => document.querySelector('[role="alertdialog"] p[role="alert"]');
+const alerta = (): HTMLElement | null => document.querySelector('[role="dialog"] p[role="alert"]');
 
 beforeEach(async () => {
   // A casca mede o robô flutuante e a barra com observadores que o jsdom não traz.
@@ -290,7 +290,7 @@ describe("Mover para… — o traçador: a Lista \"Propostas\" vai para a Pasta 
 
     moverPeloMenu(PROPOSTAS);
 
-    expect(screen.getByRole("alertdialog", { name: "Mover “Propostas”" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Mover “Propostas”" })).toBeTruthy();
     expect(screen.getByText("A Lista muda de lugar.")).toBeTruthy();
     expect((await enderecoAtual()).get("mover")).toBe(PROPOSTAS);
   });
@@ -320,11 +320,11 @@ describe("Mover para… — o traçador: a Lista \"Propostas\" vai para a Pasta 
     montar(<AppShell>{null}</AppShell>);
     await waitFor(() => expect(temLinha(PROPOSTAS)).toBe(true));
     moverPeloMenu(PROPOSTAS);
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await enderecoAtual()).get("mover")).toBeNull();
     expect(servidor.gravar).not.toHaveBeenCalled();
   });
@@ -478,7 +478,7 @@ describe("Mover para… — o diálogo inteiro (D-11, L1, L2)", () => {
     fireEvent.click(confirmar());
 
     await waitFor(() => expect(alerta()?.textContent).toBe("Mapeie “Novo” antes de mover."));
-    expect(screen.getByRole("alertdialog", { name: "Mover “Alfa”" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Mover “Alfa”" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Destino" }).textContent).toContain("Entrega");
     expect(screen.getByRole("combobox", { name: "Novo · 1 Tarefa" }).textContent).toContain("A fazer");
     expect(screen.queryByText(/movida para/)).toBeNull();
@@ -494,7 +494,7 @@ describe("Mover para… — o diálogo inteiro (D-11, L1, L2)", () => {
 
     await waitFor(() => expect(confirmar().getAttribute("aria-busy")).toBe("true"));
     expect(motivoDoMover()).toBe("Movendo…");
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.queryByText(/movida para/)).toBeNull();
     // D-13: o diálogo espera a resposta, mas a árvore por trás já mostra a Lista no Espaço novo.
     expect(linha(ALFA).closest("li")?.parentElement?.closest("li")?.querySelector("a")?.id).toBe("arvore-no-spc_ops");
@@ -536,7 +536,7 @@ describe("Mover para… — o diálogo inteiro (D-11, L1, L2)", () => {
     montar(<AppShell>{null}</AppShell>, JULIA);
     const nav = (await import("next/navigation")) as unknown as { __definir: (p: URLSearchParams) => void };
     nav.__definir(new URLSearchParams({ mover: ALFA }));
-    await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
     abrirSelect("Destino");
     expect(opcoesAbertas().map((o) => o.rotulo)).not.toContain("Reservado");
     expect(opcoesAbertas().length).toBeGreaterThan(0);
@@ -550,9 +550,9 @@ describe("Mover para… — o diálogo inteiro (D-11, L1, L2)", () => {
     montar(<AppShell>{null}</AppShell>, JULIA);
     const nav = (await import("next/navigation")) as unknown as { __definir: (p: URLSearchParams) => void };
     await act(async () => nav.__definir(new URLSearchParams({ mover: "nao_existe" })));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     await act(async () => nav.__definir(new URLSearchParams({ mover: secreta })));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -567,7 +567,7 @@ describe("Mover para… — sem destino disponível", () => {
     montar(<AppShell>{null}</AppShell>);
     const nav = (await import("next/navigation")) as unknown as { __definir: (p: URLSearchParams) => void };
     await act(async () => nav.__definir(new URLSearchParams({ mover: so.id })));
-    await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
 
     abrirSelect("Destino");
 
@@ -593,13 +593,13 @@ describe("Mover para… — as linhas de Pasta, Subpasta e Lista da árvore (D-0
     await abrirArvore();
 
     moverPeloMenu(A);
-    expect(screen.getByRole("alertdialog", { name: "Mover “Origem A”" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Mover “Origem A”" })).toBeTruthy();
     expect(screen.getByText("A Pasta, as Listas e as Tarefas dela mudam de lugar juntas.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     moverPeloMenu(SUB);
-    expect(screen.getByRole("alertdialog", { name: "Mover “Subpasta de A”" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Mover “Subpasta de A”" })).toBeTruthy();
     expect(screen.getByText("A Subpasta, as Listas e as Tarefas dela mudam de lugar juntas.")).toBeTruthy();
     expect((await enderecoAtual()).get("mover")).toBe(SUB);
   });
@@ -628,7 +628,7 @@ describe("Mover para… — as linhas de Pasta, Subpasta e Lista da árvore (D-0
       expect(within(linha(l.id)).queryByRole("button", { name: /^Ações de / })).not.toBeNull();
     }
     moverPeloMenu(MEUS_NEGOCIOS_ID);
-    expect(screen.getByRole("alertdialog", { name: "Mover “Meus negócios”" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Mover “Meus negócios”" })).toBeTruthy();
   });
 
   it("o Convidado vê a árvore inerte como hoje: Espaço e Pasta sem link nem «+», e sem ⋯ em linha nenhuma", async () => {
@@ -682,7 +682,7 @@ describe("Mover para… — as linhas de Pasta, Subpasta e Lista da árvore (D-0
     expect(mover?.getAttribute("aria-disabled")).toBe("true");
     expect(mover?.getAttribute("title")).toBe(frase);
     fireEvent.click(mover!);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -723,7 +723,7 @@ describe("Mover para… — o cabeçalho da página da Lista", () => {
     expect(rotulos.findIndex((r) => r.includes("Salvar como modelo"))).toBeLessThan(rotulos.length - 1);
     fireEvent.click(itens.at(-1)!);
 
-    expect(screen.getByRole("alertdialog", { name: "Mover “Alfa”" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Mover “Alfa”" })).toBeTruthy();
     expect((await enderecoAtual()).get("mover")).toBe(ALFA);
   });
 
@@ -749,6 +749,6 @@ describe("Mover para… — o cabeçalho da página da Lista", () => {
     expect(mover?.getAttribute("aria-disabled")).toBe("true");
     expect(mover?.getAttribute("title")).toBe(frase);
     fireEvent.click(mover!);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

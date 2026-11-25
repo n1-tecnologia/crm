@@ -77,6 +77,7 @@ export function HabilitarSprintsDialog({
   const bloqueio = recusaDeSprints(state, memberId, folder);
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title="Habilitar sprints nesta Pasta?"
       description="Com sprints, as Listas desta Pasta viram períodos em sequência. Ao fechar uma sprint, o que ficou aberto passa para a próxima."

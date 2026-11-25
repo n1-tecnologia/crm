@@ -144,7 +144,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
   if (!grupo) {
     return (
       <div className="p-6">
-        <EmptyState title="Grupo não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+        <EmptyState title="Grupo não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
       </div>
     );
   }
@@ -207,6 +207,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
         onCancel={() => setConfirmando(null)}
       />
       <ConfirmDialog
+        modo="confirmacao"
         open={confirmando === "sair"}
         title={`Sair de “${grupo.nome}”?`}
         description={
@@ -254,7 +255,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                   <Icone de={Users} tamanho="xs" />
                   Grupo
                 </Pilula>
-                <StateSeal state={grupo.lifecycle} />
+                <StateSeal state={grupo.lifecycle} genero="masculino" />
                 {grupo.papelNaComunidade === "avisos" ? <Pilula tom="info">Grupo de avisos</Pilula> : null}
                 {marcas.map((m) => (
                   <ConditionMarker key={m} tone={MARCADOR_DO_GRUPO_TOM[m]}>
@@ -470,7 +471,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                         <Leitura>Ativo</Leitura>
                       ) : (
                         <span className="px-1">
-                          <StateSeal state={grupo.lifecycle} />
+                          <StateSeal state={grupo.lifecycle} genero="masculino" />
                         </span>
                       )
                     }

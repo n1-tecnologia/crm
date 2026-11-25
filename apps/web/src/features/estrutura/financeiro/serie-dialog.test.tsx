@@ -187,3 +187,15 @@ describe("SerieDeParcelasDialog — os valores à brasileira (U-214, a regra do 
     expect(valorEmReais("1,234")).toBeNull();
   });
 });
+
+/* ── Fechamento · Frente B (U-124, U-214): a série é um formulário, não um alerta ─────────────────────────── */
+
+describe("SerieDeParcelasDialog — o papel do diálogo (U-124)", () => {
+  it("é um dialog com o nome do título, e não um alertdialog: preencher a série não é responder a um aviso", async () => {
+    await montar();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const dialogo = screen.getByRole("dialog", { name: "Nova série de parcelas" });
+    expect(dialogo.getAttribute("aria-modal")).toBe("true");
+    expect(within(dialogo).getByRole("combobox", { name: "Cliente" })).toBeTruthy();
+  });
+});

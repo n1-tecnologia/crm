@@ -109,6 +109,7 @@ export function AdicionarDocumentoDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       wide
       title="Adicionar Documento"

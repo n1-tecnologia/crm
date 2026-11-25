@@ -377,6 +377,7 @@ export function DialogoNovoFunil({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       wide
       title="Novo Funil"

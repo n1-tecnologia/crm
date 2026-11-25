@@ -89,6 +89,7 @@ export function NovaFonteDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Fonte"
       // WP6a (U-164): "O Envio manual" (o artigo concorda), e a frase diz o efeito, não a regra.

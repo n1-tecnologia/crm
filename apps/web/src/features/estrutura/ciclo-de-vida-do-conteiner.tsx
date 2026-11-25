@@ -96,6 +96,33 @@ export function contagemDoQueHaDentro(dentro: OQueHaDentro): string {
   return `${partes.slice(0, -1).join(", ")} e ${partes.at(-1)}`;
 }
 
+/**
+ * Fechamento · Frente B (o que o G5 deixou ao dono): o que a lixeira faz com um contêiner, na frase da confirmação.
+ * O domínio não elimina Espaço, Pasta nem Lista (só `purgeExpiredTasks` elimina, e só Tarefas): o contêiner fica até
+ * alguém restaurar. As Tarefas que vão junto entram na lixeira com ele e, essas sim, são eliminadas no prazo.
+ * Exportada para o teste: a frase é a regra.
+ */
+export function fraseDoPrazoDoConteiner(tarefasQueVaoJunto: number, retencao: number): string {
+  const dias = `${retencao} ${retencao === 1 ? "dia" : "dias"}`;
+  if (tarefasQueVaoJunto === 0) return "Fica na lixeira até alguém restaurar.";
+  const tarefas = tarefasQueVaoJunto === 1 ? "a Tarefa que vai junto é eliminada" : "as Tarefas que vão junto são eliminadas";
+  return `Fica na lixeira até alguém restaurar; ${tarefas} depois de ${dias}.`;
+}
+
+/**
+ * Fechamento · Frente B (revisão): a descrição inteira da confirmação de "Enviar à lixeira": o que vai junto, o prazo e
+ * a volta. A volta não promete "tudo": `restoreContainer` só devolve o que ainda está na lixeira com a marca do envio, e
+ * as Tarefas que foram junto saem de vez no prazo (ou antes, pelo "Eliminar agora"). Com o contêiner sem prazo, restaurar
+ * depois disso é um caso real. A mesma ideia do painel "Ciclo de vida" ("Restaurar devolve o que ainda estiver lá como
+ * estava"). Exportada para o teste.
+ */
+export function fraseDaLixeiraDoConteiner(oQueVaiJunto: OQueHaDentro, retencao: number): string {
+  const vaiJunto = contagemDoQueHaDentro(oQueVaiJunto);
+  const prazo = fraseDoPrazoDoConteiner(oQueVaiJunto.tarefas, retencao);
+  if (vaiJunto === "") return prazo;
+  return `Vai junto: ${vaiJunto}. ${prazo} O que ainda estiver na lixeira volta junto ao restaurar.`;
+}
+
 /** A concordância do que vai junto: "1 Tarefa ficou", "3 Listas e 1 Tarefa ficaram" (as quatro palavras são femininas). */
 function noPlural(dentro: OQueHaDentro): boolean {
   const partes = [dentro.pastas, dentro.subpastas, dentro.listas, dentro.tarefas].filter((n) => n > 0);
@@ -249,7 +276,7 @@ export function useCicloDeVidaDoConteiner({
       <ConfirmDialog
         open={confirmando === "lixeira"}
         title={`Enviar ${artigo} ${nome} “${container.name}” à lixeira?`}
-        description={`${textoForaDaLixeira === "" ? "" : `Vai junto: ${textoForaDaLixeira}. Tudo volta junto ao restaurar. `}Fica ${retencao} dias na lixeira antes de ser ${flexao("eliminado", "eliminada")} de vez.`}
+        description={fraseDaLixeiraDoConteiner(foraDaLixeira, retencao)}
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={() => {

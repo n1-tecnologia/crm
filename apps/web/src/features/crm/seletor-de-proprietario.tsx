@@ -8,9 +8,20 @@
  */
 
 import { useMembrosAtivos } from "@/dados/crm/sessao";
-import { Select } from "@/features/shell/ui";
+import { Select, type Option } from "@/features/shell/ui";
 
 export const ROTULO_DE_QUEM_CRIA = "Eu (quem cria)";
+
+/**
+ * Fechamento · Frente B (U-124): a opção de um Membro. O nome é o rótulo e o e-mail vai ao detalhe (a busca acha pelos
+ * dois); quem não tem nome continua pelo e-mail, que já é o nome dele (o convite grava o e-mail como nome), sem
+ * repeti-lo no detalhe. O e-mail só aparece quando o estado o conhece (`useMembrosAtivos`).
+ */
+export function opcaoDoMembro(membro: { readonly id: string; readonly nome: string; readonly email?: string }): Option {
+  const email = membro.email?.trim();
+  const repete = email !== undefined && email.toLocaleLowerCase("pt-BR") === membro.nome.trim().toLocaleLowerCase("pt-BR");
+  return { value: membro.id, label: membro.nome, ...(email && !repete ? { detail: email } : {}) };
+}
 
 export function SeletorDeProprietario({
   valor,
@@ -32,7 +43,7 @@ export function SeletorDeProprietario({
   const membros = useMembrosAtivos();
   const opcoes = [
     ...(rotuloVazio === null ? [] : [{ value: "", label: rotuloVazio }]),
-    ...membros.map((membro) => ({ value: membro.id, label: membro.nome })),
+    ...membros.map(opcaoDoMembro),
   ];
   return (
     <Select

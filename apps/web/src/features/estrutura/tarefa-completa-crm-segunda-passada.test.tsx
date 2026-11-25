@@ -136,7 +136,7 @@ describe("Criar Negócio a partir desta Tarefa: o Valor à brasileira (U-014)", 
     montar();
     fireEvent.click(screen.getAllByRole("button", { name: "Ações" })[0] as HTMLElement);
     fireEvent.click(screen.getByRole("menuitem", { name: "Criar Negócio a partir desta Tarefa" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Criar Negócio a partir desta Tarefa" });
     fireEvent.click(within(dialogo).getByRole("combobox", { name: /Funil/ }));
     fireEvent.click(screen.getByRole("option", { name: /Funil de Vendas/ }));
     return dialogo;

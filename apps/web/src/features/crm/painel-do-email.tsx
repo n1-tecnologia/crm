@@ -190,6 +190,7 @@ export function PainelDoEmail({ canal, onFechar, onConectado }: PropriedadesDoPa
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Conectar a caixa de e-mail"

@@ -50,6 +50,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Importar Grupos do Canal"
       description="O Canal lê os grupos de que participa. Os que já existem aqui não são duplicados; os novos entram com Participações importadas e Captação inativa."

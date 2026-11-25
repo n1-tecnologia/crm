@@ -70,6 +70,7 @@ export function MoverDocumentoDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Mover para outra Coleção"
       description="Só para Documentos de envio manual. Move tudo de uma vez: identidade, Versões, Comentários e Proveniência vão junto, e a permissão passa a ser a da Coleção de destino."

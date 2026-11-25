@@ -218,6 +218,7 @@ export function RequisitosDoStatusDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open && definition !== undefined}
       title={`Requisitos de “${definition?.name ?? ""}”`}
       description="O que a Tarefa precisa ter para sair deste Status e para chegar a ele. Ao mover, a recusa diz pelo nome o que falta."

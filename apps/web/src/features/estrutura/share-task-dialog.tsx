@@ -62,6 +62,7 @@ export function ShareTaskDialog({
   return (
     <>
       <ConfirmDialog
+        modo="formulario"
         open={open && !revogando}
         title={ativo ? "Link público" : "Compartilhar por link"}
         description={

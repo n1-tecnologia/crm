@@ -737,7 +737,7 @@ export default function ListaPage({
               ),
             }
           : {})}
-        seal={<StateSeal state={effective} />}
+        seal={<StateSeal state={effective} genero="feminino" />}
         meta={
           lente
             ? // U-174 — sem as arquivadas, e seguindo o filtro: "23 de 3.034 contas".

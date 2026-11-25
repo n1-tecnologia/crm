@@ -368,7 +368,7 @@ describe("O ⋯ da Tarefa (U-169, U-268)", () => {
     await montar();
     fireEvent.click(screen.getAllByRole("button", { name: "Ações" })[0]!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Salvar como modelo" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Salvar esta Tarefa como modelo" });
     expect(dialogo.textContent).toContain(DESCRICAO_DO_MODELO_DE_TAREFA);
     expect(dialogo.textContent).toContain("“Nova Tarefa de modelo” no ⋯ de uma Lista");
     expect(within(dialogo).getByLabelText("Nome do modelo").getAttribute("placeholder")).toBe("Ex.: Revisão mensal do contrato");
@@ -386,7 +386,7 @@ describe("O ⋯ da Tarefa (U-169, U-268)", () => {
     await montar();
     fireEvent.click(screen.getAllByRole("button", { name: "Ações" })[0]!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Salvar como modelo" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Salvar esta Tarefa como modelo" });
     expect(dialogo.textContent).toContain(DESCRICAO_DO_MODELO_DE_CONTA);
     expect(dialogo.textContent).toContain("em “Nova conta” de uma Lista do Financeiro, escolha “De modelo”");
     expect(dialogo.textContent).not.toContain("Nova Tarefa de modelo");

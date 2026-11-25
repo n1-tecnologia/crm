@@ -1,5 +1,6 @@
 import type { TomPilula } from "@/design/basicos";
-import type { Attachment, DocumentVersion, KnowledgeDocument, KnowledgeSource } from "@n1/dominio/types";
+import { rotuloDoSelo } from "@/features/shell/ui";
+import type { Attachment, Collection, DocumentVersion, KnowledgeSource } from "@n1/dominio/types";
 import { CONTENT_TYPE_LABEL } from "@n1/dominio/rotulos";
 
 export { CONTENT_TYPE_LABEL };
@@ -32,6 +33,24 @@ export const SOURCE_STATE_TOM: Record<KnowledgeSource["state"], TomPilula> = {
   pausado: "neutro",
   comErro: "erro",
 };
+
+/**
+ * Fechamento · Frente B (U-272, revisão): o estado da Fonte por extenso, no feminino ("A Fonte está pausada", a pílula
+ * "ativa"). O `LIFECYCLE_LABEL` da casca só tem a forma masculina.
+ */
+export const SOURCE_STATE_LABEL: Record<KnowledgeSource["state"], string> = {
+  ativo: "ativa",
+  pausado: "pausada",
+  comErro: "com erro",
+};
+
+/**
+ * Fechamento · Frente B (U-272, revisão): o estado da Coleção fora do selo ("Coleção arquivada: não consultável", o
+ * detalhe "ativa" no diálogo de dar acesso), a mesma palavra do selo dela (`rotuloDoSelo` no feminino).
+ */
+export function estadoDaColecao(lifecycle: Collection["lifecycle"]): string {
+  return rotuloDoSelo(lifecycle, "feminino") ?? (lifecycle === "ativo" ? "ativa" : lifecycle);
+}
 
 /** 17.3 — as ações que uma Concessão a Agente carrega. */
 export const GRANT_ACTION_LABEL: Record<"ver" | "criar" | "editar", string> = {

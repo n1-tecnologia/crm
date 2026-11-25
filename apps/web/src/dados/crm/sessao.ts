@@ -14,10 +14,18 @@ import type { SituacaoNegocio } from "@n1/dominio/crm/comum";
 import { podeNoCrm, type AcaoCrm, type RecursoCrm } from "@n1/dominio/crm/permissoes";
 import { useCurrentMember, useData } from "@/dados/store";
 
-/** Os Membros `ativo` do Espaço, para o seletor de Proprietário (D-11). Nunca pendentes nem removidos. */
-export function useMembrosAtivos(): ReadonlyArray<{ readonly id: string; readonly nome: string }> {
+/**
+ * Os Membros `ativo` do Espaço, para o seletor de Proprietário (D-11). Nunca pendentes nem removidos.
+ *
+ * Fechamento · Frente B (U-124): `email` é o e-mail que o estado conhece do Membro, o do convite
+ * (`invitedIdentity`). O Membro que aceitou o convite o perde (B27: o e-mail passa a ser o da conta), então ele
+ * costuma faltar; quem tem é o Membro de serviço e o que entrou sem aceite.
+ */
+export function useMembrosAtivos(): ReadonlyArray<{ readonly id: string; readonly nome: string; readonly email?: string }> {
   const membros = useData((data) => data.members);
-  return membros.filter((membro) => membro.state === "ativo").map((membro) => ({ id: membro.id, nome: membro.displayName }));
+  return membros
+    .filter((membro) => membro.state === "ativo")
+    .map((membro) => ({ id: membro.id, nome: membro.displayName, ...(membro.invitedIdentity ? { email: membro.invitedIdentity.value } : {}) }));
 }
 
 /** O nome do Membro, ou "—" quando o id é desconhecido ou ausente (nunca célula vazia). */

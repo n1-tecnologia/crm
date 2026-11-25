@@ -455,7 +455,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp" });
     expect(within(dialogo).getByText("Conectar o WhatsApp")).toBeTruthy();
     expect(within(dialogo).getByText(/final 0001/)).toBeTruthy();
     const imagem = await within(dialogo).findByAltText("QR code para conectar o WhatsApp deste Canal");
@@ -473,7 +473,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     expect(Object.keys(cabecalhos).map((k) => k.toLowerCase())).not.toContain("content-type");
 
     fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("?conectar=1 (depois de criar o Canal): abre o painel sozinho, uma vez, e limpa o endereço", async () => {
@@ -481,7 +481,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     parametros.atual = new URLSearchParams("conectar=1");
     await montar("uuid-1", semSimulacao());
 
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Conectar o WhatsApp" })).toBeTruthy();
     expect(await screen.findByAltText("QR code para conectar o WhatsApp deste Canal")).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/crm/caixa-de-entrada/configuracoes/canais/uuid-1"));
     expect(router.replace).toHaveBeenCalledTimes(1);
@@ -492,7 +492,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     await montar("uuid-1", semSimulacao());
 
     expect(await screen.findByRole("button", { name: "Conectar" })).toBeTruthy();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(router.replace).not.toHaveBeenCalled();
     expect(chamadasRest().some(([url]) => String(url).endsWith("/conectar"))).toBe(false);
   });
@@ -502,14 +502,14 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     await montar("uuid-1", semSimulacao(), "mem_julia");
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     cleanup();
     router.replace.mockReset();
 
     await montar("uuid-1", semSimulacao({ tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "loja.n1" }));
     expect(await screen.findByRole("button", { name: "Conectar com o Instagram" })).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(chamadasRest().some(([url]) => String(url).endsWith("/conectar"))).toBe(false);
   });
 });
@@ -600,7 +600,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp oficial" });
     expect(within(dialogo).getByText("Conectar o WhatsApp oficial")).toBeTruthy();
     expect(within(dialogo).getByText(/final 0001/)).toBeTruthy();
     expect(within(dialogo).queryByAltText("QR code para conectar o WhatsApp deste Canal")).toBeNull();
@@ -613,7 +613,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
     fireEvent.change(within(dialogo).getByLabelText(/^Token de acesso/), { target: { value: ` ${TOKEN}\n` } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Conectar" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const enviados = posts("/canais/uuid-1/whatsapp-oficial/conectar");
     expect(enviados).toHaveLength(1);
     expect(JSON.parse(enviados[0]![1]!.body as string)).toEqual({ phoneNumberId: "1098765432100", wabaId: "100200300400500", token: TOKEN });
@@ -626,7 +626,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
     parametros.atual = new URLSearchParams("conectar=1");
     await montar("uuid-1", oficial());
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp oficial" });
     expect(within(dialogo).getByText("Conectar o WhatsApp oficial")).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/crm/caixa-de-entrada/configuracoes/canais/uuid-1"));
     expect(router.replace).toHaveBeenCalledTimes(1);
@@ -639,7 +639,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp" });
     expect(within(dialogo).getByText("Conectar o WhatsApp")).toBeTruthy();
     expect(within(dialogo).queryByText("Conectar o WhatsApp oficial")).toBeNull();
     expect(within(dialogo).queryByLabelText(/^Token de acesso/)).toBeNull();
@@ -809,7 +809,7 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     await montar("uuid-1", email());
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar a caixa de e-mail" });
     expect(within(dialogo).getByText("Conectar a caixa de e-mail")).toBeTruthy();
     // O QR code e o token não são deste Canal; sem Google e Microsoft no servidor, só "Outro servidor".
     expect(within(dialogo).queryByRole("button", { name: "Entrar com o Google" })).toBeNull();
@@ -821,7 +821,7 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     fireEvent.change(within(dialogo).getByLabelText(/^Servidor SMTP/), { target: { value: "smtp.empresa.com.br" } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Conectar" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const enviados = posts("/canais/uuid-1/email/conectar");
     expect(enviados).toHaveLength(1);
     expect(JSON.parse(enviados[0]![1]!.body as string)).toEqual({
@@ -886,7 +886,7 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     expect(screen.getByText("Desconectada")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conectar" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Entrar de novo" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar a caixa de e-mail" });
     expect(within(dialogo).getByText("Conectar a caixa de e-mail")).toBeTruthy();
   });
 

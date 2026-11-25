@@ -254,6 +254,7 @@ export function useBarraDeVisualizacoes({
   const dialogos = (
     <>
       <ConfirmDialog
+        modo="formulario"
         open={salvando}
         title="Salvar Visualização"
         description={`Guarda ${ROTULO_DA_ABA[abaDaView(kind)]}, o filtro e a ordenação atuais com um nome. Compartilhada, aparece para quem abre esta Lista, e cada pessoa vê só o que alcança.`}

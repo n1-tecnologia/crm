@@ -117,7 +117,7 @@ export default function CatalogosPage() {
                       </span>
                       <span className="app-meta flex shrink-0 items-center gap-3">
                         {USO_NO_CRM}
-                        {item.lifecycle === "ativo" ? null : <StateSeal state={item.lifecycle} />}
+                        {item.lifecycle === "ativo" ? null : <StateSeal state={item.lifecycle} genero="masculino" />}
                       </span>
                     </li>
                   ))}

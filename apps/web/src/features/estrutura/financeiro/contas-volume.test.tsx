@@ -240,7 +240,9 @@ describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
     expect(within(tabela()).queryByRole("button", { name: "Conta arquivada do volume" })).toBeNull();
     fireEvent.click(arquivadas);
     const linha = within(tabela()).getByRole("button", { name: "Conta arquivada do volume" }).closest("tr") as HTMLElement;
-    expect(within(linha).getByText("arquivado")).toBeTruthy();
+    // Fechamento · Frente B (U-272): o selo concorda com a conta.
+    expect(within(linha).getByText("arquivada")).toBeTruthy();
+    expect(within(linha).queryByText("arquivado")).toBeNull();
     // A ação rápida diz o motivo certo: arquivada, não um Campo que falta.
     const pagar = within(linha).getByRole("button", { name: new RegExp(`^Marcar Conta arquivada do volume, vence ${DATA}, como paga$`) });
     expect(pagar.getAttribute("aria-disabled")).toBe("true");

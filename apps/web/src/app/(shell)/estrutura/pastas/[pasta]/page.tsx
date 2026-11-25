@@ -186,7 +186,7 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
         {efetivo === "arquivado" && record.sprint ? (
           <Pilula tom="neutro">fechada</Pilula>
         ) : efetivo !== "ativo" ? (
-          <StateSeal state={efetivo} />
+          <StateSeal state={efetivo} genero="feminino" />
         ) : null}
         <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
           {abertas} {abertas === 1 ? "aberta" : "abertas"}
@@ -223,7 +223,7 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
     <div className="flex h-full flex-col">
       <PageHeader
         title={record.name}
-        seal={<StateSeal state={record.lifecycle} />}
+        seal={<StateSeal state={record.lifecycle} genero="feminino" />}
         meta={contagem}
         actions={
           <>
@@ -351,7 +351,7 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
                             <span className="app-md min-w-0 flex-1 truncate" title={folder.name} style={{ color: "var(--texto)" }}>
                               {folder.name}
                             </span>
-                            {folder.lifecycle !== "ativo" ? <StateSeal state={folder.lifecycle} /> : null}
+                            {folder.lifecycle !== "ativo" ? <StateSeal state={folder.lifecycle} genero="feminino" /> : null}
                             <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-4)" }}>
                               {listasDela} {listasDela === 1 ? "Lista" : "Listas"}
                             </span>

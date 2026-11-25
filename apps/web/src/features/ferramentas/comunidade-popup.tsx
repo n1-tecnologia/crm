@@ -118,7 +118,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   if (!comunidade) {
     return (
       <div className="p-6">
-        <EmptyState title="Comunidade não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
+        <EmptyState title="Comunidade não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
       </div>
     );
   }
@@ -167,6 +167,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
         onCancel={() => setConfirmando(null)}
       />
       <ConfirmDialog
+        modo="confirmacao"
         open={confirmando === "sair"}
         title={`Sair de “${comunidade.nome}”?`}
         description={
@@ -202,7 +203,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                   <Icone de={Layers} tamanho="xs" />
                   Comunidade
                 </Pilula>
-                <StateSeal state={comunidade.lifecycle} />
+                <StateSeal state={comunidade.lifecycle} genero="feminino" />
                 {marcas.map((m) => (
                   <ConditionMarker key={m} tone={MARCADOR_DA_COMUNIDADE_TOM[m]}>
                     {MARCADOR_DA_COMUNIDADE_LABEL[m]}
@@ -292,7 +293,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                         <Leitura>Ativa</Leitura>
                       ) : (
                         <span className="px-1">
-                          <StateSeal state={comunidade.lifecycle} />
+                          <StateSeal state={comunidade.lifecycle} genero="feminino" />
                         </span>
                       )
                     }
@@ -339,7 +340,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                                   <Link href={`/ferramentas/grupos?grupo=${g.id}`} className="app-md min-w-0 truncate hover:underline" style={{ color: "var(--texto)" }} title={g.nome}>
                                     {g.nome}
                                   </Link>
-                                  <StateSeal state={g.lifecycle} />
+                                  <StateSeal state={g.lifecycle} genero="masculino" />
                                 </span>
                               </td>
                               <td className="whitespace-nowrap">
@@ -435,6 +436,7 @@ function VincularGrupoDialog({ comunidade, onClose, report }: { readonly comunid
     });
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Vincular Grupo a ${comunidade.nome}`}
       description="Ferramenta externa: o Grupo entra na comunidade no provedor, preserva identidade, histórico e Participações, e os membros passam a aparecer no Grupo de avisos."

@@ -91,6 +91,7 @@ export function PainelDoTokenDoWhatsApp({ canal, onFechar, onConectado }: Propri
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Conectar o WhatsApp oficial"

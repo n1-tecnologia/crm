@@ -619,7 +619,7 @@ describe("mover a Conversa para outro Contato (3.2.5)", () => {
   async function abrirMover() {
     // WP3: "Mover…", com "Para outro Contato" embaixo (o rótulo longo quebrava o menu em duas linhas, crm-31).
     escolherNoMenu(/^Mover…/);
-    return screen.findByRole("alertdialog");
+    return screen.findByRole("dialog", { name: "Mover Conversa para outro Contato" });
   }
 
   async function buscarEEscolher(dialogo: HTMLElement, busca: string, nome: string) {
@@ -644,7 +644,7 @@ describe("mover a Conversa para outro Contato (3.2.5)", () => {
     await waitFor(() => expect(screen.getByText("Conversa movida para Ana Lima.")).toBeTruthy());
     expect(gravacoes()).toEqual([{ caminho: `/conversas/${CONVERSA_ID}/mover`, metodo: "POST", corpo: { contatoId: "ctt_lima" } }]);
     // O diálogo fecha e a Conversa passa a ser do destino.
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mover Conversa para outro Contato" })).toBeNull());
     expect(transporte.gravar).not.toHaveBeenCalled();
   });
 
@@ -784,7 +784,7 @@ describe("WP3 — o cabeçalho da Conversa, o ⋯ e a linha de detalhes", () => 
     // O diálogo guarda o dono ao montar: ele só liga quando o Contato chegou da api.
     await contatoLido();
     escolherNoMenu("Criar Negócio…");
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Novo Negócio" });
     expect(within(dialogo).getByText("Novo Negócio")).toBeTruthy();
     // O dono é o Contato da Conversa, já escolhido.
     expect(within(dialogo).getByRole("group", { name: "Buscar Contato" }).textContent).toContain("Ana Souza");
@@ -874,13 +874,13 @@ describe("WP3 — o cabeçalho da Conversa, o ⋯ e a linha de detalhes", () => 
     await montarPagina();
     await paginaPronta();
     fireEvent.click(screen.getByRole("button", { name: "fio: Nova Tarefa" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Nova Tarefa" });
     expect(within(dialogo).getByText("Nova Tarefa")).toBeTruthy();
     fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Nova Tarefa" })).toBeNull());
 
     escolherNoMenu(/^Criar Tarefa…/);
-    expect(within(await screen.findByRole("alertdialog")).getByText("Nova Tarefa")).toBeTruthy();
+    expect(within(await screen.findByRole("dialog", { name: "Nova Tarefa" })).getByText("Nova Tarefa")).toBeTruthy();
   });
 
   it("(24) o painel do Contato não tem mais as Capacidades do Canal, a ação rápida 'Nota' nem 'Participantes 1'; a Fila sem valor é 'Sem Fila'", async () => {
@@ -944,7 +944,7 @@ describe("WP3 (revisão) — a página e o fio concordam, e o que se faz dá ret
     expect(doPainel.getAttribute("aria-disabled")).toBe("true");
     expect(document.getElementById(doPainel.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Esta Conversa está na lixeira.");
     fireEvent.click(doPainel);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("(27) 'Criar Tarefa avulsa…' abre a Nova Tarefa de Lista operacional (sem as conversacionais), e a Tarefa nasce com quem cria", async () => {
@@ -957,7 +957,7 @@ describe("WP3 (revisão) — a página e o fio concordam, e o que se faz dá ret
     await montarPagina();
     await paginaPronta();
     escolherNoMenu(/^Criar Tarefa avulsa…/);
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Nova Tarefa avulsa" });
     expect(within(dialogo).getByText("Nova Tarefa avulsa")).toBeTruthy();
     fireEvent.click(within(dialogo).getByRole("combobox", { name: /^Lista/ }));
     const rotulos = screen.getAllByRole("option").map((o) => o.querySelector(".texto-truncado")?.textContent);
@@ -1070,7 +1070,7 @@ describe("WP3 (revisão) — a página e o fio concordam, e o que se faz dá ret
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(item.textContent).toContain("Não foi possível ler o Contato desta Conversa.");
     fireEvent.click(item);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("(32) o 'Conversas' do cabeçalho fecha os Dados do Contato: onde a lista recolheu, é ele que a traz de volta", async () => {

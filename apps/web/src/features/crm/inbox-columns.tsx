@@ -411,6 +411,7 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
         Conversa. Escolher só muda o rascunho; o recorte vale ao Aplicar.
       */}
       <ConfirmDialog
+        modo="formulario"
         open={rascunho !== null}
         title="Filtros"
         description="O recorte vale ao aplicar e fica no endereço: trocar de Conversa não o perde, e um link já vem filtrado."

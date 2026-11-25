@@ -166,6 +166,7 @@ export function DialogoDeCargo({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={titulo}
       description="O cargo aparece na ficha da Empresa e na do Contato."
@@ -239,6 +240,7 @@ function DialogoTrocarAdmin({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title={`Trocar o admin de ${nomeDeExibicaoDaEmpresa(empresa)}`}

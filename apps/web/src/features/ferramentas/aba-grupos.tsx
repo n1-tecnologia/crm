@@ -169,7 +169,7 @@ export function AbaGrupos({
                       <span className="min-w-0 truncate" title={g.nome}>
                         {g.nome}
                       </span>
-                      <StateSeal state={g.lifecycle} />
+                      <StateSeal state={g.lifecycle} genero="masculino" />
                       {g.papelNaComunidade === "avisos" ? <Pilula tom="info">avisos</Pilula> : null}
                       {marcadoresDoGrupo(state, g)
                         .filter((m) => m !== "cheio")

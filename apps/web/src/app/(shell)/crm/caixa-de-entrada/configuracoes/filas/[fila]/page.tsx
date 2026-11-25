@@ -98,7 +98,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
           </>
         }
         title={queue.name}
-        seal={<StateSeal state={queue.lifecycle} />}
+        seal={<StateSeal state={queue.lifecycle} genero="feminino" />}
         // O número concorda com a palavra (era "Conversa(s) ativa(s)"); enquanto a contagem não chega, nada.
         {...(totalDeConversas !== undefined ? { meta: `${totalDeConversas} ${totalDeConversas === 1 ? "Conversa ativa" : "Conversas ativas"}` } : {})}
       />

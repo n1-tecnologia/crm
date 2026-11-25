@@ -257,9 +257,12 @@ export function CicloDeVidaDoConteiner({
         <p className="app-base" style={{ color: "var(--texto)" }}>
           {nome} {estadoProprio}.{efetivoDiferente}
         </p>
+        {/* Fechamento · Frente B: a lixeira não elimina o contêiner (só as Tarefas, `purgeExpiredTasks`): ele fica até alguém
+            restaurar, e o prazo é o das Tarefas que foram junto. */}
         <p className="app-meta">
-          Arquivar tira da operação e dá para desarquivar. A lixeira leva junto o que está dentro e guarda por {retencao} dias; restaurar devolve
-          tudo como estava, e o que estava arquivado volta arquivado.
+          Arquivar tira da operação e dá para desarquivar. A lixeira leva junto o que está dentro e guarda até alguém restaurar; só as Tarefas
+          têm prazo: são eliminadas depois de {retencao} {retencao === 1 ? "dia" : "dias"} na lixeira. Restaurar devolve o que ainda estiver lá como
+          estava, e o que estava arquivado volta arquivado.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {proprio === "ativo" ? (

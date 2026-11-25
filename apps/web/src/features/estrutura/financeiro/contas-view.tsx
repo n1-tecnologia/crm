@@ -1028,7 +1028,7 @@ export function FinanceTable({
                             {task.title}
                           </button>
                           {/* A arquivada se diz na própria linha, não só ao abrir (U-177). */}
-                          {ativa ? null : <StateSeal state={task.lifecycle} />}
+                          {ativa ? null : <StateSeal state={task.lifecycle} genero="feminino" />}
                         </span>
                       </td>
                       <td className="hidden @3xl:table-cell">
@@ -1371,7 +1371,7 @@ function PilhaDeCartoes({
                     )}
                     grupo={grupo}
                   />
-                  {task.lifecycle === "ativo" ? null : <StateSeal state={task.lifecycle} />}
+                  {task.lifecycle === "ativo" ? null : <StateSeal state={task.lifecycle} genero="feminino" />}
                   <PilulaDaConferencia task={task} />
                 </span>
               </button>

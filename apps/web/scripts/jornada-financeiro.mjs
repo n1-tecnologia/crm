@@ -214,9 +214,11 @@ pagina.setDefaultTimeout(30_000);
  * ida à Lista de Contas a pagar ou a receber abre o vídeo com o véu, e o
  * clique em "+ Nova conta" ficava esperando até estourar o tempo. O Playwright
  * fecha o diálogo sempre que ele aparecer no caminho de uma ação (o «Fechar» do
- * rodapé; o do canto é o X, com o mesmo nome).
+ * rodapé; o do canto é o X, com o mesmo nome). O guia é um `dialog`, não um
+ * alerta (U-124, `modo="informativo"`): as confirmações abaixo continuam
+ * `alertdialog` (mudar o Status, a ação do rodapé, conferir o Resumo).
  */
-await pagina.addLocatorHandler(pagina.getByRole("alertdialog", { name: "Como funciona o Financeiro" }), async (guia) => {
+await pagina.addLocatorHandler(pagina.getByRole("dialog", { name: "Como funciona o Financeiro" }), async (guia) => {
   await guia.getByRole("button", { name: "Fechar", exact: true }).last().click();
 });
 

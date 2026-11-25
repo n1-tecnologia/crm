@@ -317,6 +317,7 @@ export function CreateContainerDialog({
   return (
     <>
     <ConfirmDialog
+      modo="formulario"
       open={adicionando === null}
       title={`Criar ${label}`}
       description={KIND_HINT[kind]}

@@ -43,6 +43,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Nova Comunidade"
       description="O provedor cria a comunidade e o Grupo de avisos juntos; a plataforma grava os dois. Depois, vincule Grupos existentes ou crie Grupos já dentro dela."

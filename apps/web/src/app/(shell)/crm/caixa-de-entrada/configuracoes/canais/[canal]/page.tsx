@@ -385,7 +385,7 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
         // U-128: os selos moram na faixa de baixo, fora do título: o leitor de tela ouvia "oficial cadastrado com erro" como nome do Canal.
         details={
           <>
-            <StateSeal state={channel.estado} />
+            <StateSeal state={channel.estado} genero="masculino" />
             <SeloDoProvedor canal={channel} />
             <MarcaDeConexaoSimulada canal={channel} />
             {channel.conexao === "conectada" ? null : (

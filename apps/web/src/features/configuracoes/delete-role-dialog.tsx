@@ -114,6 +114,7 @@ export function DeleteRoleDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={roleId !== null}
       title={`Excluir o Papel “${role.name}”`}
       // U-182: sem o termo "titular" e sem travessão.

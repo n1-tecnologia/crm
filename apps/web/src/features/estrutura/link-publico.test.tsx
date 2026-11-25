@@ -62,7 +62,7 @@ describe("ShareTaskDialog — o link da Tarefa", () => {
 
   it("segredo vazio: o rodapé tem um botão só para sair, «Fechar», e não um «Fechar» e um «Cancelar» (WP4, escritor-B-07)", () => {
     montar("");
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Link público" });
     // O "Fechar" do canto (aria-label) e o do rodapé (texto): nenhum "Cancelar" ao lado.
     expect(within(dialogo).queryByRole("button", { name: "Cancelar" })).toBeNull();
     const doRodape = within(dialogo)

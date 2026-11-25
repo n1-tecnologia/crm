@@ -246,3 +246,8 @@ export { dentroDaModalDoTopo } from "@/design/components";
 // `Pilula` (U-215), para quem precisa saber se uma cor veio do usuário.
 export { idDoRotuloDoCampo } from "@/design/components";
 export { ehCorDeDado } from "@/design/pilula";
+
+// ── Fechamento · Frente B ────────────────────────────────────────────────────
+// U-124: o modo do `ConfirmDialog` ("confirmacao", o alerta de sempre; "formulario" e "informativo", o `dialog`).
+// U-272: o gênero do selo de estado (obrigatório no `StateSeal`) e a mesma palavra fora do selo (a linha da árvore).
+export { rotuloDoSelo, type GeneroDoSelo, type ModoDoDialogo } from "@/design/components";

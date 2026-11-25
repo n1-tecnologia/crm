@@ -109,7 +109,7 @@ function preencher(numero = "1098765432100", conta = "100200300400500", token = 
 describe("o que o painel mostra", () => {
   it("o título, só o final do número do Canal, os três passos de 7.1 e os três campos", () => {
     abrir();
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Conectar o WhatsApp oficial" });
     expect(within(dialogo).getByText("Conectar o WhatsApp oficial")).toBeTruthy();
     expect(within(dialogo).getByText(/final 0001/)).toBeTruthy();
     // O número inteiro nunca aparece.

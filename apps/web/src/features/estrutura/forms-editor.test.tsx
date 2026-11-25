@@ -84,7 +84,7 @@ describe("FormsEditor — o Formulário editável (checklist 1.2/1.3/1.7)", () =
     const { gravar } = montar();
     fireEvent.click(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Editar “Pedido de contato”" });
 
     // Pergunta 3: Centro de custo, na seção "Contato", com ajuda.
     fireEvent.click(within(dialogo).getByRole("button", { name: "Pergunta" }));
@@ -122,7 +122,7 @@ describe("FormsEditor — o Formulário editável (checklist 1.2/1.3/1.7)", () =
     const { gravar } = montar();
     fireEvent.click(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Editar “Pedido de contato”" });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Pergunta" }));
     fireEvent.change(within(cartao(3)).getByLabelText("Pergunta 3"), { target: { value: "Centro" } });
     escolher(within(cartao(3)).getByRole("combobox", { name: "Preenche" }), /^Campo: Centro de custo/);
@@ -144,7 +144,7 @@ describe("FormsEditor — segunda passada (U-251, U-274)", () => {
     montar();
     fireEvent.click(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Editar “Pedido de contato”" });
     // As duas de antes (o título e a descrição) não decidem nada: a 2ª não tem "Mostrar".
     expect(within(cartao(2)).queryByRole("combobox", { name: "Mostrar" })).toBeNull();
 
@@ -161,7 +161,7 @@ describe("FormsEditor — segunda passada (U-251, U-274)", () => {
     montar();
     fireEvent.click(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Editar “Pedido de contato”" });
     const motivo = (botao: HTMLElement) =>
       (botao.getAttribute("aria-describedby") ?? "")
         .split(/\s+/)

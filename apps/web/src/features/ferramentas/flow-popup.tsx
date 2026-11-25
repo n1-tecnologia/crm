@@ -100,7 +100,7 @@ export function FlowCompleto({
   if (!flow) {
     return (
       <div className="p-6">
-        <EmptyState title="Flow não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+        <EmptyState title="Flow não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
       </div>
     );
   }
@@ -205,6 +205,7 @@ export function FlowCompleto({
       />
       {enviando ? <EnviarFlowDialog flow={flow} onClose={() => setEnviando(false)} report={report} /> : null}
       <ConfirmDialog
+        modo="formulario"
         open={ponto !== null}
         title="Ponto de troca de dados"
         description="O endereço externo que responde às Ações “troca de dados”. A plataforma gera o par de chaves e grava só a pública."
@@ -232,7 +233,7 @@ export function FlowCompleto({
                   <Icone de={Workflow} tamanho="xs" />
                   Flow
                 </Pilula>
-                <StateSeal state={flow.lifecycle} />
+                <StateSeal state={flow.lifecycle} genero="masculino" />
                 {publicada ? <Pilula tom="sucesso">v{publicada.numero} publicada</Pilula> : <ConditionMarker tone="neutral">sem Versão publicada</ConditionMarker>}
                 {rascunho ? <Pilula tom="aviso">v{rascunho.numero} em rascunho</Pilula> : null}
                 {(flow.canalId === undefined || canaisDoCrm.pronto) && !canal ? <ConditionMarker tone="warning">sem Canal publicador</ConditionMarker> : null}
@@ -378,7 +379,7 @@ export function FlowCompleto({
                         <Leitura>Ativo</Leitura>
                       ) : (
                         <span className="px-1">
-                          <StateSeal state={flow.lifecycle} />
+                          <StateSeal state={flow.lifecycle} genero="masculino" />
                         </span>
                       )
                     }
@@ -540,6 +541,7 @@ export function EnviarFlowDialog({ flow, onClose, report }: { readonly flow: Flo
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Enviar “${flow.nome}”`}
       description={publicada ? `A Mensagem leva a v${publicada.numero} (a publicada). O Contato abre o Flow pelo botão e a Resposta volta como Mensagem recebida.` : "O Flow não tem Versão publicada."}

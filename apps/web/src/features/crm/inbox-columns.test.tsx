@@ -687,7 +687,7 @@ describe("InboxColumns — a lista enxuta do WP3", () => {
     // Escolher não muda a lista ao fundo (crm-07).
     expect(trocarRota).not.toHaveBeenCalled();
     expect(screen.getByRole("combobox", { name: "Escopo" }).textContent).toContain("Minhas");
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Filtros" })).getByRole("button", { name: "Cancelar" }));
     expect(trocarRota).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
@@ -695,7 +695,7 @@ describe("InboxColumns — a lista enxuta do WP3", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Escopo" }).textContent).toContain("Todas"));
     fireEvent.click(screen.getByRole("combobox", { name: "Escopo" }));
     fireEvent.click(screen.getByRole("option", { name: "Minhas" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Aplicar" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Filtros" })).getByRole("button", { name: "Aplicar" }));
     expect(trocarRota).toHaveBeenCalledTimes(1);
     expect(trocarRota).toHaveBeenCalledWith("/crm/caixa-de-entrada?aba=todos&escopo=minhas", { scroll: false });
   });

@@ -44,6 +44,7 @@ export function useChatFolderDialogs(onDone: (message: string, criadaId?: string
   const dialogs = (
     <>
       <ConfirmDialog
+        modo="formulario"
         open={editing !== null}
         title={editing?.id ? "Renomear pasta" : "Nova pasta"}
         description="Uma pasta só organiza a sua lista: ninguém mais a vê, e apagá-la não apaga Sessão nenhuma."

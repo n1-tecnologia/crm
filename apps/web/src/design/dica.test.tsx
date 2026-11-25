@@ -100,6 +100,8 @@ describe("reserva (sem camada do topo): o title nativo, posto por efeito", () =>
       </ConfirmDialog>,
     );
     const botao = screen.getByRole("button", { name: "Copiar link" });
+    // Fechamento · Frente B: o diálogo não põe mais o foco num gatilho de Dica ao abrir (D22); aqui é a pessoa que o leva.
+    act(() => botao.focus());
     expect(document.activeElement).toBe(botao);
     esperar(600);
     expect(dica()).toBeNull();
@@ -731,6 +733,75 @@ describe("SidePanel com a camada do topo (com dublês): abrir não abre a Dica d
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ampliar" }));
     esperar(500);
     expect(dica()?.textContent).toContain("Ocupa a janela inteira, sem sair daqui.");
+  });
+});
+
+/*
+ * Fechamento · Frente B (o risco do G5): o primeiro focável de um diálogo que tem Dica (um BotaoDeIcone no corpo)
+ * recebia o foco ao abrir; depois da espera o balão abria sozinho e o primeiro Esc fechava só ele. O `useModal`
+ * passou a pular o gatilho de Dica (o invólucro `[data-dica]`) como pula o `data-sem-foco-inicial`.
+ */
+describe("o foco inicial de um diálogo não cai num gatilho de Dica (camada do topo, com dublês)", () => {
+  beforeEach(() => {
+    mostrar.mockReset();
+    esconder.mockReset();
+    Object.defineProperty(HTMLElement.prototype, "showPopover", { configurable: true, writable: true, value: mostrar });
+    Object.defineProperty(HTMLElement.prototype, "hidePopover", { configurable: true, writable: true, value: esconder });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(retangulo);
+    vi.stubGlobal("ResizeObserver", ObservadorQuieto);
+    vi.stubGlobal("IntersectionObserver", ObservadorQuieto);
+    ligarRelogio();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+    delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover;
+  });
+
+  it("D22. ConfirmDialog sem campo, com um BotaoDeIcone no corpo: o foco vai ao Cancelar, nenhum balão depois da espera, e o primeiro Esc fecha o diálogo", () => {
+    const aoCancelar = vi.fn();
+    render(
+      <ConfirmDialog modo="formulario" open title="Compartilhar" description="O link do formulário." onConfirm={() => {}} onCancel={aoCancelar}>
+        <BotaoDeIcone rotulo="Copiar link" icone={Copy} onClick={() => {}} />
+      </ConfirmDialog>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancelar" }));
+    esperar(600);
+    expect(dica()).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(aoCancelar).toHaveBeenCalledTimes(1);
+  });
+
+  it("D22b. SidePanel sem campo, com só um BotaoDeIcone no corpo: o foco vai à raiz, nenhum balão, e o primeiro Esc fecha o popup", () => {
+    const aoFechar = vi.fn();
+    render(
+      <SidePanel open title="Detalhes técnicos" onClose={aoFechar}>
+        <BotaoDeIcone rotulo="Copiar o identificador" icone={Copy} onClick={() => {}} />
+      </SidePanel>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Detalhes técnicos" }));
+    esperar(600);
+    expect(dica()).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(aoFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("D22c. o campo continua na frente, e o Tab que chega ao BotaoDeIcone abre a Dica dele", () => {
+    render(
+      <ConfirmDialog modo="formulario" open title="Renomear" description="O nome novo." onConfirm={() => {}} onCancel={() => {}}>
+        <BotaoDeIcone rotulo="Copiar o nome" icone={Copy} onClick={() => {}} />
+        <input aria-label="Nome" />
+      </ConfirmDialog>,
+    );
+    const campo = screen.getByRole("textbox", { name: "Nome" });
+    expect(document.activeElement).toBe(campo);
+    const copiar = screen.getByRole("button", { name: "Copiar o nome" });
+    act(() => copiar.focus());
+    esperar(500);
+    expect(dica()?.textContent).toBe("Copiar o nome");
   });
 });
 

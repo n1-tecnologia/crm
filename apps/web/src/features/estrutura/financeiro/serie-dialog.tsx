@@ -213,6 +213,7 @@ export function SerieDeParcelasDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova série de parcelas"
       description="Cria de uma vez a Entrada (se houver) e cada parcela como contas “para receber”, com Vínculo ao cliente e o Financeiro como Responsável. Uma série sobre outra do mesmo cliente é recusada."

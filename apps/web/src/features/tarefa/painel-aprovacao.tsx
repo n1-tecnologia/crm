@@ -251,6 +251,7 @@ export function DialogoRejeitar({
 }) {
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title={`Rejeitar solicitação ${resumo.numero}?`}
       description='Rejeitar solicitação? Esta decisão muda o status para "não aprovado" e fica registrada na timeline. Informe o motivo para continuar.'

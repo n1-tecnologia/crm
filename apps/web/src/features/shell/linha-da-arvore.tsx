@@ -39,7 +39,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject } from "react";
 import { ChevronRight, Ellipsis, Lock, Plus, type LucideIcon } from "lucide-react";
 import type { Id } from "@n1/dominio/types";
-import { ActionMenu, Icone, TextoTruncado } from "./ui";
+import { ActionMenu, Icone, rotuloDoSelo, TextoTruncado, type GeneroDoSelo } from "./ui";
 import { marcarSeMuda } from "./navegacao";
 import type { PropsDeArrasto } from "./arrastar-na-arvore";
 
@@ -63,7 +63,7 @@ export function TreeRow({
   hasChildren,
   privateContainer,
   rotuloPrivado,
-  archived,
+  arquivado,
   active,
   atual,
   creatable,
@@ -86,7 +86,11 @@ export function TreeRow({
   readonly privateContainer?: boolean;
   /** O que o leitor de tela ouve depois do nome quando a linha é privada ("Lista privada"). */
   readonly rotuloPrivado?: string;
-  readonly archived?: boolean;
+  /**
+   * Fechamento · Frente B (U-272): a linha é de um contêiner arquivado, e este é o gênero do nome dele ("Espaço
+   * arquivado", "Lista arquivada"). Antes era um sim ou não, e a palavra saía sempre no masculino.
+   */
+  readonly arquivado?: GeneroDoSelo;
   /** Realce de "estou aqui": a própria tela, ou a Lista da Tarefa aberta em página cheia. */
   readonly active?: boolean;
   /** A linha É a página aberta (`aria-current="page"`); sem isto, o realce é só visual. */
@@ -134,9 +138,9 @@ export function TreeRow({
           <span className="sr-only">{`, ${rotuloPrivado ?? "privado"}`}</span>
         </>
       ) : null}
-      {archived ? (
+      {arquivado ? (
         <span className="app-meta shrink-0" style={{ color: "var(--aviso)" }}>
-          arquivado
+          {rotuloDoSelo("arquivado", arquivado)}
         </span>
       ) : null}
     </>

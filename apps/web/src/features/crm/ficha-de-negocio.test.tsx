@@ -302,7 +302,7 @@ describe("FichaDeNegocio — edição (c)", () => {
   it("(c) editar o valor 2.500,00 envia PATCH /negocios/n1 só com { valor: \"2500.00\" }", async () => {
     await abrirFicha();
     fireEvent.click(botao("Editar"));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Negócio" });
     expect((within(dialogo).getByLabelText(/^Valor/) as HTMLInputElement).value).toBe("1500,00");
     fireEvent.change(within(dialogo).getByLabelText(/^Valor/), { target: { value: "2.500,00" } });
 
@@ -316,7 +316,7 @@ describe("FichaDeNegocio — edição (c)", () => {
   it("(c) um valor ilegível e uma probabilidade fora de 0–100 travam no campo sem ir à api", async () => {
     await abrirFicha();
     fireEvent.click(botao("Editar"));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Negócio" });
     fireEvent.change(within(dialogo).getByLabelText(/^Valor/), { target: { value: "abc" } });
     const salvar = within(dialogo).getByRole("button", { name: "Salvar alterações" });
     expect(salvar.getAttribute("aria-disabled")).toBe("true");
@@ -332,7 +332,7 @@ describe("FichaDeNegocio — edição (c)", () => {
     // crm-48: "Cliente" (não "Dono", sinônimo proibido) e o formulário num diálogo, à vista.
     expect(screen.queryByText("Dono")).toBeNull();
     fireEvent.click(botao("Trocar cliente"));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Trocar o cliente" });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Empresa" }));
     fireEvent.change(within(dialogo).getByLabelText("Buscar Empresa"), { target: { value: "alfa" } });
     fireEvent.click(await within(dialogo).findByRole("option", { name: /Alfa Comércio/ }, { timeout: 3000 }));
@@ -342,7 +342,7 @@ describe("FichaDeNegocio — edição (c)", () => {
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cliente" }));
     await waitFor(() => expect(gravacoes()).toEqual(["PATCH /negocios/n1"]));
     expect(corpoDa("PATCH /negocios/n1")).toEqual({ empresaId: "emp1", contatoId: null });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trocar o cliente" })).toBeNull());
   });
 });
 
@@ -460,6 +460,19 @@ describe("FichaDeNegocio — ciclo de vida (e) e D-02 (f)", () => {
     expect(screen.queryByRole("button", { name: "Excluir" })).toBeNull();
     // O caminho de volta leva ao quadro do Funil deste Negócio (escritor-C-11).
     expect(screen.getByRole("link", { name: "Negócios" }).getAttribute("href")).toBe("/crm/negocios?funil=f2");
+  });
+
+  it("(e) Fechamento · Frente B (U-272): o selo do cliente concorda com quem ele é, «arquivada» na Empresa e «arquivado» no Contato", async () => {
+    await abrirFicha(detalhado({ contatoId: null, empresaId: "emp1" }, { contato: null, empresa: { id: "emp1", nome: "Alfa Comércio", estado: "arquivado" } }));
+    const linhaDaEmpresa = screen.getByRole("link", { name: "Alfa Comércio" }).parentElement as HTMLElement;
+    expect(within(linhaDaEmpresa).getByText("arquivada")).toBeTruthy();
+    expect(within(linhaDaEmpresa).queryByText("arquivado")).toBeNull();
+    cleanup();
+
+    await abrirFicha(detalhado({}, { contato: { id: "c1", nome: "Ana Souza", estado: "arquivado" } }));
+    const linhaDoContato = screen.getByRole("link", { name: "Ana Souza" }).parentElement as HTMLElement;
+    expect(within(linhaDoContato).getByText("arquivado")).toBeTruthy();
+    expect(within(linhaDoContato).queryByText("arquivada")).toBeNull();
   });
 
   it("(e) escritor-C-15: na Lixeira, só o selo da Lixeira; a situação (Aberto) não aparece junto", async () => {

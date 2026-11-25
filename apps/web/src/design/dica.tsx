@@ -304,6 +304,9 @@ export function Dica({
       ref={envoltorio}
       className="contents"
       role="none"
+      // Fechamento · Frente B: a marca do invólucro. O foco inicial de um diálogo (`useModal`) não escolhe o gatilho
+      // de uma Dica: o balão abriria sozinho e o primeiro Esc seria dele, não do diálogo.
+      data-dica=""
       onPointerEnter={(evento) => {
         // O toque nunca abre: o nome e a descrição continuam no DOM.
         if (evento.pointerType === "touch") return;

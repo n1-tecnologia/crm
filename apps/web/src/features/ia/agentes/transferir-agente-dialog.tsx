@@ -67,6 +67,7 @@ export function TransferirAgenteDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Transferir propriedade"
       description={`O Proprietário administra o Agente e responde por ele. Mudar o Proprietário não cria Versão nova do Agente. Hoje é ${donoAtual?.displayName ?? "—"}.`}

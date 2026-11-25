@@ -91,6 +91,7 @@ export default function TemplatesPage() {
         {notice ? <Toast tone="success" onDismiss={() => setNotice(null)}>{notice}</Toast> : null}
         {error ? <Toast tone="error" onDismiss={() => setError(null)}>{error}</Toast> : null}
         <ConfirmDialog
+          modo="formulario"
           open={renomeando !== null}
           title="Renomear Template"
           description="O nome é o que aparece nas escolhas de “De modelo” e ao criar contêineres."
@@ -172,7 +173,7 @@ export default function TemplatesPage() {
                           ) : null}
                         </div>
                         <span className="flex shrink-0 items-center gap-2">
-                          <StateSeal state={template.lifecycle} />
+                          <StateSeal state={template.lifecycle} genero="masculino" />
                           <ActionMenu
                             label={`Ações de ${template.name}`}
                             items={[

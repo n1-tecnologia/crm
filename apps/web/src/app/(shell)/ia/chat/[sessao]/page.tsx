@@ -126,7 +126,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
         <CorpoDeTela>
           <EmptyState
             title="Sessão não encontrada."
-            hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la."
+            hint="O endereço pode estar errado, ou você não tem permissão para vê-la."
           />
         </CorpoDeTela>
       </div>
@@ -267,7 +267,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
           </>
         }
         title={record.title}
-        seal={<StateSeal state={record.lifecycle} />}
+        seal={<StateSeal state={record.lifecycle} genero="feminino" />}
         actions={
           <>
             <span className="app-meta flex min-w-0 items-center gap-1.5">

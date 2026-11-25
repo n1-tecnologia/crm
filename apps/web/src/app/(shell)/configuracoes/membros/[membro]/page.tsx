@@ -216,7 +216,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
           </>
         }
         title={member.displayName}
-        seal={<StateSeal state={member.state} />}
+        seal={<StateSeal state={member.state} genero="masculino" />}
         meta={`${fmt.number(activity.length)} ${activity.length === 1 ? "Registro de Atividade" : "Registros de Atividade"}`}
       />
 

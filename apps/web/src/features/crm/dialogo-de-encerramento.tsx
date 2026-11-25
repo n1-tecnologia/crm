@@ -191,6 +191,7 @@ export function DialogoDeEncerramento({ modo, negocio, funil, etapas, onClose, o
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title={TITULO[modo]}
       description={descricaoDo(modo, negocio.titulo)}

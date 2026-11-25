@@ -201,6 +201,7 @@ function FormularioDeLink({ linkId, onClose, report }: { readonly linkId?: strin
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={existente ? "Editar Link de Captação" : "Novo Link de Captação"}
       description="Um endereço público que manda cada clique para o convite de um Grupo. Ele aponta para os Grupos, não para os convites: gerar um convite novo num Grupo não quebra o Link."

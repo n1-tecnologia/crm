@@ -443,7 +443,7 @@ describe("ContainerSettings — Modelo e canais pelos Canais da tabela (15-12, D
 
     fireEvent.click(screen.getByRole("button", { name: "Adicionar WhatsApp" }));
 
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Adicionar WhatsApp" });
     expect(within(dialogo).getByRole("radio", { name: /Comercial do Zap/ })).toBeTruthy();
     expect(within(dialogo).queryByRole("radio", { name: /Suporte do Zap/ })).toBeNull();
     expect(within(dialogo).getByRole("link", { name: "Conectar um Canal novo" }).getAttribute("href")).toBe(
@@ -457,7 +457,7 @@ describe("ContainerSettings — Modelo e canais pelos Canais da tabela (15-12, D
     montar("list", "lst_prospeccao", listaConversacional());
 
     fireEvent.click(screen.getByRole("button", { name: "Adicionar WhatsApp" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Adicionar WhatsApp" });
     fireEvent.click(within(dialogo).getByRole("radio", { name: /Comercial do Zap/ }));
     fireEvent.click(within(dialogo).getByRole("button", { name: "Marcar nesta Lista" }));
 
@@ -615,5 +615,35 @@ describe("Segunda passada · Funcionalidades, Campos e Tipos (U-048, U-265, U-26
       fireEvent.click(within(formulario).getByRole("button", { name: "Cancelar" }));
     });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de A fazer" }));
+  });
+});
+
+/* ── Fechamento · Frente B (U-272): o selo do cabeçalho concorda com o contêiner ─────────────────────────────────── */
+
+describe("ContainerSettings — o selo concorda com o contêiner (U-272)", () => {
+  /** O selo do h1 ("Configurações de X" e o selo ao lado). */
+  const seloDoTitulo = () => screen.getByRole("heading", { level: 1 }).querySelector(".selo")?.textContent;
+
+  it("a Lista e a Pasta arquivadas dizem «arquivada»; o Espaço arquivado, «arquivado» (era «Lista B arquivado»)", () => {
+    const estado = buildSeed();
+    const lista = estado.lists.find((l) => l.id === "lst_prospeccao");
+    const pasta = estado.folders.find((f) => f.id === "fld_propostas");
+    const espaco = estado.spaces.find((s) => s.id === "spc_mkt");
+    if (!lista || !pasta || !espaco) throw new Error("o seed mudou: falta a Lista, a Pasta ou o Espaço do teste");
+    lista.lifecycle = "arquivado";
+    pasta.lifecycle = "arquivado";
+    espaco.lifecycle = "arquivado";
+
+    montar("list", lista.id, estado);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(`Configurações de ${lista.name}`);
+    expect(seloDoTitulo()).toBe("arquivada");
+    cleanup();
+
+    montar("folder", pasta.id, estado);
+    expect(seloDoTitulo()).toBe("arquivada");
+    cleanup();
+
+    montar("space", espaco.id, estado);
+    expect(seloDoTitulo()).toBe("arquivado");
   });
 });

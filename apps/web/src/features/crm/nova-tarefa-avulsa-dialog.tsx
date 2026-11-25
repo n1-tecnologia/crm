@@ -91,6 +91,7 @@ export function NovaTarefaAvulsaDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Tarefa avulsa"
       description="Uma Tarefa de Lista operacional, sem Contato nem Canal. Ela nasce com você como Responsável."

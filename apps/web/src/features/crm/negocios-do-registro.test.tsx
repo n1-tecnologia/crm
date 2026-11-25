@@ -258,7 +258,7 @@ describe("NegociosDoRegistro — Novo Negócio (b)", () => {
     await vi.waitFor(() => expect(texto()).toContain("Nenhum Negócio deste Contato."), { timeout: 3000 });
 
     fireEvent.click(botao("Novo Negócio"));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Novo Negócio" });
     expect(within(dialogo).getByText("Novo Negócio")).toBeTruthy();
     // O dono já veio da ficha: o seletor mostra o Contato escolhido, com "Trocar".
     expect(within(within(dialogo).getByRole("group", { name: "Buscar Contato" })).getByText("Ana Souza")).toBeTruthy();
@@ -272,7 +272,7 @@ describe("NegociosDoRegistro — Novo Negócio (b)", () => {
     fireEvent.click(within(dialogo).getByRole("button", { name: "Criar Negócio" }));
     await waitFor(() => expect(chamadas("POST /negocios").length).toBe(1));
     expect(corpoDa("POST /negocios")).toEqual({ titulo: "Contrato anual", contatoId: "c1", funilId: "f2", etapaId: "e1" });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo Negócio" })).toBeNull());
     await waitFor(() => expect(texto()).toContain("Contrato anual"), { timeout: 3000 });
     expect(chamadas(LISTA_DO_CONTATO).length).toBeGreaterThanOrEqual(2);
     // WP5: o aviso vai para a camada da ficha (o aviso da tela é um só), com o "Abrir Negócio" para o novo.
@@ -289,7 +289,7 @@ describe("NegociosDoRegistro — Novo Negócio (b)", () => {
     await vi.waitFor(() => expect(texto()).toContain("Nenhum Negócio desta Empresa."), { timeout: 3000 });
 
     fireEvent.click(botao("Novo Negócio"));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Novo Negócio" });
     expect(within(within(dialogo).getByRole("group", { name: "Buscar Empresa" })).getByText("Alfa")).toBeTruthy();
     fireEvent.change(within(dialogo).getByLabelText(/^Título/), { target: { value: "Parceria" } });
     await waitFor(() => expect(within(dialogo).getByRole("combobox", { name: "Etapa" }).textContent).toContain("Prospecção"), { timeout: 3000 });
@@ -332,7 +332,7 @@ describe("as fichas renderizam a seção Negócios (c)", () => {
     await vi.waitFor(() => expect(texto()).toContain("Nenhum Negócio deste Contato."), { timeout: 3000 });
 
     fireEvent.click(botao("Novo Negócio"));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Novo Negócio" });
     fireEvent.change(within(dialogo).getByLabelText(/^Título/), { target: { value: "Contrato anual" } });
     await waitFor(() => expect(within(dialogo).getByRole("combobox", { name: "Etapa" }).textContent).toContain("Prospecção"), { timeout: 3000 });
     rotas["POST /negocios"] = () => resposta(201, { ok: true, dados: { negocio: { id: "n9", titulo: "Contrato anual" } } });

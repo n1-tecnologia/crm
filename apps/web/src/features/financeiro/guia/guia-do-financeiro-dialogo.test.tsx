@@ -208,3 +208,16 @@ describe("GuiaDoFinanceiro — do vídeo ao passo a passo", () => {
     await waitFor(() => expect(document.activeElement).toBe(titulo));
   });
 });
+
+/* ── Fechamento · Frente B (U-124): o guia se lê, não é um alerta ──────────────────────────────────────── */
+
+describe("GuiaDoFinanceiro — o papel do diálogo (U-124)", () => {
+  it("o vídeo e os passos são dialog (modo informativo), não alertdialog", () => {
+    montar(MARI);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Como funciona o Financeiro" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ver o passo a passo" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeTruthy();
+  });
+});

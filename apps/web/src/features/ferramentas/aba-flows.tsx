@@ -134,7 +134,7 @@ export function AbaFlows({
                     <span className="min-w-0 truncate" title={f.nome}>
                       {f.nome}
                     </span>
-                    <StateSeal state={f.lifecycle} />
+                    <StateSeal state={f.lifecycle} genero="masculino" />
                     {f.canalId === undefined || (canaisDoCrm.pronto && !canais.some((c) => c.id === f.canalId)) ? <ConditionMarker tone="warning">sem Canal publicador</ConditionMarker> : null}
                   </span>
                 ),

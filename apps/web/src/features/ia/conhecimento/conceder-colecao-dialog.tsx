@@ -12,7 +12,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { concederColecao, recusaNaColecao, type AcaoDaConcessao } from "@n1/dominio/operations";
 import { LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, MultiSelect, Select } from "@/features/shell/ui";
-import { GRANT_ACTION_LABEL } from "./rotulos";
+import { estadoDaColecao, GRANT_ACTION_LABEL } from "./rotulos";
 import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ACOES: readonly AcaoDaConcessao[] = ["ver", "criar", "editar"];
@@ -106,6 +106,7 @@ export function ConcederColecaoDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       // WP6a (U-141): o mesmo verbo no botão que abre, no título e na confirmação ("Dar acesso"); da ficha
       // do Agente, o título já diz quem recebe.
@@ -128,7 +129,7 @@ export function ConcederColecaoDialog({
           <LadoFixo
             rotulo="Coleção"
             valor={colecao?.name ?? "Coleção indisponível"}
-            {...(colecao ? { detalhe: colecao.isPrivate ? "privada" : (LIFECYCLE_LABEL[colecao.lifecycle] ?? colecao.lifecycle) } : {})}
+            {...(colecao ? { detalhe: colecao.isPrivate ? "privada" : estadoDaColecao(colecao.lifecycle) } : {})}
           />
         ) : (
           <Field label="Coleção" required>
@@ -144,7 +145,8 @@ export function ConcederColecaoDialog({
                   return {
                     value: c.id,
                     label: c.name,
-                    detail: c.isPrivate ? "privada" : (LIFECYCLE_LABEL[c.lifecycle] ?? c.lifecycle),
+                    // Fechamento · Frente B (U-272, revisão): o estado da Coleção no feminino, como o "privada" ao lado.
+                    detail: c.isPrivate ? "privada" : estadoDaColecao(c.lifecycle),
                     ...(recusa ? { disabledReason: recusa } : {}),
                   };
                 })}

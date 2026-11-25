@@ -89,6 +89,7 @@ import { EditorDeCamposAdicionais } from "@/features/crm/editor-de-campos-adicio
 import { EditorDeEnderecos } from "@/features/crm/editor-de-enderecos";
 import {
   comoErroDeApi,
+  edicaoDeContatoMudou,
   errosSemOQueMudou,
   FormularioDeContato,
   montarEdicaoDeContato,
@@ -136,6 +137,9 @@ type Agir = (acao: () => Promise<unknown>, sucesso?: string) => Promise<boolean>
 /** O parâmetro que a página põe ao trazer quem abriu o endereço de um Contato absorvido (escritor-C-06). */
 export const PARAMETRO_MESCLADO = "mesclado";
 
+/** O motivo do Salvar desligado enquanto o Editar Contato não mudou nada (o mesmo texto do Editar Empresa). */
+export const NADA_PARA_SALVAR_NO_CONTATO = "Nada para salvar.";
+
 function valoresDoContato(contato: Contato): ValoresDoContato {
   return {
     nome: contato.nome ?? "",
@@ -169,12 +173,16 @@ function DialogoDeEdicao({
   const [valores, setValores] = useState<ValoresDoContato>(inicial);
   const [erros, setErros] = useState<ErrosDoContato>({});
   const [salvando, setSalvando] = useState(false);
+  // Fechamento · Frente B (U-124, revisão): a régua do Editar Empresa. "Mudou" é o que o PATCH levaria de diferente
+  // (`edicaoDeContatoMudou`); enquanto nada mudou, o Salvar fica desligado com "Nada para salvar.".
+  const mudou = edicaoDeContatoMudou(inicial, valores);
   // U-088: com algo mudado, o Esc, o X, o clique fora e o Cancelar perguntam antes de descartar (como no Editar Empresa).
   const descarte = useDescarteConfirmado({
-    sujo: JSON.stringify(valores) !== JSON.stringify(inicial),
+    sujo: mudou,
     fechar: onFechar,
     oQueSePerde: "O que você mudou neste Contato ainda não foi salvo e se perde ao fechar.",
   });
+  const motivoDoSalvar = salvando ? "Gravando o Contato…" : mudou ? undefined : NADA_PARA_SALVAR_NO_CONTATO;
 
   const salvar = async () => {
     const montado = montarEdicaoDeContato(valores, detalhado.identificadores.length);
@@ -192,12 +200,13 @@ function DialogoDeEdicao({
   return (
     <>
       <ConfirmDialog
+        modo="formulario"
         open
         wide
         title="Editar Contato"
         description="Os Identificadores ficam na seção própria, logo abaixo."
         confirmLabel="Salvar alterações"
-        {...(salvando ? { confirmDisabledReason: "Gravando o Contato…" } : {})}
+        {...(motivoDoSalvar ? { confirmDisabledReason: motivoDoSalvar } : {})}
         onConfirm={() => void salvar()}
         onCancel={descarte.pedirParaFechar}
       >
@@ -575,6 +584,7 @@ function DialogoDeVincularEmpresa({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Vincular a uma Empresa"
@@ -884,7 +894,7 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
     <div className="flex h-full flex-col">
       <PageHeader
         title={nome}
-        seal={<StateSeal state={seloDoEstado(contato.estado)} />}
+        seal={<StateSeal state={seloDoEstado(contato.estado)} genero="masculino" />}
         meta={`Proprietário: ${nomeDoMembro(contato.proprietarioId)}`}
         actions={
           <AcoesDoCabecalho

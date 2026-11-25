@@ -17,7 +17,8 @@ import { fraseDeEmpresaBloqueada, validarRetiradaDeAdmin, type EmpresaDetalhada,
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { useEmpresa } from "@/dados/crm/empresas";
-import { FichaDeEmpresa } from "./ficha-de-empresa";
+import { SidePanel } from "@/features/shell/ui";
+import { FichaDeEmpresa, NADA_PARA_SALVAR_NA_EMPRESA } from "./ficha-de-empresa";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
 
@@ -210,7 +211,7 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     expect(fetchMock.mock.calls.length).toBe(chamadasAntes);
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Trocar admin…" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Trocar o admin de Alfa" });
     expect(within(dialogo).getByText(/Uma Empresa nunca fica sem Contato admin/)).toBeTruthy();
     fireEvent.change(within(dialogo).getByLabelText("Buscar novo admin"), { target: { value: "beto" } });
     fireEvent.click(await within(dialogo).findByText("Beto Lima", undefined, { timeout: 2000 }));
@@ -245,7 +246,7 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     await abrirFicha();
     fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Ações de Beto Lima" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar cargo…" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Cargo de Beto Lima" });
     expect(within(dialogo).getByRole("button", { name: "Salvar cargo" }).getAttribute("title")).toBe("Nada para salvar.");
     fireEvent.change(within(dialogo).getByLabelText("Cargo"), { target: { value: "Diretor financeiro" } });
 
@@ -324,7 +325,7 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     ];
     await abrirFicha(detalhado({ estado: "na_lixeira" }, encerrados));
     fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Restaurar Alfa" });
     expect(within(dialogo).getByText(/Uma Empresa precisa de ao menos um Contato admin/)).toBeTruthy();
     expect(within(dialogo).getByText("Ana Souza")).toBeTruthy();
 
@@ -340,7 +341,7 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
     await waitFor(() => expect(gravacoes()).toEqual(["POST /empresas/e1/restaurar"]));
     expect(corpoDaGravacao("POST /empresas/e1/restaurar")).toBeUndefined();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Restaurar Alfa" })).toBeNull();
   });
 
   it("(e) Adicionar Contato (sem os já vinculados) com cargo e admin manda POST /empresas/e1/contatos; VINCULO_JA_EXISTE mostra a frase", async () => {
@@ -396,8 +397,23 @@ describe("FichaDeEmpresa — vínculos e admin (D-08)", () => {
     // Um título só: o do registro. Sem o "Empresa" da barra do popup e sem o segundo jeito de ampliar.
     expect(screen.getByRole("dialog", { name: "Alfa" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Empresa" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Tela cheia" })).toBeNull();
+    // Fechamento · Frente B: o ícone que só amplia um popup se chama "Ampliar" ("Restaurar o tamanho" depois de
+    // ampliado, U-217). Procurar o nome velho, "Tela cheia", passava sempre.
+    expect(screen.queryByRole("button", { name: "Ampliar" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restaurar o tamanho" })).toBeNull();
     expect(screen.getByRole("button", { name: "Fechar" })).toBeTruthy();
+
+    // O controle: num popup com a barra do sistema, os mesmos nomes acham o botão. Se ele sumir ou mudar de nome, o
+    // teste cai aqui, em vez de voltar a passar sempre lá em cima.
+    cleanup();
+    render(
+      <SidePanel open title="Empresa" onClose={() => {}}>
+        <p>Ficha</p>
+      </SidePanel>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar" }));
+    expect(screen.getByRole("button", { name: "Restaurar o tamanho" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ampliar" })).toBeNull();
   });
 
   it("(h) crm-42: cada Identificador tem um ⋯ e Remover pede confirmação antes do DELETE", async () => {
@@ -436,7 +452,7 @@ describe("FichaDeEmpresa — Identificadores e Dados", () => {
   it("(j) editar a matriz: MATRIZ_INVALIDA da api aparece no campo Matriz e o diálogo continua aberto", async () => {
     await abrirFicha();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Empresa" });
     fireEvent.change(within(dialogo).getByLabelText("Empresa matriz"), { target: { value: "grupo" } });
     fireEvent.click(await within(dialogo).findByText("Grupo Alfa", undefined, { timeout: 2000 }));
 
@@ -447,7 +463,7 @@ describe("FichaDeEmpresa — Identificadores e Dados", () => {
     const erro = await within(dialogo).findByText(/a hierarquia não pode fazer um ciclo/);
     expect(erro.closest("[role='alert']")).toBeTruthy();
     expect(corpoDaGravacao("PATCH /empresas/e1")).toMatchObject({ matrizId: "e0" });
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Editar Empresa" })).toBeTruthy();
   });
 });
 
@@ -487,7 +503,7 @@ describe("FichaDeEmpresa — revisão do WP5", () => {
     rotas["PATCH /empresas/e1/contatos/v2"] = () => resposta(409, { ok: false, error: "Restaure a Empresa antes de editar.", codigo: "EMPRESA_INATIVA" });
     fireEvent.click(within(linhaDoContato("Beto Lima")).getByRole("button", { name: "Ações de Beto Lima" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Editar cargo…" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Cargo de Beto Lima" });
     fireEvent.change(within(dialogo).getByLabelText("Cargo"), { target: { value: "Diretor financeiro" } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cargo" }));
 
@@ -512,7 +528,7 @@ describe("FichaDeEmpresa — revisão do WP5", () => {
     expect(camada).not.toBeNull();
     expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
     fireEvent.click(within(camada as HTMLElement).getByRole("button", { name: "Trocar admin" }));
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Trocar o admin de Alfa" })).toBeTruthy();
   });
 
   it("C7: encerrar um vínculo leva o foco ao Adicionar Contato (a linha sai da lista com o ⋯ que o tinha)", async () => {
@@ -544,8 +560,8 @@ describe("FichaDeEmpresa — revisão do WP5", () => {
 });
 
 describe("FichaDeEmpresa — segunda passada (U-088)", () => {
-  /** O diálogo do formulário: o primeiro `alertdialog` (a pergunta de descarte, quando há, vem depois dele). */
-  const editar = () => screen.getAllByRole("alertdialog")[0] as HTMLElement;
+  /** O diálogo do formulário (U-124: um `dialog`; a pergunta de descarte, quando há, é o `alertdialog` depois dele). */
+  const editar = () => screen.getByRole("dialog", { name: "Editar Empresa" });
   const esc = (alvo: Element) => fireEvent.keyDown(alvo, { key: "Escape" });
 
   it("o Esc na Empresa matriz fecha a lista, depois apaga a busca, e só então pergunta antes de descartar o que foi digitado", async () => {
@@ -553,7 +569,7 @@ describe("FichaDeEmpresa — segunda passada (U-088)", () => {
     // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
     screen.getByRole("button", { name: "Editar" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog", { name: "Editar Empresa" });
     fireEvent.change(within(editar()).getByLabelText("Razão social"), { target: { value: "Rascunho de teste" } });
     const matriz = within(editar()).getByLabelText("Empresa matriz") as HTMLInputElement;
     matriz.focus();
@@ -564,11 +580,13 @@ describe("FichaDeEmpresa — segunda passada (U-088)", () => {
     esc(matriz);
     expect(within(editar()).queryByRole("listbox")).toBeNull();
     expect(matriz.value).toBe("gr");
-    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    expect(editar()).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     // 2º Esc: sai o texto da busca; o diálogo continua.
     esc(matriz);
     expect(matriz.value).toBe("");
-    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    expect(editar()).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     // 3º Esc: chega ao diálogo, que pergunta (a Razão social mudou).
     esc(matriz);
     const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
@@ -583,6 +601,7 @@ describe("FichaDeEmpresa — segunda passada (U-088)", () => {
     fireEvent.click(within(editar()).getByRole("button", { name: "Fechar" }));
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "Editar Empresa" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Editar" })));
     expect(gravacoes()).toEqual([]);
   });
@@ -590,8 +609,45 @@ describe("FichaDeEmpresa — segunda passada (U-088)", () => {
   it("sem nada mudado, o Esc fecha o Editar Empresa na hora, sem perguntar", async () => {
     await abrirFicha();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog", { name: "Editar Empresa" });
     esc(within(editar()).getByLabelText("Nome fantasia"));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Editar Empresa" })).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+/* ── Fechamento · Frente B (U-124): o Editar Empresa é formulário e não salva o que não mudou ─────────────── */
+
+describe("FichaDeEmpresa — o Editar Empresa (U-124)", () => {
+  it("é um formulário (dialog, não alerta), e o Salvar alterações fica desligado com «Nada para salvar.» enquanto nada mudou", async () => {
+    await abrirFicha();
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Empresa" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const salvar = within(dialogo).getByRole("button", { name: "Salvar alterações" });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+    expect(salvar.getAttribute("title")).toBe(NADA_PARA_SALVAR_NA_EMPRESA);
+    expect(NADA_PARA_SALVAR_NA_EMPRESA).toBe("Nada para salvar.");
+    // O clique no desligado não grava.
+    fireEvent.click(salvar);
+    expect(gravacoes()).toEqual([]);
+
+    // Um espaço no fim não é mudança: o que se gravaria é o mesmo.
+    const razao = within(dialogo).getByLabelText("Razão social") as HTMLInputElement;
+    fireEvent.change(razao, { target: { value: "Alfa Comércio Ltda " } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+
+    // Mudou: liga. Voltou ao que era: desliga de novo.
+    fireEvent.change(razao, { target: { value: "Alfa Comércio e Serviços Ltda" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.change(razao, { target: { value: "Alfa Comércio Ltda" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+
+    fireEvent.change(within(dialogo).getByLabelText("Origem"), { target: { value: "Indicação" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("false");
+    rotas["PATCH /empresas/e1"] = () => resposta(200, { ok: true, dados: detalhado({ origem: "Indicação" }) });
+    fireEvent.click(salvar);
+    await waitFor(() => expect(gravacoes()).toEqual(["PATCH /empresas/e1"]));
+    expect(corpoDaGravacao("PATCH /empresas/e1")).toMatchObject({ origem: "Indicação", razaoSocial: "Alfa Comércio Ltda" });
   });
 });

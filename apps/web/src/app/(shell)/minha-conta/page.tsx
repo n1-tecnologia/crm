@@ -89,7 +89,7 @@ export default function MinhaContaPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title={member.displayName}
-        seal={<StateSeal state={member.state} />}
+        seal={<StateSeal state={member.state} genero="masculino" />}
         details={
           <>
             <Pilula tom={isOwner && !seloDeProprietario ? "acento" : "neutro"}>{rotuloDoPapel}</Pilula>

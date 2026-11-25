@@ -115,6 +115,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={`Ensaiar ${agent?.name ?? "o Agente"}`}
       description="Escritas são simuladas, sem efeito e sem Memória. O ensaio conta no custo."

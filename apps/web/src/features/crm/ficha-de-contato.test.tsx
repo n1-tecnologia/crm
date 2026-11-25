@@ -21,7 +21,7 @@ import type { Transporte } from "@/dados/transporte";
 import { invalidarCrm } from "@/dados/crm/cliente-crm";
 import { useContato } from "@/dados/crm/contatos";
 import { NOTA_DA_MESCLAGEM } from "./conferencia-de-exclusao";
-import { FichaDeContato } from "./ficha-de-contato";
+import { FichaDeContato, NADA_PARA_SALVAR_NO_CONTATO } from "./ficha-de-contato";
 
 const { obterSessao, trocarRota, revalidador, navegacao } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
@@ -466,7 +466,7 @@ describe("FichaDeContato — pente fino (WP5)", () => {
     montar();
 
     fireEvent.click(await screen.findByRole("button", { name: "Vincular a uma Empresa" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Vincular a uma Empresa" });
     expect(within(dialogo).getByRole("button", { name: "Vincular" }).getAttribute("title")).toBe("Escolha a Empresa.");
     await buscarEscolher(dialogo, "Empresa", "gam", "Gama Ltda");
     // O escolhido mostra o desempate (escritor-C-21) e o foco vai ao Trocar.
@@ -487,7 +487,7 @@ describe("FichaDeContato — edição e Identificadores novos", () => {
     montar();
 
     fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Editar Contato" })).toBeTruthy();
     expect(screen.queryByLabelText("E-mail")).toBeNull();
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Ana Maria" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
@@ -876,7 +876,7 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
 
     fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Ações de ana2@x.com" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Transferir…" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Transferir ana2@x.com" });
     // escritor-C-12: em palavras de quem atende, sem "resolução" nem "passa a resolver".
     expect(within(dialogo).getByText(/vão para o Contato escolhido/)).toBeTruthy();
     expect(dialogo.textContent).not.toMatch(/resolu|resolver/);
@@ -892,7 +892,7 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
     expect(await screen.findByText("Identificador ana2@x.com transferido para Bruno Dias.")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("ana2@x.com")).toBeNull());
     expect(screen.getByText("ana@x.com")).toBeTruthy();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Transferir ana2@x.com" })).toBeNull();
   });
 
   it("(w) um 409 da api aparece no diálogo com a frase, e a linha continua na ficha", async () => {
@@ -903,12 +903,12 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
 
     fireEvent.click(within(linhaDoIdentificador("ana2@x.com")).getByRole("button", { name: "Ações de ana2@x.com" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Transferir…" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Transferir ana2@x.com" });
     await buscarEscolher(dialogo, "Contato de destino", "bru", "Bruno Dias");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Transferir" }));
 
     expect((await within(dialogo).findByText(frase)).getAttribute("role")).toBe("alert");
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Transferir ana2@x.com" })).toBeTruthy();
     expect(screen.getAllByText("ana2@x.com").length).toBeGreaterThan(0);
   });
 
@@ -922,7 +922,7 @@ describe("FichaDeContato — Transferir Identificador (14-06, 3.2.3)", () => {
     expect(botao.getAttribute("aria-disabled")).toBe("true");
     expect(botao.getAttribute("title")).toBe(podeNoCrm("convidado", "ativo", "editar", "contato"));
     fireEvent.click(botao);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Transferir ana2@x.com" })).toBeNull();
   });
 });
 
@@ -1100,7 +1100,7 @@ describe("FichaDeContato — segunda passada (U-257, U-111)", () => {
 
     // Editar cargo… é o mesmo diálogo da ficha da Empresa, com o PATCH do vínculo.
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Editar cargo…" }));
-    const dialogo = await screen.findByRole("alertdialog", { name: "Cargo em Alfa" });
+    const dialogo = await screen.findByRole("dialog", { name: "Cargo em Alfa" });
     fireEvent.change(within(dialogo).getByLabelText("Cargo"), { target: { value: "CEO" } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar cargo" }));
     await waitFor(() => expect(chamadas()).toContain("PATCH /empresas/e1/contatos/v1"));
@@ -1143,7 +1143,7 @@ describe("FichaDeContato — segunda passada (U-257, U-111)", () => {
     // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
     editarBotao.focus();
     fireEvent.click(editarBotao);
-    const dialogo = await screen.findByRole("alertdialog", { name: "Editar Contato" });
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Contato" });
     const nome = within(dialogo).getByLabelText("Nome") as HTMLInputElement;
     fireEvent.change(nome, { target: { value: "Ana Maria" } });
     nome.focus();
@@ -1160,6 +1160,7 @@ describe("FichaDeContato — segunda passada (U-257, U-111)", () => {
     fireEvent.click(within(dialogo).getByRole("button", { name: "Fechar" }));
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "Editar Contato" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Editar" })));
     expect(chamadas().some((chamada) => chamada.startsWith("PATCH"))).toBe(false);
   });
@@ -1170,8 +1171,68 @@ describe("FichaDeContato — segunda passada (U-257, U-111)", () => {
     expect(await screen.findByText("Português (Brasil)")).toBeTruthy();
     expect(screen.getByText("Brasília (UTC-3)")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
-    const dialogo = await screen.findByRole("alertdialog", { name: "Editar Contato" });
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Contato" });
     expect((within(dialogo).getByLabelText("Data de nascimento") as HTMLInputElement).value).toBe("15/03/1990");
     expect(within(dialogo).getByRole("combobox", { name: "Idioma" }).textContent).toContain("Português (Brasil)");
+  });
+});
+
+/* ── Fechamento · Frente B (U-124, revisão): o Editar Contato não salva o que não mudou, como o Editar Empresa ───── */
+
+describe("FichaDeContato — o Editar Contato (U-124)", () => {
+  /** O corpo do PATCH do Contato, ou `undefined` se ele não saiu. */
+  const corpoDoPatch = (): Record<string, unknown> | undefined => {
+    const patch = (fetchMock.mock.calls as Array<[string, RequestInit]>).find(([url, init]) => init.method === "PATCH" && url.endsWith("/contatos/c1"));
+    return patch ? (JSON.parse(patch[1].body as string) as Record<string, unknown>) : undefined;
+  };
+
+  it("o Salvar alterações fica desligado com «Nada para salvar.» enquanto nada mudou; um espaço no fim não é mudança", async () => {
+    servir({ detalhado: { ...detalhado({ dataNascimento: "1990-03-15" }) } });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Contato" });
+    const salvar = within(dialogo).getByRole("button", { name: "Salvar alterações" });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+    expect(salvar.getAttribute("title")).toBe(NADA_PARA_SALVAR_NO_CONTATO);
+    expect(NADA_PARA_SALVAR_NO_CONTATO).toBe("Nada para salvar.");
+    // O clique no desligado não grava (era um PATCH inútil com "Alterações salvas.").
+    fireEvent.click(salvar);
+    expect(corpoDoPatch()).toBeUndefined();
+
+    // Um espaço no fim não é mudança: o que se gravaria é o mesmo.
+    const sobrenome = within(dialogo).getByLabelText("Sobrenome") as HTMLInputElement;
+    fireEvent.change(sobrenome, { target: { value: "Souza " } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+
+    // Mudou: liga. Voltou ao que era: desliga de novo.
+    fireEvent.change(sobrenome, { target: { value: "Souza Lima" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.change(sobrenome, { target: { value: "Souza" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+
+    // A data que não vale como data é mudança: o Salvar liga e quem diz o erro é o campo.
+    const data = within(dialogo).getByLabelText("Data de nascimento") as HTMLInputElement;
+    fireEvent.change(data, { target: { value: "31/02/1990" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.change(data, { target: { value: "15/03/1990" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("true");
+
+    fireEvent.change(within(dialogo).getByLabelText("Origem"), { target: { value: "Indicação" } });
+    expect(salvar.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(salvar);
+    await waitFor(() => expect(corpoDoPatch()).toMatchObject({ origem: "Indicação", sobrenome: "Souza", dataNascimento: "1990-03-15" }));
+  });
+
+  it("só um espaço a mais não pede para descartar: o Esc fecha na hora, sem gravar", async () => {
+    servir();
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Editar Contato" });
+    const nome = within(dialogo).getByLabelText("Nome") as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Ana " } });
+    fireEvent.keyDown(nome, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Editar Contato" })).toBeNull());
+    expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull();
+    expect(corpoDoPatch()).toBeUndefined();
   });
 });

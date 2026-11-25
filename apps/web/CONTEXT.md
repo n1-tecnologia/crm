@@ -792,7 +792,7 @@ da api e revalida as chaves SWR certas a cada evento, para a Mensagem que chega 
   title (ou quebra em `linhas`, os Campos de texto em 3). O diálogo do popup se chama pelo título da Tarefa
   (`SidePanel.nomeAcessivel`), e o topo visível continua "Tarefa" (o título é o `<h1>` da ficha). "Abrir em página cheia"
   mora no ⋯ do popup da Lista (`TarefaCompleta.paginaCheiaNoMenu`, que o `TaskPanel` passa), com ícone próprio (não o do
-  "Tela cheia"); todo item do ⋯ tem ícone. O filtro da Atividade é o `ActionMenu`. O valor de antes/depois do Registro sai
+  "Ampliar"); todo item do ⋯ tem ícone. O filtro da Atividade é o `ActionMenu`. O valor de antes/depois do Registro sai
   formatado (`valorDoRegistro`). A nova Subtarefa nasce com o Tipo da mãe (`SeletorDeTipoDeTarefa padrao`). O cronômetro
   aberto conta os segundos.
 - **Minhas Tarefas** se chama "Minhas Tarefas" (como o menu e a barra global), abre em "Abertas", o destino da barra global
@@ -2213,3 +2213,142 @@ da conta. **Pendências:** a `ReservaFixaDoRobo` mora em `features/crm/` e o edi
 onde ela caberia, é de outro pacote); a faixa estreita em que as duas reservas se somam só some com o robô reservando o
 espaço também na tela que não rola; a busca da Caixa e a reserva fixa só foram provadas no jsdom (o roteador que confirma
 depois é um dublê; o `ResizeObserver` e o `getComputedStyle` também).
+
+<!-- Fechamento · Frente B (U-124, U-272 e as frases da lixeira). Bloco acrescentado no fim; acima, só a troca de "Tela cheia" por "Ampliar" no bloco do WP4. -->
+
+## Fechamento · Frente B: o papel dos diálogos, o selo que concorda e as frases da lixeira
+
+**O `ConfirmDialog` tem modo (U-124).** `modo` (o tipo `ModoDoDialogo`, no barril): "confirmacao", o padrão, continua
+`alertdialog`, o papel de quem interrompe para pedir uma decisão; "formulario" (criar, editar, mover, conectar, filtrar,
+escolher) e "informativo" (um guia, um texto para ler) são `dialog`. Foco inicial, Esc, Tab preso, véu e rodapé não mudam,
+só o papel (`design/modo-do-dialogo.test.tsx`, MD1 a MD6). Toda confirmação destrutiva ou irreversível segue alerta, com
+campo ou sem (o motivo de uma recusa, o nome digitado para confirmar, o sucessor de um Membro, o Status que recebe as
+Tarefas), e também as perguntas que pedem a resposta com um campo de apoio: "Usar fluxo manual?", "Pedir ajuste no
+Resumo?", "Publicar vN?" do Flow, "Habilitar sprints nesta Pasta?" e "Importar N linhas para o Plano de contas". **A
+sentinela** (MD7) varre os `.tsx` e cobra que todo `ConfirmDialog` com campo no corpo (Field, TextInput, TextArea,
+Select, MultiSelect, SeletorDe…, CampoDe…) declare o modo, dos dois lados: o formulário novo que esquecer a prop não se
+anuncia como alerta, e a confirmação com campo deixa a escolha escrita (`modo="confirmacao"`, 18 hoje). Um componente
+próprio que embrulha os campos escapa dela: é sentinela, não prova.
+
+Viraram `dialog` (77; 73 formulários e 4 informativos):
+
+- CRM: Nova Empresa, Editar Empresa, Restaurar Empresa (pede o Contato admin, então é formulário; o "Carregando a
+  Empresa…" da Lixeira de Empresas também, para o papel não trocar no meio), Novo Contato, Editar Contato, Vincular a uma
+  Empresa, Editar cargo… (nas duas fichas), Trocar o admin, Transferir (o Identificador), Novo Negócio, Editar Negócio,
+  Trocar o cliente, Mudar de Funil, Novo Funil, Migrar Negócios, Mover Conversa para outro Contato, Nova Tarefa avulsa,
+  os Filtros da Caixa, Adicionar Canal (o popup das Listas), Conectar a caixa de e-mail, Conectar o WhatsApp oficial (o
+  token) e Conectar o WhatsApp (o QR code, informativo).
+- Estrutura: Criar (Espaço, Pasta, Subpasta, Lista), Mover (a Tarefa e o contêiner), Nova Tarefa (conversacional),
+  Salvar esta Lista ou esta Tarefa como modelo, Nova Tarefa a partir de um modelo, Salvar Visualização, Requisitos do
+  Status, "Quem pode mover para…", Novo e Editar Formulário, o link público da Tarefa, Criar Negócio a partir desta
+  Tarefa, Trocar o Canal da Tarefa, Nova série de parcelas (U-214) e Registrar o lançamento no Omie.
+- Configurações: Nova e Editar Tag, Renomear Template, Nova e Editar Equipe, Novo e Editar Papel e a escolha do Recurso
+  do "Ato de governança sobre Recurso privado" da Auditoria (o ato em si, `governance-access-dialog.tsx`, segue alerta).
+- Ferramentas: Novo Grupo, Nova Comunidade, Novo Flow, Vincular Grupo, Importar Grupos do Canal, Novo e Editar Link de
+  Captação, Adicionar participante, Simular um Pedido de Entrada, Enviar (o Flow), Ponto de troca de dados, Nova Tela,
+  Dados da Tela e Adicionar Componente.
+- IA: Nova Automação, Nova Habilidade, Copiar da plataforma, Conceder uma Habilidade, Fixar a Versão (no Agente e na
+  Habilidade), Ensaiar, Permitir uma Ferramenta, Transferir propriedade (o Agente), Ancorar a Sessão, Nova pasta e
+  Renomear pasta (o Chat), Nova Coleção, Adicionar Documento, Dar acesso a uma Coleção, Mover para outra Coleção, Nova
+  Fonte, Nova Versão, Restaurar uma Versão e o Texto da Versão (informativo).
+- Financeiro: o Guia, "Como funciona o Financeiro" e os passos (informativos).
+
+Os testes que achavam esses diálogos por `alertdialog` passaram a achar `dialog` pelo nome; as asserções de ausência que
+ficariam vazias (`queryByRole("alertdialog")` depois de fechar um formulário, ou com o item desligado) também mudaram, e
+onde a pergunta de descarte e o formulário fecham juntos o teste confere os dois. O contrato do Guia e da série ganhou
+teste próprio (`guia-do-financeiro-dialogo.test.tsx`, `serie-dialog.test.tsx`).
+
+**A jornada e o vídeo.** `scripts/jornada-financeiro.mjs` fecha o Guia pelo `dialog`; as confirmações que ela usa (mudar o
+Status, a ação do rodapé, conferir o Resumo) seguem `alertdialog`. `ferramentas/video-do-financeiro/gravar.mjs` (fora
+deste pacote, não mexido) procura a Nova série de parcelas (linha 357) e o editor do Formulário (linha 373) por
+`alertdialog`: regravar o vídeo pede `getByRole("dialog", { name: "Nova série de parcelas" })` e
+`getByRole("dialog", { name: /^Editar “/ })`. As duas outras buscas dele (a conferência e a mudança de Status) continuam.
+
+**Editar Empresa e o Proprietário (U-124).** O "Salvar alterações" nasce desligado com "Nada para salvar." e liga com a
+primeira mudança, como o Editar cargo… e o Editar Negócio. A régua é `paraGravar` (o que o PATCH leva, aparado, com a
+matriz pelo id): um espaço no fim não é mudança, e fechar só pergunta antes de descartar quando há o que perder (a mesma
+conta, `useDescarteConfirmado`). No seletor de Proprietário (`opcaoDoMembro`), o Membro aparece pelo nome com o e-mail no
+detalhe (a busca acha pelos dois); quem não tem nome continua pelo e-mail, que é o nome que o convite gravou, sem
+repeti-lo embaixo. O e-mail vem de `useMembrosAtivos().email` (o `invitedIdentity`, aditivo em `dados/crm/sessao.ts`): o
+Membro que aceitou o convite o perde (B27), então hoje só o Membro de serviço e o que entrou sem aceite mostram o detalhe.
+O Editar Contato, o diálogo irmão na ficha ao lado, segue a mesma régua (revisão; antes o Salvar sem mudança mandava um
+PATCH inútil com "Alterações salvas."): `edicaoDeContatoMudou` (em `formulario-de-contato.tsx`, ao lado de
+`montarEdicaoDeContato`) compara os campos que o PATCH leva, aparados, a data pelo dia civil e o Proprietário, e é a
+mesma conta do "Nada para salvar." e do `useDescarteConfirmado`. A data que não vale como data conta como mudança: o
+Salvar liga e o campo diz o erro. Os Identificadores não entram (têm seção própria).
+
+**O foco inicial de um diálogo não cai num gatilho de Dica (o risco do G5).** O `useModal` pula o gatilho de uma Dica
+(o invólucro da `Dica` ganhou `data-dica`) como já pulava o `data-sem-foco-inicial`: o campo continua na frente, e sem
+campo o foco vai ao próximo focável (o Cancelar do `ConfirmDialog`) ou à raiz (o `SidePanel`). Como se procurou: a
+suíte inteira rodou com um aviso no `useModal` sempre que o foco inicial caísse num gatilho de Dica (só apareceu o caso
+sintético do D1d), e uma varredura dos `ConfirmDialog` e `SidePanel` com BotaoDeIcone, Dica ou AcoesDoCabecalho no corpo
+achou dois, os dois fora do risco (o popup da conta abre na raiz; o editor de Formulário tem campo); os popups (menus,
+listas dos seletores) não focam gatilho com Dica. Nenhum diálogo de hoje caía nisso, e a regra vale para todos de uma vez,
+em vez de cada diálogo novo lembrar de marcar o botão. `dica.test.tsx`: D22 (o `ConfirmDialog` com um BotaoDeIcone no
+corpo foca o Cancelar, nenhum balão depois da espera e o primeiro Esc fecha), D22b (o `SidePanel` vai à raiz) e D22c (o
+campo na frente; o foco que chega ao botão abre a Dica). O D1d, que dependia do foco antigo, leva o foco ao botão à mão.
+
+**O selo concorda (U-272).** `StateSeal` exige `genero` (`GeneroDoSelo`, "masculino" ou "feminino", no barril): o tipo não
+deixa um chamador novo esquecer, e `design/selo-de-estado.test.tsx` (SE4, com `@ts-expect-error`) quebra o typecheck se a
+prop virar opcional. Os 57 chamadores dizem o gênero do substantivo que a tela usa: feminino para Lista, Pasta, Subpasta,
+sprint, Tarefa, Conta, Reunião, Conversa, Empresa, Fila, Tag, Sessão de Chat, Comunidade, Automação, Coleção e
+Habilidade; masculino para Espaço, Espaço de Trabalho, Membro, Campo, Template, item de Catálogo, Canal, Contato, Negócio,
+Funil, Flow, Grupo, Agente, Documento e Painel. Equipe, Etapa, Link, Formulário e Papel não têm selo hoje. Onde a família
+varia: a Busca leva o gênero em cada grupo, o cliente do Negócio pelo tipo (Empresa ou Contato) e as Configurações do
+contêiner pelo `kind`. `rotuloDoSelo` dá a mesma palavra fora do selo: a linha da árvore trocou `archived?: boolean` por
+`arquivado?: GeneroDoSelo` ("arquivada" na Pasta e na Lista, "arquivado" no Espaço). A sprint fechada segue "fechada"
+(U-252), e o teste dela passou a recusar "arquivado" e "arquivada" (com o selo no feminino, recusar só "arquivado" passaria
+sempre). Mexidas mínimas em arquivos de outras frentes, só a prop: a página da Lista, `contas-view.tsx` e as fichas do CRM.
+
+Fora do selo, a mesma concordância (revisão). A coluna Estado das Tags diz "ativa" (era "ativo", ao lado do selo
+"arquivada" da linha de baixo). A Coleção e a Fonte liam o `LIFECYCLE_LABEL` da casca, que só tem a forma masculina, e
+passaram a `estadoDaColecao` (a palavra do selo, `rotuloDoSelo` no feminino) e `SOURCE_STATE_LABEL` ("ativa", "pausada",
+"com erro"), em `features/ia/conhecimento/rotulos.ts`: "Coleção arquivada: não consultável" no Conhecimento acessível do
+Agente, o detalhe da Coleção no "Dar acesso" (o lado fixo e as opções), "A Fonte “X” está pausada" no aviso do Documento e
+a pílula da Fonte (`estado-da-colecao-e-da-fonte.test.tsx`). Os outros usos do `LIFECYCLE_LABEL` são de famílias
+masculinas (Agente, Documento, Membro). Os três chamadores em que o gênero depende de uma condição ganharam teste: as
+Configurações do contêiner (Lista e Pasta "arquivada", Espaço "arquivado", em `container-settings.test.tsx`), a Busca
+(Empresa "arquivada" e Negócio "arquivado", em `busca-e-lixeira-do-crm.test.tsx`) e o cliente do Negócio (Empresa
+"arquivada", Contato "arquivado", em `ficha-de-negocio.test.tsx`). Inverter qualquer um dos três derruba o teste dele.
+
+**As frases da lixeira seguem o domínio** (o que o G5 deixou ao dono). Só `purgeExpiredTasks` elimina, e só Tarefas; o
+contêiner entra na lixeira com o que tem dentro e fica até alguém restaurar. A confirmação de "Enviar à lixeira" de
+Espaço, Pasta e Lista (`fraseDaLixeiraDoConteiner`, sobre `fraseDoPrazoDoConteiner`): "Vai junto: 3 Listas e 47 Tarefas.
+Fica na lixeira até alguém restaurar; as Tarefas que vão junto são eliminadas depois de 30 dias. O que ainda estiver na
+lixeira volta junto ao restaurar." (com uma Tarefa, "a Tarefa que vai junto é eliminada"; sem Tarefa, só "Fica na lixeira
+até alguém restaurar."; com nada dentro, sem o "Vai junto" e sem a volta). A volta dizia "Tudo volta junto ao restaurar",
+que deixou de ser verdade com o contêiner sem prazo (revisão): restaurar depois de as Tarefas saírem de vez é um caso real,
+e `restoreContainer` só traz o que ainda tem a marca do envio. O painel "Ciclo de vida": "guarda até alguém restaurar; só
+as Tarefas têm prazo: são eliminadas depois de N dias na lixeira. Restaurar devolve o que ainda estiver lá como estava…",
+e as duas telas agora dizem o mesmo. O não encontrado (`fraseDeNaoEncontrado`): a
+Tarefa "pode ter sido eliminada de vez, ou você não tem acesso"; Espaço, Pasta, Subpasta e Lista, que nunca são
+eliminados, "O endereço pode estar errado, ou você não tem acesso." O mesmo molde vale (revisão) para as famílias que o
+domínio nunca tira do estado fora da Estrutura: Automação, Habilidade, Coleção, Documento, Agente, Flow (popup e
+construtor), Grupo, Comunidade, Painel e Sessão de Chat dizem "O endereço pode estar errado, ou você não tem permissão
+para vê-la" ("vê-lo" no masculino), e `src/nao-encontrado-sem-eliminacao.test.tsx` monta as 11 telas com um id que não
+existe. Ficaram como estavam a Reunião (é uma Tarefa, que o domínio elimina) e a Conversa ("pode ter sido eliminada"): a
+do CRM depende da api, e a de Grupo só chega a esse vazio numa corrida. A Automação (`fraseDaLixeiraDaAutomacao`): "Fica na
+lixeira até alguém restaurar, e volta pausada" (o rascunho volta em rascunho e a arquivada, arquivada, como
+`restoreAutomation`). Testes em `features/estrutura/frases-da-lixeira.test.tsx`, no fim de `editor-de-automacao.test.tsx` e
+no não encontrado de `pagina-do-espaco.test.tsx`.
+
+**"Ampliar".** O teste (h) crm-44 de `features/crm/ficha-de-empresa.test.tsx` procura "Ampliar" e "Restaurar o tamanho" no
+popup da Empresa e, no fim, abre um `SidePanel` com a barra do sistema e acha os dois: se o botão sumir ou mudar de nome,
+o teste cai em vez de passar sempre (conferido trocando o nome). Os comentários de `conta-drawer.tsx`, `tarefa-completa.tsx`
+e do `SidePanel`, e o bloco do WP4 deste arquivo, dizem "Ampliar". As duas pendências do G5 sobre o crm-44 e o "Tela cheia"
+estão fechadas.
+
+**Decisões para o dono vetar:** a régua do papel (pergunta e destrutiva são alerta; formulário e guia são `dialog`), com as
+perguntas de campo de apoio no alerta e o Restaurar Empresa (que pede o admin) como formulário; o painel do QR code e o
+Texto da Versão como informativos; a regra geral da Dica no `useModal`, no lugar de marcar diálogo por diálogo; o espaço no
+fim não contar como mudança no Editar Empresa; "O endereço pode estar errado" no não encontrado dos contêineres; o e-mail do
+Proprietário só quando o estado o conhece; Membro, Template e item de Catálogo no masculino. Da revisão: "O que ainda
+estiver na lixeira volta junto ao restaurar", no fim da confirmação do contêiner (a alternativa era só trocar a frase de
+lugar); a data inválida contar como mudança no Editar Contato; "O endereço pode estar errado" também nas telas da IA, das
+Ferramentas, do Painel e do Chat (com "permissão para vê-la", a frase que elas já usavam, e não o "acesso" da Estrutura).
+
+**Fora de `apps/web`, ou do backend:** as duas linhas do vídeo do Financeiro (acima); o e-mail de todo Membro no seletor
+pede o e-mail na projeção do Membro (o estado só guarda o do convite); um prazo de lixeira para Espaço, Pasta, Lista e
+Automação seria o expurgo delas no domínio, e aí as frases voltam a contar dias. Saber se a api apaga uma Conversa do CRM
+decide a frase do não encontrado dela, que segue falando em eliminação. Nada disto foi aberto num navegador nem
+num leitor de tela real: o papel novo foi provado no jsdom (os papéis e os nomes que o Testing Library calcula).

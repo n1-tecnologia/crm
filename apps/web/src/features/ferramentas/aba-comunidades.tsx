@@ -76,7 +76,7 @@ export function AbaComunidades({
                     <span className="min-w-0 truncate" title={c.nome}>
                       {c.nome}
                     </span>
-                    <StateSeal state={c.lifecycle} />
+                    <StateSeal state={c.lifecycle} genero="feminino" />
                     {marcadoresDaComunidade(state, c).map((m) => (
                       <ConditionMarker key={m} tone={MARCADOR_DA_COMUNIDADE_TOM[m]}>
                         {MARCADOR_DA_COMUNIDADE_LABEL[m]}

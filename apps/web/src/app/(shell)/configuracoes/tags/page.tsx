@@ -134,6 +134,7 @@ export default function TagsPage() {
       />
 
       <ConfirmDialog
+        modo="formulario"
         open={editando !== null}
         title={editando === "nova" ? "Nova Tag" : "Editar Tag"}
         description="A mesma Tag atravessa Tarefas, Contatos, Empresas, Negócios e Conversas. Sem família marcada, aplica-se a todas."
@@ -251,10 +252,11 @@ export default function TagsPage() {
                         )}
                       </td>
                       <td>
+                        {/* Fechamento · Frente B (U-272): a Tag é feminina, no texto da ativa e no selo da arquivada. */}
                         {ativa ? (
-                          <span className="app-meta">ativo</span>
+                          <span className="app-meta">ativa</span>
                         ) : (
-                          <StateSeal state={tag.lifecycle} />
+                          <StateSeal state={tag.lifecycle} genero="feminino" />
                         )}
                       </td>
                       <td className="text-right">

@@ -34,7 +34,7 @@ export default function ConfiguracoesPage() {
       {/* U-183: a raiz tem o nome que o painel de Configurações e a aba do navegador dão a ela (a casca, WP2),
           "Espaço de Trabalho" (`RAIZ_DAS_CONFIGURACOES`, a mesma constante do painel), e o nome do Espaço vem ao lado,
           como contexto. Antes, só o nome do Espaço. */}
-      <PageHeader title={RAIZ_DAS_CONFIGURACOES.titulo} meta={workspace.name} seal={<StateSeal state={workspace.state} />} />
+      <PageHeader title={RAIZ_DAS_CONFIGURACOES.titulo} meta={workspace.name} seal={<StateSeal state={workspace.state} genero="masculino" />} />
 
       {/* A faixa de aviso fica entre o cabeçalho e o corpo: o Espaço suspenso é
           somente leitura, e isso se lê antes de qualquer área. */}

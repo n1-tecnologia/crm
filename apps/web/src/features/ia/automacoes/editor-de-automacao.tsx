@@ -181,6 +181,17 @@ const tipoDeGatilhoExecuta = (scopeType: AutomationScopeType, kind: TriggerKind)
 
 const contagem = (n: number, singular: string, plural: string): string => `${n} ${n === 1 ? singular : plural}`;
 
+/**
+ * Fechamento · Frente B (o que o G5 deixou ao dono): a confirmação de "Enviar à lixeira" dizia que "a eliminação
+ * definitiva é da lixeira", e a lixeira nunca elimina uma Automação (o domínio só elimina Tarefas, `purgeExpiredTasks`;
+ * a Lixeira diz "sem prazo"). Ela fica até alguém restaurar, e `restoreAutomation` a devolve pausada (a ativa e a
+ * pausada), em rascunho (o rascunho) ou arquivada (a arquivada). Exportada para o teste.
+ */
+export function fraseDaLixeiraDaAutomacao(estado: Automation["lifecycle"]): string {
+  const volta = estado === "rascunho" ? "volta em rascunho" : estado === "arquivado" ? "volta arquivada" : "volta pausada";
+  return `As Execuções em curso são canceladas. Fica na lixeira até alguém restaurar, e ${volta}.`;
+}
+
 const PilulaExecuta = ({ executa }: { readonly executa: boolean }) => <Pilula tom={executa ? "sucesso" : "neutro"}>{executa ? EXECUTA_LABEL : NAO_EXECUTA_LABEL}</Pilula>;
 
 const Faixa = ({ tom, children }: { readonly tom: "aviso" | "info"; readonly children: string }) => (
@@ -228,7 +239,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
       <div className="flex h-full flex-col">
         <PageHeader path={<Trilha />} icon={<Icone de={Workflow} tamanho="sm" />} title="Automação" />
         <CorpoDeTela>
-          <EmptyState title="Automação não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
+          <EmptyState title="Automação não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
       </div>
     );
@@ -357,7 +368,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
         title={automation.name}
         seal={
           <>
-            <StateSeal state={automation.lifecycle} />
+            <StateSeal state={automation.lifecycle} genero="feminino" />
             <Pilula tom={VERSAO_TOM[versao.state]}>{rotuloDaVersao}</Pilula>
           </>
         }
@@ -474,7 +485,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
       <ConfirmDialog
         open={dialogo === "lixeira"}
         title={`Enviar “${automation.name}” à lixeira?`}
-        description="As Execuções em curso são canceladas. Da lixeira ela volta pausada; a eliminação definitiva é da lixeira."
+        description={fraseDaLixeiraDaAutomacao(automation.lifecycle)}
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={() => {

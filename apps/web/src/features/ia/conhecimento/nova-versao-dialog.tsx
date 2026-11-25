@@ -107,6 +107,7 @@ export function NovaVersaoDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       wide
       title={corrente ? `Nova Versão (v${corrente.number + 1})` : "Nova Versão"}

@@ -164,6 +164,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Novo Grupo"
       description="O WhatsApp cria o grupo pelo Canal administrador, e a plataforma passa a acompanhá-lo."

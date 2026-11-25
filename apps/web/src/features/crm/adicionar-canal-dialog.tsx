@@ -79,6 +79,7 @@ export function AdicionarCanalDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={tipo ? `Adicionar ${rotuloDoTipo}` : "Adicionar Canal"}
       description="Escolha uma conta já cadastrada no Espaço de Trabalho para esta Lista atender por ela. Para ligar uma conta nova, conecte-a primeiro na Caixa de Entrada."

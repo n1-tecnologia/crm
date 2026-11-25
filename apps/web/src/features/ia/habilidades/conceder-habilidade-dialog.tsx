@@ -137,6 +137,7 @@ export function ConcederHabilidadeDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       // WP6a (U-141): o título diz o que vai acontecer com o lado que já está escolhido; o verbo é o mesmo do botão e da confirmação.
       title={

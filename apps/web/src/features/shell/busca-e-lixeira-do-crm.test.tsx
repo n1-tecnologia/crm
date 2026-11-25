@@ -249,6 +249,7 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     parametros.atual = new URLSearchParams("q=Ana");
     paginas["contatos:na_lixeira"] = { itens: [contato("ctt_lix", "Ana Descartada", "na_lixeira")], total: 1 };
     paginas["empresas:arquivado"] = { itens: [empresa("emp_arq", "Ana Antiga", "arquivado")], total: 1 };
+    paginas["negocios:arquivado"] = { itens: [negocio("neg_arq", "Proposta antiga da Ana", "arquivado")], total: 1 };
     paginas["conversas:na_lixeira"] = { itens: [conversa("cnv_lix", "Conversa da Ana", "na_lixeira")], total: 1 };
 
     await montar(<BuscarPage />);
@@ -272,6 +273,14 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     expect(estados).not.toContain("/conversas:arquivado");
     const linha = screen.getByText("Ana Descartada").closest("a")!;
     expect(within(linha).getByText("na lixeira")).toBeTruthy();
+    // Fechamento · Frente B (U-272): o selo concorda com a família do grupo (`group.genero`): a Empresa é
+    // «arquivada», o Negócio é «arquivado».
+    const linhaDaEmpresa = screen.getByText("Ana Antiga").closest("a")!;
+    expect(within(linhaDaEmpresa).getByText("arquivada")).toBeTruthy();
+    expect(within(linhaDaEmpresa).queryByText("arquivado")).toBeNull();
+    const linhaDoNegocio = screen.getByText("Proposta antiga da Ana").closest("a")!;
+    expect(within(linhaDoNegocio).getByText("arquivado")).toBeTruthy();
+    expect(within(linhaDoNegocio).queryByText("arquivada")).toBeNull();
   });
 
   it("uma recusa da api é dita na tela, sem inventar resultado do store", async () => {

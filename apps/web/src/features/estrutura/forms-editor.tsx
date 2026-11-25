@@ -160,6 +160,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
   return (
     <div className="grid gap-3">
       <ConfirmDialog
+        modo="formulario"
         open={editando !== null}
         title={editando === "novo" ? "Novo Formulário" : `Editar “${editando?.name ?? ""}”`}
         description="Quem responde não precisa entrar: o envio cria a Tarefa em seu nome, com origem no Formulário. Um Campo obrigatório da Lista precisa de uma pergunta obrigatória."

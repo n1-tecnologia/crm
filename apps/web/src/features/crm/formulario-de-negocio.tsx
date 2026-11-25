@@ -318,6 +318,7 @@ export function DialogoNovoNegocio({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       wide
       title="Novo Negócio"

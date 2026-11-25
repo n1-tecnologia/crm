@@ -86,7 +86,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
       <div className="flex h-full flex-col">
         <PageHeader title="Registro não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Documento não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+          <EmptyState title="Documento não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
         </CorpoDeTela>
       </div>
     );
@@ -174,7 +174,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
         title={documento.title}
         seal={
           <>
-            <StateSeal state={documento.lifecycle} />
+            <StateSeal state={documento.lifecycle} genero="masculino" />
             {corrente ? <Pilula tom={PROCESSING_TOM[corrente.processing]}>{PROCESSING_LABEL[corrente.processing] ?? corrente.processing}</Pilula> : null}
             <Pilula tom="acento">v{documento.currentVersion} corrente</Pilula>
           </>
@@ -430,6 +430,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
         }}
       />
       <ConfirmDialog
+        modo="formulario"
         open={dialogo === "restaurar"}
         title="Restaurar uma Versão"
         description="Restaurar é criar: a Versão escolhida vira a Versão seguinte, com o mesmo Conteúdo e Origem “restauração”. A corrente nunca volta para trás."
@@ -459,6 +460,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
       </ConfirmDialog>
       {/* WP6a (U-269): o texto de uma Versão antiga, para ler (e então restaurar) sem adivinhar. */}
       <ConfirmDialog
+        modo="informativo"
         open={emLeitura !== undefined}
         wide
         title={emLeitura ? `Texto da Versão ${emLeitura.number}` : "Texto da Versão"}

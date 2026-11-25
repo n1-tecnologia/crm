@@ -333,6 +333,7 @@ export function DialogoNovaEmpresa({
   return (
     <>
       <ConfirmDialog
+        modo="formulario"
         open={open}
         wide
         title="Nova Empresa"

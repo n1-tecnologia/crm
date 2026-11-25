@@ -270,7 +270,7 @@ export function ContaDrawer({
       semRespiro
       footer={
         <span className="flex flex-1 flex-wrap items-center justify-end gap-2">
-          {/* "Tela cheia" (o ícone do topo) só amplia o popup; isto sai dele para a página da conta (U-217). O
+          {/* "Ampliar" (o ícone do topo) só amplia o popup; isto sai dele para a página da conta (U-217). O
               nome é o mesmo do popup da Tarefa e do ⋯ da linha: um destino, um nome. */}
           <Dica texto="Sai do popup e abre a conta numa página própria">
             <BotaoLink href={`/estrutura/tarefas/${task.id}`} size="sm">

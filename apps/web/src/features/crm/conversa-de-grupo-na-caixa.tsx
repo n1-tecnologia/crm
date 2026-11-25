@@ -132,7 +132,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
     <>
       <PageHeader
         title={conversation.title}
-        seal={<StateSeal state={conversation.lifecycle} />}
+        seal={<StateSeal state={conversation.lifecycle} genero="feminino" />}
         {...(canalQuebrado
           ? {
               meta: (

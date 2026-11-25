@@ -87,6 +87,7 @@ export function DialogoLancamentoNoOmie({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Registrar o lançamento que você fez no Omie"
       // Segunda passada — sem o código da decisão (D3-03), sem travessão e sem a gíria: o que o registro faz, para quem usa.

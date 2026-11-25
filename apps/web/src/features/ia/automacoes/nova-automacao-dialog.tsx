@@ -83,6 +83,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Nova Automação"
       description="Reage a um Gatilho, avalia Condições e executa Ações em nome do seu Proprietário. Nasce em rascunho, com a Versão 1 em rascunho; o resto se monta no editor."

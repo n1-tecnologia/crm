@@ -261,7 +261,7 @@ describe("DialogoNovaEmpresa: o descarte pergunta (U-088, revisão da segunda pa
     // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
     abrir.focus();
     fireEvent.click(abrir);
-    const formulario = await screen.findByRole("alertdialog");
+    const formulario = await screen.findByRole("dialog", { name: "Nova Empresa" });
     const nome = within(formulario).getByLabelText("Nome fantasia") as HTMLInputElement;
     fireEvent.change(nome, { target: { value: "Alfa" } });
     nome.focus();
@@ -280,6 +280,7 @@ describe("DialogoNovaEmpresa: o descarte pergunta (U-088, revisão da segunda pa
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "Nova Empresa" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(abrir));
     expect((fetchMock.mock.calls as Array<[string, RequestInit | undefined]>).some(([, init]) => init?.method === "POST")).toBe(false);
   });
@@ -394,10 +395,10 @@ describe("DialogoNovaEmpresa — o Contato admin vai junto (D-08)", () => {
     expect(await screen.findByText(/já pertence à Empresa Alfa SA/)).toBeTruthy();
     const link = screen.getByRole("link", { name: "Alfa SA" });
     expect(link.getAttribute("href")).toBe("/crm/empresas/e9");
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Nova Empresa" })).toBeTruthy();
     expect((screen.getByLabelText("Nome fantasia") as HTMLInputElement).value).toBe("Alfa");
     expect((screen.getByLabelText("Domínio") as HTMLInputElement).value).toBe("alfa.com");
-    expect(within(screen.getByRole("alertdialog")).getByText("Ana Souza")).toBeTruthy();
+    expect(within(screen.getByRole("dialog", { name: "Nova Empresa" })).getByText("Ana Souza")).toBeTruthy();
     expect(onCriado).not.toHaveBeenCalled();
   });
 });

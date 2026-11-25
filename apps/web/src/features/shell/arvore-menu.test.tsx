@@ -468,7 +468,7 @@ describe("Subir e Descer — a fatia visível, a falha e a gravação (EST-06, T
       fireEvent.click(item(nome));
     }
     expect(servidor.gravar).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     await act(async () => {
       soltar();
@@ -485,6 +485,10 @@ describe("Subir e Descer — a fatia visível, a falha e a gravação (EST-06, T
     await abrirArvore();
     fireEvent.click(screen.getByRole("button", { name: "Mostrar arquivados" }));
     await waitFor(() => expect(temLinha(alfa)).toBe(true));
+    // Fechamento · Frente B (U-272): a linha da Pasta arquivada diz «arquivada» (era «arquivado» para toda linha).
+    const linhaDaPasta = document.getElementById(`arvore-no-${P}`)?.closest("[data-linha-da-arvore]") as HTMLElement;
+    expect(within(linhaDaPasta).getByText("arquivada")).toBeTruthy();
+    expect(within(linhaDaPasta).queryByText("arquivado")).toBeNull();
 
     abrirMenuDaLinha(alfa);
 
@@ -687,7 +691,7 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
     expect(item("Enviar à lixeira").getAttribute("data-destrutivo")).toBe("true");
     fireEvent.click(item("Mover para…"));
 
-    expect(await screen.findByRole("alertdialog", { name: "Mover “Origem A”" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Mover “Origem A”" })).toBeTruthy();
     expect((await enderecoAtual()).get("mover")).toBe(P);
   });
 
@@ -712,7 +716,7 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
     expect(desligado(item("Mover para…"))).toBe(true);
     expect(item("Mover para…").getAttribute("title")).toBe(frase);
     fireEvent.click(item("Mover para…"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("a Pasta Meus negócios tem «Ações» como qualquer Pasta (15-41)", async () => {
@@ -998,7 +1002,7 @@ describe("U-041 — o aviso de criar concorda com o tipo", PRAZO_DA_CASCA, () =>
   it("criar um Espaço avisa «Espaço criado: …» (era «Espaço criada»)", async () => {
     await abrirArvore();
     fireEvent.click(screen.getByRole("button", { name: "Novo Espaço" }));
-    const dialogo = await screen.findByRole("alertdialog", { name: "Criar Espaço" });
+    const dialogo = await screen.findByRole("dialog", { name: "Criar Espaço" });
     fireEvent.change(within(dialogo).getByRole("textbox", { name: /Nome/ }), { target: { value: "Operações" } });
     await act(async () => {
       fireEvent.click(within(dialogo).getByRole("button", { name: "Criar" }));

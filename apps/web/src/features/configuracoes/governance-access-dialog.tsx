@@ -131,6 +131,7 @@ export function GovernanceAccessDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title="Ato de governança"
       description="Única via de entrada num Recurso privado sem concessão prévia. Nunca é silencioso: o ato gera Registro de Atividade com o motivo, visível a quem tem acesso ao Recurso."

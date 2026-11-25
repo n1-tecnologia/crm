@@ -165,7 +165,7 @@ export function CartaoDeTarefa({
       }
       // O subtítulo cortado (a contraparte longa, o código e o Tipo) ganha o texto inteiro na dica.
       subtitulo={subtitulo ? <TextoTruncado>{subtitulo}</TextoTruncado> : undefined}
-      selo={task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} /> : undefined}
+      selo={task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} genero="feminino" /> : undefined}
       selos={selos}
       destaque={
         financeiro

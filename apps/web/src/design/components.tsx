@@ -911,33 +911,52 @@ export function Chip({
   );
 }
 
-const SEAL_TOKEN: Record<string, { readonly cor: string; readonly fundo: string; readonly rotulo: string }> = {
-  arquivado: { cor: "var(--cor-selo-arquivado)", fundo: "var(--cor-selo-arquivado-fundo)", rotulo: "arquivado" },
-  naLixeira: { cor: "var(--cor-selo-lixeira)", fundo: "var(--cor-selo-lixeira-fundo)", rotulo: "na lixeira" },
-  mesclado: { cor: "var(--cor-selo-mesclado)", fundo: "var(--cor-selo-mesclado-fundo)", rotulo: "mesclado" },
-  rascunho: { cor: "var(--cor-selo-rascunho)", fundo: "var(--cor-selo-rascunho-fundo)", rotulo: "rascunho" },
-  pausado: { cor: "var(--cor-selo-pausado)", fundo: "var(--cor-selo-pausado-fundo)", rotulo: "pausado" },
-  suspenso: { cor: "var(--cor-selo-pausado)", fundo: "var(--cor-selo-pausado-fundo)", rotulo: "suspenso" },
-  encerrado: { cor: "var(--cor-selo-lixeira)", fundo: "var(--cor-selo-lixeira-fundo)", rotulo: "encerrado" },
-  pendente: { cor: "var(--cor-selo-pendente)", fundo: "var(--cor-selo-pendente-fundo)", rotulo: "pendente" },
-  removido: { cor: "var(--cor-selo-rascunho)", fundo: "var(--cor-selo-rascunho-fundo)", rotulo: "removido" },
+/**
+ * Fechamento · Frente B (U-272): o gênero do substantivo que o selo qualifica. O selo concorda com o registro ao lado
+ * ("Lista arquivada", "Espaço arquivado"), como os avisos e as faixas da própria tela já concordavam.
+ */
+export type GeneroDoSelo = "masculino" | "feminino";
+
+/** O rótulo nos dois gêneros; o que não flexiona ("na lixeira", "pendente", "rascunho") repete o mesmo texto. */
+const SEAL_TOKEN: Record<string, { readonly cor: string; readonly fundo: string; readonly rotulo: Readonly<Record<GeneroDoSelo, string>> }> = {
+  arquivado: { cor: "var(--cor-selo-arquivado)", fundo: "var(--cor-selo-arquivado-fundo)", rotulo: { masculino: "arquivado", feminino: "arquivada" } },
+  naLixeira: { cor: "var(--cor-selo-lixeira)", fundo: "var(--cor-selo-lixeira-fundo)", rotulo: { masculino: "na lixeira", feminino: "na lixeira" } },
+  mesclado: { cor: "var(--cor-selo-mesclado)", fundo: "var(--cor-selo-mesclado-fundo)", rotulo: { masculino: "mesclado", feminino: "mesclada" } },
+  rascunho: { cor: "var(--cor-selo-rascunho)", fundo: "var(--cor-selo-rascunho-fundo)", rotulo: { masculino: "rascunho", feminino: "rascunho" } },
+  pausado: { cor: "var(--cor-selo-pausado)", fundo: "var(--cor-selo-pausado-fundo)", rotulo: { masculino: "pausado", feminino: "pausada" } },
+  suspenso: { cor: "var(--cor-selo-pausado)", fundo: "var(--cor-selo-pausado-fundo)", rotulo: { masculino: "suspenso", feminino: "suspensa" } },
+  encerrado: { cor: "var(--cor-selo-lixeira)", fundo: "var(--cor-selo-lixeira-fundo)", rotulo: { masculino: "encerrado", feminino: "encerrada" } },
+  pendente: { cor: "var(--cor-selo-pendente)", fundo: "var(--cor-selo-pendente-fundo)", rotulo: { masculino: "pendente", feminino: "pendente" } },
+  removido: { cor: "var(--cor-selo-rascunho)", fundo: "var(--cor-selo-rascunho-fundo)", rotulo: { masculino: "removido", feminino: "removida" } },
 };
+
+/**
+ * Fechamento · Frente B (U-272): o texto do selo de um estado, no gênero do registro; `undefined` para `ativo` e para
+ * o estado que não tem selo. A árvore usa a mesma palavra no "arquivado" da linha.
+ */
+export function rotuloDoSelo(state: string, genero: GeneroDoSelo): string | undefined {
+  if (state === "ativo") return undefined;
+  return SEAL_TOKEN[state]?.rotulo[genero];
+}
 
 /**
  * §2 — the record IS this. Rectangular, next to the name, and it only changes
  * by an act. `ativo` renders nothing: a seal on every record is a seal nobody
  * reads.
+ *
+ * Fechamento · Frente B (U-272): `genero` é obrigatório. O selo escrevia "arquivado" para toda família ("Lista B
+ * arquivado", "Habilidade arquivado"); cada chamador diz o gênero do substantivo que a tela usa, e o tipo não deixa um
+ * chamador novo esquecer.
  */
-export function StateSeal({ state }: { readonly state: string }) {
-  if (state === "ativo") return null;
-  const token = SEAL_TOKEN[state];
+export function StateSeal({ state, genero }: { readonly state: string; readonly genero: GeneroDoSelo }) {
+  const token = state === "ativo" ? undefined : SEAL_TOKEN[state];
   if (!token) return null;
   return (
     <span
       className="selo"
       style={{ color: token.cor, background: token.fundo, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${token.cor} 20%, transparent)` }}
     >
-      {token.rotulo}
+      {token.rotulo[genero]}
     </span>
   );
 }
@@ -1004,7 +1023,7 @@ export function SidePanel({
   readonly bare?: boolean;
 }) {
   const panel = useRef<HTMLElement>(null);
-  // Tela cheia: o popup ocupa a janela inteira até ser restaurado (ou fechado).
+  // Ampliado (o "Ampliar" do cabeçalho): o popup ocupa a janela inteira até ser restaurado (ou fechado).
   const [cheio, setCheio] = useState(false);
   /*
     Presença: fechar deixa o nó por 150ms em `saindo` (véu e superfície somem
@@ -1101,6 +1120,20 @@ export function SidePanel({
 }
 
 /**
+ * Fechamento · Frente B (U-124): o que o `ConfirmDialog` É para o leitor de tela.
+ *
+ * - "confirmacao" (o padrão): pede a resposta a um aviso (enviar à lixeira, eliminar, mudar o Status, publicar) e
+ *   se anuncia como alerta (`alertdialog`). Toda confirmação destrutiva ou irreversível fica aqui, com campo ou sem.
+ * - "formulario": a pessoa preenche ou escolhe (criar, editar, mover, conectar, filtrar). É um `dialog` comum: o
+ *   alerta é reservado ao que interrompe para pedir uma decisão, e um formulário anunciado como alerta assusta.
+ * - "informativo": um guia, um texto para ler. Também `dialog`.
+ *
+ * Foco inicial, Esc, Tab preso, véu e rodapé são os mesmos nos três: só o papel muda. Um `ConfirmDialog` com campo
+ * declara o modo (`design/modo-do-dialogo.test.tsx` cobra), para a escolha ser feita e não herdada.
+ */
+export type ModoDoDialogo = "confirmacao" | "formulario" | "informativo";
+
+/**
  * ux-flows.md — one confirmation mechanism in the whole product. `window.confirm`
  * here and a modal there is an inconsistency bug, so this component is the only
  * way a destructive action is confirmed.
@@ -1122,11 +1155,14 @@ export function ConfirmDialog({
   focoInicial = "campo",
   semConfirmar = false,
   irreversivel = false,
+  modo = "confirmacao",
   children,
 }: {
   readonly open: boolean;
   readonly title: string;
   readonly description: string;
+  /** Fechamento · Frente B (U-124): o papel do diálogo (`ModoDoDialogo`). Padrão "confirmacao", o `alertdialog` de sempre. */
+  readonly modo?: ModoDoDialogo;
   readonly confirmLabel?: string;
   readonly cancelLabel?: string;
   readonly destructive?: boolean;
@@ -1185,7 +1221,7 @@ export function ConfirmDialog({
       <div className="veu" onClick={onCancel} aria-hidden="true" />
       <div
         ref={dialog}
-        role="alertdialog"
+        role={modo === "confirmacao" ? "alertdialog" : "dialog"}
         aria-modal={saindo ? undefined : "true"}
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
@@ -2027,7 +2063,12 @@ function useModal(
     // focável que não seja o "Fechar" do canto; senão para o próprio diálogo.
     // Segunda passada · G5 (U-217): o que leva `data-sem-foco-inicial` (o cabeçalho
     // do SidePanel) nunca é escolhido; o Tab continua passando por ele.
-    const itens = focusables().filter((el) => !el.hasAttribute("data-sem-foco-inicial"));
+    // Fechamento · Frente B: o gatilho de uma Dica (o invólucro `[data-dica]`, um
+    // BotaoDeIcone) também não. Focado ao abrir, o balão abria sozinho depois da
+    // espera e o primeiro Esc fechava só ele, não o diálogo. O Tab que chega a ele
+    // continua abrindo a Dica: aí é a pessoa que quer saber o que o ícone faz.
+    const foraDoFocoInicial = (el: HTMLElement) => el.hasAttribute("data-sem-foco-inicial") || el.parentElement?.hasAttribute("data-dica") === true;
+    const itens = focusables().filter((el) => !foraDoFocoInicial(el));
     const alvo = typeof focoInicial === "object" ? focoInicial.current : null;
     const first =
       alvo && alvo.getAttribute("aria-disabled") !== "true"

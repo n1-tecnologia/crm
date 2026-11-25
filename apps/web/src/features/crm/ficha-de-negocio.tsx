@@ -301,6 +301,7 @@ function DialogoDeEdicao({ negocio, onFechar, agir }: { readonly negocio: Negoci
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Editar Negócio"
@@ -387,6 +388,7 @@ function DialogoDeCliente({ detalhado, onFechar, agir }: { readonly detalhado: N
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Trocar o cliente"
@@ -437,10 +439,11 @@ function SecaoDoCliente({
   readonly onTrocar: () => void;
 }) {
   const { empresa, contato } = detalhado;
+  // Fechamento · Frente B (U-272): o selo concorda com quem é o cliente ("Empresa arquivada", "Contato arquivado").
   const cliente = empresa
-    ? { rotulo: "Empresa", href: `/crm/empresas/${empresa.id}`, nome: empresa.nome, estado: empresa.estado }
+    ? { rotulo: "Empresa", href: `/crm/empresas/${empresa.id}`, nome: empresa.nome, estado: empresa.estado, genero: "feminino" as const }
     : contato
-      ? { rotulo: "Contato", href: `/crm/contatos/${contato.id}`, nome: contato.nome, estado: contato.estado }
+      ? { rotulo: "Contato", href: `/crm/contatos/${contato.id}`, nome: contato.nome, estado: contato.estado, genero: "masculino" as const }
       : null;
 
   return (
@@ -462,7 +465,7 @@ function SecaoDoCliente({
               <Link href={cliente.href} className="app-base underline" style={{ color: "var(--texto)" }}>
                 {cliente.nome}
               </Link>
-              {cliente.estado !== "ativo" ? <StateSeal state={seloDoEstado(cliente.estado)} /> : null}
+              {cliente.estado !== "ativo" ? <StateSeal state={seloDoEstado(cliente.estado)} genero={cliente.genero} /> : null}
             </p>
           </>
         ) : (
@@ -524,6 +527,7 @@ function DialogoDeMudarDeFunil({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Mudar de Funil"
@@ -870,7 +874,7 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
         title={negocio.titulo}
         seal={
           <>
-            <StateSeal state={seloDoEstado(negocio.estado)} />
+            <StateSeal state={seloDoEstado(negocio.estado)} genero="masculino" />
             {/* Na Lixeira, só o selo dela (escritor-C-15): "na lixeira" e "Aberto" juntos se contradiziam. */}
             {negocio.estado !== "na_lixeira" ? <Pilula cor={pilula.cor}>{pilula.rotulo}</Pilula> : null}
           </>

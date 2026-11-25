@@ -170,6 +170,7 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
   const opcoes = seletor.opcoes.map((o) => ({ ...o, ...(jaEstao.has(o.value) ? { disabledReason: "Já está no Grupo." } : {}) }));
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Adicionar participante a ${grupo.nome}`}
       description="Ferramenta externa: o provedor adiciona; a plataforma abre a Participação com origem “adicionado” e por quem."

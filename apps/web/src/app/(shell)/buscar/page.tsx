@@ -108,6 +108,7 @@ import {
   StateSeal,
   TextoTruncado,
   Toast,
+  type GeneroDoSelo,
 } from "@/features/shell/ui";
 
 interface Hit {
@@ -348,12 +349,14 @@ export default function BuscarPage() {
   const matches = (...fields: ReadonlyArray<string | undefined>): boolean =>
     fields.some((field) => field !== undefined && field.toLowerCase().includes(term));
 
-  const groups: ReadonlyArray<{ readonly label: string; readonly hits: readonly Hit[]; readonly total?: number }> = !ready
+  // Fechamento · Frente B (U-272): cada família diz o gênero do substantivo dela, para o selo concordar ("Lista arquivada").
+  const groups: ReadonlyArray<{ readonly label: string; readonly genero: GeneroDoSelo; readonly hits: readonly Hit[]; readonly total?: number }> = !ready
     ? []
     : ordenarPorCasamento(
         [
           {
             label: "Tarefas",
+            genero: "feminino" as const,
             hits: state.tasks
               .filter((task) => memberSeesTask(state, memberId, task.id))
               .filter(
@@ -375,6 +378,7 @@ export default function BuscarPage() {
           },
           {
             label: "Listas",
+            genero: "feminino" as const,
             hits: state.lists
               .filter((list) => memberReachesContainer(state, memberId, "list", list.id))
               .filter((list) => keep(list.lifecycle) && matches(list.name, list.description))
@@ -387,12 +391,13 @@ export default function BuscarPage() {
                 nota: notaDoCasamento(term, list.name),
               })),
           },
-          { label: "Contatos", hits: crm.contatos.hits, total: crm.contatos.total },
-          { label: "Empresas", hits: crm.empresas.hits, total: crm.empresas.total },
-          { label: "Negócios", hits: crm.negocios.hits, total: crm.negocios.total },
-          { label: "Conversas", hits: crm.conversas.hits, total: crm.conversas.total },
+          { label: "Contatos", genero: "masculino" as const, hits: crm.contatos.hits, total: crm.contatos.total },
+          { label: "Empresas", genero: "feminino" as const, hits: crm.empresas.hits, total: crm.empresas.total },
+          { label: "Negócios", genero: "masculino" as const, hits: crm.negocios.hits, total: crm.negocios.total },
+          { label: "Conversas", genero: "feminino" as const, hits: crm.conversas.hits, total: crm.conversas.total },
           {
             label: "Documentos",
+            genero: "masculino" as const,
             hits: state.documents
               .filter(
                 (document) =>
@@ -409,6 +414,7 @@ export default function BuscarPage() {
           },
           {
             label: "Agentes",
+            genero: "masculino" as const,
             hits: state.agents
               .filter((agent) => keep(agent.lifecycle) && matches(agent.name, agent.description))
               .map((agent) => ({
@@ -422,6 +428,7 @@ export default function BuscarPage() {
           },
           {
             label: "Automações",
+            genero: "feminino" as const,
             hits: state.automations
               .filter((automation) => keep(automation.lifecycle) && matches(automation.name))
               .map((automation) => ({
@@ -616,7 +623,7 @@ export default function BuscarPage() {
                           <Link href={hit.href} className="item-solto" data-bloco="true">
                             <span className="flex min-w-0 items-center gap-2" data-busca-titulo>
                               <TextoTruncado className="app-md text-[var(--texto)]">{hit.title}</TextoTruncado>
-                              <StateSeal state={hit.lifecycle} />
+                              <StateSeal state={hit.lifecycle} genero={group.genero} />
                             </span>
                             {/* U-050: o nome do link separa o título do resto ("Título, N1-6578 · Lista"). */}
                             {detalhe ? <span className="sr-only">, </span> : null}

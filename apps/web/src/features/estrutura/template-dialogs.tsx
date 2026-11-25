@@ -73,6 +73,7 @@ export function SaveTemplateDialog({
   };
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={kind === "lista" ? "Salvar esta Lista como modelo" : "Salvar esta Tarefa como modelo"}
       // U-268 — em linguagem de uso: o que vai junto, o que não vai, quem vê o modelo e onde ele aparece depois.
@@ -138,6 +139,7 @@ export function NewTaskFromTemplateDialog({
   };
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Tarefa a partir de um modelo"
       description={templates.length === 0 ? "Ainda não há modelo de Tarefa. Abra uma Tarefa e use “Salvar como modelo”." : "A Tarefa nasce nesta Lista com os Checklists e Subtarefas do modelo."}

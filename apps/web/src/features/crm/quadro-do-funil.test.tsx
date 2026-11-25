@@ -539,7 +539,7 @@ describe("Negócios — pente fino (WP5)", () => {
   it("crm-46: com ?criar=negocio&etapa=e3 o diálogo abre na Etapa da coluna, não na inicial", async () => {
     navegacao.busca = "criar=negocio&etapa=e3";
     await abrirQuadro();
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Novo Negócio" });
     await waitFor(() => expect(within(dialogo).getByRole("combobox", { name: "Etapa" }).textContent).toContain("Fechamento"), { timeout: 3000 });
     // Sem travessão no texto do diálogo.
     expect(dialogo.textContent).not.toContain("—");

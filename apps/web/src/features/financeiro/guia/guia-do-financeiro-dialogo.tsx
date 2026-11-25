@@ -177,6 +177,7 @@ export function GuiaDoFinanceiro() {
   return (
     <>
       <ConfirmDialog
+        modo="informativo"
         open={modo === "video"}
         title="Como funciona o Financeiro"
         // WP2: não promete "a tela de verdade": a gravação é de um Espaço de demonstração, com outro nome e dados de exemplo.
@@ -214,6 +215,7 @@ export function GuiaDoFinanceiro() {
       </ConfirmDialog>
 
       <ConfirmDialog
+        modo="informativo"
         open={modo === "passos"}
         title={passo.titulo}
         description={`Guia do Financeiro · ${marcador}`}

@@ -317,6 +317,7 @@ export default function MembrosPage() {
         ) : null}
         {target && preview ? (
           <ConfirmDialog
+            modo="confirmacao"
             open={target !== undefined && preview !== null}
             title={`Remover ${target?.displayName ?? "Membro"}`}
             description="O Membro não é apagado: a autoria de tudo o que ele fez continua registrada. O que ele possuía e as Conversas que ele atendia passam ao Sucessor; as Tarefas e os itens de Checklist que ele apenas executava ficam sem Responsável."
@@ -466,7 +467,7 @@ export default function MembrosPage() {
                       {isOwner ? <span className="app-meta block">Proprietário</span> : null}
                     </td>
                     <td>
-                      <StateSeal state={member.state} />
+                      <StateSeal state={member.state} genero="masculino" />
                       {member.state === "ativo" ? (
                         <span className="app-meta">ativo</span>
                       ) : null}

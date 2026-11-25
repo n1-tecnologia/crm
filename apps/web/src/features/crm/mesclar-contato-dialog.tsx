@@ -71,6 +71,7 @@ export function MesclarContatoDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       destructive
       title="Mesclar com…"

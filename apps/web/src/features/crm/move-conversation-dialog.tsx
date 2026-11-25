@@ -124,6 +124,7 @@ export function MoveConversationDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Mover Conversa para outro Contato"
       description={`O Canal ${canalNome} não muda, e nenhuma Mensagem é movida: só a quem a Conversa pertence.`}

@@ -684,7 +684,7 @@ export function TarefaCompleta({
     <ActionMenu
       items={[
         // No popup da Lista, a página cheia é a primeira saída (antes, o rodapé do popup). O ícone não é o
-        // do "Tela cheia" do popup: as duas ações são diferentes.
+        // do "Ampliar" do popup: as duas ações são diferentes.
         ...(modo === "popup" && paginaCheiaNoMenu
           ? [{ label: "Abrir em página cheia", icone: SquareArrowOutUpRight, onSelect: () => navegar(`/estrutura/tarefas/${task.id}`) }]
           : []),
@@ -819,7 +819,7 @@ export function TarefaCompleta({
           </span>
         ))}
         title={task.title}
-        seal={<StateSeal state={effective} />}
+        seal={<StateSeal state={effective} genero="feminino" />}
         actions={menuDeAcoes}
       />
       ) : null}
@@ -940,6 +940,7 @@ export function TarefaCompleta({
       {/* C35 — o Negócio nasce do Contato da Tarefa, na 1ª Etapa do Funil, já vinculado a ela (14-16: `POST .../negocio/novo`). */}
       {contatoDoResumo ? (
         <ConfirmDialog
+          modo="formulario"
           open={criandoNegocio}
           title="Criar Negócio a partir desta Tarefa"
           // U-014 — a regra do Funil é dita uma vez só, na ajuda do campo Funil (ou no aviso de quem não tem Funil).
@@ -1047,6 +1048,7 @@ export function TarefaCompleta({
       {/* 14-16 (3.3.5): trocar o Canal confirma aqui, porque pode pedir a primeira Mensagem (D-07). */}
       {contatoDoResumo && canalNovo !== null ? (
         <ConfirmDialog
+          modo="formulario"
           open
           title="Trocar o Canal da Tarefa"
           description={`A Tarefa passa a conversar com ${contatoDoResumo.nome} por ${canaisDasTabelas.data?.itens.find((c) => c.id === canalNovo)?.nome ?? "outro Canal"}.`}
@@ -1281,7 +1283,7 @@ export function TarefaCompleta({
             ) : null}
             {modo === "popup" ? (
               <span className="ml-auto flex items-center gap-2">
-                <StateSeal state={effective} />
+                <StateSeal state={effective} genero="feminino" />
                 {menuDeAcoes}
               </span>
             ) : null}
@@ -2684,7 +2686,7 @@ export function TarefaCompleta({
           resto; a Atividade nasce recolhida e, recolhida, nem ocupa faixa: o
           botão que a abre mora no cabeçalho da Conversa. De @4xl o trilho é a
           segunda coluna, conversa em cima e Atividade recolhida embaixo; de
-          @6xl (ou o popup em tela cheia) o trilho se dissolve (`contents`) e
+          @6xl (ou o popup ampliado) o trilho se dissolve (`contents`) e
           cada região é uma coluna. Na ficha operacional o trilho não existe:
           a Atividade continua sendo o aside de sempre.
         */}

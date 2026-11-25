@@ -203,6 +203,21 @@ export function montarEdicaoDeContato(
   };
 }
 
+/** Os campos de texto que `montarEdicaoDeContato` grava aparados. */
+const TEXTOS_DA_EDICAO = ["nome", "sobrenome", "idioma", "fusoHorario", "descricao", "origem", "qualificacao"] as const;
+
+/**
+ * Fechamento · Frente B (U-124, revisão): o Editar Contato mudou alguma coisa? A régua é a do PATCH: os campos que
+ * `montarEdicaoDeContato` manda, aparados como ele os grava, a data pelo dia civil e o Proprietário. Um espaço a mais no
+ * fim não é mudança; a data que não vale como data é (o Salvar liga e mostra o erro). É a mesma conta do Salvar desligado
+ * ("Nada para salvar.") e da pergunta antes de descartar, como no Editar Empresa.
+ */
+export function edicaoDeContatoMudou(inicial: ValoresDoContato, atual: ValoresDoContato): boolean {
+  if (TEXTOS_DA_EDICAO.some((campo) => aparado(inicial[campo]) !== aparado(atual[campo]))) return true;
+  if (inicial.proprietarioId !== atual.proprietarioId) return true;
+  return dataDeNascimento(inicial.dataNascimento) !== dataDeNascimento(atual.dataNascimento);
+}
+
 function CampoDeTexto({
   rotulo,
   campo,
@@ -409,6 +424,7 @@ export function DialogoNovoContato({
   return (
     <>
       <ConfirmDialog
+        modo="formulario"
         open={open}
         wide
         title="Novo Contato"

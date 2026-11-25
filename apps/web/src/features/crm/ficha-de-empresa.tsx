@@ -137,6 +137,26 @@ function valoresDeEdicao(detalhado: EmpresaDetalhada): ValoresDeEdicao {
   };
 }
 
+/**
+ * Fechamento · Frente B (U-124): o que o Salvar manda, aparado, com a matriz pelo id. É também a régua do "mudou": o
+ * Salvar fica desligado com "Nada para salvar." enquanto isto é igual ao da Empresa (como o Editar cargo… e o Editar
+ * Negócio), e fechar só pergunta antes de descartar quando há o que perder. Um espaço a mais no fim não é mudança.
+ */
+function paraGravar(valores: ValoresDeEdicao) {
+  return {
+    nomeFantasia: valores.nomeFantasia.trim(),
+    razaoSocial: valores.razaoSocial.trim(),
+    descricao: valores.descricao.trim(),
+    origem: valores.origem.trim(),
+    proprietarioId: valores.proprietarioId,
+    // "" limpa a matriz (contrato do 07-05).
+    matrizId: valores.matriz?.id ?? "",
+  };
+}
+
+/** O motivo do Salvar desligado enquanto nada mudou (o mesmo texto das seções da ficha e do Editar cargo…). */
+export const NADA_PARA_SALVAR_NA_EMPRESA = "Nada para salvar.";
+
 /** "Editar Empresa": nome fantasia, razão social, descrição, origem, Proprietário e matriz. */
 function DialogoDeEdicao({
   detalhado,
@@ -153,12 +173,14 @@ function DialogoDeEdicao({
   const [erroDaMatriz, setErroDaMatriz] = useState<string | undefined>(undefined);
   const [salvando, setSalvando] = useState(false);
   const { empresa } = detalhado;
+  const mudou = JSON.stringify(paraGravar(valores)) !== JSON.stringify(paraGravar(inicial));
   // U-088: com algo mudado, o Esc, o X, o clique fora e o Cancelar perguntam antes de descartar.
   const descarte = useDescarteConfirmado({
-    sujo: JSON.stringify(valores) !== JSON.stringify(inicial),
+    sujo: mudou,
     fechar: onFechar,
     oQueSePerde: "O que você mudou nesta Empresa ainda não foi salvo e se perde ao fechar.",
   });
+  const motivoDoSalvar = salvando ? "Gravando a Empresa…" : mudou ? undefined : NADA_PARA_SALVAR_NA_EMPRESA;
 
   const salvar = async () => {
     const nome = validarEmpresa({ nomeFantasia: valores.nomeFantasia, razaoSocial: valores.razaoSocial });
@@ -170,16 +192,7 @@ function DialogoDeEdicao({
     setErroDaMatriz(undefined);
     setSalvando(true);
     const deuCerto = await agir(
-      () =>
-        editarEmpresa(empresa.id, {
-          nomeFantasia: valores.nomeFantasia.trim(),
-          razaoSocial: valores.razaoSocial.trim(),
-          descricao: valores.descricao.trim(),
-          origem: valores.origem.trim(),
-          proprietarioId: valores.proprietarioId,
-          // "" limpa a matriz (contrato do 07-05).
-          matrizId: valores.matriz?.id ?? "",
-        }),
+      () => editarEmpresa(empresa.id, paraGravar(valores)),
       "Alterações salvas.",
       (erro) => {
         if (erro.codigo !== "MATRIZ_INVALIDA") return false;
@@ -194,12 +207,13 @@ function DialogoDeEdicao({
   return (
     <>
       <ConfirmDialog
+        modo="formulario"
         open
         wide
         title="Editar Empresa"
         description="Os Identificadores e os Contatos ficam nas seções próprias, logo abaixo."
         confirmLabel="Salvar alterações"
-        {...(salvando ? { confirmDisabledReason: "Gravando a Empresa…" } : {})}
+        {...(motivoDoSalvar ? { confirmDisabledReason: motivoDoSalvar } : {})}
         onConfirm={() => void salvar()}
         onCancel={descarte.pedirParaFechar}
       >
@@ -296,6 +310,7 @@ export function DialogoDeRestauracao({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title={`Restaurar ${nome}`}
@@ -623,7 +638,7 @@ function SecaoDeMatrizEFiliais({ detalhado }: { readonly detalhado: EmpresaDetal
       <Link href={`/crm/empresas/${item.id}`} className="app-base underline" style={{ color: "var(--texto)" }}>
         {item.nome}
       </Link>
-      {item.estado !== "ativo" ? <StateSeal state={seloDoEstado(item.estado)} /> : null}
+      {item.estado !== "ativo" ? <StateSeal state={seloDoEstado(item.estado)} genero="feminino" /> : null}
     </li>
   );
   return (
@@ -739,7 +754,7 @@ export function FichaDeEmpresa({
     <div className="flex h-full flex-col">
       <PageHeader
         title={nome}
-        seal={<StateSeal state={seloDoEstado(empresa.estado)} />}
+        seal={<StateSeal state={seloDoEstado(empresa.estado)} genero="feminino" />}
         meta={`Proprietário: ${nomeDoMembro(empresa.proprietarioId)}`}
         actions={
           <>

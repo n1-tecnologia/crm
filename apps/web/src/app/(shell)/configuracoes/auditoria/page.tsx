@@ -299,6 +299,7 @@ export default function AuditoriaPage() {
       />
 
       <ConfirmDialog
+        modo="formulario"
         open={escolhendoRecurso}
         title="Ato de governança sobre Recurso privado"
         description="Um Espaço, uma Pasta, uma Lista ou uma Coleção privada não aparece para ninguém, nem para o Proprietário do Espaço de Trabalho. Este ato é a única forma de entrar sem ter sido convidado: ele pede um motivo e fica registrado para quem tem acesso ao Recurso."

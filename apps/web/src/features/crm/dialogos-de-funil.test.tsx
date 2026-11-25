@@ -329,6 +329,6 @@ describe("MigrateFunnelDialog — migrar Negócios pela api", () => {
     rotear(() => resposta(200, { ok: true, dados: ORIGEM }));
     montar(<MigrateFunnelDialog funilId="f1" open={false} onClose={vi.fn()} onDone={vi.fn()} />);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

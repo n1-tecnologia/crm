@@ -191,6 +191,7 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
 
   const dialogo = (
     <ConfirmDialog
+      modo="formulario"
       open={aberto}
       title="Ancorar a Sessão"
       description="A Âncora dá contexto à Sessão e se fixa com a primeira Mensagem: ela guarda o nome que o registro tem agora."

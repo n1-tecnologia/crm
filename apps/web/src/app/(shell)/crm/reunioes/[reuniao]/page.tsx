@@ -286,7 +286,7 @@ export default function ReuniaoPage({
     <div className="flex h-full flex-col">
       <PageHeader
         title={task.title}
-        seal={<StateSeal state={task.lifecycle} />}
+        seal={<StateSeal state={task.lifecycle} genero="feminino" />}
       />
 
       <ConfirmDialog

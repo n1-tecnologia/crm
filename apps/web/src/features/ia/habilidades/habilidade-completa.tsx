@@ -105,7 +105,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <div className="flex h-full flex-col">
         <PageHeader title="Registro não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Habilidade não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
+          <EmptyState title="Habilidade não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
       </div>
     );
@@ -186,7 +186,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
         title={skill.name}
         seal={
           <>
-            <StateSeal state={skill.lifecycle} />
+            <StateSeal state={skill.lifecycle} genero="feminino" />
             {corrente ? <Pilula tom="sucesso">v{corrente.number} publicada</Pilula> : <ConditionMarker tone="neutral">sem Versão publicada</ConditionMarker>}
             {rascunho ? <Pilula tom="aviso">v{rascunho.number} em rascunho</Pilula> : null}
             {plataforma ? <Pilula tom="info">da plataforma</Pilula> : null}
@@ -673,6 +673,7 @@ function FixarVersaoDialog({
   const motivo = escolhida === undefined ? "Escolha a Versão a fixar." : escolhida === grant.pinnedVersion ? "A Concessão já está fixada nesta Versão." : undefined;
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={`Fixar a Versão para ${agent?.name ?? "o Agente"}`}
       description={`Fixada, a Concessão não acompanha publicações futuras: só uma Versão publicada é exercível, e obsoletar a fixada a torna indisponível. Hoje ${grant.pinnedVersion !== undefined ? `está fixada na v${grant.pinnedVersion}` : `segue a corrente${corrente ? ` (v${corrente.number})` : ""}`}.`}

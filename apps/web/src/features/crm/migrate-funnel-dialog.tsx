@@ -157,6 +157,7 @@ export function MigrateFunnelDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Migrar Negócios de “${origem.funil.nome}”`}
       description="Cada Etapa de origem precisa de uma Etapa de destino. Sugerimos a de mesmo nome."

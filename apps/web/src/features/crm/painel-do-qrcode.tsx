@@ -151,6 +151,7 @@ export function PainelDoQrCode({ canal, onFechar, onConectado }: PropriedadesDoP
 
   return (
     <ConfirmDialog
+      modo="informativo"
       open
       wide
       title="Conectar o WhatsApp"

@@ -24,7 +24,7 @@ import {
   revogarColecao,
 } from "@n1/dominio/operations";
 import type { Collection, KnowledgeDocument, KnowledgeSource } from "@n1/dominio/types";
-import { LIFECYCLE_LABEL, PROCESSING_LABEL, SOURCE_KIND_LABEL } from "@/features/shell/format";
+import { PROCESSING_LABEL, SOURCE_KIND_LABEL } from "@/features/shell/format";
 import { useAvisosSemCodigo } from "../avisos";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
@@ -52,7 +52,7 @@ import { ConcederColecaoDialog } from "./conceder-colecao-dialog";
 import { MoverDocumentoDialog } from "./mover-documento-dialog";
 import { NovaFonteDialog } from "./nova-fonte-dialog";
 import { NovaVersaoDialog } from "./nova-versao-dialog";
-import { CONTENT_TYPE_LABEL, GRANT_ACTION_LABEL, PROCESSING_TOM, SOURCE_STATE_TOM, politicaDeAtualizacao } from "./rotulos";
+import { CONTENT_TYPE_LABEL, GRANT_ACTION_LABEL, PROCESSING_TOM, SOURCE_STATE_LABEL, SOURCE_STATE_TOM, politicaDeAtualizacao } from "./rotulos";
 
 type Aba = "documentos" | "fontes" | "acesso" | "retencao";
 
@@ -68,7 +68,9 @@ const ROTULO_DA_ABA: Record<Aba, string> = {
 type Dialogo = "documento" | "fonte" | "conceder" | "mover" | "versao" | "arquivar" | "privar" | null;
 
 /** 6.3 — o Documento de uma Fonte que não atualiza fica desatualizado; a Envio manual nunca desatualiza. */
-const fonteDesatualiza = (fonte: KnowledgeSource | undefined): boolean => fonte !== undefined && fonte.kind !== "envioManual" && fonte.state !== "ativo";
+// Fechamento · Frente B: guarda de tipo, para o aviso nomear a Fonte e o estado dela (no feminino) sem `?.`.
+const fonteDesatualiza = (fonte: KnowledgeSource | undefined): fonte is KnowledgeSource =>
+  fonte !== undefined && fonte.kind !== "envioManual" && fonte.state !== "ativo";
 
 export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   const state = useData((data) => data);
@@ -93,7 +95,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
       <div className="flex h-full flex-col">
         <PageHeader title="Registro não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Coleção não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
+          <EmptyState title="Coleção não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
       </div>
     );
@@ -180,7 +182,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
         title={colecao.name}
         seal={
           <>
-            <StateSeal state={colecao.lifecycle} />
+            <StateSeal state={colecao.lifecycle} genero="feminino" />
             {colecao.isPrivate ? <Pilula tom="aviso">privada</Pilula> : null}
           </>
         }
@@ -405,11 +407,11 @@ function AbaDocumentos({
           {corrente ? <Pilula tom={PROCESSING_TOM[corrente.processing]}>{PROCESSING_LABEL[corrente.processing] ?? corrente.processing}</Pilula> : null}
           <span className="app-meta">{fonte?.name ?? "Fonte eliminada"}</span>
           {fonteDesatualiza(fonte) ? (
-            <ConditionMarker tone="warning" title={`A Fonte “${fonte?.name}” está ${LIFECYCLE_LABEL[fonte?.state ?? ""] ?? fonte?.state}: o Documento não atualiza.`}>
+            <ConditionMarker tone="warning" title={`A Fonte “${fonte.name}” está ${SOURCE_STATE_LABEL[fonte.state]}: o Documento não atualiza.`}>
               desatualizado
             </ConditionMarker>
           ) : null}
-          <StateSeal state={documento.lifecycle} />
+          <StateSeal state={documento.lifecycle} genero="masculino" />
         </span>
         <ActionMenu label={`Ações de ${documento.title}`} items={menu} />
       </li>
@@ -491,7 +493,7 @@ function AbaFontes({ colecao, recente }: { readonly colecao: Collection; readonl
                 <td className="py-2">
                   <span className="flex flex-wrap gap-1">
                     <Pilula>{SOURCE_KIND_LABEL[fonte.kind] ?? fonte.kind}</Pilula>
-                    <Pilula tom={SOURCE_STATE_TOM[fonte.state]}>{LIFECYCLE_LABEL[fonte.state] ?? fonte.state}</Pilula>
+                    <Pilula tom={SOURCE_STATE_TOM[fonte.state]}>{SOURCE_STATE_LABEL[fonte.state]}</Pilula>
                   </span>
                 </td>
                 <td className="py-2">
@@ -582,7 +584,7 @@ function AbaAcesso({
                       <Link href={href} onNavigate={() => marcarSeMuda(href)} className="app-base min-w-0 hover:underline" style={{ color: "var(--texto)" }}>
                         <TextoTruncado>{agente?.name ?? grant.agentId}</TextoTruncado>
                       </Link>
-                      {agente ? <StateSeal state={agente.lifecycle} /> : null}
+                      {agente ? <StateSeal state={agente.lifecycle} genero="masculino" /> : null}
                     </span>
                   </td>
                   <td>

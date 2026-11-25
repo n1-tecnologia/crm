@@ -169,7 +169,7 @@ export default function ConfiguracoesDaCaixaPage() {
                         <span className="app-md" style={{ color: "var(--texto)" }}>
                           {queue.name}
                         </span>
-                        <StateSeal state={queue.lifecycle} />
+                        <StateSeal state={queue.lifecycle} genero="feminino" />
                       </p>
                       {queue.description ? <p className="app-meta mt-1">{queue.description}</p> : null}
                       <p className="app-meta mt-2">
@@ -226,7 +226,7 @@ function CartaoDoCanal({ channel, fila }: { readonly channel: Canal; readonly fi
           <span className="flex shrink-0 items-center gap-1">
             <SeloDoProvedor canal={channel} />
             <MarcaDeConexaoSimulada canal={channel} />
-            <StateSeal state={channel.estado} />
+            <StateSeal state={channel.estado} genero="masculino" />
           </span>
         </p>
         {/* O Canal chamado pelo próprio número já o diz no nome: a linha da conta não o repete (U-128). */}

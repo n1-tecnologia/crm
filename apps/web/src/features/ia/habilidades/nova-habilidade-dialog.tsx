@@ -57,6 +57,7 @@ export function NovaHabilidadeDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Habilidade"
       description="Nasce ativa, com a Versão 1 em rascunho: escreva as instruções, publique e conceda a um Agente."

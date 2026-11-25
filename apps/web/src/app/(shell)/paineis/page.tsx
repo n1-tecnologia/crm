@@ -111,7 +111,7 @@ function PecaDePainel({
                 : "Espaço de Trabalho inteiro"}
             </span>
           </span>
-          <StateSeal state={panel.lifecycle} />
+          <StateSeal state={panel.lifecycle} genero="masculino" />
         </span>
 
         {panel.widgets.length === 0 ? (

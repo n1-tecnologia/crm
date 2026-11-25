@@ -12,12 +12,12 @@
 
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
-import { EditorDeAutomacao } from "./editor-de-automacao";
+import { EditorDeAutomacao, fraseDaLixeiraDaAutomacao } from "./editor-de-automacao";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
 vi.mock("@/autenticacao/cliente-navegador", () => ({
@@ -147,5 +147,28 @@ describe("EditorDeAutomacao: a reserva do robô (U-161)", () => {
     expect(document.getElementById(subirPrimeira.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Já é a primeira.");
     // Nenhuma seta sem dono: os "Subir" e "Descer" iguais saíram.
     expect(screen.queryByRole("button", { name: /^(Subir|Descer)$/ })).toBeNull();
+  });
+});
+
+/* ── Fechamento · Frente B: a lixeira não elimina a Automação, e a confirmação para de prometer ─────────────── */
+
+describe("Enviar à lixeira: a frase segue o domínio", () => {
+  it("a confirmação diz que ela fica até alguém restaurar e como volta, sem prometer eliminação", async () => {
+    await montarEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Ações da Automação" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Enviar à lixeira…" }));
+    const confirmacao = screen.getByRole("alertdialog", { name: "Enviar “Revisão mensal de playbooks” à lixeira?" });
+    // A Automação do seed está pausada: restaurada, volta pausada (`restoreAutomation`).
+    expect(within(confirmacao).getByText("As Execuções em curso são canceladas. Fica na lixeira até alguém restaurar, e volta pausada.")).toBeTruthy();
+    expect(confirmacao.textContent).not.toMatch(/elimina/);
+  });
+
+  it("a volta acompanha o estado de antes: a ativa e a pausada voltam pausadas, o rascunho em rascunho, a arquivada arquivada", () => {
+    const comeco = "As Execuções em curso são canceladas. Fica na lixeira até alguém restaurar, e ";
+    expect(fraseDaLixeiraDaAutomacao("ativo")).toBe(`${comeco}volta pausada.`);
+    expect(fraseDaLixeiraDaAutomacao("pausado")).toBe(`${comeco}volta pausada.`);
+    expect(fraseDaLixeiraDaAutomacao("rascunho")).toBe(`${comeco}volta em rascunho.`);
+    expect(fraseDaLixeiraDaAutomacao("arquivado")).toBe(`${comeco}volta arquivada.`);
+    for (const estado of ["ativo", "pausado", "rascunho", "arquivado"] as const) expect(fraseDaLixeiraDaAutomacao(estado)).not.toMatch(/elimina/);
   });
 });

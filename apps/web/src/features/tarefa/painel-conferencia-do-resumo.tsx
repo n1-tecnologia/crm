@@ -241,6 +241,7 @@ export function DialogoPedirAjuste({
 }) {
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title={`Pedir ajuste no Resumo de ${resumo.numero}?`}
       description="O pedido fica no tópico, e o Agente republica o Resumo revisado no mesmo tópico para uma nova conferência."

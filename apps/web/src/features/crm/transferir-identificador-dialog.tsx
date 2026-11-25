@@ -62,6 +62,7 @@ export function TransferirIdentificadorDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Transferir ${valor}`}
       description={`${valor} sai de ${nome} e passa para o Contato que você escolher.`}

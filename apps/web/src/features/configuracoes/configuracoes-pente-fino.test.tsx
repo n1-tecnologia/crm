@@ -291,7 +291,7 @@ describe("Integrações (U-181, U-185, PADRÕES §12)", () => {
 });
 
 describe("Tags (U-215, PADRÕES §10)", () => {
-  const tag = (id: string, name: string, lifecycle: "ativo" | "naLixeira" = "ativo") =>
+  const tag = (id: string, name: string, lifecycle: "ativo" | "arquivado" | "naLixeira" = "ativo") =>
     ({ id, workspaceId: state.workspace.id, name, color: "#7c3aed", lifecycle }) as DataState["tags"][number];
   /** O motivo do botão desligado, como o leitor de tela o ouve (a descrição). */
   const motivoDe = (botao: HTMLElement) =>
@@ -325,6 +325,23 @@ describe("Tags (U-215, PADRÕES §10)", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /^Nome/ }), { target: { value: "Prioridade fiscal" } });
     expect(screen.getByRole("button", { name: "Criar Tag" }).getAttribute("aria-disabled")).not.toBe("true");
   });
+
+  it("Fechamento · Frente B (U-272): a coluna Estado concorda com a Tag, «ativa» no texto e «arquivada» no selo", () => {
+    state.tags.push(tag("tag_pf_3", "Cliente recorrente"), tag("tag_pf_4", "Campanha de inverno", "arquivado"));
+    comLoja(<TagsPage />);
+    fireEvent.click(screen.getByLabelText(/^Mostrar arquivadas/));
+    const estadoDa = (nome: string) => {
+      const linha = screen.getByText(nome).closest("tr") as HTMLElement;
+      const celulas = linha.querySelectorAll("td");
+      return celulas[3]?.textContent;
+    };
+    expect(estadoDa("Cliente recorrente")).toBe("ativa");
+    expect(estadoDa("Campanha de inverno")).toBe("arquivada");
+    // Nenhuma linha da coluna fica no masculino.
+    const estados = [...document.querySelectorAll("tbody tr")].map((linha) => linha.querySelectorAll("td")[3]?.textContent);
+    expect(estados).not.toContain("ativo");
+    expect(estados).not.toContain("arquivado");
+  });
 });
 
 describe("Campos e Catálogos (U-199, U-200, U-208)", () => {
@@ -352,7 +369,7 @@ describe("o aviso dos módulos, uma vez só (U-222)", () => {
   it("no diálogo de Papel, a frase diz que os módulos ainda são informativos, sem a pílula repetindo", () => {
     comLoja(<PapeisPage />);
     fireEvent.click(screen.getByRole("button", { name: "Novo Papel" }));
-    const dialogo = screen.getByRole("alertdialog", { name: "Novo Papel" });
+    const dialogo = screen.getByRole("dialog", { name: "Novo Papel" });
     expect(within(dialogo).getAllByText(/ainda não restringem|ainda são só informativos/)).toHaveLength(1);
   });
 });

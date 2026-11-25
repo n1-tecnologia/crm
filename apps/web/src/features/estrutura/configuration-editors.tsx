@@ -229,6 +229,7 @@ export function StatusSetEditor({
       {dialogoDeModo}
       <ReadOnlyNote reason={bloqueio} />
       <ConfirmDialog
+        modo="confirmacao"
         open={removendo !== null}
         title={`Remover o Status “${aRemover?.name ?? ""}”?`}
         description={
@@ -278,6 +279,7 @@ export function StatusSetEditor({
         report={report}
       />
       <ConfirmDialog
+        modo="formulario"
         open={regraDe !== null}
         title={`Quem pode mover para “${emRegra?.name ?? ""}”?`}
         description="Qualquer pessoa que edita as Tarefas, ou só as pessoas escolhidas. Para quem não pode, a opção aparece desligada, com o motivo."

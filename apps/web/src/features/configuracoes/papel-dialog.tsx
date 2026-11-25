@@ -62,6 +62,7 @@ export function PapelDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title={editando ? `Editar ${papel.name}` : "Novo Papel"}

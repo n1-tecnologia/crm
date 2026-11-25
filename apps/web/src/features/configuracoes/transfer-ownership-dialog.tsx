@@ -110,6 +110,7 @@ export function TransferOwnershipDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title="Transferir propriedade do Espaço de Trabalho"
       description="A troca é um ato único: o destinatário passa a Proprietário e quem transfere assume outro Papel no mesmo instante. Não existe Espaço de Trabalho sem Proprietário."

@@ -137,6 +137,7 @@ export function RemoveStageDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title={`Remover a Etapa “${etapa.nome}”?`}
       description={

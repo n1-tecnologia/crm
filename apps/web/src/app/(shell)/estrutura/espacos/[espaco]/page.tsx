@@ -117,7 +117,7 @@ function PaginaDoEspaco({ espacoId }: { readonly espacoId: string }) {
         title={record.name}
         seal={
           <>
-            <StateSeal state={record.lifecycle} />
+            <StateSeal state={record.lifecycle} genero="masculino" />
             {record.isPrivate ? (
               <Pilula tom="neutro">
                 <Icone de={Lock} tamanho="xs" />
@@ -229,7 +229,7 @@ function PaginaDoEspaco({ espacoId }: { readonly espacoId: string }) {
                               </span>
                               {periodo ? <span className="app-meta app-numero block">{periodo}</span> : null}
                             </span>
-                            {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
+                            {efetivo !== "ativo" ? <StateSeal state={efetivo} genero="feminino" /> : null}
                             <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
                               {abertas} {abertas === 1 ? "aberta" : "abertas"}
                             </span>
@@ -274,7 +274,7 @@ function PaginaDoEspaco({ espacoId }: { readonly espacoId: string }) {
                             <span className="app-md min-w-0 flex-1 truncate" title={folder.name} style={{ color: "var(--texto)" }}>
                               {folder.name}
                             </span>
-                            {folder.lifecycle !== "ativo" ? <StateSeal state={folder.lifecycle} /> : null}
+                            {folder.lifecycle !== "ativo" ? <StateSeal state={folder.lifecycle} genero="feminino" /> : null}
                             <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-4)" }}>
                               {listasDela} {listasDela === 1 ? "Lista" : "Listas"}
                             </span>

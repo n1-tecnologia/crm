@@ -135,6 +135,7 @@ function RestauracaoDaLinha({
   if (data) return <DialogoDeRestauracao detalhado={data} onFechar={onFechar} avisar={avisar} />;
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Restaurar ${nome}`}
       description={error ? "Não foi possível abrir a Empresa. Tente de novo." : "Carregando a Empresa…"}

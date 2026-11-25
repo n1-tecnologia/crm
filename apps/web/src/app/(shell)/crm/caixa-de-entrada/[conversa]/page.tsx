@@ -510,7 +510,7 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
         title={nomeDoContato}
         seal={
           <>
-            <StateSeal state={inTrash ? "naLixeira" : conversation.estado} />
+            <StateSeal state={inTrash ? "naLixeira" : conversation.estado} genero="feminino" />
             {/* A situação só quando não é "aberta", o normal da Caixa. */}
             {conversation.situacao !== "aberta" ? (
               <Pilula cor={conversation.situacao === "pendente" ? "var(--cor-cxe-pendente)" : "var(--cor-cxe-resolvida)"}>

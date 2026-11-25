@@ -113,7 +113,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
           {/* WP6a (U-227): o não encontrado leva de volta à lista. */}
           <EmptyState
             title="Flow não encontrado."
-            hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo."
+            hint="O endereço pode estar errado, ou você não tem permissão para vê-lo."
             action={
               <BotaoLink href="/ferramentas/flows" size="sm">
                 Ver os Flows
@@ -567,6 +567,7 @@ function NovaTelaDialog({ flow, versao, onClose, onCreated }: { readonly flow: F
   const motivo = !identificador ? "Dê um Identificador à Tela." : invalido ? "Só letras minúsculas e sublinhado." : repetido ? "Já existe uma Tela com este Identificador nesta Versão." : !titulo.trim() ? "Dê um título à Tela." : undefined;
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Nova Tela"
       description="Entra no fim: o Flow segue a ordem das Telas. A última Tela precisa ser terminal para publicar."
@@ -614,6 +615,7 @@ function DadosDeTelaDialog({ flow, tela, onClose, report }: { readonly flow: Flo
   const mudar = (i: number, patch: Partial<DadoDeTela>) => setDados(dados.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Dados da Tela “${tela.titulo}”`}
       description="O que esta Tela recebe da Tela anterior ou do serviço de troca de dados: um nome, o tipo e um exemplo. Todo {dados.x} que a Tela usa precisa estar aqui."
@@ -666,6 +668,7 @@ function CatalogoDialog({ flow, tela, onClose, onCreated, report }: { readonly f
   const grupos = (Object.keys(GRUPO_DO_CATALOGO_LABEL) as GrupoDoCatalogo[]).map((g) => ({ grupo: g, tipos: TIPOS_DO_CATALOGO.filter((t) => CATALOGO_DE_COMPONENTES[t].grupo === g) }));
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Adicionar Componente"
       description={`As peças que uma Tela de Flow pode ter. Entra na Tela “${tela.titulo}”, antes do Rodapé.`}
@@ -741,6 +744,7 @@ function PublicarDialog({ crm, flow, rascunho, publicada, onClose, report }: { r
   const [erro, setErro] = useState<string | null>(null);
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title={`Publicar v${rascunho.numero}?`}
       description={`O Flow vai ao WhatsApp pelo Canal publicador. ${publicada ? `A v${publicada.numero} vira obsoleta; ` : ""}a v${rascunho.numero} vira publicada e um rascunho novo (v${rascunho.numero + 1}) abre a partir dela, para a próxima edição.`}

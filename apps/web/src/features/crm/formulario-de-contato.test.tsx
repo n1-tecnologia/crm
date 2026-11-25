@@ -17,7 +17,7 @@ import { LIMITES_CRM, type Endereco } from "@n1/dominio/crm/comum";
 import { validarContato } from "@n1/dominio/crm/contatos";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
-import { DialogoNovoContato } from "./formulario-de-contato";
+import { DialogoNovoContato, edicaoDeContatoMudou, VALORES_VAZIOS } from "./formulario-de-contato";
 import { EditorDeCamposAdicionais } from "./editor-de-campos-adicionais";
 import { EditorDeEnderecos } from "./editor-de-enderecos";
 
@@ -108,7 +108,7 @@ describe("DialogoNovoContato", () => {
     // Um Identificador basta para ligar (INV-CON-01), e a descrição não tem travessão.
     digitar("E-mail", "ana@x.com");
     expect(screen.getByRole("button", { name: "Criar Contato" }).getAttribute("aria-disabled")).not.toBe("true");
-    expect(screen.getByRole("alertdialog").textContent).not.toContain("—");
+    expect(screen.getByRole("dialog", { name: "Novo Contato" }).textContent).not.toContain("—");
   });
 
   it("(a) WP5: com dois campos inválidos, mexer em outro campo não tira os erros, e corrigir um só tira o DELE", () => {
@@ -165,7 +165,7 @@ describe("DialogoNovoContato", () => {
     expect(await screen.findByText(/já pertence ao Contato Ana Souza/)).toBeTruthy();
     const link = screen.getByRole("link", { name: "Ana Souza" });
     expect(link.getAttribute("href")).toBe("/crm/contatos/c9");
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Novo Contato" })).toBeTruthy();
     expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("Ana");
     expect((screen.getByLabelText("E-mail") as HTMLInputElement).value).toBe("ana@x.com");
     expect(onCriado).not.toHaveBeenCalled();
@@ -317,7 +317,7 @@ describe("DialogoNovoContato — segunda passada (U-111, U-088)", () => {
     const onClose = vi.fn();
     montar(<DialogoNovoContato open onClose={onClose} onCriado={vi.fn()} />);
     digitar("Nome", "Ana");
-    const formulario = screen.getByRole("alertdialog");
+    const formulario = screen.getByRole("dialog", { name: "Novo Contato" });
     // O navegador manda o foco ao <body> no clique num elemento que não recebe foco (o véu), antes do clique chegar.
     (document.activeElement as HTMLElement | null)?.blur();
     expect(document.activeElement).toBe(document.body);
@@ -332,5 +332,25 @@ describe("DialogoNovoContato — segunda passada (U-111, U-088)", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Nome"));
     expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("Ana");
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Fechamento · Frente B (U-124, revisão): a régua do "mudou" do Editar Contato ───────────────────────────── */
+
+describe("edicaoDeContatoMudou (U-124)", () => {
+  const base = { ...VALORES_VAZIOS, nome: "Ana", sobrenome: "Souza", dataNascimento: "15/03/1990", proprietarioId: "mem_julia" };
+
+  it("é a régua do PATCH: espaço nas pontas não muda nada; texto, Proprietário e data mudam", () => {
+    expect(edicaoDeContatoMudou(base, { ...base })).toBe(false);
+    expect(edicaoDeContatoMudou(base, { ...base, nome: " Ana ", descricao: "   " })).toBe(false);
+    expect(edicaoDeContatoMudou(base, { ...base, origem: "Feira" })).toBe(true);
+    expect(edicaoDeContatoMudou(base, { ...base, proprietarioId: "mem_thiago" })).toBe(true);
+    expect(edicaoDeContatoMudou(base, { ...base, dataNascimento: "" })).toBe(true);
+    // A data que não vale como data conta como mudança: o Salvar liga e o campo diz o erro.
+    expect(edicaoDeContatoMudou(base, { ...base, dataNascimento: "31/02/1990" })).toBe(true);
+  });
+
+  it("os Identificadores não entram: na edição eles têm seção própria e o PATCH não os leva", () => {
+    expect(edicaoDeContatoMudou(base, { ...base, email: "ana@x.com", telefone: "11987654321" })).toBe(false);
   });
 });

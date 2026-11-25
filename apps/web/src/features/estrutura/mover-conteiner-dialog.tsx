@@ -316,6 +316,7 @@ function DialogoDeMover({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Mover “${item.name}”`}
       description={descricaoDe(state, movel)}

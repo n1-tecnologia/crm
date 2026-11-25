@@ -73,7 +73,7 @@ import {
 import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
 import { ConcederColecaoDialog } from "../conhecimento/conceder-colecao-dialog";
-import { GRANT_ACTION_LABEL } from "../conhecimento/rotulos";
+import { estadoDaColecao, GRANT_ACTION_LABEL } from "../conhecimento/rotulos";
 import { ConcederHabilidadeDialog, recusaDeConcederAoAgente } from "../habilidades/conceder-habilidade-dialog";
 import { CLASSE_DE_EFEITO_TOM, DISPONIBILIDADE_TOM } from "../rotulos";
 import { EnsaiarDialog } from "./ensaiar-dialog";
@@ -127,7 +127,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
       <div className="flex h-full flex-col">
         <PageHeader title="Registro não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Agente não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+          <EmptyState title="Agente não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
         </CorpoDeTela>
       </div>
     );
@@ -236,7 +236,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
         title={record.name}
         seal={
           <>
-            <StateSeal state={record.lifecycle} />
+            <StateSeal state={record.lifecycle} genero="masculino" />
             {corrente ? <Pilula tom="info">v{corrente.number}</Pilula> : null}
             {padrao && record.name.trim().toLocaleLowerCase("pt-BR") !== "assistente padrão" ? <Pilula tom="acento">Assistente padrão</Pilula> : null}
             {/* WP6a: "disponível" só repetia o estado; o marcador aparece quando há o que dizer. */}
@@ -797,7 +797,8 @@ function LinhaDeColecao({ grant, recente, onRevogar }: { readonly grant: Collect
           </Pilula>
         ))}
         {colecao && colecao.lifecycle !== "ativo" ? (
-          <ConditionMarker tone="warning">Coleção {LIFECYCLE_LABEL[colecao.lifecycle] ?? colecao.lifecycle}: não consultável</ConditionMarker>
+          // Fechamento · Frente B (U-272, revisão): a Coleção é feminina também fora do selo ("Coleção arquivada").
+          <ConditionMarker tone="warning">Coleção {estadoDaColecao(colecao.lifecycle)}: não consultável</ConditionMarker>
         ) : null}
       </span>
       <ActionMenu
@@ -830,6 +831,7 @@ function FixarVersaoDialog({
   const motivo = escolhida === undefined ? "Escolha a Versão a fixar." : escolhida === grant.pinnedVersion ? "A Concessão já está fixada nesta Versão." : undefined;
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={`Fixar a Versão de ${skill?.name ?? "Habilidade"}`}
       description={`Fixada, a Concessão não acompanha publicações futuras: só uma Versão publicada é exercível. Hoje ${grant.pinnedVersion !== undefined ? `está fixada na v${grant.pinnedVersion}` : `segue a corrente${corrente ? ` (v${corrente.number})` : ""}`}.`}

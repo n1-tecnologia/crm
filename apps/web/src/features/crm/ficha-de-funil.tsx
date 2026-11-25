@@ -303,7 +303,7 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
         title={funil.nome}
         seal={
           <span className="flex items-center gap-2">
-            <StateSeal state={seloDoEstado(funil.estado)} />
+            <StateSeal state={seloDoEstado(funil.estado)} genero="masculino" />
             {funil.padrao ? <Pilula tom="info">Funil padrão</Pilula> : null}
           </span>
         }

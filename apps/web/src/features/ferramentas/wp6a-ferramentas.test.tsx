@@ -500,7 +500,7 @@ describe("Novo Flow cancelado durante o “Criando…” (C7)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-    expect(screen.queryByRole("alertdialog", { name: "Novo Flow" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Novo Flow" })).toBeNull();
 
     await act(async () => {
       soltar();

@@ -54,6 +54,7 @@ export function NovaColecaoDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Coleção"
       description="Nasce com a Fonte Envio manual, que não pode ser removida. Você é o Proprietário; Documentos e Fontes vêm depois, na ficha."

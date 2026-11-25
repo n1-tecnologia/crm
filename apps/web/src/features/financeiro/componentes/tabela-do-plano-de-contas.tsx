@@ -293,6 +293,7 @@ export function TabelaDoPlanoDeContas({
       />
 
       <ConfirmDialog
+        modo="confirmacao"
         open={linhasParaImportar !== null}
         wide
         title={`Importar ${linhasPorExtenso(linhasParaImportar?.length ?? 0)} para o Plano de contas`}

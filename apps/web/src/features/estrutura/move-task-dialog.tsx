@@ -133,6 +133,7 @@ export function MoveTaskDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={taskId !== null}
       title={`Mover “${task.title}”`}
       description={

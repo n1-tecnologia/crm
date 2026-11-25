@@ -205,6 +205,7 @@ export function NovaTarefaConversacionalDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Tarefa"
       description="Escolha o Contato e o Canal: a Tarefa nasce com a conversa dele."

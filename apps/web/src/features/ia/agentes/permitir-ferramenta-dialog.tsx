@@ -90,6 +90,7 @@ export function PermitirFerramentaDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       // WP6a (U-141): o botão que abre diz "Permitir…", o título também e a confirmação também; o lado fixo já vem no título.
       title={

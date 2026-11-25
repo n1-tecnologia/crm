@@ -87,7 +87,7 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
           {/* WP6a (U-137): o não encontrado oferece o caminho de volta. */}
           <EmptyState
             title="Painel não encontrado."
-            hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo."
+            hint="O endereço pode estar errado, ou você não tem permissão para vê-lo."
             action={
               <BotaoLink href="/paineis" size="sm">
                 Ver os Painéis
@@ -134,7 +134,7 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
       <PageHeader
         title={record.name}
         icon={<Selo icone={ICONE_DE_ANCORA[tipoAncora]} cor="var(--acento)" lavado="var(--acento-lavado)" />}
-        seal={<StateSeal state={record.lifecycle} />}
+        seal={<StateSeal state={record.lifecycle} genero="masculino" />}
         meta={`${record.widgets.length} ${record.widgets.length === 1 ? "widget" : "widgets"}`}
         details={
           <>

@@ -170,7 +170,7 @@ describe("Página da Lista — o cabeçalho com AcoesDoCabecalho (WP4)", () => {
 
     fireEvent.click(acoesDoCabecalho());
     fireEvent.click(screen.getByRole("menuitem", { name: "Nova Tarefa de modelo" }));
-    expect(screen.getByRole("alertdialog", { name: "Nova Tarefa a partir de um modelo" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Nova Tarefa a partir de um modelo" })).toBeTruthy();
   });
 
   it("«Acessos» do ⋯ abre o diálogo de acessos, fora do cabeçalho", async () => {
@@ -511,7 +511,7 @@ describe("Página da Lista — uma barra só, e o painel dos filtros por cima (U
     const salvar = screen.getByRole("button", { name: "Salvar Visualização" });
     salvar.focus();
     fireEvent.click(salvar);
-    const dialogo = screen.getByRole("alertdialog", { name: "Salvar Visualização" });
+    const dialogo = screen.getByRole("dialog", { name: "Salvar Visualização" });
     fireEvent.change(within(dialogo).getByLabelText("Nome"), { target: { value: "Só a Marina" } });
     await act(async () => {
       fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
@@ -529,6 +529,9 @@ describe("Página da Lista — a Lista arquivada diz que é só leitura (U-263)"
     await montar();
     const faixa = screen.getByText(/^Lista arquivada: só leitura\./).closest("[role=status]") as HTMLElement;
     expect(within(faixa).getByRole("button", { name: "Desarquivar" })).toBeTruthy();
+    // Fechamento · Frente B (U-272): o selo do título concorda com a faixa (era «arquivado»).
+    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivada")).toBeTruthy();
+    expect(within(screen.getByRole("heading", { level: 1 })).queryByText("arquivado")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
     fireEvent.change(within(screen.getByRole("group", { name: "Filtros" })).getByLabelText("Buscar"), { target: { value: "x" } });

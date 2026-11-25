@@ -658,7 +658,7 @@ export function TabelaDeTarefas({
                               {task.title}
                             </button>
                           )}
-                          {task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} /> : null}
+                          {task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} genero="feminino" /> : null}
                           {isBlocked(state, task) ? <ConditionMarker tone="warning">Bloqueada</ConditionMarker> : null}
                         </span>
                       </td>

@@ -96,6 +96,7 @@ export function DialogoFluxoManual({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title="Usar fluxo manual?"
       description="O lançamento pula a automação do pipeline e passa a depender de conferência manual do Financeiro. A decisão fica registrada na timeline."

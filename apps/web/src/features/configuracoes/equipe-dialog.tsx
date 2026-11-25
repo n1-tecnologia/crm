@@ -41,6 +41,7 @@ export function EquipeDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={equipe ? `Editar ${equipe.name}` : "Nova Equipe"}
       description="Uma Equipe concede a mesma permissão a várias pessoas de uma vez. Não substitui o Papel e não é hierarquia."

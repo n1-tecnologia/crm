@@ -182,7 +182,7 @@ export function ContainerSettings({
           </>
         }
         title={`Configurações de ${container.name}`}
-        seal={<StateSeal state={container.lifecycle} />}
+        seal={<StateSeal state={container.lifecycle} genero={kind === "space" ? "masculino" : "feminino"} />}
       />
 
       <Abas abas={abasVisiveis} ativa={aba} aoTrocar={trocarDeAba} rotulo="Configurações" idBase={ID_BASE} />

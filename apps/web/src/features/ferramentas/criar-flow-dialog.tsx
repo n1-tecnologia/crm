@@ -68,6 +68,7 @@ function Formulario({ onClose, onCreated, aoCriarDepoisDeFechar }: { readonly on
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Novo Flow"
       description="Um formulário que o Contato preenche dentro da conversa. Nasce em rascunho, com uma Tela; você monta o resto no construtor e publica pelo Canal."

@@ -175,9 +175,9 @@ describe("página /crm/empresas — a lista pela api", () => {
     expect(screen.queryByRole("button", { name: "Excluir permanentemente" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
     // O diálogo troca de "Carregando…" para o pedido de admin quando a ficha chega: relê o nó.
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog", { name: /^Restaurar / });
     expect(await screen.findByText("Ana Souza", undefined, { timeout: 3000 })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restaurar Empresa" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: /^Restaurar / })).getByRole("button", { name: "Restaurar Empresa" }));
 
     await waitFor(() => {
       const chamada = (fetchMock.mock.calls as Array<[string, RequestInit | undefined]>).find(([url, init]) => init?.method === "POST" && url.endsWith("/restaurar"));
@@ -193,7 +193,7 @@ describe("página /crm/empresas — a lista pela api", () => {
     render(provedores(<EmpresasPage />));
     fireEvent.click(await screen.findByRole("button", { name: "Restaurar" }, { timeout: 3000 }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => (init as RequestInit | undefined)?.method === "POST" && String(url).endsWith("/restaurar"))).toBe(true));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

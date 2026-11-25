@@ -190,7 +190,7 @@ export default function CamposPage() {
                   </span>
                 ) : (
                   <span className="flex flex-wrap items-center gap-2">
-                    <StateSeal state={definition.lifecycle} />
+                    <StateSeal state={definition.lifecycle} genero="masculino" />
                     {showContainer ? (
                       <Button
                         size="sm"
