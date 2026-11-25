@@ -144,7 +144,7 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
             <span className="app-meta">autonomia efetiva: {record.effectiveAutonomy}</span>
             <span className="app-meta">iniciada {fmt.relative(record.startedAt)}</span>
             {record.rehearsal ? (
-              <ConditionMarker tone="warning" title="B82 — escritas simuladas, sem efeito e sem memória.">
+              <ConditionMarker tone="warning" title="Ensaio: as escritas são simuladas, sem efeito e sem memória.">
                 ensaio
               </ConditionMarker>
             ) : null}
@@ -152,13 +152,14 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
         }
       />
 
-      {isTerminal ? (
+      {/* WP6a (U-155): a faixa citava um botão "Tentar de novo" que a tela não tem, em linguagem de
+          especificação. Fica só quando há motivo a dizer, em palavras comuns. */}
+      {isTerminal && record.terminationReason ? (
         <p
           className="app-base shrink-0 px-4 py-2"
           style={{ background: "var(--superficie-2)", color: "var(--texto-3)", borderBottom: "1px solid var(--linha)" }}
         >
-          Estado terminal, imutável. “Tentar de novo” é uma Execução nova, não a continuação desta.
-          {record.terminationReason ? ` Motivo: ${record.terminationReason}.` : ""}
+          Esta Execução terminou e não muda mais. Motivo: {record.terminationReason}.
         </p>
       ) : null}
 
@@ -299,7 +300,7 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
           <aside className="grid min-w-0 content-start gap-3">
             <RecordPanel title="Quem agiu">
               <div className="grid gap-2">
-                <ActorLine label="Invocador" actor={record.invokedBy} state={state} />
+                <ActorLine label="Quem pediu" actor={record.invokedBy} state={state} />
                 {record.delegate ? (
                   <ActorLine label="Em nome de" actor={record.delegate} state={state} />
                 ) : null}
@@ -434,14 +435,22 @@ function ActorLine({
         : actor.kind === "automation"
           ? (state.automations.find((a) => a.id === actor.id)?.name ?? "Automação")
           : (ACTOR_KIND_LABEL[actor.kind] ?? actor.kind);
+  // WP6a (U-155): quem pediu leva ao registro dele (a Automação, o Agente), em vez de um nome solto.
+  const href = actor.kind === "automation" ? `/ia/automacoes/${actor.id}` : actor.kind === "agent" ? `/ia/agentes/${actor.id}` : undefined;
   return (
     <div className="flex items-center gap-2">
       <ActorAvatar kind={actor.kind as ActorKind} name={name} />
       <span className="min-w-0">
         <span className="app-meta block">{label}</span>
-        <span className="app-base block truncate" style={{ color: "var(--texto)" }}>
-          {name}
-        </span>
+        {href ? (
+          <Link href={href} className="app-base block truncate hover:underline" style={{ color: "var(--texto)" }} title={name}>
+            {name}
+          </Link>
+        ) : (
+          <span className="app-base block truncate" style={{ color: "var(--texto)" }} title={name}>
+            {name}
+          </span>
+        )}
       </span>
     </div>
   );

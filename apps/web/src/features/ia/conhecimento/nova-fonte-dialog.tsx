@@ -12,6 +12,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { adicionarFonte, recusaNaColecao } from "@n1/dominio/operations";
 import { CONNECTION_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select, TextInput } from "@/features/shell/ui";
+import { semCodigoDeRegra } from "../sem-codigo";
 
 type Tipo = "url" | "integracao";
 type Politica = "manual" | "periodica";
@@ -79,7 +80,7 @@ export function NovaFonteDialog({
       }),
     );
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -90,7 +91,8 @@ export function NovaFonteDialog({
     <ConfirmDialog
       open={open}
       title="Nova Fonte"
-      description="Uma Fonte alimenta a Coleção por Atualização; os Documentos que ela cria não são movidos para outra Coleção (RN-CNH-08). A Envio manual já existe e não se repete (RN-CNH-04)."
+      // WP6a (U-164): "O Envio manual" (o artigo concorda), e a frase diz o efeito, não a regra.
+      description="Uma Fonte traz Documentos para a Coleção a cada atualização, e eles ficam nesta Coleção. O Envio manual já existe e não se repete."
       confirmLabel="Adicionar Fonte"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -115,7 +117,7 @@ export function NovaFonteDialog({
             )}
           </Field>
           <Field label="Nome" required>
-            {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Por exemplo: Documentação da API" />}
+            {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Ex.: Site do ERP" />}
           </Field>
         </div>
 
@@ -124,7 +126,7 @@ export function NovaFonteDialog({
             {(id) => <TextInput id={id} value={endereco} onChange={setEndereco} placeholder="https://…" />}
           </Field>
         ) : (
-          <Field label="Integração" required hint="Uma Integração desconectada faz a Fonte nascer com erro (20.6); reconectar a reativa.">
+          <Field label="Integração" required hint="Uma Integração desconectada faz a Fonte nascer com erro; reconectar a reativa.">
             {(id) => (
               <Select
                 id={id}
@@ -161,7 +163,7 @@ export function NovaFonteDialog({
 
         {tipo === "integracao" && integracao && integracao.state !== "conectada" ? (
           <p className="app-sm rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            A Integração {integracao.name} está {CONNECTION_LABEL[integracao.state] ?? integracao.state}: a Fonte nasce com erro e só volta a ativa quando a Integração reconectar (20.6).
+            A Integração {integracao.name} está {CONNECTION_LABEL[integracao.state] ?? integracao.state}: a Fonte nasce com erro e só volta a ativa quando a Integração reconectar.
           </p>
         ) : null}
         {erro ? (

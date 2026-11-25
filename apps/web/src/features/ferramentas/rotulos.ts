@@ -22,6 +22,7 @@ import type {
   VersionState,
 } from "@n1/dominio/types";
 import type { FaixaDeOcupacao, MarcadorDaComunidade, MarcadorDoGrupo } from "@n1/dominio/derive-ferramentas";
+import type { ConexaoDoCanal } from "@n1/dominio/crm/canais";
 import type { TomPilula } from "@/features/shell/ui";
 
 export const SINCRONIZACAO_LABEL: Record<EstadoDeSincronizacao, string> = {
@@ -173,11 +174,12 @@ export const VERSAO_TOM: Record<VersionState, TomPilula> = {
   obsoleta: "neutro",
 };
 
+/** WP6a (U-159): com maiúscula, como as opções dos outros seletores do app. */
 export const CATEGORIA_DE_FLOW_LABEL: Record<CategoriaDeFlow, string> = {
-  formularioDeCadastro: "formulário de cadastro",
-  agendamento: "agendamento",
-  pesquisa: "pesquisa",
-  outro: "outro",
+  formularioDeCadastro: "Formulário de cadastro",
+  agendamento: "Agendamento",
+  pesquisa: "Pesquisa",
+  outro: "Outro",
 };
 
 export const ESTADO_NO_PROVEDOR_LABEL: Record<EstadoNoProvedor, string> = {
@@ -220,3 +222,17 @@ export const TIPO_DE_ENTRADA_LABEL: Record<TipoDeEntradaDeTexto, string> = {
 
 /** "812 / 1 024" — a Ocupação como o cabeçalho a lê. */
 export const ocupacaoTexto = (vigentes: number, teto: number, formatar: (n: number) => string): string => `${formatar(vigentes)} / ${formatar(teto)}`;
+
+/**
+ * WP6a (U-148): o estado da conexão de um Canal, em português e concordando
+ * com "o Canal" (antes os seletores mostravam o código cru: "com_erro",
+ * "desconectada"). Um lugar só para o Novo Grupo, a Nova Comunidade, o Novo
+ * Flow, a ficha e o construtor do Flow.
+ */
+export const ESTADO_DO_CANAL_LABEL: Record<ConexaoDoCanal, string> = {
+  conectada: "conectado",
+  desconectada: "desconectado",
+  com_erro: "com erro",
+};
+
+export const estadoDoCanal = (conexao: ConexaoDoCanal): string => ESTADO_DO_CANAL_LABEL[conexao];

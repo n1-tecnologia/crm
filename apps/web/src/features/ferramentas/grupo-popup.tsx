@@ -13,19 +13,24 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import {
-  ChevronRight,
+  ArrowUpToLine,
+  CircleDot,
   Crown,
   Fingerprint,
+  Gauge,
   Hash,
   Layers,
   Link2,
   Lock,
   Megaphone,
+  MousePointerBan,
   MousePointerClick,
   Radio,
   RefreshCw,
   ShieldCheck,
+  Tally5,
   Type,
+  UserCog,
   UserPlus,
   Users,
   type LucideIcon,
@@ -50,7 +55,10 @@ import { cliquesContabilizados, linksDoGrupo, marcadoresDoGrupo, motivoDeInelegi
 import type { ConfiguracoesDoGrupo } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
 import { FotoDoGrupo } from "./aparencia-do-grupo";
-import { AsideDeAtividade, EditorDeNumero, EditorDeTexto, useAvisos, useNomeDoAtor } from "@/features/shell/ficha";
+import { AsideDeAtividade, EditorDeNumero, EditorDeTexto, useNomeDoAtor } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "@/features/ia/avisos";
+import { Leitura } from "@/features/ia/leitura";
+import { atividadesSemCodigo, motivoSemCodigo } from "@/features/ia/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
 import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
@@ -70,6 +78,7 @@ import {
   PAPEL_NA_COMUNIDADE_LABEL,
   SINCRONIZACAO_LABEL,
   SINCRONIZACAO_TOM,
+  estadoDoCanal,
   ocupacaoTexto,
 } from "./rotulos";
 
@@ -122,7 +131,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
   const run = useRun();
   const fmt = useFormat();
   // Os avisos moram na própria ficha: um Toast na página ficaria atrás do véu do popup.
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const authorLabel = useNomeDoAtor();
   const [confirmando, setConfirmando] = useState<"lixeira" | "sair" | "regenerar" | null>(null);
   const [nomeDigitado, setNomeDigitado] = useState("");
@@ -147,12 +156,13 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
   const naLixeira = grupo.lifecycle === "naLixeira";
   const editavelInterno = !naLixeira;
   const somenteLeitura = naLixeira ? "Um Grupo na lixeira é somente leitura." : undefined;
-  const motivoAvisosCaptacao = grupo.papelNaComunidade === "avisos" ? "O Grupo de avisos não admite Captação ativa (INV-GRP-06)." : undefined;
+  const motivoAvisosCaptacao = grupo.papelNaComunidade === "avisos" ? "O Grupo de avisos não admite Captação ativa." : undefined;
   const o = ocupacao(grupo);
   const marcas = marcadoresDoGrupo(state, grupo);
-  const activity = state.activity.filter((a) => a.objectId === grupo.id);
+  const activity = atividadesSemCodigo(state.activity.filter((a) => a.objectId === grupo.id));
   const links = linksDoGrupo(state, grupo.id);
-  const inelegivel = motivoDeInelegibilidade(state, grupo);
+  // WP6a (U-138): a frase do domínio ainda traz o código da regra ("(INV-GRP-06)"), e ela vai à tela.
+  const inelegivel = motivoSemCodigo(motivoDeInelegibilidade(state, grupo));
   const outrosAdmins = participacoesVigentes(grupo).filter((p) => p.papel === "administrador" && p.canalParticipanteId !== grupo.canalId).length;
   const sairIrreversivel = grupo.sincronizacao.papelDoCanal === "administrador" && outrosAdmins === 0;
 
@@ -162,7 +172,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
   const menu = [
     { label: "Sincronizar", onSelect: () => report(run((data, me) => sincronizarGrupo(data, me, grupo.id, crm)), "Grupo sincronizado."), ...(naLixeira ? { disabledReason: "Na lixeira." } : {}) },
     grupo.lifecycle === "ativo"
-      ? { label: "Arquivar", onSelect: () => report(run((data, me) => arquivarGrupo(data, me, grupo.id)), "Grupo arquivado. O grupo no provedor não muda (RN-GRP-04).") }
+      ? { label: "Arquivar", onSelect: () => report(run((data, me) => arquivarGrupo(data, me, grupo.id)), "Grupo arquivado. O grupo no provedor não muda.") }
       : grupo.lifecycle === "arquivado"
         ? { label: "Restaurar", onSelect: () => report(run((data, me) => restaurarGrupo(data, me, grupo.id)), "Grupo restaurado.") }
         : { label: "Restaurar da lixeira", onSelect: () => report(run((data, me) => restaurarGrupoDaLixeira(data, me, grupo.id)), "Grupo restaurado: sincronize antes de qualquer Ferramenta externa.") },
@@ -185,7 +195,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
       <ConfirmDialog
         open={confirmando === "lixeira"}
         title={`Enviar “${grupo.nome}” à lixeira?`}
-        description="O Grupo sai das listas e dos Links de Captação; o grupo no provedor e os participantes não mudam (RN-GRP-04). As Participações ficam na história."
+        description="O Grupo sai das listas e dos Links de Captação; o grupo no provedor e os participantes não mudam. As Participações ficam na história."
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={() => {
@@ -201,7 +211,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
         title={`Sair de “${grupo.nome}”?`}
         description={
           sairIrreversivel
-            ? "O Canal é o ÚNICO administrador: sair é irreversível, a plataforma perde o controle e o provedor pode dissolver o grupo (24, 20.6). Digite o nome do Grupo para confirmar."
+            ? "O Canal é o único administrador, e sair não tem volta: a plataforma perde o controle e o provedor pode dissolver o grupo. Digite o nome do Grupo para confirmar."
             : `Há ${outrosAdmins} outro${outrosAdmins > 1 ? "s" : ""} administrador${outrosAdmins > 1 ? "es" : ""}: o grupo continua com ${outrosAdmins > 1 ? "eles" : "ele"}. O Grupo fica inacessível aqui; arquivar é outro ato.`
         }
         confirmLabel="Sair do Grupo"
@@ -223,7 +233,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
       <ConfirmDialog
         open={confirmando === "regenerar"}
         title="Regenerar o Link de convite?"
-        description="O endereço atual deixa de valer no provedor: quem o tem guardado não entra mais. Os Links de Captação não mudam — eles referenciam o Grupo, não o endereço (RN-GRP-06)."
+        description="O endereço atual deixa de valer no provedor: quem o tem guardado não entra mais. Os Links de Captação não mudam: eles apontam para o Grupo, não para o endereço."
         confirmLabel="Regenerar"
         destructive
         onConfirm={() => {
@@ -290,7 +300,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                   <LinhaDeProp
                     icone={Radio}
                     rotulo="Canal administrador"
-                    valor={canal ? canal.nome : "Nenhum — órfão"}
+                    valor={canal ? canal.nome : "Nenhum: o Grupo ficou órfão"}
                     editavel={editavelInterno}
                     motivo={somenteLeitura ?? "Trocar o Canal exige administrar; o novo Canal precisa conferir o Grupo."}
                     editor={
@@ -299,35 +309,50 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                           value={grupo.canalId ?? ""}
                           onChange={(v) => report(run((data, me) => definirCanalDoGrupo(data, me, grupo.id, v, crm)), "Canal administrador alterado: sincronize.")}
                           placeholder="Escolher o Canal"
-                          options={canaisDoCrm.canaisDeWhatsApp.map((c) => ({ value: c.id, label: c.nome, detail: c.conexao }))}
+                          options={canaisDoCrm.canaisDeWhatsApp.map((c) => ({ value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao) }))}
                         />
                       </span>
                     }
                   />
+                  {/* WP6a (U-262, U-276): o que não se edita é TEXTO, não botão desligado (somava paradas de Tab e
+                      parecia editável), e cada linha tem o seu ícone (Nome, Ocupação e Teto repetiam o de pessoas). */}
                   {grupo.contatoCriadorId ? (
                     <LinhaDeProp
                       icone={Crown}
                       rotulo="Criador do grupo"
-                      valor={(() => {
-                        // `null` = a api não nomeou (Contato removido, de outro Espaço ou sem permissão).
-                        const criador = nomeDe(nomeDoCriador, "contact", grupo.contatoCriadorId ?? "");
-                        return criador === undefined ? "Carregando…" : (criador ?? "Contato removido");
-                      })()}
-                      motivo="Escolhido na criação (C40): entrou como administrador. No WhatsApp, quem criou o grupo foi o Canal administrador."
+                      controle={
+                        <Leitura>
+                          {(() => {
+                            // `null` = a api não nomeou (Contato removido, de outro Espaço ou sem permissão).
+                            const criador = nomeDe(nomeDoCriador, "contact", grupo.contatoCriadorId ?? "");
+                            return criador === undefined ? "Carregando…" : (criador ?? "Contato removido");
+                          })()}
+                        </Leitura>
+                      }
+                      motivo="Escolhido na criação: entrou como administrador. No WhatsApp, quem criou o grupo foi o Canal administrador."
                     />
                   ) : null}
-                  <LinhaDeProp icone={ShieldCheck} rotulo="Papel do Canal" valor={<Pilula tom={PAPEL_DO_CANAL_TOM[grupo.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[grupo.sincronizacao.papelDoCanal]}</Pilula>} motivo="Vem da Sincronização: o provedor diz o que o Canal é no grupo." />
                   <LinhaDeProp
-                    icone={Users}
+                    icone={UserCog}
+                    rotulo="Papel do Canal"
+                    controle={
+                      <span className="px-1">
+                        <Pilula tom={PAPEL_DO_CANAL_TOM[grupo.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[grupo.sincronizacao.papelDoCanal]}</Pilula>
+                      </span>
+                    }
+                    motivo="Vem da Sincronização: o provedor diz o que o Canal é no grupo."
+                  />
+                  <LinhaDeProp
+                    icone={Gauge}
                     rotulo="Ocupação"
-                    valor={
-                      <span className="flex items-center gap-1.5">
+                    controle={
+                      <span className="app-base flex items-center gap-1.5 px-1" style={{ color: "var(--texto)" }}>
                         <span className="app-numero">{ocupacaoTexto(o.vigentes, o.teto, fmt.number)}</span>
                         <Pilula tom={FAIXA_DE_OCUPACAO_TOM[o.faixa]}>{FAIXA_DE_OCUPACAO_LABEL[o.faixa]}</Pilula>
                         {o.teto !== o.capacidade ? <span className="app-meta">· Capacidade {fmt.number(o.capacidade)}</span> : null}
                       </span>
                     }
-                    motivo="Participações vigentes sobre o teto: derivada, nunca gravada (24, 6)."
+                    motivo="Participações vigentes sobre o teto. Calculada a cada leitura."
                   />
                   <LinhaDeProp
                     icone={Link2}
@@ -343,7 +368,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                         </span>
                       ) : (
                         <span className="app-base" style={{ color: "var(--texto)" }}>
-                          Ausente — o provedor só entrega a administradores
+                          Ausente: o provedor só entrega a administradores
                         </span>
                       )
                     }
@@ -351,8 +376,8 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                   <LinhaDeProp
                     icone={RefreshCw}
                     rotulo="Sincronização"
-                    valor={
-                      <span className="flex flex-wrap items-center gap-1.5">
+                    controle={
+                      <span className="flex flex-wrap items-center gap-1.5 px-1">
                         <Pilula tom={SINCRONIZACAO_TOM[grupo.sincronizacao.estado]}>{SINCRONIZACAO_LABEL[grupo.sincronizacao.estado]}</Pilula>
                         {grupo.sincronizacao.conferidoEm ? <span className="app-meta">{fmt.relative(grupo.sincronizacao.conferidoEm)}</span> : null}
                         {grupo.sincronizacao.detalhe ? <span className="app-meta">· {grupo.sincronizacao.detalhe}</span> : null}
@@ -360,8 +385,13 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                     }
                     motivo="Muda por “Sincronizar”."
                   />
-                  <LinhaDeProp icone={Fingerprint} rotulo="Identificador externo" valor={<span className="identificador">{grupo.identificadorExterno ?? "—"}</span>} motivo="Como o provedor identifica o grupo (INV-GRP-01)." />
-                  <LinhaDeProp icone={Hash} rotulo="Origem" valor={ORIGEM_DE_CRIACAO_LABEL[grupo.origemDeCriacao]} motivo="Imutável." />
+                  <LinhaDeProp
+                    icone={Fingerprint}
+                    rotulo="Identificador externo"
+                    controle={grupo.identificadorExterno ? <span className="identificador min-w-0 break-all px-1">{grupo.identificadorExterno}</span> : <Leitura>Nenhum</Leitura>}
+                    motivo="Como o provedor identifica o grupo."
+                  />
+                  <LinhaDeProp icone={Hash} rotulo="Origem" controle={<Leitura>{ORIGEM_DE_CRIACAO_LABEL[grupo.origemDeCriacao]}</Leitura>} motivo="Não muda depois de criado." />
                 </div>
 
                 <div className="grid min-w-0 content-start gap-0.5">
@@ -374,7 +404,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                         <ToggleDeLinha
                           rotulo={CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo}
                           ligado={grupo.configuracoes[chave]}
-                          onChange={(v) => gravar({ configuracoes: { [chave]: v } }, `${CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo}: ${v ? "sim" : "não"} — alterado no provedor.`)}
+                          onChange={(v) => gravar({ configuracoes: { [chave]: v } }, `${CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo}: ${v ? "sim" : "não"}, alterado no provedor.`)}
                           motivo={somenteLeitura ?? externa}
                         />
                       }
@@ -386,7 +416,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                     controle={<ToggleDeLinha rotulo="Captação ativa" ligado={grupo.captacao.estado === "ativa"} onChange={(v) => gravarCaptacao({ estado: v ? "ativa" : "inativa" }, v ? "Captação ativada." : "Captação inativada: o Grupo sai dos Links, nada muda no provedor.")} motivo={somenteLeitura ?? motivoAvisosCaptacao} />}
                   />
                   <LinhaDeProp
-                    icone={MousePointerClick}
+                    icone={MousePointerBan}
                     rotulo="Limite de cliques"
                     valor={grupo.captacao.limiteDeCliques !== undefined ? fmt.number(grupo.captacao.limiteDeCliques) : "Sem limite"}
                     editavel={editavelInterno}
@@ -394,20 +424,20 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                     editor={<EditorDeNumero valor={grupo.captacao.limiteDeCliques} onSave={(n) => gravarCaptacao({ limiteDeCliques: n ?? 0 }, "Limite de cliques alterado.")} placeholder="Sem limite" />}
                   />
                   <LinhaDeProp
-                    icone={Users}
+                    icone={ArrowUpToLine}
                     rotulo="Teto de captação"
                     valor={grupo.captacao.tetoDeCaptacao !== undefined ? fmt.number(grupo.captacao.tetoDeCaptacao) : `A Capacidade (${fmt.number(grupo.capacidade)})`}
                     editavel={editavelInterno}
                     motivo={somenteLeitura}
-                    editor={<EditorDeNumero valor={grupo.captacao.tetoDeCaptacao} onSave={(n) => gravarCaptacao(n === undefined ? { tetoDeCaptacao: undefined } : { tetoDeCaptacao: n }, "Teto de captação alterado (RN-GRP-09).")} placeholder="A Capacidade" />}
+                    editor={<EditorDeNumero valor={grupo.captacao.tetoDeCaptacao} onSave={(n) => gravarCaptacao(n === undefined ? { tetoDeCaptacao: undefined } : { tetoDeCaptacao: n }, "Teto de captação alterado.")} placeholder="A Capacidade" />}
                   />
                   <LinhaDeProp
-                    icone={MousePointerClick}
+                    icone={Tally5}
                     rotulo="Cliques contabilizados"
                     controle={
                       <span className="flex items-center gap-1.5">
                         <span className="app-numero">{fmt.number(cliquesContabilizados(state, grupo))}</span>
-                        <Button size="sm" variant="ghost" onClick={() => report(run((data, me) => zerarCliques(data, me, grupo.id)), "Cliques zerados (RN-GRP-08).")} disabled={naLixeira} disabledReason="Na lixeira.">
+                        <Button size="sm" variant="ghost" onClick={() => report(run((data, me) => zerarCliques(data, me, grupo.id)), "Cliques zerados.")} disabled={naLixeira} disabledReason="Na lixeira.">
                           Zerar
                         </Button>
                       </span>
@@ -432,7 +462,20 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                       )
                     }
                   />
-                  <LinhaDeProp icone={ChevronRight} rotulo="Estado" valor={grupo.lifecycle === "ativo" ? "Ativo" : <StateSeal state={grupo.lifecycle} />} motivo="O estado muda por um ato: arquivar, a lixeira, a restauração." />
+                  <LinhaDeProp
+                    icone={CircleDot}
+                    rotulo="Estado"
+                    controle={
+                      grupo.lifecycle === "ativo" ? (
+                        <Leitura>Ativo</Leitura>
+                      ) : (
+                        <span className="px-1">
+                          <StateSeal state={grupo.lifecycle} />
+                        </span>
+                      )
+                    }
+                    motivo="Muda pelas ações do menu: Arquivar, Enviar à lixeira, Restaurar."
+                  />
                 </div>
               </div>
 
@@ -450,7 +493,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                     </p>
                   ) : null}
                   {links.length === 0 ? (
-                    <EmptyState compact title="Nenhum Link aponta para este Grupo." hint={grupo.papelNaComunidade === "avisos" ? "O Grupo de avisos nunca é elegível (RN-COM-07)." : "Crie um Link na aba Grupos e escolha este Grupo como elegível."} />
+                    <EmptyState compact title="Nenhum Link aponta para este Grupo." hint={grupo.papelNaComunidade === "avisos" ? "O Grupo de avisos nunca é elegível." : "Crie um Link na aba Grupos e escolha este Grupo como elegível."} />
                   ) : (
                     <ul className="pilha-solta">
                       {links.map((l) => (
@@ -487,7 +530,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
             authorLabel={authorLabel}
             report={report}
             vazioDoRegistro="Nenhum Registro de Atividade neste Grupo."
-            vazioDica="O que você escrever aqui fica no Grupo, com autor e hora — não vai para o grupo do WhatsApp."
+            vazioDica="O que você escrever aqui fica no Grupo, com autor e hora, e não vai para o grupo do WhatsApp."
           />
         </div>
       </div>

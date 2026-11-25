@@ -69,6 +69,6 @@ export function acknowledgement(step: BuildStep, draft: BuilderDraft): string {
     case "quebraGelos":
       return draft.icebreakers.length > 0 ? "Quebra-gelo adicionado." : "Sem quebra-gelo por enquanto.";
     case "pronto":
-      return "Anotei. Para mudar um campo específico, edite-o em Configurar — eu não consigo adivinhar qual você quer trocar sem um Modelo por trás.";
+      return "Anotei. Para mudar um campo específico, edite-o em Configurar: sem um Modelo por trás, eu não consigo adivinhar qual você quer trocar.";
   }
 }

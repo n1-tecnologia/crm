@@ -12,6 +12,7 @@ import { grupoDeAvisos, gruposDaComunidade, marcadoresDaComunidade, membrosDaCom
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
 import { BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { ChaveDeFiltro } from "./chave-de-filtro";
 import { ComunidadePopup } from "./comunidade-popup";
 import { CriarComunidadeDialog } from "./criar-comunidade-dialog";
 import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANAL_LABEL, PAPEL_DO_CANAL_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM } from "./rotulos";
@@ -26,6 +27,7 @@ export function AbaComunidades() {
   const canais = canaisDoCrm.canaisDeWhatsApp;
   const canalFiltro = canais.some((c) => c.id === get("canal")) ? (get("canal") ?? "") : "";
   const arquivados = get("arquivados") === "1";
+  const totalArquivadas = state.comunidades.filter((c) => c.lifecycle === "arquivado").length;
   const aberta = get("comunidade");
   const criar = get("criar");
 
@@ -38,13 +40,14 @@ export function AbaComunidades() {
   return (
     <>
       <BarraDeFiltros>
-        <div className="w-44">
-          <Select size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
-        </div>
-        <label className="app-sm flex items-center gap-2" style={{ color: "var(--texto-3)" }}>
-          <input type="checkbox" className="accent-[var(--acento)]" checked={arquivados} onChange={(e) => set({ arquivados: e.target.checked ? "1" : null })} />
-          Mostrar arquivadas
+        <label htmlFor="comunidades-filtro-canal" className="sr-only">
+          Canal
         </label>
+        <div className="w-44">
+          <Select id="comunidades-filtro-canal" size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
+        </div>
+        {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
+        {totalArquivadas > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivadas (${totalArquivadas})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
         <span className="app-meta ml-auto app-numero">{itens.length} de {state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length}</span>
       </BarraDeFiltros>
 
@@ -97,7 +100,7 @@ export function AbaComunidades() {
                 key: "membros",
                 label: "Membros",
                 render: (c) => (
-                  <span className="app-numero" title="União das Participações vigentes dos Grupos comuns; um Contato conta uma vez (RN-COM-06).">
+                  <span className="app-numero" title="União das Participações vigentes dos Grupos comuns; um Contato conta uma vez.">
                     {fmt.number(membrosDaComunidade(state, c.id).length)}
                   </span>
                 ),

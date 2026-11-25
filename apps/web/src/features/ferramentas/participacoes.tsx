@@ -20,6 +20,7 @@ import { ActionMenu, ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Mult
 import { nomeDe as nomeNoLote, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas, useSeletorDeContatos, montarCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CAUSA_DA_SAIDA_LABEL, ORIGEM_DA_PARTICIPACAO_LABEL, PAPEL_NA_PARTICIPACAO_LABEL } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
 
 export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);
@@ -38,7 +39,7 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
   const crm = useCrmDasFerramentas(canaisDoCrm);
   const nomes = useNomesDoCrm(lista.flatMap((p) => (p.contactId && !p.canalParticipanteId ? [{ tipo: "contact" as const, id: p.contactId }] : [])));
   const externa = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "administrador", crm));
-  const motivoAvisos = grupo.papelNaComunidade === "avisos" ? "O provedor mantém os participantes do Grupo de avisos: a plataforma só espelha (RN-COM-04)." : undefined;
+  const motivoAvisos = grupo.papelNaComunidade === "avisos" ? "O provedor mantém os participantes do Grupo de avisos: a plataforma só espelha." : undefined;
   const motivoAdicionar = motivoAvisos ?? externa;
 
   const nomeDe = (p: ParticipacaoDeGrupo) => {
@@ -166,7 +167,7 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
   const seletor = useSeletorDeContatos(ids);
   const crm = montarCrmDasFerramentas(canaisDoCrm, seletor.contatosDoCrm);
   const jaEstao = new Set(participacoesVigentes(grupo).map((p) => p.contactId));
-  const opcoes = seletor.opcoes.map((o) => ({ ...o, ...(jaEstao.has(o.value) ? { disabledReason: "Já está no Grupo (INV-GRP-02)." } : {}) }));
+  const opcoes = seletor.opcoes.map((o) => ({ ...o, ...(jaEstao.has(o.value) ? { disabledReason: "Já está no Grupo." } : {}) }));
   return (
     <ConfirmDialog
       open
@@ -177,7 +178,7 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
       onConfirm={() => {
         const r = run((data, me) => adicionarParticipantes(data, me, grupo.id, { contactIds: ids, comoAdministrador: admin }, crm));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, `${r.value.adicionados.length} adicionado${r.value.adicionados.length === 1 ? "" : "s"}${r.value.jaEstavam > 0 ? `; ${r.value.jaEstavam} já estava${r.value.jaEstavam === 1 ? "" : "m"}` : ""}.`);

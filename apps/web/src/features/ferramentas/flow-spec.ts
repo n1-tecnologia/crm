@@ -48,7 +48,7 @@ export const SPEC_POR_TIPO: Record<TipoDeComponente, readonly PropSpec[]> = {
   legenda: [TEXTO("legenda", true), VISIVEL],
   textoRico: [TEXTO("textoRico", true), VISIVEL],
   imagem: [
-    { chave: "imagemFileId", rotulo: "Imagem", controle: "imagem", obrigatorio: true, ajuda: "Um Arquivo do Espaço de Trabalho, até 300 KB (RN-FLW-16)." },
+    { chave: "imagemFileId", rotulo: "Imagem", controle: "imagem", obrigatorio: true, ajuda: "Um Arquivo do Espaço de Trabalho, até 300 KB." },
     { chave: "textoAlternativo", rotulo: "Texto alternativo", controle: "texto", limite: 80 },
     { chave: "proporcao", rotulo: "Proporção", controle: "texto", ajuda: "Por exemplo: 16:9." },
     VISIVEL,

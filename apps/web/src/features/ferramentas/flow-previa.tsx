@@ -40,7 +40,7 @@ export function PreviaDoFlow({ versao, telaId, problemas, onNavegar }: { readonl
             <Peca key={c.id} componente={c} tela={tela} comProblema={comProblema} irPara={irPara} />
           ))}
           {tela.terminal && !tela.componentes.some((c) => c.tipo === "rodape") ? (
-            <button type="button" className="btn btn-solido w-full" onClick={() => irPara(undefined)} title="Rodapé “concluir” padrão da Definição publicável (6.3)">
+            <button type="button" className="btn btn-solido w-full" onClick={() => irPara(undefined)} title="Botão Concluir padrão do Flow">
               Concluir
             </button>
           ) : null}

@@ -29,5 +29,11 @@ export default function LayoutDaIA({ children }: { children: React.ReactNode }) 
       </div>
     );
   }
-  return <>{children}</>;
+  // WP6a — a área marcada para o CSS do pacote (`controles.css`, bloco WP6a): um invólucro sem caixa
+  // (`display: contents`), sem transform, overflow nem container, nada que prenda um diálogo fixo (Lei 2).
+  return (
+    <div className="contents" data-area="ia">
+      {children}
+    </div>
+  );
 }

@@ -23,7 +23,6 @@ import {
   ativarAgente,
   criarRascunhoDaHabilidade,
   duplicarAutomacao,
-  escopoExecutaNoPrototipo,
   motivoParaNaoAtivar,
   pausarAgente,
   pausarAutomacao,
@@ -51,8 +50,8 @@ import {
   versaoVigenteDaAutomacao,
 } from "@n1/dominio/derive-ia";
 import type { Id } from "@n1/dominio/types";
-import { AUTONOMY_LABEL, EFFECT_CLASS_LABEL, LIFECYCLE_LABEL, RESOURCE_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
-import { useAvisos } from "@/features/shell/ficha";
+import { EFFECT_CLASS_LABEL, LIFECYCLE_LABEL, RESOURCE_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
+import { useAvisosSemCodigo } from "../avisos";
 import { inoperanteComFunis, useFunisDoEscopo } from "../automacoes/funis-do-escopo";
 import { useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
@@ -66,7 +65,9 @@ import { ConcederHabilidadeDialog, recusaDeConcederAAlgumAgente } from "@/featur
 import { CopiarDaPlataformaDialog } from "@/features/ia/habilidades/copiar-da-plataforma-dialog";
 import { NovaHabilidadeDialog } from "@/features/ia/habilidades/nova-habilidade-dialog";
 import { useIntegracoesMenu } from "@/features/ia/integracoes/integracao-menu";
-import { EFEITO_LABEL, EFEITO_TOM, EXECUTA_LABEL } from "@/features/ia/rotulos";
+import { EFEITO_LABEL, EFEITO_TOM } from "@/features/ia/rotulos";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/ia/sem-codigo";
+import { useParametros } from "@/features/ferramentas/url";
 import { CatalogGrid, type CatalogCondition, type CatalogFact, type CatalogMenuItem } from "./catalog-grid";
 
 // ── Peças partilhadas pelas seções ─────────────────────────────────────────
@@ -126,16 +127,19 @@ function useAlvoDeDialogo(): { readonly alvo: Id | null; readonly aberto: boolea
   };
 }
 
-/** A primeira recusa que vale, na ordem em que a operação as verificaria. */
-const semRecusa = (...razoes: readonly (string | undefined)[]): string | undefined => razoes.find((r) => r !== undefined);
+/** A primeira recusa que vale, na ordem em que a operação as verificaria; a frase do domínio sem o código da regra. */
+const semRecusa = (...razoes: readonly (string | undefined)[]): string | undefined => motivoSemCodigo(razoes.find((r) => r !== undefined));
 
 /** Um item de menu que, desligado, diz por quê (§11) — sem `disabledReason: undefined` (exactOptionalPropertyTypes). */
 const itemDeMenu = (label: string, onSelect: () => void, recusa: string | undefined, destructive = false): CatalogMenuItem => ({
   label,
   onSelect,
   ...(destructive ? { destructive: true } : {}),
-  ...(recusa ? { disabledReason: recusa } : {}),
+  ...(recusa ? { disabledReason: semCodigoDeRegra(recusa) } : {}),
 });
+
+/** "13 Automações": a contagem da barra com o substantivo. */
+const contador = (singular: string, varios: string) => (n: number): string => (n === 1 ? `1 ${singular}` : `${n} ${varios}`);
 
 const plural = (n: number, singular: string, varios: string): string => (n === 1 ? `1 ${singular}` : `${n} ${varios}`);
 
@@ -169,7 +173,7 @@ export function AgentesCatalogo() {
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const [navegar] = useNavegar();
   const recente = useRecente();
   const { pedir, dialogo } = useConfirmacao();
@@ -183,9 +187,6 @@ export function AgentesCatalogo() {
         versao?.modelId === "padraoDaPlataforma"
           ? "Modelo padrão da plataforma"
           : (state.models.find((m) => m.id === versao?.modelId)?.name ?? "Modelo inexistente");
-      const habilidades = state.skillGrants.filter((g) => g.agentId === agent.id).length;
-      const ferramentas = versao?.allowedToolIds.length ?? 0;
-      const dono = state.members.find((m) => m.id === agent.ownerMemberId)?.displayName ?? "—";
       // O estado já é o selo; sobram as condições que a ficha também marca (11.4).
       const disponibilidade = disponibilidadeDoAgente(state, agent);
       const condicoes: CatalogCondition[] = disponibilidade.disponivel
@@ -196,41 +197,42 @@ export function AgentesCatalogo() {
       const administrar = recusaDeGovernarAgente(state, memberId, agent, "administrar");
       const arquivado = agent.lifecycle === "arquivado";
       // As mesmas frases, na mesma ordem, das operações de `agentes.ts`.
+      // WP6a (U-154): os mesmos rótulos do ⋯ da ficha do Agente ("Editar no Construtor", "Arquivar…").
       const menu: CatalogMenuItem[] = [
-        itemDeMenu("Abrir no Construtor", () => navegar(`/ia/agentes?editar=${agent.id}`), semRecusa(editar, arquivado ? "Restaure o Agente antes de editar." : undefined)),
+        itemDeMenu("Editar no Construtor", () => navegar(`/ia/agentes?editar=${agent.id}`), semRecusa(editar, arquivado ? "Restaure o Agente antes de editar." : undefined)),
         agent.lifecycle === "ativo"
           ? itemDeMenu(
               "Pausar",
               () => report(run((data, me) => pausarAgente(data, me, agent.id)), `Agente “${agent.name}” pausado.`),
-              semRecusa(administrar, padrao ? "O Assistente padrão nunca é pausado (INV-AGE-11)." : undefined),
+              semRecusa(administrar, padrao ? "O Assistente padrão nunca é pausado." : undefined),
             )
           : itemDeMenu(
               "Ativar",
               () => report(run((data, me) => ativarAgente(data, me, agent.id)), `Agente “${agent.name}” ativado.`),
-              semRecusa(administrar, arquivado ? "Desarquive o Agente antes: ele volta a pausado (B94)." : undefined, motivoParaNaoAtivar(state, versao)),
+              semRecusa(administrar, arquivado ? "Desarquive o Agente antes: ele volta a pausado." : undefined, motivoParaNaoAtivar(state, versao)),
             ),
         itemDeMenu(
           "Ensaiar",
           () => navegar(`/ia/agentes/${agent.id}?ensaiar=1`),
           semRecusa(
             editar,
-            agent.lifecycle !== "rascunho" && agent.lifecycle !== "ativo" ? "Só um Agente em rascunho ou ativo ensaia (DO-AGE-13)." : undefined,
+            agent.lifecycle !== "rascunho" && agent.lifecycle !== "ativo" ? "Só um Agente em rascunho ou ativo ensaia." : undefined,
             versao && !versao.instructions.trim() ? "Escreva as instruções antes de ensaiar: sem elas o Agente não sabe o que fazer." : undefined,
           ),
         ),
         arquivado
-          ? itemDeMenu("Desarquivar", () => report(run((data, me) => restoreAgent(data, me, agent.id)), `Agente “${agent.name}” desarquivado: volta a pausado (B94).`), recusaDeRestaurarAgente(state, memberId, agent))
+          ? itemDeMenu("Desarquivar", () => report(run((data, me) => restoreAgent(data, me, agent.id)), `Agente “${agent.name}” desarquivado: volta a pausado.`), recusaDeRestaurarAgente(state, memberId, agent))
           : itemDeMenu(
               "Arquivar…",
               () =>
                 pedir({
                   title: `Arquivar “${agent.name}”?`,
-                  description: "Tarefas e Conversas sob a responsabilidade do Agente são liberadas no ato (RN-AGE-20); Concessões, Memória e Execuções ficam. Desarquivar devolve o Agente a pausado (B94).",
+                  description: "Tarefas e Conversas sob a responsabilidade do Agente são liberadas no ato; Concessões, Memória e Execuções ficam. Desarquivar devolve o Agente a pausado.",
                   confirmLabel: "Arquivar",
                   destructive: true,
                   onConfirm: () => report(run((data, me) => arquivarAgente(data, me, agent.id)), `Agente “${agent.name}” arquivado.`),
                 }),
-              semRecusa(administrar, padrao ? "O Assistente padrão não é arquivado (INV-AGE-11)." : undefined),
+              semRecusa(administrar, padrao ? "O Assistente padrão não é arquivado." : undefined),
               true,
             ),
       ];
@@ -243,25 +245,25 @@ export function AgentesCatalogo() {
         icon: <Icone de={Bot} tamanho="md" />,
         badge: estadoDoAgente(agent.lifecycle),
         condicoes,
+        // WP6a (U-140): dois fatos no máximo — o papel de padrão (se o nome já não diz) e o Modelo. Versão,
+        // autonomia, contagens e dono moram na ficha; o nome não se repete num selo.
         facts: [
-          ...(padrao ? [{ label: "Assistente padrão", tone: "acento" as const }] : []),
-          ...(versao ? [{ label: `v${versao.number}`, tone: "acento" as const }, { label: AUTONOMY_LABEL[versao.autonomy] ?? versao.autonomy }] : []),
+          ...(padrao && agent.name.trim().toLocaleLowerCase("pt-BR") !== "assistente padrão" ? [{ label: "Assistente padrão", tone: "acento" as const }] : []),
           { label: modelo },
-          { label: plural(habilidades, "Habilidade", "Habilidades"), tone: habilidades > 0 ? ("ok" as const) : ("neutro" as const) },
-          { label: plural(ferramentas, "Ferramenta", "Ferramentas") },
-          { label: dono },
         ],
         menu,
         recente: agent.id === recente,
+        arquivado: arquivado,
       };
     });
 
-  const criar = recusaDeConvidado(state, memberId, "publica Agente");
+  const criar = motivoSemCodigo(recusaDeConvidado(state, memberId, "publica Agente"));
   return (
     <>
       <CatalogGrid
         title="Agentes"
         items={itens}
+        contar={contador("Agente", "Agentes")}
         action={
           <Button variant="primary" size="sm" onClick={() => navegar("/ia/agentes")} disabled={criar !== undefined} {...(criar ? { disabledReason: criar } : {})}>
             Novo Agente
@@ -287,7 +289,7 @@ export function HabilidadesCatalogo() {
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const [navegar] = useNavegar();
   const recente = useRecente();
   const { pedir, dialogo } = useConfirmacao();
@@ -310,7 +312,7 @@ export function HabilidadesCatalogo() {
       const criarRascunho = semRecusa(
         editar,
         !ativa ? "Restaure a Habilidade antes de editar." : undefined,
-        rascunho ? "A Habilidade já tem um rascunho: edite-o ou descarte-o (RN-HAB-04)." : undefined,
+        rascunho ? "A Habilidade já tem um rascunho: edite-o ou descarte-o." : undefined,
       );
       const publicar = semRecusa(administrar, !ativa ? "Restaure a Habilidade antes de publicar." : undefined, !rascunho ? "Não há rascunho para publicar." : undefined);
       const conceder = semRecusa(!ativa ? "Só uma Habilidade ativa é concedida." : undefined, semAgente);
@@ -335,7 +337,7 @@ export function HabilidadesCatalogo() {
               () =>
                 pedir({
                   title: `Arquivar “${skill.name}”?`,
-                  description: `${plural(concessoes, "Concessão fica indisponível", "Concessões ficam indisponíveis")}; exercícios em curso terminam com a Versão carregada (RN-HAB-14). O rascunho é preservado.`,
+                  description: `${plural(concessoes, "Concessão fica indisponível", "Concessões ficam indisponíveis")}; exercícios em curso terminam com a Versão carregada. O rascunho é preservado.`,
                   confirmLabel: "Arquivar",
                   destructive: true,
                   onConfirm: () => report(run((data, me) => arquivarHabilidade(data, me, skill.id)), `Habilidade “${skill.name}” arquivada.`),
@@ -351,20 +353,29 @@ export function HabilidadesCatalogo() {
         description: skill.description,
         href: `/ia/habilidades/${skill.id}`,
         icon: <Icone de={Sparkles} tamanho="md" />,
-        badge: corrente ? { label: `v${corrente.number}`, tone: "acento" as const } : { label: "sem versão publicada", tone: "atencao" as const },
+        // WP6a (U-140): UM estado, sem contradição ("sem versão publicada", "rascunho v1" e "ativa" juntos):
+        // fora de uso diz o estado; sem Versão publicada, isso; senão, a Versão corrente.
+        badge:
+          skill.lifecycle !== "ativo"
+            ? estado(skill.lifecycle)
+            : corrente
+              ? { label: `v${corrente.number}`, tone: "acento" as const }
+              : { label: rascunho ? "em rascunho" : "sem versão publicada", tone: "atencao" as const },
         facts: [
-          { label: skill.ownership === "plataforma" ? "da plataforma" : "do Espaço de Trabalho" },
-          ...(efeito ? [{ label: EFEITO_LABEL[efeito], tone: EFEITO_TOM[efeito] }] : []),
-          ...(rascunho ? [{ label: `rascunho v${rascunho.number}`, tone: "aviso" as const }] : []),
-          { label: plural(concessoes, "Agente", "Agentes"), tone: concessoes > 0 ? ("ok" as const) : ("neutro" as const) },
-          estado(skill.lifecycle),
-        ],
+          ...(skill.ownership === "plataforma" ? [{ label: "da plataforma" }] : []),
+          ...(efeito && efeito !== "nenhum" ? [{ label: EFEITO_LABEL[efeito], tone: EFEITO_TOM[efeito] }] : []),
+          ...(concessoes > 0 ? [{ label: plural(concessoes, "Agente", "Agentes"), tone: "ok" as const }] : []),
+        ].slice(0, 2),
         menu,
         recente: skill.id === recente,
+        arquivado: skill.lifecycle === "arquivado",
       };
     });
 
-  const criar = recusaDeConvidado(state, memberId, "cria Habilidade");
+  const criar = motivoSemCodigo(recusaDeConvidado(state, memberId, "cria Habilidade"));
+  // WP6a (U-139): "Copiar da plataforma" sem nada para copiar abria um diálogo inteiro para dizer isso. Desliga antes, com o porquê.
+  const semNadaParaCopiar = !state.skills.some((s) => s.ownership === "plataforma" && s.lifecycle === "ativo" && versaoCorrenteDaHabilidade(s) !== undefined);
+  const copiar = criar ?? (semNadaParaCopiar ? "A plataforma ainda não tem Habilidades para copiar." : undefined);
   // "Criar e abrir": o Toast é da ficha de chegada — um `report` aqui morreria com esta tela.
   const aoCriar = (message: string, skillId: Id) => {
     setCriando(null);
@@ -377,9 +388,10 @@ export function HabilidadesCatalogo() {
       <CatalogGrid
         title="Habilidades"
         items={itens}
+        contar={contador("Habilidade", "Habilidades")}
         action={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setCriando("copiar")} disabled={criar !== undefined} {...(criar ? { disabledReason: criar } : {})}>
+            <Button variant="secondary" size="sm" onClick={() => setCriando("copiar")} disabled={copiar !== undefined} {...(copiar ? { disabledReason: copiar } : {})}>
               Copiar da plataforma
             </Button>
             <Button variant="primary" size="sm" onClick={() => setCriando("nova")} disabled={criar !== undefined} {...(criar ? { disabledReason: criar } : {})}>
@@ -422,7 +434,7 @@ export function AutomacoesCatalogo() {
   const funis = useFunisDoEscopo();
   const run = useRun();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const [navegar] = useNavegar();
   const recente = useRecente();
   const { pedir, dialogo } = useConfirmacao();
@@ -433,11 +445,8 @@ export function AutomacoesCatalogo() {
     .map((automacao) => {
       const corrente = versaoVigenteDaAutomacao(automacao) ?? automacao.versions.at(-1);
       const gatilho = corrente?.trigger?.kind;
-      const hibrida = automacao.versions.some((v) => v.conditions.some((c) => c.kind === "hibrida"));
       const execucoes = state.automationExecutions.filter((e) => e.automationId === automacao.id).length;
-      const dono = state.members.find((m) => m.id === automacao.ownerMemberId)?.displayName ?? "—";
       const motivo = inoperanteComFunis(state, automacao, funis);
-      const executa = escopoExecutaNoPrototipo(automacao.scopeType, corrente?.trigger);
       const pausar = recusaDeAdministrarAutomacao(state, memberId, automacao, "pausar");
       const arquivar = recusaDeAdministrarAutomacao(state, memberId, automacao, "arquivar");
       const duplicar = semRecusa(recusaDeConvidado(state, memberId, "cria Automação"), automacao.versions.length === 0 ? "A Automação de origem não tem Versão." : undefined);
@@ -447,7 +456,7 @@ export function AutomacoesCatalogo() {
         automacao.lifecycle === "pausado"
           ? itemDeMenu("Retomar", () => report(run((data, me) => retomarAutomacao(data, me, automacao.id)), `Automação “${automacao.name}” retomada.`), pausar)
           : automacao.lifecycle === "arquivado"
-            ? itemDeMenu("Restaurar", () => report(run((data, me) => restoreAutomation(data, me, automacao.id)), `Automação “${automacao.name}” restaurada: volta a pausada (RN-AUT-05).`), recusaDeRestaurarAutomacao(state, memberId, automacao))
+            ? itemDeMenu("Restaurar", () => report(run((data, me) => restoreAutomation(data, me, automacao.id)), `Automação “${automacao.name}” restaurada: volta a pausada.`), recusaDeRestaurarAutomacao(state, memberId, automacao))
             : itemDeMenu(
                 "Pausar",
                 () => report(run((data, me) => pausarAutomacao(data, me, automacao.id)), `Automação “${automacao.name}” pausada.`),
@@ -462,7 +471,7 @@ export function AutomacoesCatalogo() {
                 () =>
                   pedir({
                     title: `Arquivar “${automacao.name}”?`,
-                    description: "Execuções em curso são canceladas; restaurar devolve a Automação a pausada (RN-AUT-05).",
+                    description: "Execuções em curso são canceladas; restaurar devolve a Automação a pausada.",
                     confirmLabel: "Arquivar",
                     destructive: true,
                     onConfirm: () => report(run((data, me) => arquivarAutomacao(data, me, automacao.id)), `Automação “${automacao.name}” arquivada.`),
@@ -479,28 +488,29 @@ export function AutomacoesCatalogo() {
         description: automacao.description,
         href: `/ia/automacoes/${automacao.id}`,
         icon: <Icone de={Workflow} tamanho="md" />,
-        badge: estado(automacao.lifecycle),
-        // O motivo inteiro ("referência inválida: Ferramenta “x” não existe…") não cabe numa pílula: a cabeça no rótulo, o resto no title.
-        condicoes: motivo ? [{ label: `inoperante: ${motivo.split(": ")[0]}`, tone: "warning" as const, title: motivo }] : [],
+        // WP6a (U-132): UM status. A ativa com referência quebrada não diz "ativa" em verde e "inoperante" ao
+        // lado: diz "Com problema", e o title diz qual referência quebrou e onde corrigir (o editor).
+        badge: motivo
+          ? { label: "Com problema", tone: "atencao" as const, title: `${semCodigoDeRegra(motivo)}. Abra o editor para corrigir.` }
+          : estado(automacao.lifecycle),
+        // WP6a (U-140): o gatilho e as execuções; escopo, modo, "executa no protótipo" e a dona moram no editor.
         facts: [
           ...(gatilho ? [{ label: TRIGGER_KIND_LABEL[gatilho] ?? gatilho, tone: "acento" as const }] : []),
-          { label: `escopo: ${RESOURCE_TYPE_LABEL[automacao.scopeType] ?? automacao.scopeType}` },
-          { label: hibrida ? "híbrida" : "determinística" },
-          ...(executa ? [{ label: EXECUTA_LABEL, tone: "info" as const }] : []),
-          { label: plural(execucoes, "execução", "execuções") },
-          { label: dono },
+          ...(execucoes > 0 ? [{ label: plural(execucoes, "execução", "execuções") }] : []),
         ],
         menu,
         recente: automacao.id === recente,
+        arquivado: automacao.lifecycle === "arquivado",
       };
     });
 
-  const criar = recusaDeConvidado(state, memberId, "cria Automação");
+  const criar = motivoSemCodigo(recusaDeConvidado(state, memberId, "cria Automação"));
   return (
     <>
       <CatalogGrid
         title="Automação"
         items={itens}
+        contar={contador("Automação", "Automações")}
         action={
           <Button variant="primary" size="sm" onClick={() => setCriando(true)} disabled={criar !== undefined} {...(criar ? { disabledReason: criar } : {})}>
             Nova Automação
@@ -536,7 +546,7 @@ export function ConhecimentoCatalogo() {
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const [navegar] = useNavegar();
   const recente = useRecente();
   const { pedir, dialogo } = useConfirmacao();
@@ -549,7 +559,6 @@ export function ConhecimentoCatalogo() {
     .map((colecao) => {
       const documentos = state.documents.filter((d) => d.collectionId === colecao.id && d.lifecycle !== "naLixeira").length;
       const agentes = state.collectionGrants.filter((g) => g.collectionId === colecao.id).length;
-      const dono = state.members.find((m) => m.id === colecao.ownerMemberId)?.displayName ?? "—";
       const ativa = colecao.lifecycle === "ativo";
       const administrar = recusaNaColecao(state, memberId, colecao, "administrar");
       const adicionar = semRecusa(recusaNaColecao(state, memberId, colecao, "criar"), !ativa ? "Restaure a Coleção antes." : undefined);
@@ -564,7 +573,7 @@ export function ConhecimentoCatalogo() {
               () =>
                 pedir({
                   title: `Arquivar “${colecao.name}”?`,
-                  description: "As Fontes são pausadas e os Agentes deixam de consultá-la no ato; as Concessões ficam gravadas (12.5).",
+                  description: "As Fontes são pausadas e os Agentes deixam de consultá-la no ato; as Concessões ficam gravadas.",
                   confirmLabel: "Arquivar",
                   destructive: true,
                   onConfirm: () => report(run((data, me) => arquivarColecao(data, me, colecao.id)), `Coleção “${colecao.name}” arquivada.`),
@@ -580,25 +589,25 @@ export function ConhecimentoCatalogo() {
         description: colecao.description,
         href: `/ia/conhecimento/${colecao.id}`,
         icon: <Icone de={FileStack} tamanho="md" />,
-        ...(colecao.isPrivate ? { badge: { label: "privada", tone: "atencao" as const } } : {}),
+        // WP6a (U-140): um selo (o estado fora de uso, ou "privada") e dois fatos; sem a dona e sem contagem zerada.
+        ...(colecao.lifecycle !== "ativo" ? { badge: estado(colecao.lifecycle) } : colecao.isPrivate ? { badge: { label: "privada", tone: "atencao" as const } } : {}),
         facts: [
           { label: plural(documentos, "documento", "documentos"), tone: documentos > 0 ? ("ok" as const) : ("neutro" as const) },
-          { label: plural(colecao.sources.length, "fonte", "fontes") },
-          { label: plural(agentes, "Agente com acesso", "Agentes com acesso"), tone: agentes > 0 ? ("ok" as const) : ("neutro" as const) },
-          { label: dono },
-          estado(colecao.lifecycle),
+          ...(agentes > 0 ? [{ label: plural(agentes, "Agente com acesso", "Agentes com acesso"), tone: "ok" as const }] : []),
         ],
         menu,
         recente: colecao.id === recente,
+        arquivado: colecao.lifecycle === "arquivado",
       };
     });
 
-  const criar = recusaDeConvidado(state, memberId, "cria Coleção");
+  const criar = motivoSemCodigo(recusaDeConvidado(state, memberId, "cria Coleção"));
   return (
     <>
       <CatalogGrid
         title="Conhecimento"
         items={itens}
+        contar={contador("Coleção", "Coleções")}
         action={
           <Button variant="primary" size="sm" onClick={() => setCriando(true)} disabled={criar !== undefined} {...(criar ? { disabledReason: criar } : {})}>
             Nova Coleção
@@ -645,7 +654,15 @@ export function ConhecimentoCatalogo() {
 
 // ── Integrações (slug `conectores`, D3) ────────────────────────────────────
 
-/** O inventário de Integrações: o menu conecta e desconecta (B35), espelhado em `/configuracoes/integracoes`. */
+/**
+ * O inventário de Integrações: o menu conecta e desconecta (B35), espelhado em `/configuracoes/integracoes`.
+ *
+ * WP6a (U-151): o cartão levava os sete à MESMA lista geral de Configurações, fora
+ * da IA, e a pessoa procurava de novo a Integração que tinha escolhido. Agora leva
+ * aos Plugins desta Integração (as Ferramentas que ela expõe), sem sair da IA; e a
+ * descrição diz o que distingue uma da outra (a Empresa que ela atende), não a
+ * mesma frase nos sete.
+ */
 export function ConectoresCatalogo() {
   const state = useData((data) => data);
   const recente = useRecente();
@@ -656,12 +673,12 @@ export function ConectoresCatalogo() {
       ...integracao.exposedTools,
       ...state.tools.filter((t) => t.integrationId === integracao.id).map((t) => t.id),
     ]).size;
-    const configurou = state.members.find((m) => m.id === integracao.configuredBy)?.displayName ?? "—";
+    const sistema = `Sistema ${integracao.systemType.toUpperCase()}`;
     return {
       id: integracao.id,
       title: integracao.name,
-      description: `Sistema ${integracao.systemType.toUpperCase()}, configurado por ${configurou}.`,
-      href: "/configuracoes/integracoes",
+      description: integracao.empresa ? `${sistema} da empresa ${integracao.empresa}.` : `${sistema}.`,
+      href: `/ia/personalizar/plugins?integracao=${integracao.id}`,
       icon: <Icone de={Plug} tamanho="md" />,
       badge:
         integracao.state === "conectada"
@@ -679,6 +696,7 @@ export function ConectoresCatalogo() {
       <CatalogGrid
         title="Integrações"
         items={itens}
+        contar={contador("Integração", "Integrações")}
         emptyTitle="Nenhuma Integração configurada."
         emptyHint="Sem Integração, um Agente só alcança as Ferramentas internas do Espaço de Trabalho."
       />
@@ -689,52 +707,77 @@ export function ConectoresCatalogo() {
 
 // ── Plugins (o Catálogo de Ferramentas, D3) ────────────────────────────────
 
+/** WP6a (U-147): o que a Ferramenta faz, quando a descrição do Catálogo só repete o nome. */
+const O_QUE_FAZ: Record<string, string> = {
+  leitura: "Só lê",
+  escritaReversivel: "Altera, e dá para desfazer",
+  escritaIrreversivel: "Altera, sem volta",
+  externa: "Age fora da plataforma",
+};
+
+function descricaoDaFerramenta(tool: { readonly name: string; readonly description: string; readonly effectClass: string; readonly targetResourceType: string }): string {
+  const propria = tool.description.trim();
+  if (propria && propria.toLocaleLowerCase("pt-BR") !== tool.name.trim().toLocaleLowerCase("pt-BR")) return propria;
+  const alvo = RESOURCE_TYPE_LABEL[tool.targetResourceType] ?? tool.targetResourceType;
+  return `${O_QUE_FAZ[tool.effectClass] ?? EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass}: ${alvo}.`;
+}
+
 /**
- * O Catálogo de Ferramentas sob o rótulo de produto "Plugins": cada cartão
- * carrega a Pilula "Ferramenta" e "Dar a um Agente" abre o diálogo de permitir
- * com a Ferramenta fixa. Permitir não concede permissão sobre registro algum
- * (DO-HAB-14); uma Ferramenta de Integração desconectada fica permitida e
- * inoperante (7.7) — o cartão avisa antes, o diálogo avisa de novo.
+ * O Catálogo de Ferramentas sob o rótulo de produto "Plugins": "Permitir a um
+ * Agente" abre o diálogo de permitir com a Ferramenta fixa — o MESMO verbo no
+ * botão, no título do diálogo e na confirmação (WP6a, U-141). Permitir não
+ * concede permissão sobre registro algum (DO-HAB-14); uma Ferramenta de
+ * Integração desconectada fica permitida e inoperante (7.7) — o cartão avisa
+ * antes, o diálogo avisa de novo.
+ *
+ * WP6a (U-147): sem a pílula "Ferramenta" e sem "da plataforma" em 19 de 20
+ * cartões; o selo é o efeito, e o fato é a Integração (só quando há uma) e os
+ * Agentes que já a têm. Com `?integracao=`, só as Ferramentas daquela Integração.
  */
 export function PluginsCatalogo() {
   const state = useData((data) => data);
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
+  const { get, set } = useParametros();
   const permissao = useAlvoDeDialogo();
   const governaveis = agentesGovernaveisPor(state, memberId).length;
   const dar = semRecusa(recusaDeConvidado(state, memberId, "edita Agente"), governaveis === 0 ? "Você não governa nenhum Agente que possa receber Ferramentas." : undefined);
+  const integracaoDoFiltro = state.integrations.find((i) => i.id === get("integracao"));
 
-  const itens = state.tools.map((tool) => {
-    const integracao =
-      state.integrations.find((i) => i.id === tool.integrationId || i.exposedTools.includes(tool.id));
-    const agentes = state.agents.filter(
-      (a) => a.lifecycle === "ativo" && (versaoCorrenteDoAgente(a)?.allowedToolIds ?? []).includes(tool.id),
-    ).length;
-    const efeito = EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass;
-    const desconectada = integracao !== undefined && integracao.state !== "conectada";
-    return {
-      id: tool.id,
-      title: tool.name,
-      description: tool.description,
-      href: integracao ? "/ia/personalizar/conectores" : "/ia/personalizar/agente",
-      icon: <Icone de={Wrench} tamanho="md" />,
-      badge: { label: efeito, tone: tool.effectClass === "leitura" ? ("ok" as const) : ("atencao" as const) },
-      condicoes: desconectada ? [{ label: `Integração ${integracao.name} desconectada`, tone: "warning" as const, title: "Permitida, a Ferramenta fica inoperante até reconectar (7.7)." }] : [],
-      facts: [
-        { label: "Ferramenta", tone: "acento" as const },
-        { label: integracao ? integracao.name : "da plataforma" },
-        { label: RESOURCE_TYPE_LABEL[tool.targetResourceType] ?? tool.targetResourceType },
-        { label: plural(agentes, "Agente", "Agentes"), tone: agentes > 0 ? ("ok" as const) : ("neutro" as const) },
-      ],
-      onAction: { label: "Dar a um Agente", onSelect: () => permissao.abrir(tool.id), ...(dar ? { disabledReason: dar } : {}) },
-    };
-  });
+  const itens = state.tools
+    .filter((tool) => !integracaoDoFiltro || tool.integrationId === integracaoDoFiltro.id || integracaoDoFiltro.exposedTools.includes(tool.id))
+    .map((tool) => {
+      const integracao =
+        state.integrations.find((i) => i.id === tool.integrationId || i.exposedTools.includes(tool.id));
+      const agentes = state.agents.filter(
+        (a) => a.lifecycle === "ativo" && (versaoCorrenteDoAgente(a)?.allowedToolIds ?? []).includes(tool.id),
+      ).length;
+      const efeito = EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass;
+      const desconectada = integracao !== undefined && integracao.state !== "conectada";
+      return {
+        id: tool.id,
+        title: tool.name,
+        description: descricaoDaFerramenta(tool),
+        // Sem `href`: a Ferramenta não tem ficha. O cartão levava à lista de Agentes (a da plataforma) ou à própria
+        // página (a de uma Integração, já filtrada), e o caminho é "Permitir a um Agente".
+        icon: <Icone de={Wrench} tamanho="md" />,
+        badge: { label: efeito, tone: tool.effectClass === "leitura" ? ("ok" as const) : ("atencao" as const) },
+        condicoes: desconectada ? [{ label: `Integração ${integracao.name} desconectada`, tone: "warning" as const, title: "Permitida, a Ferramenta fica inoperante até reconectar." }] : [],
+        facts: [
+          ...(integracao ? [{ label: integracao.name }] : []),
+          ...(agentes > 0 ? [{ label: plural(agentes, "Agente", "Agentes"), tone: "ok" as const }] : []),
+        ],
+        onAction: { label: "Permitir a um Agente", onSelect: () => permissao.abrir(tool.id), ...(dar ? { disabledReason: dar } : {}) },
+      };
+    });
   return (
     <>
       <CatalogGrid
         title="Plugins"
         items={itens}
-        emptyTitle="Nenhuma Ferramenta no Catálogo."
+        contar={contador("Ferramenta", "Ferramentas")}
+        {...(integracaoDoFiltro ? { filtro: { rotulo: `Integração ${integracaoDoFiltro.name}`, aoLimpar: () => set({ integracao: null }) } } : {})}
+        emptyTitle={integracaoDoFiltro ? `A Integração ${integracaoDoFiltro.name} não expõe Ferramentas.` : "Nenhuma Ferramenta no Catálogo."}
         emptyHint="As da plataforma nascem com o Espaço de Trabalho; as demais chegam pelas Integrações."
       />
       {avisos}

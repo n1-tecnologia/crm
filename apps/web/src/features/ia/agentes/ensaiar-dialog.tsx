@@ -26,6 +26,7 @@ import type { ChatAnchor } from "@n1/dominio/types";
 import { useNavegar } from "@/features/shell/navegacao";
 import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { nomesDaEscolha, useNomeDaEscolha, type EscolhaDeAncora } from "../ancora-do-chat";
+import { semCodigoDeRegra } from "../sem-codigo";
 
 const ANCORA_LABEL: Record<string, string> = { task: "Tarefa", deal: "Negócio", contact: "Contato" };
 
@@ -61,7 +62,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     ? "Agente não encontrado."
     : (recusaDeGovernarAgente(state, memberId, agent, "editar") ??
       (agent.lifecycle !== "rascunho" && agent.lifecycle !== "ativo"
-        ? "Só um Agente em rascunho ou ativo ensaia (DO-AGE-13)."
+        ? "Só um Agente em rascunho ou ativo ensaia."
         : !version?.instructions.trim()
           ? "Escreva as instruções antes de ensaiar: sem elas o Agente não sabe o que fazer."
           : !texto.trim()
@@ -104,7 +105,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     const nomes = escolha ? nomesDaEscolha(escolha) : {};
     const result = run((data, me) => (Object.keys(nomes).length > 0 ? ensaiarAgente(data, me, agentId, entrada, nomes) : ensaiarAgente(data, me, agentId, entrada)));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -116,7 +117,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     <ConfirmDialog
       open={open}
       title={`Ensaiar ${agent?.name ?? "o Agente"}`}
-      description="Escritas são simuladas, sem efeito e sem Memória (B82). Consome custo."
+      description="Escritas são simuladas, sem efeito e sem Memória. O ensaio conta no custo."
       confirmLabel="Ensaiar"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -132,7 +133,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
         <Field label="Buscar registro" hint="A busca vai às listas de Negócios e Contatos do CRM e recorta as Tarefas.">
           {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Parte do nome" />}
         </Field>
-        <Field label="Âncora" hint="O registro que entra na Composição do Contexto (DO-AGE-09). Opcional.">
+        <Field label="Âncora" hint="O registro que o Agente recebe como contexto. Opcional.">
           {(id) => (
             <Select
               id={id}

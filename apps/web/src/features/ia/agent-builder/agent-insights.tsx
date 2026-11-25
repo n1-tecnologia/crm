@@ -35,7 +35,7 @@ export function AgentLogs({ agentId }: { readonly agentId: string | null }) {
   if (!agentId) {
     return (
       <p className="text-[13px] text-[var(--ab-texto-3)]">
-        Os logs aparecem depois de publicar: cada resposta do agente vira uma Execução registrada aqui.
+        As Execuções aparecem depois de publicar: cada resposta do agente vira uma Execução registrada aqui.
       </p>
     );
   }
@@ -93,7 +93,7 @@ export function AgentDashboard({ agentId }: { readonly agentId: string | null })
   if (!agentId) {
     return (
       <p className="text-[13px] text-[var(--ab-texto-3)]">
-        O dashboard mede o agente publicado: Execuções, resultados, Ferramentas usadas e Sessões de Chat.
+        Este resumo mede o agente publicado: Execuções, resultados, Ferramentas usadas e Sessões de Chat.
       </p>
     );
   }

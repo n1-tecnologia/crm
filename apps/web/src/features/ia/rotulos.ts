@@ -49,8 +49,12 @@ export const DISPONIBILIDADE_TOM: Record<"disponivel" | "indisponivel", TomPilul
   indisponivel: "aviso",
 };
 
-/** O marcador de "executa no protótipo" do editor de Automação. */
-export const EXECUTA_LABEL = "executa no protótipo";
-export const NAO_EXECUTA_LABEL = "não executa no protótipo";
+/**
+ * O marcador do editor de Automação: o que roda de verdade hoje e o que fica
+ * só registrado. WP6a (U-140): "executa no protótipo" era vocabulário de quem
+ * fez a tela, não de quem a usa.
+ */
+export const EXECUTA_LABEL = "roda hoje";
+export const NAO_EXECUTA_LABEL = "ainda não roda";
 /** A Ferramenta antiga que ganhou equivalente executável (automacao-spec `FERRAMENTAS_DEPRECIADAS`). */
 export const LEGADO_LABEL = "legado";

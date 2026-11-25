@@ -42,6 +42,7 @@ import { Barras, Funil, ICONE_DE_ANCORA, ICONE_DE_VISTA, ROTULO_DE_VISTA, Rosca,
 import { RESOURCE_TYPE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
+  BotaoLink,
   CATEGORY_COLOR,
   CorpoDeTela,
   Divisor,
@@ -81,11 +82,17 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
   if (!record) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Painel não encontrado" />
         <CorpoDeTela>
+          {/* WP6a (U-137): o não encontrado oferece o caminho de volta. */}
           <EmptyState
             title="Painel não encontrado."
             hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo."
+            action={
+              <BotaoLink href="/paineis" size="sm">
+                Ver os Painéis
+              </BotaoLink>
+            }
           />
         </CorpoDeTela>
       </div>
@@ -142,7 +149,7 @@ export default function PainelPage({ params }: { params: Promise<{ painel: strin
             {/* RN-PAI-15 — a regra vira título do dado, não parágrafo sob o cabeçalho. */}
             <span
               className="app-meta app-numero"
-              title="Os valores refletem as SUAS permissões: outro Membro abre este mesmo Painel e vê números diferentes."
+              title="Os valores refletem as suas permissões: outro Membro abre este mesmo Painel e vê números diferentes."
             >
               Dados de {fmt.instant(now.toISOString())}
             </span>

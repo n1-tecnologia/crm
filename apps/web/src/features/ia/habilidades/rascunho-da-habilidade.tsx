@@ -14,7 +14,7 @@
  * por quê antes do clique.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { editarRascunhoDaHabilidade, validarRascunhoDaHabilidade } from "@n1/dominio/operations";
 import { efeitoDeclarado, versaoCorrenteDaHabilidade } from "@n1/dominio/derive-ia";
@@ -23,6 +23,7 @@ import type { Report } from "@/features/shell/ficha";
 import { EFFECT_CLASS_LABEL } from "@/features/shell/format";
 import { Button, CabecalhoDePainel, Field, MultiSelect, Painel, Pilula, TextArea, Toggle } from "@/features/shell/ui";
 import { EFEITO_LABEL, EFEITO_TOM } from "../rotulos";
+import { semCodigoDeRegra } from "../sem-codigo";
 import { ContratoEditor } from "./contrato-editor";
 
 type Ferramenta = SkillVersion["toolRequirements"][number];
@@ -30,10 +31,23 @@ type Dependencia = SkillVersion["dependencies"][number];
 
 const copiarParametros = (lista: readonly SkillParameter[]): SkillParameter[] => lista.map((p) => ({ ...p }));
 
-export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly skill: Skill; readonly rascunho: SkillVersion; readonly report: Report }) {
+export function RascunhoDaHabilidade({
+  skill,
+  rascunho,
+  report,
+  aoMudar,
+}: {
+  readonly skill: Skill;
+  readonly rascunho: SkillVersion;
+  readonly report: Report;
+  /** WP6a: o formulário tem mudança não gravada — a ficha desliga o Publicar até gravar. */
+  readonly aoMudar?: (sujo: boolean) => void;
+}) {
   const state = useData((data) => data);
   const run = useRun();
   const ids = useId();
+  // O último "gravado" desta sessão do formulário, para dizer AO LADO do botão que gravou (U-130).
+  const [gravadoAgora, setGravadoAgora] = useState(false);
   const [instrucoes, setInstrucoes] = useState(rascunho.instructions);
   const [entrada, setEntrada] = useState<SkillParameter[]>(() => copiarParametros(rascunho.inputContract));
   const [saida, setSaida] = useState<SkillParameter[]>(() => copiarParametros(rascunho.outputContract.structured));
@@ -54,22 +68,29 @@ export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly ski
   // A Versão sintética com o que está no formulário: a validação é pura, e RN-HAB-08 é o que gravar recusaria.
   const problemasDoFormulario = validarRascunhoDaHabilidade(state, skill, { ...rascunho, ...patch });
   const oitava = problemasDoFormulario.find((p) => p.regra === "RN-HAB-08");
+  // WP6a (U-130): o original é montado na MESMA forma do patch — `outputContract` gravado pode vir com as
+  // chaves em outra ordem, e o JSON diferente dizia "mudou" com nada mudado (os dois "Gravar rascunho" ligados).
   const mudou =
     JSON.stringify(patch) !==
     JSON.stringify({
       instructions: rascunho.instructions,
-      inputContract: rascunho.inputContract,
-      outputContract: rascunho.outputContract,
-      toolRequirements: rascunho.toolRequirements,
-      dependencies: rascunho.dependencies,
-      recommendedCollectionIds: rascunho.recommendedCollectionIds,
+      inputContract: copiarParametros(rascunho.inputContract),
+      outputContract: { structured: copiarParametros(rascunho.outputContract.structured), text: rascunho.outputContract.text },
+      toolRequirements: rascunho.toolRequirements.map((f) => ({ ...f })),
+      dependencies: rascunho.dependencies.map((d) => ({ ...d })),
+      recommendedCollectionIds: [...rascunho.recommendedCollectionIds],
     });
-  const motivoGravar = oitava ? oitava.mensagem : !mudou ? "Nada mudou desde a última gravação." : undefined;
+  const motivoGravar = oitava ? semCodigoDeRegra(oitava.mensagem) : !mudou ? "Nada mudou desde a última gravação." : undefined;
   const efeito = efeitoDeclarado(state, { ...rascunho, ...patch });
+
+  useEffect(() => {
+    aoMudar?.(mudou);
+  }, [aoMudar, mudou]);
 
   const gravar = () => {
     const r = run((data, me) => editarRascunhoDaHabilidade(data, me, skill.id, patch));
-    setErro(r.ok ? null : r.error);
+    setErro(r.ok ? null : semCodigoDeRegra(r.error));
+    setGravadoAgora(r.ok);
     report(r, `Rascunho v${rascunho.number} gravado.`);
   };
 
@@ -89,16 +110,10 @@ export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly ski
 
   return (
     <Painel className="min-w-0">
-      <CabecalhoDePainel
-        titulo={`Rascunho v${rascunho.number}`}
-        acao={
-          <Button variant="primary" size="sm" onClick={gravar} disabled={motivoGravar !== undefined} {...(motivoGravar ? { disabledReason: motivoGravar } : {})}>
-            Gravar rascunho
-          </Button>
-        }
-      />
+      {/* WP6a (U-130): um "Gravar rascunho" só, no pé do formulário (havia outro aqui no título). */}
+      <CabecalhoDePainel titulo={`Rascunho v${rascunho.number}`} />
       <div className="grid gap-5 p-4">
-        <Field label="Instruções" required hint="O que o Agente faz ao exercer a Habilidade. Publicar exige Instruções (RN-HAB-06).">
+        <Field label="Instruções" required hint="O que o Agente faz ao exercer a Habilidade. Publicar exige Instruções.">
           {(id) => <TextArea id={id} value={instrucoes} onChange={setInstrucoes} rows={8} placeholder="Passos, critérios e o que nunca fazer." />}
         </Field>
 
@@ -118,7 +133,7 @@ export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly ski
           </div>
         </div>
 
-        <Field label="Ferramentas exigidas" hint="Uma obrigatória que o Agente não tem permitida torna a Concessão indisponível (RN-HAB-13); uma opcional só é usada se permitida.">
+        <Field label="Ferramentas exigidas" hint="Uma obrigatória que o Agente não tem permitida torna a Concessão indisponível; uma opcional só é usada se permitida.">
           {(id) => (
             <div className="grid gap-2">
               <MultiSelect
@@ -153,7 +168,7 @@ export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly ski
           )}
         </Field>
 
-        <Field label="Dependências" hint="Outras Habilidades que esta exerce. Sem ciclo e até 3 níveis (RN-HAB-08)." {...(oitava ? { error: oitava.mensagem } : {})}>
+        <Field label="Dependências" hint="Outras Habilidades que esta exerce. Sem ciclo e até 3 níveis." {...(oitava ? { error: semCodigoDeRegra(oitava.mensagem) } : {})}>
           {(id) => (
             <MultiSelect
               id={id}
@@ -165,7 +180,7 @@ export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly ski
           )}
         </Field>
 
-        <Field label="Coleções recomendadas" hint="Declaração, não concessão (RN-HAB-10).">
+        <Field label="Coleções recomendadas" hint="Sugestão: não dá acesso às Coleções.">
           {(id) => <MultiSelect id={id} values={colecoes} onChange={(valores) => setColecoes([...valores])} placeholder="Nenhuma Coleção" options={colecoesAtivas} />}
         </Field>
 
@@ -174,9 +189,15 @@ export function RascunhoDaHabilidade({ skill, rascunho, report }: { readonly ski
             Efeito declarado
             <Pilula tom={EFEITO_TOM[efeito]}>{EFEITO_LABEL[efeito]}</Pilula>
           </span>
-          <Button variant="primary" onClick={gravar} disabled={motivoGravar !== undefined} {...(motivoGravar ? { disabledReason: motivoGravar } : {})}>
-            Gravar rascunho
-          </Button>
+          <span className="flex items-center gap-3">
+            {/* A confirmação ao lado do botão: o aviso do alto da ficha pode estar fora da vista. */}
+            <span role="status" className="app-sm" style={{ color: "var(--sucesso)" }}>
+              {gravadoAgora && !mudou ? "Rascunho gravado." : ""}
+            </span>
+            <Button variant="primary" onClick={gravar} disabled={motivoGravar !== undefined} {...(motivoGravar ? { disabledReason: motivoGravar } : {})}>
+              Gravar rascunho
+            </Button>
+          </span>
         </div>
         {erro ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>

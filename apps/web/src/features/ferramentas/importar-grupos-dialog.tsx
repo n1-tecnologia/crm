@@ -13,6 +13,7 @@ import { GRUPOS_NO_PROVEDOR, importarGruposDoCanal, recusaDoCanal } from "@n1/do
 import type { Report } from "@/features/shell/ficha";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
 import { crmParaSimular, montarCrmDasFerramentas, useCanaisDasFerramentas } from "./crm-das-ferramentas";
+import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
 
 export function ImportarGruposDialog({ open, onClose, report }: { readonly open: boolean; readonly onClose: () => void; readonly report: Report }) {
   if (!open) return null;
@@ -40,7 +41,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
     // números ainda sem Contato ganham um Contato só da execução otimista (RN-GRP-10).
     const r = run((data, me) => importarGruposDoCanal(data, me, canalId, crmParaSimular("importarGruposDoCanal", data, [canalId], canaisDoCrm)));
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, `${r.value.importados.length} Grupo${r.value.importados.length === 1 ? "" : "s"} importado${r.value.importados.length === 1 ? "" : "s"}; ${r.value.jaExistiam} já existia${r.value.jaExistiam === 1 ? "" : "m"}. Captação inativa até você ativá-la.`);
@@ -51,7 +52,7 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
     <ConfirmDialog
       open
       title="Importar Grupos do Canal"
-      description="O Canal lê os grupos de que participa. Os que já existem aqui não são duplicados; os novos entram com Participações importadas e Captação inativa (DO-GRP-05)."
+      description="O Canal lê os grupos de que participa. Os que já existem aqui não são duplicados; os novos entram com Participações importadas e Captação inativa."
       confirmLabel={novos.length === 0 ? "Nada a importar" : `Importar ${novos.length}`}
       {...(recusa ? { confirmDisabledReason: recusa } : novos.length === 0 ? { confirmDisabledReason: "Todos os grupos deste Canal já estão na plataforma." } : {})}
       onConfirm={confirmar}

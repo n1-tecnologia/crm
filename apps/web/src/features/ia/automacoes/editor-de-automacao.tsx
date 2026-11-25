@@ -51,12 +51,40 @@ import {
 } from "@n1/dominio/operations";
 import { rascunhoDaAutomacao, versaoVigenteDaAutomacao } from "@n1/dominio/derive-ia";
 import type { Automation, AutomationAction, AutomationCondition, AutomationExecution, AutomationScopeType, AutomationTrigger, AutomationVersion, AutonomyLevel, Id, TriggerKind } from "@n1/dominio/types";
-import { useAgir, useAvisos, type Report } from "@/features/shell/ficha";
+import { useAgir, type Report } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "../avisos";
 import { AUTONOMY_LABEL, EFFECT_CLASS_LABEL, EXECUTION_STATE_LABEL, EXECUTION_STEP_KIND_LABEL, OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
 import { useFormat } from "@/features/shell/use-format";
-import { Abas, ActionMenu, Button, CabecalhoDePainel, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, PageHeader, Painel, Pilula, RecordPanel, RecordRow, Select, SetaDeOrdem, StateSeal, TextInput, Toggle, type TomPilula } from "@/features/shell/ui";
+import {
+  Abas,
+  AcoesDoCabecalho,
+  ActionMenu,
+  Button,
+  CabecalhoDePainel,
+  ConditionMarker,
+  ConfirmDialog,
+  CorpoDeTela,
+  EmptyState,
+  Field,
+  Icone,
+  PageHeader,
+  Painel,
+  Pilula,
+  RecordPanel,
+  RecordRow,
+  Select,
+  SetaDeOrdem,
+  StateSeal,
+  Toggle,
+  type AcaoDoCabecalho,
+  type ItemDeMenu,
+  type TomPilula,
+} from "@/features/shell/ui";
+import { CampoQueGrava } from "../campos";
+import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "../lista-de-problemas";
+import { motivoSemCodigo, semCodigoDeRegra } from "../sem-codigo";
 import { useParametros } from "@/features/ferramentas/url";
 import { inoperanteComFunis, useFunisDoEscopo } from "./funis-do-escopo";
 import { CLASSE_DE_EFEITO_TOM, EXECUTA_LABEL, LEGADO_LABEL, NAO_EXECUTA_LABEL, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
@@ -183,7 +211,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
   const { memberId } = useSession();
   const { get, set } = useParametros();
   const run = useRun();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const agir = useAgir(report);
   const [navegar] = useNavegar();
   const recente = useRecente();
@@ -225,18 +253,24 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
   const selecionar = (bloco: BlocoDoEditor | null, indice?: number | "nova") => set({ bloco, indice: indice === undefined ? null : String(indice) });
 
   const foraDeUso = automation.lifecycle === "arquivado" || automation.lifecycle === "naLixeira";
-  const recusaEditar = foraDeUso ? "Restaure a Automação antes de editar." : recusaDeAdministrarAutomacao(state, memberId, automation, "editar");
-  const recusaPausar = recusaDeAdministrarAutomacao(state, memberId, automation, "pausar");
-  const recusaArquivar = recusaDeAdministrarAutomacao(state, memberId, automation, "arquivar");
+  // WP6a (U-138): as recusas do domínio vão à tela (título, motivo do botão, item do ⋯) sem o código da regra.
+  const recusaEditar = foraDeUso ? "Restaure a Automação antes de editar." : motivoSemCodigo(recusaDeAdministrarAutomacao(state, memberId, automation, "editar"));
+  const recusaPausar = motivoSemCodigo(recusaDeAdministrarAutomacao(state, memberId, automation, "pausar"));
+  const recusaArquivar = motivoSemCodigo(recusaDeAdministrarAutomacao(state, memberId, automation, "arquivar"));
   // Restaurar: `administrar` e o nome livre no escopo (RN-AUT-03) — a frase que `restoreAutomation` diria.
-  const recusaRestaurar = recusaDeRestaurarAutomacao(state, memberId, automation);
-  const recusaCriar = recusaDeConvidado(state, memberId, "cria Automação");
+  const recusaRestaurar = motivoSemCodigo(recusaDeRestaurarAutomacao(state, memberId, automation));
+  const recusaCriar = motivoSemCodigo(recusaDeConvidado(state, memberId, "cria Automação"));
   const editavel = rascunho !== undefined && recusaEditar === undefined;
-  const motivoLeitura = recusaEditar ?? (rascunho ? undefined : `Sem rascunho: só a Versão em rascunho é editável. Crie um a partir da v${versao.number}.`);
+  // WP6a (U-156): a faixa diz o que de fato só muda num rascunho; nome e descrição gravam direto, em Atributos.
+  const motivoLeitura =
+    recusaEditar ??
+    (rascunho ? undefined : `Sem rascunho: o Gatilho, as Condições, as Ações e a Política de erro só mudam num rascunho a partir da v${versao.number}. O nome e a descrição gravam direto, em Atributos.`);
   const problemas = validarAutomacao(state, automation, versao);
   const recusaPublicar =
-    recusaDeAdministrarAutomacao(state, memberId, automation, "publicar") ??
-    (!rascunho ? "Não há rascunho para publicar." : problemas.length > 0 ? `${contagem(problemas.length, "problema", "problemas")} de validação (RN-AUT-07).` : undefined);
+    motivoSemCodigo(recusaDeAdministrarAutomacao(state, memberId, automation, "publicar")) ??
+    (!rascunho ? "Não há rascunho para publicar." : problemas.length > 0 ? `Corrija antes de publicar: ${contarProblemas(problemas.length)}.` : undefined);
+  // WP6a (U-233): uma Versão cujas Ações não rodam hoje publica sem fazer nada acontecer — a Validação avisa antes.
+  const nenhumaAcaoRoda = versao.actions.length > 0 && !versao.actions.some((a) => executaAcao(automation.scopeType, a));
   const motivoInoperante = inoperanteComFunis(state, automation, funis);
   // A faixa "não executa" só quando há o que dizer: um Gatilho que os motores não escutam, ou um escopo que nenhum motor alcança.
   const naoExecuta = versao.trigger ? !executaGatilho(automation.scopeType, versao.trigger) : !ESCOPOS_QUE_EXECUTAM.has(automation.scopeType);
@@ -247,14 +281,38 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
   const hrefDoEscopo = rotaDoEscopo(automation.scopeType, automation.scopeId);
   const execucoes = [...state.automationExecutions.filter((e) => e.automationId === automation.id)].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
 
-  const itensDoMenu = [
-    automation.lifecycle === "pausado"
-      ? { label: "Retomar", onSelect: () => agir((data, me) => retomarAutomacao(data, me, automation.id), "Automação retomada."), ...(recusaPausar ? { disabledReason: recusaPausar } : {}) }
+  /*
+    WP6a (U-130) — UMA ação sólida por estado, no cabeçalho, e só a que dá para
+    fazer agora: fora de uso, Restaurar; com rascunho, Publicar; sem rascunho,
+    Criar rascunho (que antes morava no ⋯, entre Duplicar e Arquivar, enquanto
+    dois "Publicar v1" desligados pediam para publicar o que já estava
+    publicado). O ⋯ guarda o ciclo de vida, com as destrutivas no fim.
+  */
+  const primaria: AcaoDoCabecalho = foraDeUso
+    ? {
+        rotulo: "Restaurar",
+        onClick: () => agir((data, me) => restoreAutomation(data, me, automation.id), "Automação restaurada. Volta pausada quando estava ativa."),
+        ...(recusaRestaurar ? { desligadoPor: recusaRestaurar } : {}),
+      }
+    : rascunho
+      ? { rotulo: `Publicar v${rascunho.number}`, onClick: () => setDialogo("publicar"), ...(recusaPublicar ? { desligadoPor: recusaPublicar } : {}) }
       : {
-          label: "Pausar",
-          onSelect: () => agir((data, me) => pausarAutomacao(data, me, automation.id), "Automação pausada: o Gatilho deixa de disparar."),
-          ...(recusaPausar ? { disabledReason: recusaPausar } : automation.lifecycle !== "ativo" ? { disabledReason: "Só uma Automação ativa é pausada." } : {}),
-        },
+          rotulo: `Criar rascunho a partir da v${versao.number}`,
+          onClick: () => agir((data, me) => criarRascunhoDaAutomacao(data, me, automation.id), `Rascunho criado a partir da v${versao.number}.`),
+          ...(recusaEditar ? { desligadoPor: recusaEditar } : {}),
+        };
+  const itensDoMenu: ItemDeMenu[] = [
+    ...(foraDeUso
+      ? []
+      : [
+          automation.lifecycle === "pausado"
+            ? { label: "Retomar", onSelect: () => agir((data, me) => retomarAutomacao(data, me, automation.id), "Automação retomada."), ...(recusaPausar ? { disabledReason: recusaPausar } : {}) }
+            : {
+                label: "Pausar",
+                onSelect: () => agir((data, me) => pausarAutomacao(data, me, automation.id), "Automação pausada: o Gatilho deixa de disparar."),
+                ...(recusaPausar ? { disabledReason: recusaPausar } : automation.lifecycle !== "ativo" ? { disabledReason: "Só uma Automação ativa é pausada." } : {}),
+              },
+        ]),
     {
       label: "Duplicar",
       onSelect: () => {
@@ -270,25 +328,25 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
       },
       ...(recusaCriar ? { disabledReason: recusaCriar } : {}),
     },
-    rascunho
-      ? {
-          label: "Descartar rascunho",
-          destructive: true,
-          onSelect: () => setDialogo("descartar" as const),
-          ...(recusaEditar ? { disabledReason: recusaEditar } : automation.versions.length === 1 ? { disabledReason: "É a única Versão: descartá-la deixaria a Automação vazia (INV-AUT-02)." } : {}),
-        }
-      : {
-          label: `Criar rascunho a partir da v${versao.number}`,
-          onSelect: () => agir((data, me) => criarRascunhoDaAutomacao(data, me, automation.id), `Rascunho criado a partir da v${versao.number}.`),
-          ...(recusaEditar ? { disabledReason: recusaEditar } : {}),
-        },
-    foraDeUso
-      ? { label: "Restaurar", onSelect: () => agir((data, me) => restoreAutomation(data, me, automation.id), "Automação restaurada. Volta pausada quando estava ativa (B94)."), ...(recusaRestaurar ? { disabledReason: recusaRestaurar } : {}) }
-      : { label: "Arquivar", onSelect: () => setDialogo("arquivar" as const), ...(recusaArquivar ? { disabledReason: recusaArquivar } : {}) },
+  ];
+  // Arquivar é destrutiva aqui e no cartão de Personalizar: fim do ⋯, em vermelho, com confirmação destrutiva.
+  const destrutivas: Omit<ItemDeMenu, "destructive">[] = [
+    ...(rascunho
+      ? [
+          {
+            label: "Descartar rascunho…",
+            onSelect: () => setDialogo("descartar" as const),
+            ...(recusaEditar ? { disabledReason: recusaEditar } : automation.versions.length === 1 ? { disabledReason: "É a única Versão: descartá-la deixaria a Automação vazia." } : {}),
+          },
+        ]
+      : []),
+    ...(foraDeUso ? [] : [{ label: "Arquivar…", onSelect: () => setDialogo("arquivar" as const), ...(recusaArquivar ? { disabledReason: recusaArquivar } : {}) }]),
     ...(automation.lifecycle === "naLixeira"
       ? []
-      : [{ label: "Enviar à lixeira", destructive: true, onSelect: () => setDialogo("lixeira" as const), ...(recusaArquivar ? { disabledReason: recusaArquivar } : {}) }]),
+      : [{ label: "Enviar à lixeira…", onSelect: () => setDialogo("lixeira" as const), ...(recusaArquivar ? { disabledReason: recusaArquivar } : {}) }]),
   ];
+  // Um selo só por informação: a Automação em rascunho com a Versão em rascunho não diz "rascunho" duas vezes.
+  const rotuloDaVersao = automation.lifecycle === versao.state ? `v${versao.number}` : `v${versao.number} · ${VERSAO_LABEL[versao.state]}`;
 
   return (
     <div className="flex h-full flex-col">
@@ -299,19 +357,10 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
         seal={
           <>
             <StateSeal state={automation.lifecycle} />
-            <Pilula tom={VERSAO_TOM[versao.state]}>
-              v{versao.number} · {VERSAO_LABEL[versao.state]}
-            </Pilula>
+            <Pilula tom={VERSAO_TOM[versao.state]}>{rotuloDaVersao}</Pilula>
           </>
         }
-        actions={
-          <>
-            <Button variant="primary" size="sm" onClick={() => setDialogo("publicar")} disabled={recusaPublicar !== undefined} {...(recusaPublicar ? { disabledReason: recusaPublicar } : {})}>
-              Publicar v{rascunho?.number ?? versao.number}
-            </Button>
-            <ActionMenu items={itensDoMenu} />
-          </>
-        }
+        actions={<AcoesDoCabecalho primaria={primaria} menu={itensDoMenu} destrutivas={destrutivas} rotuloDoMenu="Ações da Automação" />}
         details={
           <>
             <span className="app-meta flex items-center gap-1.5">
@@ -325,16 +374,18 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
               )}
             </span>
             <span className="app-meta">· Proprietário: {proprietario?.displayName ?? "—"}</span>
-            <span className="app-meta">· {hibrida ? "híbrida" : "determinística"}</span>
-            {vigente ? <span className="app-meta">· vigente v{vigente.number}</span> : <span className="app-meta">· nunca publicada</span>}
-            {motivoInoperante ? <ConditionMarker tone="warning">inoperante: {motivoInoperante}</ConditionMarker> : null}
+            {hibrida ? <span className="app-meta">· uma Condição pergunta a um Agente</span> : null}
+            {vigente ? <span className="app-meta">· publicada a v{vigente.number}</span> : <span className="app-meta">· nunca publicada</span>}
+            {motivoInoperante ? <ConditionMarker tone="warning">Com problema: {semCodigoDeRegra(motivoInoperante)}</ConditionMarker> : null}
           </>
         }
       />
 
       {motivoLeitura ? <Faixa tom="aviso">{motivoLeitura}</Faixa> : null}
       {naoExecuta ? (
-        <Faixa tom="info">Esta Automação publica e fica registrada, mas o motor deste protótipo só executa escopo Lista (Tarefa criada, entrou em Status, vencimento) e Ativos de Canal (Grupo, Flow).</Faixa>
+        <Faixa tom="info">
+          Esta Automação pode ser publicada, mas ainda não roda sozinha: hoje só rodam as de Lista (Tarefa criada, mudou de Status, vencimento) e as de Grupo, Comunidade e Flow.
+        </Faixa>
       ) : null}
 
       <Abas rotulo="Seções da Automação" abas={ABAS.map((a) => ({ chave: a.chave, rotulo: a.rotulo, ...(a.chave === "execucoes" && execucoes.length > 0 ? { contador: execucoes.length } : {}) }))} ativa={aba} aoTrocar={(chave) => set({ aba: chave === "editor" ? null : chave })} />
@@ -345,7 +396,8 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
         <div key={aba} className="aparecer">
           {aba === "editor" ? (
             <div className="grid gap-3">
-              <div className="grid gap-3 xl:grid-cols-3 xl:items-start">
+              {/* WP6a (U-161): sem `items-start`, os três cartões da linha esticam até a mesma altura. */}
+              <div className="grid gap-3 xl:grid-cols-3">
                 <PainelDoGatilho automation={automation} versao={versao} editavel={editavel} motivoLeitura={motivoLeitura} aberto={selecao.bloco === "gatilho"} onAbrir={() => selecionar("gatilho")} onFechar={() => selecionar(null)} report={report} />
                 <PainelDeCondicoes
                   automation={automation}
@@ -370,8 +422,8 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
                   aoCriar={(indice) => setRecem({ bloco: "acoes", indice })}
                 />
               </div>
-              <div className="grid gap-3 xl:grid-cols-3 xl:items-start">
-                <PainelDeValidacao problemas={problemas} versao={versao} rascunho={rascunho} selecionar={selecionar} recusaPublicar={recusaPublicar} onPublicar={() => setDialogo("publicar")} />
+              <div className="grid gap-3 xl:grid-cols-3">
+                <PainelDeValidacao problemas={problemas} versao={versao} rascunho={rascunho} selecionar={selecionar} nenhumaAcaoRoda={nenhumaAcaoRoda} />
                 <PainelDePolitica automation={automation} versao={versao} editavel={editavel} motivoLeitura={motivoLeitura} report={report} />
                 <PainelDeAtributos automation={automation} recusaEditar={recusaEditar} rotuloDoEscopo={rotuloDoEscopo} nomeDoEscopo={nomeDoEscopo} hrefDoEscopo={hrefDoEscopo} report={report} />
               </div>
@@ -384,11 +436,13 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
         </div>
       </CorpoDeTela>
 
-      {dialogo === "publicar" && rascunho ? <PublicarAutomacaoDialog automation={automation} rascunho={rascunho} vigente={vigente} problemas={problemas} onClose={() => setDialogo(null)} report={report} /> : null}
+      {dialogo === "publicar" && rascunho ? (
+        <PublicarAutomacaoDialog automation={automation} rascunho={rascunho} vigente={vigente} problemas={problemas} nenhumaAcaoRoda={nenhumaAcaoRoda} onClose={() => setDialogo(null)} report={report} />
+      ) : null}
       <ConfirmDialog
         open={dialogo === "descartar"}
         title={`Descartar o rascunho v${rascunho?.number ?? ""}?`}
-        description="O que foi editado desde a última publicação se perde. Para editar de novo, crie um rascunho a partir da Versão vigente (INV-AUT-02)."
+        description="O que foi editado desde a última publicação se perde. Para editar de novo, crie um rascunho a partir da Versão vigente."
         confirmLabel="Descartar"
         destructive
         onConfirm={() => {
@@ -401,8 +455,9 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
       <ConfirmDialog
         open={dialogo === "arquivar"}
         title={`Arquivar “${automation.name}”?`}
-        description="O Gatilho deixa de disparar e as Execuções em curso são canceladas. Restaurar devolve a Automação pausada, nunca ativa (B94)."
+        description="O Gatilho deixa de disparar e as Execuções em curso são canceladas. Restaurar devolve a Automação pausada, nunca ativa."
         confirmLabel="Arquivar"
+        destructive
         onConfirm={() => {
           setDialogo(null);
           agir((data, me) => arquivarAutomacao(data, me, automation.id), "Automação arquivada.");
@@ -496,7 +551,7 @@ function PainelDoGatilho({
             </div>
           </div>
         ) : (
-          <EmptyState compact title="Escolha um Gatilho para começar." hint={motivoLeitura ?? "Exatamente um por Versão (INV-AUT-03)."} />
+          <EmptyState compact title="Escolha um Gatilho para começar." hint={motivoLeitura ?? "Cada Versão tem um Gatilho: o que faz a Automação rodar."} />
         )}
       </div>
     </Painel>
@@ -515,7 +570,7 @@ function FormularioDoGatilho({ automation, trigger, onFechar, report }: { readon
     if (!tipo) return;
     const r = run((data, me) => definirGatilho(data, me, automation.id, gatilhoDoValor(tipo, valor)));
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, "Gatilho gravado.");
@@ -693,7 +748,7 @@ function FormularioDeCondicao({
     const nova = condicaoDoValor(kind, valor);
     const r = run((data, me) => (indice === "nova" ? adicionarCondicao(data, me, automation.id, nova) : editarCondicao(data, me, automation.id, indice, nova)));
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, indice === "nova" ? "Condição adicionada." : "Condição alterada.");
@@ -778,7 +833,7 @@ function PainelDeAcoes({
       />
       <div className="grid gap-3 p-3">
         {acoes.length === 0 ? (
-          <EmptyState compact title="Sem Ações." hint="Publicar exige ao menos uma Ação (RN-AUT-07)." />
+          <EmptyState compact title="Sem Ações." hint="Publicar exige ao menos uma Ação." />
         ) : (
           <ol className="pilha-solta cascata min-w-0">
             {acoes.map((a, i) => {
@@ -793,9 +848,14 @@ function PainelDeAcoes({
                     </span>
                     {editavel ? (
                       <span className="flex shrink-0 items-center">
-                        {/* `moverAcao` renumera 0..n-1 antes de procurar: a posição na lista ordenada é a `order` que ele lê (seeds vêm 1..n). */}
-                        <SetaDeOrdem direcao="subir" motivo={i === 0 ? "Já é a primeira." : undefined} onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "subir")), "Ação movida.")} />
-                        <SetaDeOrdem direcao="descer" motivo={i === acoes.length - 1 ? "Já é a última." : undefined} onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "descer")), "Ação movida.")} />
+                        {/* `moverAcao` renumera 0..n-1 antes de procurar: a posição na lista ordenada é a `order` que ele lê (seeds vêm 1..n).
+                            WP6a (U-130): com uma Ação só, as setas não têm para onde ir e saem. */}
+                        {acoes.length > 1 ? (
+                          <>
+                            <SetaDeOrdem direcao="subir" motivo={i === 0 ? "Já é a primeira." : undefined} onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "subir")), "Ação movida.")} />
+                            <SetaDeOrdem direcao="descer" motivo={i === acoes.length - 1 ? "Já é a última." : undefined} onClick={() => report(run((data, me) => moverAcao(data, me, automation.id, i, "descer")), "Ação movida.")} />
+                          </>
+                        ) : null}
                         <ActionMenu
                           items={[
                             { label: "Editar", onSelect: () => selecionar("acoes", a.order) },
@@ -816,7 +876,8 @@ function PainelDeAcoes({
                     {resumoDaAcao(state, a)}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2 pl-6">
-                    <Pilula tom={a.kind === "escrita" ? "info" : "acento"}>{a.kind}</Pilula>
+                    {/* WP6a (U-130): "escrita" ao lado de "escrita reversível" dizia o mesmo duas vezes; a classe de efeito basta. */}
+                    {a.kind === "controle" ? <Pilula tom="acento">controle</Pilula> : null}
                     {tool ? <Pilula tom={CLASSE_DE_EFEITO_TOM[tool.effectClass]}>{EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass}</Pilula> : null}
                     {a.kind === "escrita" && !tool ? <ConditionMarker tone="danger">fora do Catálogo</ConditionMarker> : null}
                     {a.kind === "escrita" && ferramentaDepreciada(a.toolId) ? <Pilula tom="aviso">{LEGADO_LABEL}</Pilula> : null}
@@ -887,7 +948,7 @@ function FormularioDeAcao({
     const nova = acaoDoValor(state, tipo, valor);
     const r = run((data, me) => (order === "nova" ? adicionarAcao(data, me, automation.id, nova) : editarAcao(data, me, automation.id, order, nova)));
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, order === "nova" ? "Ação adicionada." : "Ação alterada.");
@@ -901,7 +962,7 @@ function FormularioDeAcao({
         {order === "nova" ? "Nova Ação" : `${posicao}ª Ação`}
       </span>
       <div className="grid gap-3">
-        <Field label="Tipo" required hint="Uma escrita é sempre Ferramenta do Catálogo; um controle nunca é (B91).">
+        <Field label="Tipo" required hint="Uma Ferramenta faz algo num registro; um controle organiza o caminho: chama um Agente, pede aprovação, espera, avisa ou encerra.">
           {(id) => (
             <Select
               id={id}
@@ -911,7 +972,7 @@ function FormularioDeAcao({
                 setValor({});
               }}
               options={[
-                { value: "ferramenta", label: "Ferramenta do Catálogo" },
+                { value: "ferramenta", label: "Ferramenta" },
                 { value: "controle", label: "Controle" },
               ]}
             />
@@ -970,57 +1031,51 @@ function FormularioDeAcao({
 
 // ── Validação, Política, Atributos ─────────────────────────────────────────
 
+/** O nome do bloco de um problema, para o "Corrigir: …" do leitor de tela. */
+const NOME_DO_BLOCO: Record<BlocoDoEditor, string> = { gatilho: "Gatilho", condicoes: "Condições", acoes: "Ações", politica: "Política de erro" };
+
+/**
+ * WP6a (U-130, U-233): a Validação não publica — Publicar mora só no cabeçalho.
+ * Cada problema leva a "Corrigir" no bloco (só num rascunho, onde dá para
+ * editar), e o aviso de que nenhuma Ação roda hoje aparece ANTES de publicar.
+ */
 function PainelDeValidacao({
   problemas,
   versao,
   rascunho,
   selecionar,
-  recusaPublicar,
-  onPublicar,
+  nenhumaAcaoRoda,
 }: {
   readonly problemas: readonly ProblemaDeAutomacao[];
   readonly versao: AutomationVersion;
   readonly rascunho: AutomationVersion | undefined;
   readonly selecionar: (bloco: BlocoDoEditor | null, indice?: number | "nova") => void;
-  readonly recusaPublicar: string | undefined;
-  readonly onPublicar: () => void;
+  readonly nenhumaAcaoRoda: boolean;
 }) {
   const irAte = (p: ProblemaDeAutomacao) => {
     if (p.bloco === "gatilho") selecionar("gatilho");
     else if (p.bloco === "condicoes") selecionar("condicoes", p.indice ?? "nova");
     else if (p.bloco === "acoes") selecionar("acoes", p.indice ?? "nova");
   };
+  const itens: ItemDaValidacao[] = [
+    ...problemas.map((p) => ({
+      mensagem: p.mensagem,
+      tipo: "problema" as const,
+      onde: NOME_DO_BLOCO[p.bloco],
+      ...(p.bloco !== "politica" && rascunho ? { corrigir: () => irAte(p) } : {}),
+    })),
+    ...(nenhumaAcaoRoda
+      ? [{ mensagem: "Nenhuma Ação desta Versão roda hoje: publicada, a Automação não faz nada acontecer.", tipo: "aviso" as const }]
+      : []),
+  ];
   return (
-    <RecordPanel title="Validação" count={problemas.length}>
-      {problemas.length === 0 ? (
-        <p className="app-sm" style={{ color: "var(--sucesso)" }}>
-          Nenhum problema. A Versão pode ser publicada.
-        </p>
-      ) : (
-        <ol className="grid gap-2">
-          {problemas.map((p, i) => (
-            <li key={i} className="app-sm flex items-start gap-2" style={{ color: "var(--texto-2)" }}>
-              <ConditionMarker tone="danger">{p.regra}</ConditionMarker>
-              <span className="min-w-0 flex-1">{p.mensagem}</span>
-              {p.bloco !== "politica" && rascunho ? (
-                <button type="button" className="app-sm shrink-0 underline" style={{ color: "var(--acento)" }} onClick={() => irAte(p)}>
-                  ir
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      )}
-      <div className="mt-3">
-        <Button variant="primary" full onClick={onPublicar} disabled={recusaPublicar !== undefined} {...(recusaPublicar ? { disabledReason: recusaPublicar } : {})}>
-          Publicar v{rascunho?.number ?? versao.number}
-        </Button>
-      </div>
+    <RecordPanel title="Validação" {...(problemas.length > 0 ? { count: problemas.length } : {})}>
+      <ListaDeProblemas itens={itens} semProblema={rascunho ? "Nenhum problema: o rascunho pode ser publicado." : `Nenhum problema na v${versao.number}.`} />
     </RecordPanel>
   );
 }
 
-const RETENTATIVAS = ["0", "1", "2", "3"] as const;
+const NOVAS_TENTATIVAS = ["0", "1", "2", "3"] as const;
 const NIVEIS: readonly AutonomyLevel[] = ["assistido", "supervisionado", "autonomo"];
 
 function PainelDePolitica({ automation, versao, editavel, motivoLeitura, report }: { readonly automation: Automation; readonly versao: AutomationVersion; readonly editavel: boolean; readonly motivoLeitura: string | undefined; readonly report: Report }) {
@@ -1040,24 +1095,24 @@ function PainelDePolitica({ automation, versao, editavel, motivoLeitura, report 
   return (
     <RecordPanel title="Política de erro">
       <div className="grid gap-3">
-        <Field label="Se uma Ação falhar" hint="Interromper para a Execução na Ação que falhou; continuar segue para a próxima.">
+        <Field label="Se uma Ação falhar">
           {(id) => (
             <Select
               id={id}
               value={versao.errorPolicy.onActionFailure}
               onChange={(v) => gravar({ onActionFailure: v as AutomationVersion["errorPolicy"]["onActionFailure"] })}
               options={[
-                { value: "interromper", label: "interromper" },
-                { value: "continuar", label: "continuar" },
+                { value: "interromper", label: "Parar a Execução ali" },
+                { value: "continuar", label: "Seguir para a próxima Ação" },
               ]}
               {...bloqueio}
             />
           )}
         </Field>
-        <Field label="Retentativas" hint="Só de Ferramenta de Integração, de 0 a 3 (RN-AUT-14).">
-          {(id) => <Select id={id} value={String(versao.errorPolicy.retries)} onChange={(v) => gravar({ retries: Number(v) })} options={RETENTATIVAS.map((r) => ({ value: r, label: r }))} {...bloqueio} />}
+        <Field label="Novas tentativas" hint="Só para Ferramenta de Integração: de 0 a 3 tentativas a mais antes de contar como falha.">
+          {(id) => <Select id={id} value={String(versao.errorPolicy.retries)} onChange={(v) => gravar({ retries: Number(v) })} options={NOVAS_TENTATIVAS.map((r) => ({ value: r, label: r === "0" ? "Nenhuma" : r }))} {...bloqueio} />}
         </Field>
-        <Field label="Autonomia máxima" hint="Teto imposto aos Agentes invocados por esta Automação (RN-AUT-25).">
+        <Field label="Autonomia máxima" hint="Teto imposto aos Agentes invocados por esta Automação.">
           {(id) => (
             <Select
               id={id}
@@ -1099,7 +1154,9 @@ function PainelDeAtributos({
   return (
     <RecordPanel title="Atributos">
       <div className="grid gap-3">
-        {/* Nome e Descrição gravam ao sair do campo; sem permissão, o campo diz por quê (§11). */}
+        {/* Nome e Descrição gravam ao sair do campo; sem permissão, o campo diz por quê (§11).
+            WP6a (U-156): a frase diz isso, porque a faixa de cima fala do que só muda num rascunho. */}
+        <p className="app-meta">Valem para todas as Versões e gravam ao sair do campo.</p>
         <Field label="Nome" required>
           {(id) => <CampoQueGrava id={id} valor={automation.name} onSave={(v) => gravar({ name: v }, "Automação renomeada.")} {...(recusaEditar ? { motivo: recusaEditar } : {})} />}
         </Field>
@@ -1108,7 +1165,7 @@ function PainelDeAtributos({
         </Field>
         <dl>
           <RecordRow label="Escopo">
-            <span className="inline-flex max-w-full items-center gap-1.5" title="O escopo é fixado na criação e nunca muda (RN-AUT-02).">
+            <span className="inline-flex max-w-full items-center gap-1.5" title="O escopo é fixado na criação e nunca muda.">
               <Pilula tom="neutro">{rotuloDoEscopo}</Pilula>
               {hrefDoEscopo ? (
                 <Link href={hrefDoEscopo} onNavigate={() => marcarSeMuda(hrefDoEscopo)} className="min-w-0 truncate hover:underline">
@@ -1120,7 +1177,7 @@ function PainelDeAtributos({
             </span>
           </RecordRow>
           <RecordRow label="Proprietário">
-            <span title="Transferir a propriedade fica fora deste protótipo.">{proprietario}</span>
+            <span title="Transferir a propriedade de uma Automação ainda não está disponível.">{proprietario}</span>
           </RecordRow>
           <RecordRow label="Criada">
             {criador} · {fmt.instant(automation.createdAt)}
@@ -1132,7 +1189,7 @@ function PainelDeAtributos({
             <span id="aut-reage" className="app-base block" style={{ color: "var(--texto)" }}>
               Reage a Eventos de Automações
             </span>
-            <span className="app-meta block">{automation.reactsToAutomationEvents ? "Reage; nunca aos próprios Eventos (INV-AUT-08)." : "Só a Eventos de Membros e Agentes (DO-AUT-11)."}</span>
+            <span className="app-meta block">{automation.reactsToAutomationEvents ? "Reage ao que outras Automações fazem, nunca ao que ela mesma faz." : "Só reage ao que Membros e Agentes fazem."}</span>
           </span>
         </div>
       </div>
@@ -1140,27 +1197,6 @@ function PainelDeAtributos({
   );
 }
 
-/** Um campo de uma linha que grava ao sair (Enter ou blur) e, desligado, diz por quê. */
-function CampoQueGrava({ id, valor, onSave, placeholder, motivo }: { readonly id: string; readonly valor: string; readonly onSave: (valor: string) => void; readonly placeholder?: string; readonly motivo?: string }) {
-  const [texto, setTexto] = useState(valor);
-  const gravarSeMudou = () => {
-    if (texto.trim() !== valor.trim()) onSave(texto);
-  };
-  return (
-    <span
-      className="block"
-      onBlur={gravarSeMudou}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          gravarSeMudou();
-        }
-      }}
-    >
-      <TextInput id={id} value={texto} onChange={setTexto} {...(placeholder ? { placeholder } : {})} disabled={motivo !== undefined} {...(motivo ? { disabledReason: motivo } : {})} />
-    </span>
-  );
-}
 
 // ── Execuções ──────────────────────────────────────────────────────────────
 
@@ -1281,10 +1317,10 @@ function AbaVersoes({
                         ? [
                             { label: `Publicar v${v.number}`, onSelect: onPublicar, ...(recusaPublicar ? { disabledReason: recusaPublicar } : {}) },
                             {
-                              label: "Descartar rascunho",
+                              label: "Descartar rascunho…",
                               destructive: true,
                               onSelect: onDescartar,
-                              ...(recusaEditar ? { disabledReason: recusaEditar } : automation.versions.length === 1 ? { disabledReason: "É a única Versão (INV-AUT-02)." } : {}),
+                              ...(recusaEditar ? { disabledReason: recusaEditar } : automation.versions.length === 1 ? { disabledReason: "É a única Versão." } : {}),
                             },
                           ]
                         : [
@@ -1294,7 +1330,7 @@ function AbaVersoes({
                               ...(recusaEditar
                                 ? { disabledReason: recusaEditar }
                                 : rascunho
-                                  ? { disabledReason: "A Automação já tem um rascunho (INV-AUT-02)." }
+                                  ? { disabledReason: "A Automação já tem um rascunho." }
                                   : v !== base
                                     ? { disabledReason: `O rascunho parte da v${base?.number ?? "—"} (a vigente).` }
                                     : {}),

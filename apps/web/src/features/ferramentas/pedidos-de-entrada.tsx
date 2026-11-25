@@ -18,6 +18,7 @@ import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Pilula, ReguaDeS
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { crmParaSimular, recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { ESTADO_DO_PEDIDO_LABEL, ESTADO_DO_PEDIDO_TOM, ORIGEM_DA_PARTICIPACAO_LABEL } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
 
 export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);
@@ -54,7 +55,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       />
       {!grupo.configuracoes.administradoresAprovamEntrada ? (
         <p className="app-sm mb-2" style={{ color: "var(--texto-3)" }}>
-          O Grupo deixou de aprovar entradas: os pendentes expiram na próxima Sincronização (RN-GRP-16).
+          O Grupo deixou de aprovar entradas: os pendentes expiram na próxima Sincronização.
         </p>
       ) : null}
       {lista.length === 0 ? (
@@ -126,7 +127,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       <ConfirmDialog
         open={simulando}
         title="Simular um Pedido de Entrada"
-        description="O que o provedor faria quando alguém toca no link de um Grupo que aprova entradas: o Pedido chega com o número, e o Contato é resolvido ou criado (RN-GRP-10)."
+        description="O que o provedor faria quando alguém toca no link de um Grupo que aprova entradas: o Pedido chega com o número, e o Contato é resolvido ou criado."
         confirmLabel="Receber Pedido"
         {...(numero.replace(/\D/g, "").length < 10 ? { confirmDisabledReason: "Informe um número com DDD." } : {})}
         onConfirm={() => {
@@ -136,7 +137,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
             return receberPedidoDeEntrada(data, grupo.id, digitos, {}, crmParaSimular("receberPedidoDeEntrada", data, [grupo.id, digitos], canaisDoCrm));
           });
           if (!r.ok) {
-            setErro(r.error);
+            setErro(semCodigoDeRegra(r.error));
             return;
           }
           report(r, "Pedido de Entrada recebido.");

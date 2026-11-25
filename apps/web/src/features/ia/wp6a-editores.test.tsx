@@ -1,0 +1,490 @@
+// @vitest-environment jsdom
+/**
+ * WP6a (U-130, U-154, U-163, U-138, U-160, U-232, U-243, U-155) — as fichas e os
+ * editores da IA montados de verdade, sobre o seed:
+ *
+ *  - Automação, Habilidade, Agente e Coleção: UMA ação sólida, a do estado
+ *    ("Publicar vN", "Criar rascunho a partir da vN", "Restaurar", "Ativar",
+ *    "Ensaiar", a da aba), e a Validação sem botão de publicar ao lado; Arquivar
+ *    no fim do ⋯, como destrutiva, nos dois lugares;
+ *  - a Habilidade com o rascunho editado e não gravado não publica;
+ *  - as recusas do domínio na tela sem o código da regra (a Habilidade da
+ *    plataforma, a Integração para quem não administra, o Agente que não ativa);
+ *  - o Documento: Esc no Metadado não grava, e o Enter não tira o foco;
+ *  - Personalizar com um h1 só e as seções como links;
+ *  - o Chat: um aviso de prévia à vista, a região viva fora da lista, e o
+ *    "Copiar mensagem" que responde no próprio botão;
+ *  - a Execução: a faixa só com motivo, e "Quem pediu" com o link;
+ *  - a Âncora: "Mostrando N de M" e "Carregando…" em vez de um vazio falso;
+ *  - o compositor do Chat: o nome do Agente uma vez só.
+ */
+
+import { Suspense, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { SWRConfig } from "swr";
+import { buildSeed } from "@n1/dominio/seed";
+import type { DataState } from "@n1/dominio/state";
+import { StoreProvider } from "@/dados/store";
+import type { PedidoDeGravacao, RespostaDeGravacao, Transporte } from "@/dados/transporte";
+import ExecucaoPage from "@/app/(shell)/ia/execucoes/[execucao]/page";
+import SessaoPage from "@/app/(shell)/ia/chat/[sessao]/page";
+import { AgenteCompleto } from "./agentes/agente-completo";
+import { useDialogoDeAncora } from "./ancora-do-chat";
+import { EditorDeAutomacao } from "./automacoes/editor-de-automacao";
+import { CompositorDoChat } from "./compositor-do-chat";
+import { ColecaoCompleta } from "./conhecimento/colecao-completa";
+import { DocumentoCompleto } from "./conhecimento/documento-completo";
+import { HabilidadeCompleta } from "./habilidades/habilidade-completa";
+import { PersonalizarShell } from "./personalizar/personalizar-shell";
+import { ConectoresCatalogo, HabilidadesCatalogo } from "./personalizar/secoes-catalogo";
+
+const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
+vi.mock("@/autenticacao/cliente-navegador", () => ({
+  clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
+}));
+
+const nav = vi.hoisted(() => ({ query: "", replace: vi.fn(), push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: nav.push, replace: nav.replace, prefetch: vi.fn(), back: vi.fn() }),
+  usePathname: () => "/ia",
+  useSearchParams: () => new URLSearchParams(nav.query),
+}));
+
+let state: DataState;
+let gravados: PedidoDeGravacao[];
+/** O `fetch` da api falsa: por padrão, 404 para tudo. */
+let responder: (caminho: string) => Promise<Response>;
+
+const naoEncontrado = async (): Promise<Response> => ({ ok: false, status: 404, json: async () => ({ ok: false, error: "não é desta api falsa" }) }) as Response;
+
+beforeEach(() => {
+  process.env.NEXT_PUBLIC_API_URL = "http://api";
+  obterSessao.mockReset();
+  obterSessao.mockResolvedValue({ data: { session: { access_token: "tok" } } });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  responder = naoEncontrado;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => responder(String(url).replace("http://api", ""))),
+  );
+  nav.query = "";
+  nav.replace.mockReset();
+  nav.replace.mockImplementation((href: string) => {
+    nav.query = href.includes("?") ? href.slice(href.indexOf("?") + 1) : "";
+  });
+  nav.push.mockReset();
+  state = buildSeed();
+  gravados = [];
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function transporte(): Transporte {
+  return {
+    gravar: vi.fn(async (pedido): Promise<RespostaDeGravacao> => {
+      gravados.push(pedido);
+      return { tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } };
+    }),
+    hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+  };
+}
+
+/** O Proprietário do Espaço no seed: administra Automação, Habilidade, Agente e Coleção. */
+const PROPRIETARIO = "mem_thiago";
+/** Uma Membro sem papel de administração: não conecta nem desconecta Integração. */
+const MEMBRO_COMUM = "mem_julia";
+
+async function montar(filho: ReactNode, memberId = PROPRIETARIO) {
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <StoreProvider sessao={{ memberId }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte()}>
+          <Suspense fallback="carregando">{filho}</Suspense>
+        </StoreProvider>
+      </SWRConfig>,
+    );
+  });
+}
+
+const chamadas = (): string[] => gravados.flatMap((p) => p.chamadas.map((c) => c.nome));
+const desligado = (botao: HTMLElement): boolean => botao.getAttribute("aria-disabled") === "true" || botao.hasAttribute("disabled");
+
+/** Os botões sólidos à vista (o ⋯ fechado não tem item nenhum no DOM). */
+const solidos = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>(".btn.btn-solido"));
+/** Os sólidos que dá para usar agora: o destaque é do que se pode fazer. */
+const ligados = (): (string | null)[] => solidos().filter((b) => !desligado(b)).map((b) => b.textContent);
+
+/** Um código interno de regra em qualquer texto ou `title` da tela. */
+const CODIGO = /\((?:RN|INV|DO)-[A-Z]+-\d+|\(B\d{1,3}\)|\(C\d{2,3}\)/;
+function semCodigoNaTela(): void {
+  expect(document.body.textContent ?? "").not.toMatch(CODIGO);
+  for (const el of Array.from(document.querySelectorAll("[title]"))) expect(el.getAttribute("title") ?? "").not.toMatch(CODIGO);
+}
+
+async function abrirMenu(nome: string) {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: nome }));
+  });
+}
+
+// ── Automação ───────────────────────────────────────────────────────────────────────────────────
+
+describe("Editor de Automação: uma ação sólida por estado (U-130)", () => {
+  const automacao = (id: string) => {
+    const a = state.automations.find((x) => x.id === id);
+    if (!a) throw new Error(`o seed mudou: falta ${id}`);
+    return a;
+  };
+
+  it("com rascunho, a sólida é “Publicar v1”, e a Validação não tem botão de publicar", async () => {
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Publicar v1"]);
+    expect(screen.getAllByRole("button", { name: /^Publicar/ })).toHaveLength(1);
+    const validacao = screen.getByRole("heading", { name: /Validação/ }).closest("section") as HTMLElement;
+    expect(within(validacao).queryAllByRole("button", { name: /Publicar/ })).toHaveLength(0);
+  });
+
+  it("publicada e sem rascunho, a sólida é “Criar rascunho a partir da v1”", async () => {
+    await montar(<EditorDeAutomacao automationId="aut_revisao" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Criar rascunho a partir da v1"]);
+    expect(screen.queryAllByRole("button", { name: /^Publicar/ })).toHaveLength(0);
+  });
+
+  it("fora de uso, a sólida é “Restaurar”", async () => {
+    automacao("aut_revisao").lifecycle = "arquivado";
+    await montar(<EditorDeAutomacao automationId="aut_revisao" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Restaurar"]);
+    semCodigoNaTela();
+  });
+
+  it("Arquivar fica no fim do ⋯, como destrutiva, como no cartão de Personalizar", async () => {
+    await montar(<EditorDeAutomacao automationId="aut_revisao" />);
+    await abrirMenu("Ações da Automação");
+    const itens = screen.getAllByRole("menuitem");
+    const arquivar = screen.getByRole("menuitem", { name: /^Arquivar…/ });
+    expect(arquivar.getAttribute("data-destrutivo")).toBe("true");
+    expect(itens.indexOf(arquivar)).toBeGreaterThan(itens.findIndex((i) => /Duplicar/.test(i.textContent ?? "")));
+  });
+
+  it("na aba Versões, o ⋯ da linha diz “Descartar rascunho…”, o mesmo rótulo do cabeçalho", async () => {
+    nav.query = "aba=versoes";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    await abrirMenu("Ações");
+    expect(screen.getByRole("menuitem", { name: /^Descartar rascunho…/ })).toBeTruthy();
+  });
+});
+
+// ── Habilidade ──────────────────────────────────────────────────────────────────────────────────
+
+describe("Habilidade: a sólida do estado e o rascunho sujo (U-130)", () => {
+  const habilidade = (id: string) => {
+    const s = state.skills.find((x) => x.id === id);
+    if (!s) throw new Error(`o seed mudou: falta ${id}`);
+    return s;
+  };
+
+  it("com rascunho, a sólida é “Publicar v1”; editar o rascunho sem gravar desliga o Publicar e diz por quê", async () => {
+    await montar(<HabilidadeCompleta skillId="skl_agenda" />);
+    // O "Gravar rascunho" do formulário é sólido, mas desligado enquanto não há o que gravar: uma ligada por vez.
+    expect(solidos().map((b) => b.textContent)).toEqual(["Publicar v1", "Gravar rascunho"]);
+    expect(ligados().length).toBeLessThanOrEqual(1);
+    fireEvent.change(screen.getByLabelText(/^Instruções/), { target: { value: "Monte um plano de estudo de quatro semanas." } });
+    const publicar = screen.getByRole("button", { name: "Publicar v1" });
+    expect(desligado(publicar)).toBe(true);
+    expect(publicar.getAttribute("title")).toBe("Grave o rascunho antes de publicar: há mudanças não gravadas.");
+    expect(ligados()).toEqual(["Gravar rascunho"]);
+    expect(screen.getAllByRole("button", { name: /^Publicar/ })).toHaveLength(1);
+  });
+
+  it("publicada e sem rascunho, a sólida é “Criar rascunho a partir da v1”; arquivada, “Restaurar”", async () => {
+    await montar(<HabilidadeCompleta skillId="skl_qualificar" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Criar rascunho a partir da v1"]);
+    cleanup();
+    habilidade("skl_qualificar").lifecycle = "arquivado";
+    await montar(<HabilidadeCompleta skillId="skl_qualificar" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Restaurar"]);
+  });
+
+  it("a da plataforma diz que não se edita, sem o código da regra na faixa, nos títulos nem no ⋯", async () => {
+    await montar(<HabilidadeCompleta skillId="skl_triagem" />);
+    expect(screen.getByText("Uma Habilidade da plataforma não é editada pelo Espaço de Trabalho: copie-a.")).toBeTruthy();
+    await abrirMenu("Ações da Habilidade");
+    semCodigoNaTela();
+  });
+
+  it("Arquivar fica no fim do ⋯, como destrutiva", async () => {
+    await montar(<HabilidadeCompleta skillId="skl_qualificar" />);
+    await abrirMenu("Ações da Habilidade");
+    expect(screen.getByRole("menuitem", { name: /^Arquivar…/ }).getAttribute("data-destrutivo")).toBe("true");
+  });
+});
+
+// ── Agente ──────────────────────────────────────────────────────────────────────────────────────
+
+describe("Agente: a sólida do estado, com o motivo sem código (U-154, U-138)", () => {
+  const agente = (id: string) => {
+    const a = state.agents.find((x) => x.id === id);
+    if (!a) throw new Error(`o seed mudou: falta ${id}`);
+    return a;
+  };
+
+  it("ativo, a sólida é “Ensaiar”", async () => {
+    await montar(<AgenteCompleto agentId="agt_sdr" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Ensaiar"]);
+  });
+
+  it("em rascunho sem objetivo, “Ativar” fica desligado dizendo o que falta, sem o código da regra", async () => {
+    const a = agente("agt_onboarding");
+    const versao = a.versions.at(-1);
+    if (versao) Object.assign(versao, { objective: "" });
+    await montar(<AgenteCompleto agentId="agt_onboarding" />);
+    const ativar = screen.getByRole("button", { name: "Ativar" });
+    expect(desligado(ativar)).toBe(true);
+    expect(ativar.getAttribute("title")).toBe("Escreva o objetivo antes de ativar.");
+    semCodigoNaTela();
+  });
+
+  it("arquivado com o nome tomado, “Desarquivar” diz para renomear, sem o código da regra", async () => {
+    agente("agt_onboarding").lifecycle = "arquivado";
+    agente("agt_sdr").name = "Assistente de onboarding";
+    await montar(<AgenteCompleto agentId="agt_onboarding" />);
+    const desarquivar = screen.getByRole("button", { name: "Desarquivar" });
+    expect(desligado(desarquivar)).toBe(true);
+    expect(desarquivar.getAttribute("title")).toBe("Já existe um Agente chamado “Assistente de onboarding”: renomeie antes de restaurar.");
+  });
+});
+
+// ── Coleção ─────────────────────────────────────────────────────────────────────────────────────
+
+describe("Coleção: a sólida da aba, e Restaurar fora de uso (U-163)", () => {
+  const colecao = () => {
+    const c = state.collections.find((x) => x.id === "col_comercial");
+    if (!c) throw new Error("o seed mudou: falta col_comercial");
+    return c;
+  };
+
+  it("cada aba tem a sua sólida, uma por vez", async () => {
+    await montar(<ColecaoCompleta colecaoId="col_comercial" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Adicionar Documento"]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Fontes/ }));
+    expect(solidos().map((b) => b.textContent)).toEqual(["Nova Fonte"]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Acesso/ }));
+    expect(solidos().map((b) => b.textContent)).toEqual(["Dar acesso a um Agente"]);
+  });
+
+  it("arquivada, a sólida é “Restaurar”, e o ⋯ não repete o Restaurar", async () => {
+    colecao().lifecycle = "arquivado";
+    await montar(<ColecaoCompleta colecaoId="col_comercial" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Restaurar"]);
+    await abrirMenu("Ações da Coleção");
+    expect(screen.queryByRole("menuitem", { name: /^Restaurar/ })).toBeNull();
+  });
+
+  it("na lixeira, a sólida é “Restaurar da lixeira”", async () => {
+    colecao().lifecycle = "naLixeira";
+    await montar(<ColecaoCompleta colecaoId="col_comercial" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Restaurar da lixeira"]);
+  });
+
+  it("ativa, Arquivar fica no fim do ⋯, como destrutiva", async () => {
+    await montar(<ColecaoCompleta colecaoId="col_comercial" />);
+    await abrirMenu("Ações da Coleção");
+    expect(screen.getByRole("menuitem", { name: /^Arquivar…/ }).getAttribute("data-destrutivo")).toBe("true");
+  });
+});
+
+// ── Documento ───────────────────────────────────────────────────────────────────────────────────
+
+describe("Documento: o Metadado que grava (C7)", () => {
+  it("digitar nos Rótulos, Esc e sair não grava nada", async () => {
+    await montar(<DocumentoCompleto documentId="doc_3" />);
+    const rotulos = screen.getByLabelText(/^Rótulos/) as HTMLInputElement;
+    const antes = rotulos.value;
+    rotulos.focus();
+    fireEvent.change(rotulos, { target: { value: `${antes}, rascunho` } });
+    fireEvent.keyDown(rotulos, { key: "Escape" });
+    fireEvent.blur(rotulos);
+    expect(rotulos.value).toBe(antes);
+    expect(chamadas()).not.toContain("editarDocumento");
+  });
+
+  it("Enter grava e o foco fica no campo (o campo não remonta)", async () => {
+    await montar(<DocumentoCompleto documentId="doc_3" />);
+    const resumo = screen.getByLabelText(/^Resumo/) as HTMLInputElement;
+    resumo.focus();
+    fireEvent.change(resumo, { target: { value: "Casos reais, com números." } });
+    await act(async () => {
+      fireEvent.keyDown(resumo, { key: "Enter" });
+    });
+    expect(chamadas()).toContain("editarDocumento");
+    expect(screen.getByLabelText(/^Resumo/)).toBe(resumo);
+    expect(document.activeElement).toBe(resumo);
+  });
+});
+
+// ── Personalizar ────────────────────────────────────────────────────────────────────────────────
+
+describe("Personalizar: um h1 só, e as seções como links (U-160)", () => {
+  it("o título é o único h1, e a seção aberta é um link marcado", async () => {
+    await montar(
+      <PersonalizarShell secao="habilidades">
+        <HabilidadesCatalogo />
+      </PersonalizarShell>,
+    );
+    const titulos = screen.getAllByRole("heading", { level: 1 });
+    expect(titulos).toHaveLength(1);
+    expect(titulos[0]?.textContent).toBe("Personalizar");
+    const secoes = within(screen.getByRole("navigation", { name: "Seções de Personalizar" })).getAllByRole("link");
+    expect(secoes.length).toBeGreaterThan(3);
+    expect(secoes.filter((s) => s.getAttribute("aria-current") === "page").map((s) => s.textContent)).toEqual(["Habilidades"]);
+  });
+
+  it("quem não administra vê o Desconectar desligado sem o código da regra", async () => {
+    await montar(
+      <PersonalizarShell secao="conectores">
+        <ConectoresCatalogo />
+      </PersonalizarShell>,
+      MEMBRO_COMUM,
+    );
+    await abrirMenu("Ações de ERP financeiro");
+    expect(screen.getByRole("menuitem", { name: /^Desconectar…/ }).getAttribute("aria-disabled")).toBe("true");
+    semCodigoNaTela();
+  });
+});
+
+// ── Chat ────────────────────────────────────────────────────────────────────────────────────────
+
+describe("A Sessão do Chat: um aviso de prévia, e copiar sem empurrar o fio (U-232, U-243)", () => {
+  beforeEach(() => {
+    // O jsdom não rola: o fio desce até a Mensagem mais nova por `scrollIntoView`.
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it("à vista, um aviso só; a região viva fica fora da lista das Mensagens", async () => {
+    await montar(<SessaoPage params={Promise.resolve({ sessao: "cht_2" })} />);
+    expect(screen.getAllByText("Prévia: o Chat ainda não responde. O que você escreve fica guardado nesta Sessão.")).toHaveLength(1);
+    const lista = screen.getByRole("list", { name: "Mensagens da Sessão" });
+    expect(lista.querySelector('[role="status"]')).toBeNull();
+    expect(Array.from(lista.children).every((filho) => filho.tagName === "LI" && !filho.hasAttribute("role"))).toBe(true);
+    // As regiões vivas existem desde a chegada, fora da lista.
+    expect(screen.getAllByRole("status", { hidden: true }).some((s) => !lista.contains(s))).toBe(true);
+  });
+
+  it("“Copiar mensagem” responde no próprio botão, e nenhum Toast entra acima do fio", async () => {
+    const escrever = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    await montar(<SessaoPage params={Promise.resolve({ sessao: "cht_2" })} />);
+    const [primeiro] = screen.getAllByRole("button", { name: "Copiar mensagem" });
+    await act(async () => {
+      fireEvent.click(primeiro as HTMLElement);
+    });
+    expect(escrever).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Mensagem copiada" })).toBeTruthy();
+    expect(document.querySelector(".aviso")).toBeNull();
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+});
+
+// ── Execução ────────────────────────────────────────────────────────────────────────────────────
+
+describe("A Execução: a faixa só com motivo, e quem pediu com o caminho (U-155)", () => {
+  it("terminada com motivo, a faixa diz o motivo", async () => {
+    const execucao = state.agentExecutions.find((e) => e.id === "exe_3");
+    await montar(<ExecucaoPage params={Promise.resolve({ execucao: "exe_3" })} />);
+    expect(screen.getByText(`Esta Execução terminou e não muda mais. Motivo: ${execucao?.terminationReason ?? ""}.`)).toBeTruthy();
+  });
+
+  it("terminada sem motivo, não há faixa; e “Quem pediu” leva à Automação que pediu", async () => {
+    const execucao = state.agentExecutions.find((e) => e.id === "exe_1");
+    if (!execucao) throw new Error("o seed mudou: falta exe_1");
+    Object.assign(execucao, { invokedBy: { kind: "automation", id: "aut_boasvindas" } });
+    await montar(<ExecucaoPage params={Promise.resolve({ execucao: "exe_1" })} />);
+    expect(screen.queryByText(/Esta Execução terminou e não muda mais/)).toBeNull();
+    const link = screen.getByRole("link", { name: "Boas-vindas na Fila Comercial" });
+    expect(link.getAttribute("href")).toBe("/ia/automacoes/aut_boasvindas");
+  });
+});
+
+// ── Âncora ──────────────────────────────────────────────────────────────────────────────────────
+
+function HospedeDaAncora() {
+  const { dialogo, abrir } = useDialogoDeAncora(() => undefined);
+  return (
+    <>
+      <button type="button" onClick={() => abrir()}>
+        Abrir a Âncora
+      </button>
+      {dialogo}
+    </>
+  );
+}
+
+async function escolherTipo(rotulo: string) {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Abrir a Âncora" }));
+  });
+  fireEvent.click(screen.getByLabelText("Ancorar em"));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("option", { name: rotulo }));
+  });
+}
+
+describe("A Âncora: o que a lista mostra e o que ainda carrega", () => {
+  it("com mais Tarefas do que cabem, diz “Mostrando N de M”", async () => {
+    const base = state.tasks.find((t) => t.lifecycle === "ativo");
+    if (!base) throw new Error("o seed mudou: falta uma Tarefa ativa");
+    for (let i = 0; i < 40; i += 1) state.tasks.push({ ...base, id: `tsk_wp6a_${i}`, title: `Tarefa extra ${i}` });
+    await montar(<HospedeDaAncora />);
+    await escolherTipo("Tarefa");
+    expect(screen.getByText(/^Mostrando 30 de \d+: busque para achar outro\.$/)).toBeTruthy();
+  });
+
+  it("enquanto a lista do CRM carrega, o Registro diz “Carregando…”, nunca “Nenhum registro deste tipo.”", async () => {
+    responder = (caminho) => (caminho.startsWith("/negocios") ? new Promise<Response>(() => undefined) : naoEncontrado());
+    await montar(<HospedeDaAncora />);
+    await escolherTipo("Negócio");
+    fireEvent.click(screen.getByLabelText("Registro"));
+    expect(within(screen.getByRole("listbox")).getByText("Carregando…")).toBeTruthy();
+    expect(screen.queryByText("Nenhum registro deste tipo.")).toBeNull();
+  });
+});
+
+// ── O compositor do Chat ────────────────────────────────────────────────────────────────────────
+
+describe("O compositor do Chat: o nome do Agente uma vez só", () => {
+  it("com um Agente escolhido, o nome está na pílula da fileira, sem ficha repetida acima", async () => {
+    await montar(
+      <CompositorDoChat
+        id="campo"
+        rotulo="Escrever na Sessão"
+        tamanho="rodape"
+        valor=""
+        aoMudar={() => undefined}
+        placeholder="Escreva"
+        aoEnviar={() => undefined}
+        rotuloDoEnvio="Enviar"
+        ajustes={{ folderId: "", skillId: "", modelId: "", agentId: "agt_sdr" }}
+        aoAjustar={() => undefined}
+        aoAncorar={() => undefined}
+        aoTirarAncora={() => undefined}
+        aoNovaPasta={() => undefined}
+        largura="estreita"
+        aoLargura={() => undefined}
+      />,
+    );
+    expect(screen.getAllByText("Qualificador SDR")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Agente: Qualificador SDR" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "No contexto desta Sessão" })).toBeNull();
+  });
+});

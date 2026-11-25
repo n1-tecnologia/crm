@@ -18,6 +18,7 @@ import { permitirFerramenta, recusaDeGovernarAgente } from "@n1/dominio/operatio
 import { agentesGovernaveisPor, versaoCorrenteDoAgente } from "@n1/dominio/derive-ia";
 import { EFFECT_CLASS_LABEL, LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { semCodigoDeRegra } from "../sem-codigo";
 
 export function PermitirFerramentaDialog({
   agentId: agenteFixo,
@@ -64,7 +65,7 @@ export function PermitirFerramentaDialog({
   const confirmar = () => {
     const result = run((data, me) => permitirFerramenta(data, me, agentId, toolId));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -74,8 +75,15 @@ export function PermitirFerramentaDialog({
   return (
     <ConfirmDialog
       open={open}
-      title="Permitir Ferramenta"
-      description="Permitir uma Ferramenta não concede permissão sobre nenhum registro (DO-HAB-14). Isto cria a Versão seguinte do Agente, válida a partir da próxima Execução."
+      // WP6a (U-141): o botão que abre diz "Permitir…", o título também e a confirmação também; o lado fixo já vem no título.
+      title={
+        ferramentaFixa !== undefined
+          ? `Permitir “${ferramenta?.name ?? "esta Ferramenta"}” a um Agente`
+          : agenteFixo !== undefined
+            ? `Permitir uma Ferramenta a ${agente?.name ?? "este Agente"}`
+            : "Permitir uma Ferramenta a um Agente"
+      }
+      description="Permitir uma Ferramenta não dá acesso a nenhum registro: é o que o Agente passa a poder tentar. Isto cria a Versão seguinte do Agente, válida a partir da próxima Execução."
       confirmLabel="Permitir"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -125,12 +133,12 @@ export function PermitirFerramentaDialog({
 
         {integracao && integracao.state !== "conectada" ? (
           <p className="app-sm rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            A Integração {integracao.name} está desconectada: a Ferramenta fica permitida e inoperante até reconectar (7.7).
+            A Integração {integracao.name} está desconectada: a Ferramenta fica permitida e inoperante até reconectar.
           </p>
         ) : null}
         {efeitoForte && autonomo ? (
           <p className="app-sm rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            Este Agente é autônomo: uma Ferramenta de {EFFECT_CLASS_LABEL[ferramenta?.effectClass ?? ""] ?? "efeito"} executa sem Solicitação de Aprovação (B22).
+            Este Agente é autônomo: uma Ferramenta de {EFFECT_CLASS_LABEL[ferramenta?.effectClass ?? ""] ?? "efeito"} roda sem pedir aprovação a ninguém.
           </p>
         ) : null}
         {erro ? (

@@ -12,13 +12,23 @@ import { metricasDoFlow, versaoCorrente, versaoPublicada } from "@n1/dominio/der
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
 import { BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { ChaveDeFiltro } from "./chave-de-filtro";
 import { CriarFlowDialog } from "./criar-flow-dialog";
-import { FlowPopup } from "./flow-popup";
+import { FlowPopup, type FlowNaLixeira } from "./flow-popup";
 import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM } from "./rotulos";
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros } from "./url";
 
-export function AbaFlows({ onAbrirConstrutor }: { readonly onAbrirConstrutor: (flowId: string) => void }) {
+export function AbaFlows({
+  onAbrirConstrutor,
+  aoEnviarALixeira,
+  aoCriarDepoisDeFechar,
+}: {
+  readonly onAbrirConstrutor: (flowId: string) => void;
+  readonly aoEnviarALixeira?: (flow: FlowNaLixeira) => void;
+  /** O Flow que o servidor criou depois que a pessoa fechou o Novo Flow (cancelou durante o "Criando…"). */
+  readonly aoCriarDepoisDeFechar?: (flowId: string, nome: string) => void;
+}) {
   const state = useData((data) => data);
   const fmt = useFormat();
   const { get, set, hrefCom } = useParametros();
@@ -27,40 +37,64 @@ export function AbaFlows({ onAbrirConstrutor }: { readonly onAbrirConstrutor: (f
   const canalFiltro = canais.some((c) => c.id === get("canal")) ? (get("canal") ?? "") : "";
   const marca = get("marca") ?? "";
   const arquivados = get("arquivados") === "1";
+  // WP6a (U-262): o Flow na lixeira tem caminho de volta por aqui; a Lixeira do Espaço ainda não lista Flows.
+  const comLixeira = get("lixeira") === "1";
   const aberto = get("flow");
   const criar = get("criar");
+  const naLixeira = state.flows.filter((f) => f.lifecycle === "naLixeira").length;
+  const totalArquivados = state.flows.filter((f) => f.lifecycle === "arquivado").length;
+  const arquivadosOcultos = arquivados ? 0 : totalArquivados;
 
   const itens = state.flows
-    .filter((f) => f.lifecycle !== "naLixeira")
-    .filter((f) => (arquivados ? true : f.lifecycle === "ativo"))
+    .filter((f) => (f.lifecycle === "naLixeira" ? comLixeira : f.lifecycle === "ativo" ? true : arquivados))
     .filter((f) => (canalFiltro ? f.canalId === canalFiltro : true))
     .filter((f) => (marca === "publicados" ? versaoPublicada(f) !== undefined : marca === "semPublicar" ? versaoPublicada(f) === undefined : true))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
+  // O vazio diz o que ficou de fora: um Flow na lixeira não "nunca existiu".
+  const filtrando = canalFiltro !== "" || marca !== "";
+  const ocultos = [
+    ...(arquivadosOcultos > 0 ? [`${arquivadosOcultos} ${arquivadosOcultos === 1 ? "arquivado" : "arquivados"} (“Mostrar arquivados”)`] : []),
+    ...(!comLixeira && naLixeira > 0 ? [`${naLixeira} na lixeira (“Mostrar os da lixeira”)`] : []),
+  ];
+  const dicaDoVazio =
+    state.flows.length === 0
+      ? "Um Flow é um formulário que o Contato preenche dentro do WhatsApp. Crie um e monte as Telas no construtor."
+      : !filtrando && ocultos.length > 0
+        ? `Fora da lista: ${ocultos.join(" e ")}.`
+        : "Nenhum Flow passa por estes filtros.";
+
   return (
     <>
       <BarraDeFiltros>
+        {/* WP6a (U-159): os filtros têm nome; o segundo diz o que filtra (antes, só "Todos"). */}
+        <label htmlFor="flows-filtro-canal" className="sr-only">
+          Canal
+        </label>
         <div className="w-44">
-          <Select size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
+          <Select id="flows-filtro-canal" size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
         </div>
-        <div className="w-40">
+        <label htmlFor="flows-filtro-publicacao" className="sr-only">
+          Publicação
+        </label>
+        <div className="w-48">
           <Select
+            id="flows-filtro-publicacao"
             size="sm"
             value={marca}
             onChange={(v) => set({ marca: v || null })}
-            placeholder="Todos"
+            placeholder="Publicados ou não"
             options={[
-              { value: "", label: "Todos" },
+              { value: "", label: "Publicados ou não" },
               { value: "publicados", label: "Publicados" },
               { value: "semPublicar", label: "Sem Versão publicada" },
             ]}
           />
         </div>
-        <label className="app-sm flex items-center gap-2" style={{ color: "var(--texto-3)" }}>
-          <input type="checkbox" className="accent-[var(--acento)]" checked={arquivados} onChange={(e) => set({ arquivados: e.target.checked ? "1" : null })} />
-          Mostrar arquivados
-        </label>
-        <span className="app-meta ml-auto app-numero">{itens.length} de {state.flows.filter((f) => f.lifecycle !== "naLixeira").length}</span>
+        {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
+        {totalArquivados > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivados (${totalArquivados})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
+        {naLixeira > 0 || comLixeira ? <ChaveDeFiltro rotulo={`Mostrar os da lixeira (${naLixeira})`} ligada={comLixeira} aoMudar={(v) => set({ lixeira: v ? "1" : null })} /> : null}
+        <span className="app-meta ml-auto app-numero">{itens.length} de {state.flows.filter((f) => comLixeira || f.lifecycle !== "naLixeira").length}</span>
       </BarraDeFiltros>
 
       <CorpoDeTela semRespiro>
@@ -68,8 +102,8 @@ export function AbaFlows({ onAbrirConstrutor }: { readonly onAbrirConstrutor: (f
           <RecordList
             items={itens}
             hrefOf={(f) => hrefCom({ flow: f.id })}
-            emptyTitle="Nenhum Flow ainda."
-            emptyHint="Um Flow é um formulário que o Contato preenche dentro do WhatsApp. Crie um e monte as Telas no construtor."
+            emptyTitle={state.flows.length === 0 ? "Nenhum Flow ainda." : "Nenhum Flow aqui."}
+            emptyHint={dicaDoVazio}
             columns={[
               {
                 key: "nome",
@@ -142,8 +176,8 @@ export function AbaFlows({ onAbrirConstrutor }: { readonly onAbrirConstrutor: (f
       </CorpoDeTela>
 
       {/* O popup tem os próprios avisos: um Toast da página ficaria atrás do véu. */}
-      <FlowPopup flowId={aberto} onClose={() => set({ flow: null })} onAbrirConstrutor={onAbrirConstrutor} />
-      <CriarFlowDialog open={criar === "flow"} onClose={() => set({ criar: null })} onCreated={onAbrirConstrutor} />
+      <FlowPopup flowId={aberto} onClose={() => set({ flow: null })} onAbrirConstrutor={onAbrirConstrutor} {...(aoEnviarALixeira ? { aoEnviarALixeira } : {})} />
+      <CriarFlowDialog open={criar === "flow"} onClose={() => set({ criar: null })} onCreated={onAbrirConstrutor} {...(aoCriarDepoisDeFechar ? { aoCriarDepoisDeFechar } : {})} />
     </>
   );
 }

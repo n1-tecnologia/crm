@@ -13,14 +13,18 @@ import { concederColecao, recusaNaColecao, type AcaoDaConcessao } from "@n1/domi
 import { LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, MultiSelect, Select } from "@/features/shell/ui";
 import { GRANT_ACTION_LABEL } from "./rotulos";
+import { motivoSemCodigo, semCodigoDeRegra } from "../sem-codigo";
 
 const ACOES: readonly AcaoDaConcessao[] = ["ver", "criar", "editar"];
 
 const DETALHE_DA_ACAO: Record<AcaoDaConcessao, string> = {
-  ver: "consultar os Fragmentos em Contexto — obrigatória",
+  ver: "consultar os Documentos",
   criar: "adicionar Documentos por Ferramenta",
   editar: "criar Versões por Ferramenta",
 };
+
+/** WP6a (U-162): "ver" vem marcada e não sai — sem ela o Agente não consulta nada. */
+const VER_OBRIGATORIA = "Obrigatória: sem ela o Agente não consulta a Coleção.";
 
 export function ConcederColecaoDialog({
   colecaoId: colecaoFixa,
@@ -51,7 +55,7 @@ export function ConcederColecaoDialog({
   const agente = state.agents.find((a) => a.id === agentId);
   const jaTem = colecao !== undefined && agente !== undefined && state.collectionGrants.some((g) => g.collectionId === colecao.id && g.agentId === agente.id);
 
-  const recusaDaColecao = (c: (typeof colecoes)[number]): string | undefined => recusaNaColecao(state, memberId, c, "administrar");
+  const recusaDaColecao = (c: (typeof colecoes)[number]): string | undefined => motivoSemCodigo(recusaNaColecao(state, memberId, c, "administrar"));
 
   const motivo = !colecao
     ? "Escolha a Coleção."
@@ -63,7 +67,7 @@ export function ConcederColecaoDialog({
           : jaTem
             ? "Este Agente já tem acesso a esta Coleção: revogue e conceda de novo para mudar as ações."
             : !acoes.includes("ver")
-              ? "Toda concessão a Agente inclui ver (17.3)."
+              ? "Toda concessão a Agente inclui ver."
               : undefined));
 
   const reset = () => {
@@ -77,7 +81,7 @@ export function ConcederColecaoDialog({
     const actions = ACOES.filter((a) => acoes.includes(a));
     const result = run((data, me) => concederColecao(data, me, colecaoId, { agentId, actions }));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -87,9 +91,11 @@ export function ConcederColecaoDialog({
   return (
     <ConfirmDialog
       open={open}
-      title="Dar acesso a um Agente"
-      description="A Concessão é gravada na Coleção; no Agente ela aparece como Conhecimento acessível, visão derivada (DO-CNH-12). Na consulta, vale a interseção com quem delega (A9.3), avaliada a cada Ferramenta (B23)."
-      confirmLabel="Conceder"
+      // WP6a (U-141): o mesmo verbo no botão que abre, no título e na confirmação ("Dar acesso"); da ficha
+      // do Agente, o título já diz quem recebe.
+      title={agenteFixo !== undefined ? `Dar a ${agente?.name ?? "este Agente"} acesso a uma Coleção` : colecaoFixa !== undefined ? `Dar a um Agente acesso a “${colecao?.name ?? "esta Coleção"}”` : "Dar a um Agente acesso a uma Coleção"}
+      description="O Agente passa a consultar os Documentos da Coleção. Quando ele age em nome de alguém, só vê o que essa pessoa também vê."
+      confirmLabel="Dar acesso"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
       onCancel={() => {
@@ -142,14 +148,14 @@ export function ConcederColecaoDialog({
             />
           )}
         </Field>
-        <Field label="Ações" required hint="Ver é obrigatória: sem ela não há consulta. Criar e editar só valem por Ferramenta com permissão.">
+        <Field label="Ações" required hint="Ver vem sempre. Criar e editar só valem por Ferramenta com permissão.">
           {(id) => (
             <MultiSelect
               id={id}
               values={acoes}
-              onChange={setAcoes}
+              onChange={(valores) => setAcoes(valores.includes("ver") ? valores : ["ver", ...valores])}
               placeholder="Escolher as ações"
-              options={ACOES.map((a) => ({ value: a, label: GRANT_ACTION_LABEL[a], detail: DETALHE_DA_ACAO[a] }))}
+              options={ACOES.map((a) => ({ value: a, label: GRANT_ACTION_LABEL[a], detail: DETALHE_DA_ACAO[a], ...(a === "ver" ? { disabledReason: VER_OBRIGATORIA } : {}) }))}
             />
           )}
         </Field>

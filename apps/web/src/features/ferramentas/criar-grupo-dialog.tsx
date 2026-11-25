@@ -40,7 +40,8 @@ import { ConfirmDialog, Field, MultiSelect, Select, TextArea, TextInput } from "
 import { CampoDeImagem, PreviaDoGrupo, type PapelNaPrevia } from "./aparencia-do-grupo";
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
 import { montarCrmDasFerramentas, recusaSePronta, useCanaisDasFerramentas, useSeletorDeContatos } from "./crm-das-ferramentas";
-import { CONFIGURACAO_DO_GRUPO_LABEL } from "./rotulos";
+import { CONFIGURACAO_DO_GRUPO_LABEL, estadoDoCanal } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
 
 export function CriarGrupoDialog({ open, onClose, onCreated }: { readonly open: boolean; readonly onClose: () => void; readonly onCreated: (grupoId: string) => void }) {
   if (!open) return null;
@@ -119,10 +120,12 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
   ];
 
   const recusaCanal = recusaDoCanal(state, canalId || undefined, "gruposAdministraveis", crm);
+  // Os Canais que não servem agora (com erro, desconectados), ditos à vista na ajuda do campo.
+  const indisponiveis = canais.filter((c) => c.conexao !== "conectada");
   const comunidades = state.comunidades.filter((c) => c.lifecycle !== "naLixeira");
   const limiteNumero = limite.trim() === "" ? undefined : Number(limite);
   const limiteInvalido = limiteNumero !== undefined && !(Number.isInteger(limiteNumero) && limiteNumero >= 0);
-  const motivo = !nome.trim() ? "Dê um nome ao Grupo." : recusaCanal ? recusaCanal : limiteInvalido ? "O Limite de cliques é um inteiro maior ou igual a zero." : undefined;
+  const motivo = !nome.trim() ? "Dê um nome ao Grupo." : recusaCanal ? semCodigoDeRegra(recusaCanal) : limiteInvalido ? "O Limite de cliques é um inteiro maior ou igual a zero." : undefined;
 
   const confirmar = () => {
     const r = run((data, me) =>
@@ -141,7 +144,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
       }, crm),
     );
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     // O Grupo já existe: o link vai a cada convidado, e o resultado aparece
@@ -150,10 +153,10 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
     if (convidados.length > 0) {
       const envio = run((data, me) => enviarLinkDeConvite(data, me, r.value.id, convidados, crm));
       const texto = !envio.ok
-        ? `Grupo criado, mas o link de convite não saiu: ${envio.error}`
+        ? `Grupo criado, mas o link de convite não saiu: ${semCodigoDeRegra(envio.error)}`
         : envio.value.falhas.length === 0
           ? `Grupo criado. Link de convite enviado a ${envio.value.enviados.map(nomeDe).join(", ")}.`
-          : `Grupo criado. Link de convite enviado a ${envio.value.enviados.length}; não saiu para ${envio.value.falhas.length}: ${envio.value.falhas.map((f) => f.motivo).join(" ")}`;
+          : `Grupo criado. Link de convite enviado a ${envio.value.enviados.length}; não saiu para ${envio.value.falhas.length}: ${envio.value.falhas.map((f) => semCodigoDeRegra(f.motivo)).join(" ")}`;
       marcarChegada("/ferramentas/grupos", texto);
     }
     onCreated(r.value.id);
@@ -163,7 +166,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
     <ConfirmDialog
       open
       title="Novo Grupo"
-      description="O provedor cria o grupo pelo Canal administrador; a plataforma grava o Identificador externo e passa a espelhá-lo. Captação nasce ativa (24, 12.1)."
+      description="O WhatsApp cria o grupo pelo Canal administrador, e a plataforma passa a acompanhá-lo."
       confirmLabel="Criar Grupo"
       extraLargo
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
@@ -177,6 +180,11 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
           <p id="novo-grupo-aparencia" className="app-coluna">
             Aparência
           </p>
+          {/* WP6a (U-148): o Nome vem PRIMEIRO, e é ele que recebe o foco ao abrir (antes era o campo de arquivo
+              escondido da foto, de 1×1 px, e o anel de foco não aparecia em lugar nenhum). */}
+          <Field label="Nome" required hint="Até 100 caracteres, o limite do provedor.">
+            {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Por exemplo: Turma Full Face #04" />}
+          </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <CampoDeImagem
               inputId={idDaFoto}
@@ -195,9 +203,6 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
               aoMudar={setCapa}
             />
           </div>
-          <Field label="Nome" required hint="Até 100 caracteres, o limite do provedor.">
-            {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Por exemplo: Turma Full Face #04" />}
-          </Field>
           <Field label="Descrição" hint="Aparece no grupo, para quem entra.">
             {(id) => <TextArea id={id} value={descricao} onChange={setDescricao} rows={2} placeholder="Para que serve este grupo" />}
           </Field>
@@ -205,7 +210,17 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
 
         {/* ── o Canal que cria e a Comunidade ── */}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Canal administrador" required hint="Só um Canal de WhatsApp conectado chega ao provedor.">
+          {/* WP6a (U-148): o estado do Canal em português ("com erro", não "com_erro"), e os que não servem
+              ficam ditos na ajuda, à vista, além do title de cada opção. */}
+          <Field
+            label="Canal administrador"
+            required
+            hint={
+              indisponiveis.length > 0
+                ? `Só um Canal de WhatsApp conectado cria o grupo. Agora não servem: ${indisponiveis.map((c) => `${c.nome} (${estadoDoCanal(c.conexao)})`).join(", ")}.`
+                : "Só um Canal de WhatsApp conectado cria o grupo."
+            }
+          >
             {(id) => (
               <Select
                 id={id}
@@ -214,7 +229,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
                 placeholder="Escolher o Canal"
                 options={canais.map((c) => {
                   const recusa = recusaDoCanal(state, c.id, "gruposAdministraveis", crm);
-                  return { value: c.id, label: c.nome, detail: c.conexao === "conectada" ? "conectado" : c.conexao, ...(recusa ? { disabledReason: recusa } : {}) };
+                  return { value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao), ...(recusa ? { disabledReason: semCodigoDeRegra(recusa) } : {}) };
                 })}
               />
             )}
@@ -229,8 +244,8 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
                 options={[
                   { value: "", label: "Nenhuma" },
                   ...comunidades.map((c) => {
-                    const motivoC = c.lifecycle !== "ativo" ? "A Comunidade não está ativa." : (recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, c, "administrador", crm)) ?? (c.canalId !== canalId ? "Administrada por outro Canal (INV-COM-03)." : noLimiteDeGrupos(state, c) ? `No limite de ${c.limiteDeGruposDoProvedor} Grupos (INV-COM-05).` : undefined));
-                    return { value: c.id, label: c.nome, ...(motivoC ? { disabledReason: motivoC } : {}) };
+                    const motivoC = c.lifecycle !== "ativo" ? "A Comunidade não está ativa." : (recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, c, "administrador", crm)) ?? (c.canalId !== canalId ? "Administrada por outro Canal." : noLimiteDeGrupos(state, c) ? `No limite de ${c.limiteDeGruposDoProvedor} Grupos.` : undefined));
+                    return { value: c.id, label: c.nome, ...(motivoC ? { disabledReason: semCodigoDeRegra(motivoC) } : {}) };
                   }),
                 ]}
               />
@@ -293,7 +308,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
             ligado: configuracoes[chave],
             onChange: (v) => setConfiguracoes((atual) => ({ ...atual, [chave]: v })),
           }))}
-          ajuda="Espelhadas no provedor: mudar depois é Ferramenta com efeito lá (RN-GRP-03)."
+          ajuda="Espelhadas no provedor: mudar depois é Ferramenta com efeito lá."
         />
 
         <div className="grid gap-4 sm:grid-cols-2">

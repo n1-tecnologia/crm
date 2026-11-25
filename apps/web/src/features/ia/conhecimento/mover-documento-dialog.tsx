@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { moverDocumento, recusaNaColecao, recusaNoDocumento } from "@n1/dominio/operations";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { semCodigoDeRegra } from "../sem-codigo";
 
 export function MoverDocumentoDialog({
   documentId,
@@ -47,7 +48,7 @@ export function MoverDocumentoDialog({
         (documento.lifecycle === "naLixeira"
           ? "Restaure o Documento da lixeira antes de mover."
           : fonte?.kind !== "envioManual"
-            ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte (RN-CNH-08)."
+            ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
             : !destino
               ? "Escolha a Coleção de destino."
               : recusaDoDestino(destino)));
@@ -60,7 +61,7 @@ export function MoverDocumentoDialog({
   const confirmar = () => {
     const result = run((data, me) => moverDocumento(data, me, documentId, destinoId));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -71,7 +72,7 @@ export function MoverDocumentoDialog({
     <ConfirmDialog
       open={open}
       title="Mover para outra Coleção"
-      description="Atômica e só para Documentos de envio manual (RN-CNH-08): identidade, Versões, Comentários e Proveniência acompanham, e a permissão passa a ser a da Coleção de destino no mesmo ato."
+      description="Só para Documentos de envio manual. Move tudo de uma vez: identidade, Versões, Comentários e Proveniência vão junto, e a permissão passa a ser a da Coleção de destino."
       confirmLabel="Mover"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
