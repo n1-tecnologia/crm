@@ -34,7 +34,7 @@ import { CheckCircle2, Paperclip, Upload } from "lucide-react";
 import { transportePublico } from "@/dados/transporte-publico";
 import { enviarBytesAoBucket } from "@/dados/envio-ao-bucket";
 import type { ResultadoDeTicket } from "@/dados/transporte-publico";
-import { Button, Icone } from "@/features/shell/ui";
+import { Button, Icone, idDoRotuloDoCampo } from "@/features/shell/ui";
 
 export type StatusDeArquivo = "aguardando" | "enviando" | "enviado" | "falhou";
 
@@ -207,12 +207,16 @@ export function UploadDeArquivos({
       >
         <Icone de={Paperclip} tamanho="md" style={{ color: "var(--texto-3)" }} />
         {/* O input REAL fica associado ao <label> de `Field` por este `id` — arrastar e soltar é
-            atalho (o `onDrop` acima), nunca a única maneira: o rótulo e o botão abaixo bastam por teclado. */}
+            atalho (o `onDrop` acima), nunca a única maneira: o rótulo e o botão abaixo bastam por teclado.
+            Segunda passada · G5 (U-038): o input invisível sai do Tab (`tabIndex -1`): ele levava o foco a uma
+            caixa de 1 px sem anel antes de chegar ao "Adicionar arquivos". Quem recebe o foco é o botão, descrito
+            pelo rótulo do `Field` ("Anexo") e pela ajuda do formato; o clique no rótulo continua abrindo a escolha. */}
         <input
           ref={inputRef}
           id={id}
           type="file"
           multiple
+          tabIndex={-1}
           accept={aceitos.join(",")}
           className="sr-only"
           aria-describedby={idDaAjuda}
@@ -227,6 +231,7 @@ export function UploadDeArquivos({
           onClick={() => inputRef.current?.click()}
           disabled={limiteAtingido}
           disabledReason={COPY_LIMITE_ATINGIDO}
+          aria-describedby={`${idDoRotuloDoCampo(id)} ${idDaAjuda}`}
         >
           {COPY_ADICIONAR}
         </Button>

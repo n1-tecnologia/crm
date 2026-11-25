@@ -239,3 +239,10 @@ export { lerDuracao } from "@/design/movimento";
 // O editor no lugar da ficha (o título e a descrição da Tarefa) segura o Esc só quando mora no diálogo do topo, a
 // mesma conta da `LinhaDeProp`: com uma confirmação por cima, o Esc é dela.
 export { dentroDaModalDoTopo } from "@/design/components";
+
+// ── Segunda passada · G5 (peças do design system) ───────────────────────────
+// O id do rótulo de um `Field` a partir do id do controle (U-038: o botão do
+// upload é descrito pelo rótulo da pergunta) e a regra da cor de dado da
+// `Pilula` (U-215), para quem precisa saber se uma cor veio do usuário.
+export { idDoRotuloDoCampo } from "@/design/components";
+export { ehCorDeDado } from "@/design/pilula";

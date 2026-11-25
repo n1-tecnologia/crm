@@ -12,13 +12,14 @@ import { useData } from "@/dados/store";
 import { metricasDoFlow, versaoCorrente, versaoPublicada } from "@n1/dominio/derive-ferramentas";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { AvisosFlutuantes, BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, BotaoLink, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { CriarFlowDialog } from "./criar-flow-dialog";
 import { FlowPopup, type FlowNaLixeira } from "./flow-popup";
 import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM } from "./rotulos";
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros } from "./url";
+import { LIXEIRA_DOS_FLOWS } from "./ver-na-lixeira";
 
 export function AbaFlows({
   onAbrirConstrutor,
@@ -44,7 +45,8 @@ export function AbaFlows({
   const canalFiltro = canais.some((c) => c.id === get("canal")) ? (get("canal") ?? "") : "";
   const marca = get("marca") ?? "";
   const arquivados = get("arquivados") === "1";
-  // WP6a (U-262): o Flow na lixeira tem caminho de volta por aqui; a Lixeira do Espaço ainda não lista Flows.
+  // WP6a (U-262): o Flow na lixeira tem caminho de volta por aqui. Segunda passada · G5: a Lixeira do Espaço também
+  // lista os Flows (U-228), e o vazio leva a ela, já recortada ("Ver na lixeira").
   const comLixeira = get("lixeira") === "1";
   const aberto = get("flow");
   const criar = get("criar");
@@ -113,6 +115,15 @@ export function AbaFlows({
             hrefOf={(f) => hrefCom({ flow: f.id })}
             emptyTitle={state.flows.length === 0 ? "Nenhum Flow ainda." : "Nenhum Flow aqui."}
             emptyHint={dicaDoVazio}
+            {...(naLixeira > 0 && !comLixeira
+              ? {
+                  emptyAction: (
+                    <BotaoLink href={LIXEIRA_DOS_FLOWS} variant="link">
+                      Ver na lixeira
+                    </BotaoLink>
+                  ),
+                }
+              : {})}
             columns={[
               {
                 key: "nome",
@@ -140,7 +151,7 @@ export function AbaFlows({
                       {canal.nome}
                     </span>
                   ) : (
-                    <span className="app-meta">—</span>
+                    <span className="app-meta">sem Canal</span>
                   );
                 },
               },
@@ -149,7 +160,7 @@ export function AbaFlows({
                 label: "Publicada",
                 render: (f) => {
                   const v = versaoPublicada(f);
-                  return v ? <Pilula tom="sucesso">v{v.numero}</Pilula> : <span className="app-meta">—</span>;
+                  return v ? <Pilula tom="sucesso">v{v.numero}</Pilula> : <span className="app-meta">nenhuma</span>;
                 },
               },
               {
@@ -157,7 +168,7 @@ export function AbaFlows({
                 label: "Rascunho",
                 render: (f) => {
                   const v = versaoCorrente(f);
-                  return v ? <Pilula tom="aviso">v{v.numero}</Pilula> : <span className="app-meta">—</span>;
+                  return v ? <Pilula tom="aviso">v{v.numero}</Pilula> : <span className="app-meta">nenhum</span>;
                 },
               },
               {
@@ -174,7 +185,7 @@ export function AbaFlows({
                   const m = metricasDoFlow(state, f.id);
                   return (
                     <span className="app-numero">
-                      {fmt.number(m.envios)} · {fmt.number(m.respostas)} · {m.taxa === null ? "—" : `${Math.round(m.taxa * 100)}%`}
+                      {fmt.number(m.envios)} · {fmt.number(m.respostas)} · {m.taxa === null ? "sem taxa" : `${Math.round(m.taxa * 100)}%`}
                     </span>
                   );
                 },

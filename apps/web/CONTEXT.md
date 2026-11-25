@@ -1600,3 +1600,153 @@ vencimento importado com o Campo "Data Vencimento" (U-169, importação); o alvo
 adicionada" sem dizer a qual Tarefa, U-184, o domínio precisa gravá-lo); a contagem do cabeçalho com as arquivadas (U-174, G2);
 o papel `dialog` dos formulários (U-124); o foco inicial do popup (`useModal` com `"raiz"`, em `design/components.tsx`, fora do
 pacote: o título deixou de parecer um campo, mas o foco continua indo ao diálogo).
+
+<!-- Segunda passada · G5 (peças do design system, telas fora da casca, Lixeira e Ferramentas). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Segunda passada · G5: peças do design system, telas fora da casca, Lixeira e Ferramentas
+
+**As telas fora da casca não leem o store.** `(publico)/layout.tsx` não monta `StoreProvider`, e um componente que chama
+`useData` (ou `useFormat`, que o usa) ali derruba a página inteira em "Algo deu errado". A Tarefa por link público
+(`features/tarefa-publica/tarefa-publica.tsx`, U-220) formata com `makeFormatters` sobre `LOCALE_DA_PAGINA_PUBLICA` (pt-BR,
+real, horário de Brasília): o fuso do Espaço não vem na projeção, e levá-lo é mudar o DTO (servidor). O vazio é texto ("Sem
+descrição.", "Sem Status", "Vazio", "sem nome"; a projeção do domínio escreve "—" no valor que falta), e o checklist usa o
+`Icone` com o estado em `sr-only`. As páginas de servidor de `/f` e `/p` (U-012) não passam FUNÇÃO a componente cliente: os
+estados sem conteúdo são o `EstadoPublico` (`app/(publico)/estado-publico.tsx`, cliente, que recebe o NOME do ícone), com a
+mesma frase do link revogado nas duas ("Este link não está mais disponível. Peça um novo a quem o enviou.") e, na falha, uma
+frase que não manda conferir a internet de quem abriu (quem não recebeu a resposta foi o servidor). As frases moram em
+`app/(publico)/frases-publicas.ts`, sem "use client": de um módulo cliente a página de servidor receberia uma referência de
+cliente, não o texto. `paginas-publicas.test.tsx`
+monta as duas páginas como o Next (o Server Component chamado com os `params`, sem casca) e confere que a árvore que o
+servidor devolve não entrega função a nenhum elemento.
+
+**O Formulário público diz de qual Formulário é (U-231, U-250, U-038).** `features/formulario-publico/textos.ts`
+(`textosDoFormulario`) escolhe o botão, o erro e a confirmação: o texto do Financeiro ("Enviar solicitação", "para falar com o
+Financeiro") só no Formulário da Solicitação de pagamento, reconhecido pelo nome que o DTO traz
+(`NOME_DA_SOLICITACAO_DE_PAGAMENTO`, conferido contra o do domínio em `textos.test.ts`; importar o módulo do domínio traria as
+operações para a página pública); os outros enviam por "Enviar" e confirmam com "Recebemos sua resposta ao Formulário “X”.
+Guarde o número abaixo se precisar falar com a equipe.". O cabeçalho (o nome do Formulário) fica na confirmação, sem a
+introdução. Texto configurável por Formulário seria campo novo no DTO. A Revisão só aparece num Formulário com duas seções com
+título, ou mais, e só com resposta (`temRevisao`); nunca vazia. O campo de arquivo invisível saiu do Tab (`tabIndex -1`), e o
+"Adicionar arquivos" é descrito pelo rótulo da pergunta (`idDoRotuloDoCampo`, no barril) e pela ajuda do formato; o
+`<label for>` continua no input (o clique no rótulo abre a escolha, e a jornada do Playwright o acha por ele). O `MultiSelect`
+do Formulário se chama pela pergunta (`nomeAcessivel`).
+
+**Entrar, nova senha e convite (U-013, U-062, U-044, U-061, U-066).** `/login` (o protótipo) é só um redirect: o `proxy.ts`
+leva a `/entrar` sem `para`, ou ao Início com sessão, e a página é a reserva (`redirect`). `/entrar/nova-senha` sem sessão (o
+link vencido ou já usado) chega a `/entrar?aviso=link-usado`, com o "Pedir novo link" para `/entrar/esqueci`; com `?tipo=invite`,
+ao aviso do convite vencido. A regra mora em `app/entrar/destino-sem-sessao.ts` (pura e testada; o arquivo do proxy exporta
+uma função só, a convenção do Next 16). `nova-senha/page.tsx` virou Server Component: lê a conta da sessão no servidor e mostra
+"Conta: e-mail", o nome que a conta tem (os metadados `nome`, `name` ou `full_name`), a regra dos 8 caracteres sempre como ajuda
+da "Senha nova" e "Voltar para o Início". O aceite do convite e a troca de senha de Minha conta mostram a conta por
+`features/conta/use-conta-da-sessao.ts` (a sessão do navegador, só para mostrar). O pé de `/entrar` diz "Problemas para entrar?
+Fale com o administrador da sua empresa." (era a nota Usuário e Membro), e os links soltos das telas de entrada e das páginas
+legais têm 24 px de alvo (`inline-flex min-h-6 items-center`, o mesmo desenho do texto).
+
+**As páginas legais (U-015, U-039, U-066, U-073).** Sem o e-mail de privacidade em `features/legal/dados-da-empresa.ts`
+(o dado é do dono), nenhuma seção promete "escreva para nós": a de exclusão diz como pedir hoje (o responsável pelo Espaço ou o
+atendimento que a pessoa já usa; quem só conversou com uma empresa responde pelo mesmo Canal da conversa). Preenchido, ele
+vira o `mailto:` das seções de direitos, exclusão e contato da Política e da de contato dos Termos (`ComoFalarConosco`,
+`PedidoDeQuemTemConta`, `PedidoDeQuemNaoSabeAEmpresa`). O sumário tem a cor de link, cada seção termina em "Voltar ao sumário"
+(`#sumario`), e o link no meio da frase é `LinkNoTexto`, sempre sublinhado. O logo do cabeçalho, que leva ao mesmo `/entrar` do
+"Entrar" ao lado, saiu do Tab e do leitor de tela. Sem travessão no texto; nos Termos a linha da empresa é "Empresa
+responsável" (`Identificacao rotuloDaEmpresa`), e a seção 12 leva à Política.
+
+**As peças do design system (acréscimos, o padrão de quem não usa é o de antes).**
+
+- `juntarIds` mora em `design/cn.ts` e `dentroDaModalDoTopo` em `design/posicao-flutuante.ts`; `components.tsx` os reexporta
+  com o mesmo nome. Assim a `Dica` não depende de `components.tsx`, e o `SidePanel` usa a `Dica` sem ciclo no grafo de `design/`.
+- `SidePanel` (U-217): o ícone que só amplia o popup se chama "Ampliar" ("Restaurar o tamanho" ampliado), sem `aria-pressed` (o
+  nome muda com o estado), com a Dica do efeito ("Ocupa a janela inteira, sem sair daqui."). O título que corta leva o `title`.
+  Os dois controles do cabeçalho levam `data-sem-foco-inicial`, e o `useModal` nunca os escolhe para o foco de quando o popup
+  abre: no "Ampliar", esse foco abria a Dica sozinho meio segundo depois, e o primeiro Esc fechava só o balão, não o popup.
+  Sem campo nem outro focável, o foco vai à raiz do popup (como no modo "raiz"); o Tab continua passando pelo cabeçalho, e lá a
+  Dica abre, porque quem chegou pelo Tab quer saber o que o ícone faz. O diálogo que não marca nada (`Modal`, `ConfirmDialog`)
+  fica como era. `dica.test.tsx` (D19 a D20b) prova com e sem a camada do topo.
+- A `Dica` junta o texto e o detalhe na descrição com ". " só quando o texto não termina em pontuação (`juntarFrases`, U-264):
+  o Restaurar da Lixeira, cujo texto já fecha com ponto, se descrevia com ponto duplo ("junto com ele.. Não se elimina daqui").
+- `Field` dá ao `<label>` o id `idDoRotuloDoCampo(id)` e passa o par por contexto; o `Select` com o MESMO id do `Field` aponta o
+  rótulo também por `aria-labelledby` (U-143: no Chrome o combobox de botão se anunciava pelo valor). Onde o `label[for]` já
+  valia, o nome é o mesmo; fora de um `Field`, ou com outro id, nada muda.
+- `MultiSelect.nomeAcessivel` (U-038): o nome do combobox; sem ele, o "Abrir opções" de sempre, que outras telas e testes procuram.
+- `ConfirmDialog.irreversivel` e `Button variant="dangerSolid"` (U-264): o confirmar do que não tem volta é o vermelho cheio
+  (`.btn-perigo-forte`); o `destructive` sozinho continua o contornado do que se desfaz.
+- `Chip` (U-213): o × tem o alvo de 24 px (`.chip-remover`), com o ícone no mesmo lugar e a pílula da mesma altura.
+- `Pilula` (U-215): com uma cor de DADO (o hex de uma Tag ou de um Status; um `var(--…)` é token e fica como era), a cor vai em
+  `--pilula-cor` e a tinta é a regra `.pilula[data-tinta-do-dado]`: com a sintaxe relativa, só a cor escura clareia até a
+  luminosidade que dá 4,5:1, com o mesmo matiz; sem ela, a mistura com a tinta do texto (35 % da cor). `ehCorDeDado` no barril.
+- `ItemDoMenu` (U-271): o rótulo (`.item-menu-rotulo`) não quebra até `--item-de-menu-max-w` (16rem), e o menu, que mede pelo
+  `min-content`, cresce com ele; passado o teto, quebra, e o item ganha respiro vertical. O menu com a largura de quem chama
+  (`w-72`) e a janela estreita (abaixo de 24rem) ficam como eram.
+- `--texto-4` passou de #7c7c84 a #86868e (U-067): 5,0:1 sobre o cartão dos diálogos, 4,5:1 sobre o campo dentro dele e 5,3:1
+  sobre a página. `tokens.test.ts` lê a ÚLTIMA declaração fora dos `@media` (como o navegador) e cobra os 4,5:1.
+- O `ActivityTimeline` diz "vazio" no lado sem valor (era "—").
+
+**Onde as regras moram.** As regras de peça novas (`.btn-perigo-forte`, `.chip-remover`, `.item-menu-rotulo`, a tinta da
+pílula) estão no bloco "Segunda passada · G5" do fim de `estilos/tokens.css`, fora de camada como a base dele, e não no fim de
+`controles.css`: lá o último bloco é o do WP6a, e `features/ia/wp6a-estilos.test.ts` lê do comentário dele até o fim do arquivo
+e exige uma regra só (qualquer regra acrescentada depois dele quebra esse teste); e a tinta da pílula usa função de cor, que só
+mora em `tokens.css` (`verificar-tokens`). `estilos-das-pecas.test.ts` (G5-1 a G5-5) as confere.
+
+**A Lixeira do Espaço (U-228, U-259, U-264, U-262).** Entram as famílias do estado que têm "Enviar à lixeira" e não
+apareciam: Flow, Documento, Grupo, Comunidade e Link de Captação, cada uma com o Restaurar pela operação dela
+(`restaurarFlowDaLixeira`, `restaurarDocumento`, `restaurarGrupoDaLixeira`, `restaurarComunidadeDaLixeira`,
+`restaurarLinkDaLixeira`) e o Desfazer pela volta à lixeira. Cada linha sabe o gênero da família (Restaurado ou Restaurada,
+excluído ou excluída). `?familia=` abre recortada por família (o "Ver na lixeira" dos Flows, `LIXEIRA_DOS_FLOWS` em
+`features/ferramentas/ver-na-lixeira.ts`, e o da seção da lixeira da Coleção). Só a Tarefa tem prazo (o domínio só elimina
+Tarefas, por `purgeExpiredTasks`): as outras famílias dizem "sem prazo", e não uma contagem que não chega a lugar nenhum; o
+cabeçalho diz o prazo das Tarefas. Contato, Empresa e Negócio ganham o ⋯ "Ações de {nome}" com "Excluir permanentemente", em
+vermelho, o diálogo da página por `useExclusaoNaLista` (a conferência do Contato e da Empresa e a nota da mesclagem, como nas
+listas do CRM) e o Papel desligando o item pelo `usePodeNoCrm("excluir_permanentemente", …)`. O Restaurar dessas linhas é o de
+sempre (o nome do registro no nome acessível, a espera do servidor): o `AcoesDaLinhaDaLixeira` não foi usado porque o Restaurar
+dele não diz de qual registro é. "Eliminar agora" confirma com o vermelho cheio e "Eliminar para sempre", e a frase diz o que fica
+e onde (os arquivos continuam guardados no Espaço, sem aparecer no app, e o histórico continua na Auditoria); a linha sem
+eliminação diz por quê na Dica do Restaurar; saiu a frase do protótipo do botão desligado. A Dica do Link de Captação diz o que
+`restaurarLinkDaLixeira` faz: ele volta ao estado de antes (o inativo volta inativo, e não "volta a encaminhar"), e a
+restauração é recusada inteira enquanto outro Link ocupa o mesmo `/l/<slug>`. Testes novos em
+`app/(shell)/configuracoes/lixeira/lixeira-segunda-passada.test.tsx`; o contrato do WP4 e do 15-14 segue em
+`features/shell/busca-e-lixeira-do-crm.test.tsx`, intocado.
+
+**Coleção e Ferramentas.** Na Coleção, a lista e as contagens (cabeçalho e aba) são dos Documentos fora da lixeira; os da
+lixeira ficam numa seção à parte, contada à parte, com o caminho de volta. O aviso "foi para a lixeira" dos Flows e o vazio da
+lista com Flows na lixeira levam à Lixeira do Espaço. Nos arquivos do grupo, o travessão de célula vazia virou palavra ("sem
+Canal", "nenhuma", "sem taxa", "sem data", "não informado"), e o texto que corta leva o texto inteiro no `title`
+(`TextoTruncado`). No diálogo Acessos de um contêiner (U-213), o tipo não se repete antes de um nome que já começa por ele
+("Agente de lançamento") e "Revogar acesso…" mora no ⋯ da linha, em vermelho, com confirmação.
+
+**Para o dono decidir ou o backend fazer:** o e-mail de privacidade, o encarregado, a razão social e o CNPJ
+(`dados-da-empresa.ts`); o fuso do Espaço na projeção pública da Tarefa; o texto da confirmação configurável por Formulário;
+o prazo de lixeira (e o expurgo) das famílias que não são Tarefa; a lixeira e a restauração da Conversa de Grupo (o store
+envia à lixeira e não tem operação de volta), da Habilidade e da Coleção. O teto de 16rem do rótulo de menu, o "sem prazo" das
+famílias sem expurgo e a confirmação do "Revogar acesso…" são decisões deste pacote, para vetar.
+
+Também para o dono decidir: o que ficou fora do G5 e contradiz ou sobrou da mudança dele. Está registrado aqui e não foi
+editado, porque cada arquivo é de outro grupo:
+
+- **As confirmações de "Enviar à lixeira" ainda prometem eliminação.** A Lixeira diz "sem prazo" para Espaço, Pasta, Lista e
+  Automação, e na Dica do Restaurar: "Não se elimina daqui: só a Tarefa, o Contato, a Empresa e o Negócio saem de vez pela
+  lixeira." Isso é o que o domínio faz, porque só `purgeExpiredTasks` elimina, e só Tarefas. Antes, a Lixeira contava dias para
+  toda família. Com a mudança, o fluxo destrutivo ficou com duas telas que se desmentem, e as frases abaixo precisam seguir a
+  regra do domínio:
+  - a confirmação do contêiner, em `features/estrutura/ciclo-de-vida-do-conteiner.tsx`: "Fica N dias na lixeira antes de ser
+    eliminado de vez." Sugestão: "Fica na lixeira até alguém restaurar; as Tarefas que vão junto são eliminadas depois de N
+    dias.";
+  - a da Automação, em `features/ia/automacoes/editor-de-automacao.tsx`: "a eliminação definitiva é da lixeira". A sugestão é
+    tirar a promessa;
+  - dizem o mesmo o painel "Ciclo de vida" do contêiner, em `features/estrutura/identidade-e-ciclo-de-vida.tsx` ("guarda por N
+    dias"), e o não encontrado da Estrutura, em `features/estrutura/nao-encontrado.tsx` ("eliminado de vez, depois do prazo da
+    lixeira"). A frase vale para a Tarefa, mas a tela também serve ao Espaço, à Pasta e à Lista.
+
+  Se o dono quiser prazo para essas famílias, o caminho é o expurgo delas no domínio, e aí a Lixeira volta a contar os dias.
+- **Um teste de outro grupo ficou vazio com a troca do nome (U-217).** Em `features/crm/ficha-de-empresa.test.tsx`, o teste "(h)
+  crm-44" prova "sem o segundo jeito de ampliar" com `queryByRole("button", { name: "Tela cheia" })`. O botão agora se chama
+  "Ampliar" ("Restaurar o tamanho" depois de ampliado), então a asserção passa sempre. O dono do arquivo deve procurar
+  "Ampliar" e "Restaurar o tamanho".
+- **Ainda dizem "Tela cheia":** os comentários de `features/estrutura/financeiro/conta-drawer.tsx` (o rodapé do popup da conta) e
+  de `features/estrutura/tarefa-completa.tsx` (o ⋯ do popup da Tarefa), e o bloco do WP4 deste arquivo (o "Abrir em página
+  cheia" com "ícone próprio (não o do 'Tela cheia')"). O nome novo é "Ampliar".
+- **O valor novo do `--texto-4` não chegou a todo lugar.** O valor agora é #86868e, que dá 5,0:1 sobre o cartão, 4,5:1 sobre o
+  campo dentro dele e 5,3:1 sobre a página. Mas `docs/05-design-system/DIRECAO-VISUAL.md` ainda diz `--texto-4 #7c7c84` e "o
+  quarto passa 3:1". Em `estilos/tokens.css`, o `:root` do começo continua declarando #7c7c84, e a linha do bloco "Segunda
+  passada · G5" no fim sobrescreve esse valor. Isso acontece porque, num arquivo compartilhado, a regra é só acrescentar no fim.
+  Quem fundir as passadas pode trocar o valor na base e apagar a linha do fim. `tokens.test.ts` lê a última declaração, então
+  passa dos dois jeitos.

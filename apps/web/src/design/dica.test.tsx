@@ -14,8 +14,8 @@ import { createRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Copy, Search, Trash2, X } from "lucide-react";
-import { BotaoLink, Button, ConfirmDialog } from "./components";
-import { BotaoDeIcone, Dica } from "./dica";
+import { BotaoLink, Button, ConfirmDialog, SidePanel } from "./components";
+import { BotaoDeIcone, Dica, juntarFrases } from "./dica";
 
 vi.mock("./movimento", async (original) => ({
   ...(await original<typeof import("./movimento")>()),
@@ -604,5 +604,164 @@ describe("a descrição chega ao gatilho", () => {
       </>,
     );
     expect(aviso).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Segunda passada · G5 (U-217): o "Ampliar" do SidePanel diz o efeito ─────────────────────────── */
+
+describe("SidePanel: Ampliar e Restaurar o tamanho", () => {
+  /** O texto que o leitor de tela ouve como descrição do controle. */
+  const descricaoDe = (el: HTMLElement) =>
+    (el.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+
+  it("D18. o ícone que só amplia o popup se chama Ampliar, a Dica diz o efeito, e o nome muda com o estado (sem aria-pressed)", () => {
+    render(
+      <SidePanel open title="Conta" onClose={() => {}}>
+        <p>Conteúdo</p>
+      </SidePanel>,
+    );
+    expect(screen.queryByRole("button", { name: "Tela cheia" })).toBeNull();
+    const ampliar = screen.getByRole("button", { name: "Ampliar" });
+    expect(ampliar.hasAttribute("aria-pressed")).toBe(false);
+    expect(descricaoDe(ampliar)).toContain("Ocupa a janela inteira, sem sair daqui.");
+    fireEvent.click(ampliar);
+    const restaurar = screen.getByRole("button", { name: "Restaurar o tamanho" });
+    expect(descricaoDe(restaurar)).toContain("Volta ao tamanho do popup.");
+  });
+});
+
+/*
+ * ── Segunda passada · G5 (U-217): o foco que abre o SidePanel não cai no cabeçalho ─────────────────
+ * O "Ampliar" tem Dica, e a Dica abre com o foco que não vem de um clique. Se o foco inicial caísse nele
+ * (o primeiro focável que não é o "Fechar"), o balão aparecia sozinho meio segundo depois de abrir, e o
+ * primeiro Esc fechava só o balão. Os controles do cabeçalho levam `data-sem-foco-inicial`.
+ */
+
+describe("SidePanel: o foco inicial não cai no cabeçalho", () => {
+  it("D19. sem campo nem outro focável, o foco vai à raiz do popup, e não ao Ampliar nem ao Fechar", () => {
+    render(
+      <SidePanel open title="Detalhes técnicos" onClose={() => {}}>
+        <p>Campos técnicos</p>
+      </SidePanel>,
+    );
+    const ampliar = screen.getByRole("button", { name: "Ampliar" });
+    expect(document.activeElement).not.toBe(ampliar);
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Fechar" }));
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Detalhes técnicos" }));
+  });
+
+  it("D19b. com um botão no conteúdo, o foco vai a ele; com um campo, ao campo (o de sempre)", () => {
+    const { unmount } = render(
+      <SidePanel open title="Conta" onClose={() => {}}>
+        <button type="button">Copiar</button>
+      </SidePanel>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copiar" }));
+    unmount();
+    render(
+      <SidePanel open title="Conta" onClose={() => {}}>
+        <button type="button">Copiar</button>
+        <input aria-label="Valor" />
+      </SidePanel>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Valor" }));
+  });
+
+  it("D19c. o cabeçalho continua no caminho do teclado: da raiz, o Tab vai ao Ampliar", () => {
+    render(
+      <SidePanel open title="Conta" onClose={() => {}}>
+        <p>Conta não encontrada.</p>
+      </SidePanel>,
+    );
+    const dialogo = screen.getByRole("dialog", { name: "Conta" });
+    expect(document.activeElement).toBe(dialogo);
+    fireEvent.keyDown(dialogo, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ampliar" }));
+  });
+
+  it("D19d. o diálogo que não marca nada fica como era: o ConfirmDialog sem campo foca o Cancelar", () => {
+    render(<ConfirmDialog open title="Enviar à lixeira?" description="Dá para restaurar." onConfirm={() => {}} onCancel={() => {}} />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancelar" }));
+  });
+});
+
+describe("SidePanel com a camada do topo (com dublês): abrir não abre a Dica do Ampliar", () => {
+  beforeEach(() => {
+    mostrar.mockReset();
+    esconder.mockReset();
+    Object.defineProperty(HTMLElement.prototype, "showPopover", { configurable: true, writable: true, value: mostrar });
+    Object.defineProperty(HTMLElement.prototype, "hidePopover", { configurable: true, writable: true, value: esconder });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(retangulo);
+    vi.stubGlobal("ResizeObserver", ObservadorQuieto);
+    vi.stubGlobal("IntersectionObserver", ObservadorQuieto);
+    ligarRelogio();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+    delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover;
+  });
+
+  it("D20. aberto sem campo: nenhum balão depois da espera, e o primeiro Esc fecha o popup", () => {
+    const aoFechar = vi.fn();
+    render(
+      <SidePanel open title="Conta" onClose={aoFechar}>
+        <p>Conta não encontrada.</p>
+      </SidePanel>,
+    );
+    esperar(600);
+    expect(dica()).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(aoFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("D20b. o Tab que chega ao Ampliar é de quem quer a Dica: ela abre depois da espera", () => {
+    render(
+      <SidePanel open title="Conta" onClose={() => {}}>
+        <p>Conta não encontrada.</p>
+      </SidePanel>,
+    );
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Conta" }), { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ampliar" }));
+    esperar(500);
+    expect(dica()?.textContent).toContain("Ocupa a janela inteira, sem sair daqui.");
+  });
+});
+
+/* ── Segunda passada · G5 (U-264): o texto que já fecha com ponto não ganha outro ───────────────────── */
+
+describe("a descrição junta o texto e o detalhe numa frase só", () => {
+  const descricaoDoBotao = (nome: string) =>
+    document.getElementById(screen.getByRole("button", { name: nome }).getAttribute("aria-describedby") ?? "")?.textContent;
+
+  it("D21. texto com ponto final: um espaço antes do detalhe, sem o ponto duplo", () => {
+    render(
+      <Dica texto="Volta com as Tarefas que foram à lixeira junto com ele." detalhe="Não se elimina daqui.">
+        <button type="button">Restaurar</button>
+      </Dica>,
+    );
+    expect(descricaoDoBotao("Restaurar")).toBe("Volta com as Tarefas que foram à lixeira junto com ele. Não se elimina daqui.");
+  });
+
+  it("D21b. texto sem pontuação no fim: o ponto de sempre entre os dois", () => {
+    render(
+      <Dica texto="Mover" detalhe="Somente leitura.">
+        <button type="button">Mover</button>
+      </Dica>,
+    );
+    expect(descricaoDoBotao("Mover")).toBe("Mover. Somente leitura.");
+  });
+
+  it("D21c. juntarFrases: interrogação, reticências e dois-pontos também fecham a frase", () => {
+    expect(juntarFrases("Restaurar?", "Volta como estava.")).toBe("Restaurar? Volta como estava.");
+    expect(juntarFrases("Restaurando…", "Espere.")).toBe("Restaurando… Espere.");
+    expect(juntarFrases("Atenção:", "não tem volta.")).toBe("Atenção: não tem volta.");
+    expect(juntarFrases("Fechar", "Esc")).toBe("Fechar. Esc");
   });
 });

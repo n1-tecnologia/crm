@@ -92,7 +92,7 @@ export function AbaComunidades({
                 render: (c) => (
                   <span className="flex items-center gap-1.5">
                     <span className="max-w-[14ch] truncate" title={canaisDoCrm.nomeDoCanal(c.canalId)}>
-                      {canaisDoCrm.nomeDoCanal(c.canalId) ?? "—"}
+                      {canaisDoCrm.nomeDoCanal(c.canalId) ?? "sem Canal"}
                     </span>
                     <Pilula tom={PAPEL_DO_CANAL_TOM[c.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[c.sincronizacao.papelDoCanal]}</Pilula>
                   </span>

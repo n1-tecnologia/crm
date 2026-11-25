@@ -275,6 +275,77 @@ describe("FormularioPublico — o Formulário como dado (checklist 1.2–1.4)", 
   });
 });
 
+describe("FormularioPublico — segunda passada (G5)", () => {
+  /** Um Formulário de uma Lista comum, sem seções: nada de pagamento. */
+  function inscricao(): FormularioPublicoDto {
+    return {
+      formId: "frm_inscricao",
+      title: "Inscrição no evento",
+      intro: "Conte quem vai.",
+      questions: [
+        { id: "q_nome", label: "Seu nome", required: true, kind: "text" },
+        { id: "q_produto", label: "Produto", required: false, kind: "multiSelect", options: ["Curso", "Mentoria"] },
+      ],
+    };
+  }
+
+  it("U-231: o Formulário comum envia por «Enviar» e confirma sem mandar ao Financeiro, com o nome e o cabeçalho dele", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "ok", readableId: "N1-6583" });
+    renderizar(inscricao());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    await screen.findByText("Resposta enviada");
+    expect(screen.getByText("Recebemos sua resposta ao Formulário “Inscrição no evento”. Guarde o número abaixo se precisar falar com a equipe.")).toBeTruthy();
+    expect(screen.getByText("Número da resposta")).toBeTruthy();
+    expect(screen.getByText("N1-6583")).toBeTruthy();
+    // O cabeçalho do Formulário continua: a pessoa sabe a que respondeu (a introdução, instrução de preenchimento, sai).
+    expect(screen.getByRole("heading", { level: 1, name: "Inscrição no evento" })).toBeTruthy();
+    expect(screen.queryByText("Conte quem vai.")).toBeNull();
+    expect(document.body.textContent).not.toContain("Financeiro");
+    expect(document.body.textContent).not.toMatch(/solicitação/i);
+    expect(screen.getByRole("button", { name: "Enviar outra resposta" })).toBeTruthy();
+  });
+
+  it("U-231: a Solicitação de pagamento continua falando do Financeiro", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "ok", readableId: "SP-0100" });
+    renderizar();
+    preencherObrigatorios();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar solicitação" }));
+    await screen.findByText("Solicitação enviada");
+    expect(screen.getByText("Recebemos sua solicitação. Guarde o número abaixo para falar com o Financeiro.")).toBeTruthy();
+  });
+
+  it("U-231: a falha de rede diz «resposta» no Formulário comum", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "falha", erro: "Sem conexão com o servidor." });
+    renderizar(inscricao());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    expect(resumo.textContent).toContain("Não foi possível enviar a resposta.");
+  });
+
+  it("U-250: a Revisão nunca aparece vazia, e só num Formulário com seções", () => {
+    renderizar();
+    expect(screen.queryByText("Revisão")).toBeNull();
+    fireEvent.change(campo("O que deve ser pago?"), { target: { value: "Pagamento de teste" } });
+    const revisao = screen.getByText("Revisão").closest("fieldset")!;
+    expect(within(revisao).getByText("Pagamento de teste")).toBeTruthy();
+    cleanup();
+
+    // Sem seções, ela só repetiria logo abaixo o que acabou de ser digitado.
+    renderizar(inscricao());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    expect(screen.queryByText("Revisão")).toBeNull();
+  });
+
+  it("U-038: o seletor múltiplo se chama pelo rótulo da pergunta, não por «Abrir opções»", () => {
+    renderizar(inscricao());
+    expect(screen.getByRole("combobox", { name: "Produto" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Abrir opções" })).toBeNull();
+  });
+});
+
 /** Preenche todos os campos obrigatórios do formulário-fixture com valores válidos, deixando o CTA pronto para enviar. */
 function preencherObrigatorios(opcoes: { readonly valorDigitado?: string } = {}): void {
   fireEvent.change(campo("O que deve ser pago?"), { target: { value: "Pagamento de teste" } });

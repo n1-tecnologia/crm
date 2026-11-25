@@ -18,7 +18,7 @@
 import { useState } from "react";
 import { Crown, Image as ImageIcon, ImagePlus, Link2, Lock, Megaphone, Radio, ShieldCheck, Trash2, Users, type LucideIcon } from "lucide-react";
 import type { ImagemDoGrupo } from "@n1/dominio/operations";
-import { Button, Icone, Pilula } from "@/features/shell/ui";
+import { Button, Icone, Pilula, TextoTruncado } from "@/features/shell/ui";
 import { ACEITA_IMAGEM, prepararImagem, type FormatoDaImagem } from "./imagem-do-grupo";
 
 /** A foto do grupo em círculo (ou o ícone de grupo). Decorativa quando o nome já está ao lado. */
@@ -226,7 +226,7 @@ export function PreviaDoGrupo({
                 <span className="previa-do-grupo-iniciais" aria-hidden="true">
                   {pessoa.papel === "canal" ? <Icone de={Radio} tamanho="xs" /> : iniciais(pessoa.nome)}
                 </span>
-                <span className="app-sm min-w-0 flex-1 truncate">{pessoa.nome}</span>
+                <TextoTruncado className="app-sm min-w-0 flex-1">{pessoa.nome}</TextoTruncado>
                 {pessoa.papel !== "membro" ? (
                   <Pilula tom={papel.tom}>
                     <Icone de={papel.icone} tamanho="xs" /> {papel.rotulo}

@@ -277,6 +277,8 @@ describe("A lista de Flows e a lixeira (U-262)", () => {
     expect(screen.queryByText("Nenhum Flow ainda.")).toBeNull();
     expect(screen.getByText("Nenhum Flow aqui.")).toBeTruthy();
     expect(screen.getByText(`Fora da lista: ${n} na lixeira (“Mostrar os da lixeira”).`)).toBeTruthy();
+    // Segunda passada · G5 (U-262, U-228): a Lixeira do Espaço lista os Flows, e o vazio leva a ela, recortada.
+    expect(screen.getByRole("link", { name: "Ver na lixeira" }).getAttribute("href")).toBe("/configuracoes/lixeira?familia=Flow");
 
     fireEvent.click(screen.getByLabelText(`Mostrar os da lixeira (${n})`));
     expect(nav.replace).toHaveBeenCalledWith("/ferramentas/flows?lixeira=1", { scroll: false });
@@ -312,6 +314,8 @@ describe("A tela de Flows: o aviso com Desfazer (U-262)", () => {
     expect(camada).not.toBeNull();
     expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Novo Flow" }));
+    // Segunda passada · G5 (U-262): o aviso leva à Lixeira do Espaço, que agora lista os Flows (U-228).
+    expect(within(camada as HTMLElement).getByRole("link", { name: "Ver na lixeira" }).getAttribute("href")).toBe("/configuracoes/lixeira?familia=Flow");
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));

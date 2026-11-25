@@ -169,3 +169,50 @@ describe("o texto que corta", () => {
     expect(emLinhas.get("white-space")).toBe("normal");
   });
 });
+
+/* ── Segunda passada · G5: as regras de peça do bloco do grupo, no fim de tokens.css ──────────────── */
+
+describe("segunda passada · G5: as peças no fim de tokens.css", () => {
+  // Do comentário que abre o bloco até o fim do arquivo (o bloco é acrescentado no fim).
+  const doBloco = regras(tokens.slice(tokens.lastIndexOf("/*", tokens.indexOf("Segunda passada · G5"))));
+  const daRegra = (seletor: string) => declaracoes(regra(doBloco, seletor)?.corpo ?? "");
+
+  it("G5-1. todas fora de camada (vencem @layer components de controles.css) e nenhuma com transform", () => {
+    expect(doBloco.length).toBeGreaterThan(0);
+    for (const r of doBloco) {
+      expect(r.seletor.startsWith("@layer"), r.seletor).toBe(false);
+      expect(declaracoes(r.corpo).has("transform"), r.seletor).toBe(false);
+    }
+  });
+
+  it("G5-2. U-264: o vermelho cheio usa o perigo e a tinta escura auditada em tokens.test.ts", () => {
+    const forte = daRegra(".btn-perigo-forte");
+    expect(forte.get("background")).toBe("var(--cor-perigo)");
+    expect(forte.get("color")).toBe("var(--cor-perigo-texto-contraste)");
+    expect(daRegra('.btn-perigo-forte:hover:not(:disabled):not([aria-disabled="true"])').get("background")).toBe("var(--cor-perigo-forte)");
+  });
+
+  it("G5-3. U-213: o × do Chip tem o quadrado de 24 px do sistema, sem crescer a pílula", () => {
+    const remover = daRegra(".chip-remover");
+    expect(remover.get("inline-size")).toBe("var(--botao-icone-xs)");
+    expect(remover.get("block-size")).toBe("var(--botao-icone-xs)");
+    expect(remover.get("margin-block")).toBe("calc((var(--pilula-h) - var(--botao-icone-xs)) / 2)");
+  });
+
+  it("G5-4. U-271: o rótulo do item de menu não quebra até o teto, e o item ganha respiro vertical", () => {
+    const rotulo = daRegra('[role="menu"]:not([class*=" w-"]) .item-menu-rotulo');
+    expect(rotulo.get("width")).toBe("max-content");
+    expect(rotulo.get("max-width")).toBe("var(--item-de-menu-max-w)");
+    expect(daRegra('[role="menu"] .item-menu').get("padding-block")).toBe("var(--e-1)");
+    expect(tokens).toMatch(/--item-de-menu-max-w:\s*16rem;/);
+    // O componente marca o rótulo com a classe que a regra procura.
+    expect(ler("components.tsx")).toContain('className="item-menu-rotulo block"');
+  });
+
+  it("G5-5. U-215: a tinta da pílula de dado sai da cor do dado (--pilula-cor), nos dois caminhos", () => {
+    const tintas = doBloco.filter((r) => r.seletor === ".pilula[data-tinta-do-dado]").map((r) => declaracoes(r.corpo).get("color") ?? "");
+    expect(tintas).toHaveLength(2);
+    expect(tintas[0]).toBe("color-mix(in oklab, var(--pilula-cor) 35%, var(--texto))");
+    expect(tintas[1]).toBe("oklch(from var(--pilula-cor) max(l, 0.78) c h)");
+  });
+});

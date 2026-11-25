@@ -198,7 +198,7 @@ export function AbaGrupos({
                     return (
                       <span className="flex items-center gap-1.5">
                         <span className="max-w-[14ch] truncate" title={canal?.nome}>
-                          {canal?.nome ?? "—"}
+                          {canal?.nome ?? "sem Canal"}
                         </span>
                         <Pilula tom={PAPEL_DO_CANAL_TOM[g.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[g.sincronizacao.papelDoCanal]}</Pilula>
                       </span>
@@ -254,7 +254,7 @@ export function AbaGrupos({
                         {g.papelNaComunidade ? <span className="app-meta shrink-0">· {PAPEL_NA_COMUNIDADE_LABEL[g.papelNaComunidade]}</span> : null}
                       </span>
                     ) : (
-                      <span className="app-meta">—</span>
+                      <span className="app-meta">sem Comunidade</span>
                     );
                   },
                 },

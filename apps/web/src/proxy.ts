@@ -12,6 +12,7 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { ENDERECO_ANTIGO_DE_ENTRADA, destinoSemSessao } from "@/app/entrar/destino-sem-sessao";
 
 /**
  * Rotas que se alcançam sem sessão. `/privacidade` e `/termos` são os endereços que a Meta e o titular abrem antes de ter conta.
@@ -46,12 +47,9 @@ export async function proxy(requisicao: NextRequest) {
   const publica = PUBLICAS.includes(caminho) || PREFIXOS_PUBLICOS.some((p) => caminho.startsWith(p));
 
   if (!data.user && !publica) {
-    const destino = requisicao.nextUrl.clone();
-    destino.pathname = "/entrar";
-    destino.search = caminho === "/" ? "" : `?para=${encodeURIComponent(caminho)}`;
-    return NextResponse.redirect(destino);
+    return NextResponse.redirect(new URL(destinoSemSessao(caminho, requisicao.nextUrl.searchParams), requisicao.url));
   }
-  if (data.user && caminho === "/entrar") {
+  if (data.user && (caminho === "/entrar" || caminho === ENDERECO_ANTIGO_DE_ENTRADA)) {
     return NextResponse.redirect(new URL("/", requisicao.url));
   }
   return resposta;

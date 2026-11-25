@@ -8,15 +8,30 @@
  *
  * Fora da casca: o cabeçalho num cartão sólido sobre a grade de pontos, e
  * cada parte do agregado (7.7) num painel próprio abaixo.
+ *
+ * Segunda passada · G5 (U-220): fora da casca NÃO HÁ store (`(publico)/layout.tsx`),
+ * e o `useFormat` lia o Locale do Espaço por ele: todo link válido caía em
+ * "Algo deu errado". A formatação é a mesma (`makeFormatters`), sobre um Locale
+ * padrão em pt-BR; o fuso do Espaço não vem na projeção (levá-lo seria mudar o
+ * DTO, do servidor). O vazio é dito em palavras, sem travessão.
  */
 
+import { Square, SquareCheck } from "lucide-react";
+import type { Locale } from "@n1/dominio/types";
 import type { TarefaPublica } from "@n1/dominio/tarefa-publica";
-import { PRIORITY_LABEL } from "@/features/shell/format";
-import { useFormat } from "@/features/shell/use-format";
-import { CabecalhoDePainel, EmptyState, Painel, Pilula, RecordPanel, RecordRow, ReguaDeSecao } from "@/features/shell/ui";
+import { makeFormatters, PRIORITY_LABEL } from "@/features/shell/format";
+import { CabecalhoDePainel, EmptyState, Icone, Painel, Pilula, RecordPanel, RecordRow, ReguaDeSecao } from "@/features/shell/ui";
+
+/** O Locale da página pública: o padrão dos Espaços (pt-BR, real, horário de Brasília). */
+export const LOCALE_DA_PAGINA_PUBLICA: Locale = { language: "pt-BR", currency: "BRL", timezone: "America/Sao_Paulo" };
+
+const fmt = makeFormatters(LOCALE_DA_PAGINA_PUBLICA);
+
+/** A projeção escreve "—" no valor que falta (o nome de quem não é mais Membro, o Campo sem valor): aqui é texto. */
+const ehVazio = (valor: string): boolean => valor.trim() === "" || valor.trim() === "—";
+const ouSemNome = (nome: string): string => (ehVazio(nome) ? "sem nome" : nome);
 
 export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }) {
-  const fmt = useFormat();
   return (
     <main className="grade-pontos flex min-h-screen justify-center p-6">
       <div className="grid w-full max-w-2xl content-start gap-3">
@@ -27,15 +42,21 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
             {tarefa.status ? <Pilula cor={tarefa.status.color}>{tarefa.status.name}</Pilula> : null}
             <span>Prioridade: {PRIORITY_LABEL[tarefa.priority] ?? tarefa.priority}</span>
             {tarefa.dueDate ? <span>Vencimento: {fmt.taskDate(tarefa.dueDate)}</span> : null}
-            {tarefa.assignees.length > 0 ? <span>Responsáveis: {tarefa.assignees.join(", ")}</span> : null}
+            {tarefa.assignees.length > 0 ? <span>Responsáveis: {tarefa.assignees.map(ouSemNome).join(", ")}</span> : null}
           </div>
         </Painel>
 
         <Painel>
           <CabecalhoDePainel titulo="Descrição" />
-          <p className="app-base whitespace-pre-wrap p-4" style={{ color: "var(--texto)" }}>
-            {tarefa.description || "—"}
-          </p>
+          {ehVazio(tarefa.description) ? (
+            <p className="app-base p-4" style={{ color: "var(--texto-3)" }}>
+              Sem descrição.
+            </p>
+          ) : (
+            <p className="app-base whitespace-pre-wrap p-4" style={{ color: "var(--texto)" }}>
+              {tarefa.description}
+            </p>
+          )}
         </Painel>
 
         {tarefa.fields.length > 0 ? (
@@ -43,7 +64,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
             <dl>
               {tarefa.fields.map((v, i) => (
                 <RecordRow key={`${v.nome}-${i}`} label={v.nome}>
-                  {v.valor}
+                  {ehVazio(v.valor) ? <span style={{ color: "var(--texto-3)" }}>Vazio</span> : v.valor}
                 </RecordRow>
               ))}
             </dl>
@@ -64,7 +85,7 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
                       {t.status.name}
                     </Pilula>
                   ) : (
-                    <span className="app-meta shrink-0">—</span>
+                    <span className="app-meta shrink-0">Sem Status</span>
                   )}
                 </li>
               ))}
@@ -82,9 +103,9 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
                   <ul className="pilha-solta">
                     {c.items.map((i, ii) => (
                       <li key={`${i.text}-${ii}`} className="item-solto" data-estatico="true" data-atenuado={i.done ? "true" : undefined} style={{ paddingBlock: "var(--e-2)" }}>
-                        <span className="shrink-0" style={{ color: i.done ? "var(--sucesso)" : "var(--texto-4)" }}>
-                          {i.done ? "☑" : "☐"}
-                        </span>
+                        {/* O desenho pelo `Icone` (só Lucide), e o estado em palavras para quem não vê a marca. */}
+                        <Icone de={i.done ? SquareCheck : Square} style={{ color: i.done ? "var(--sucesso)" : "var(--texto-4)" }} />
+                        <span className="sr-only">{i.done ? "Feito:" : "A fazer:"}</span>
                         <span className="app-base min-w-0 flex-1" style={{ color: i.done ? "var(--texto-3)" : "var(--texto)", textDecoration: i.done ? "line-through" : undefined }}>
                           {i.text}
                         </span>
@@ -126,8 +147,9 @@ export function TarefaPublicaView({ tarefa }: { readonly tarefa: TarefaPublica }
               <ul className="pilha-solta p-3">
                 {tarefa.comments.map((c, i) => (
                   <li key={`${c.createdAt}-${i}`} className="item-solto" data-bloco="true" data-estatico="true">
-                    <p className="app-meta">
-                      {c.author} · {fmt.relative(c.createdAt)}
+                    {/* "há 4 minutos" é contado no servidor e de novo no navegador: um minuto que vira no meio não é erro. */}
+                    <p className="app-meta" suppressHydrationWarning>
+                      {ouSemNome(c.author)} · {fmt.relative(c.createdAt)}
                     </p>
                     <p className="app-base mt-1 whitespace-pre-wrap" style={{ color: "var(--texto)" }}>
                       {c.content}

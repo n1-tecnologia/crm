@@ -13,6 +13,12 @@
  * A classe é a mesma, então a aparência é a mesma.
  *
  * Fora da casca: um cartão sólido centrado sobre a grade de pontos.
+ *
+ * Segunda passada · G5: a nota de arquitetura do pé ("Quem entra é o Usuário;
+ * o Membro…", U-061) virou o caminho de quem não consegue entrar; os links soltos
+ * têm 24 px de alvo (U-066); e o link de nova senha vencido ou já usado chega
+ * aqui com o aviso e o "Pedir novo link" (U-062, o `proxy.ts` manda
+ * `?aviso=link-usado`).
  */
 
 import Link from "next/link";
@@ -24,10 +30,18 @@ import { Painel } from "@/features/shell/ui";
 
 const inicial: EstadoDoLogin = {};
 
-/** 12.3.4 — `/entrar/confirmar` volta para cá com `?aviso=` quando o link do e-mail não serve mais. */
-const AVISOS: Readonly<Record<string, string>> = {
-  "convite-vencido": "Este link venceu. Peça outro a quem te convidou.",
-  "senha-vencida": "Este link venceu. Peça outro em “Esqueci a senha”.",
+/** O link solto (fora de uma frase) com 24 px de alvo, sem mudar o desenho do texto. */
+const ALVO_DE_LINK = "inline-flex min-h-6 items-center";
+
+/**
+ * 12.3.4 — `/entrar/confirmar` volta para cá com `?aviso=` quando o link do e-mail não serve mais, e o `proxy.ts`
+ * também, quando `/entrar/nova-senha` abre sem a sessão que o link daria (`link-usado`). `novoLink`: o aviso
+ * oferece "Pedir novo link" (só a senha se pede de novo por aqui; o convite, só quem convidou reenvia).
+ */
+const AVISOS: Readonly<Record<string, { readonly frase: string; readonly novoLink?: true }>> = {
+  "convite-vencido": { frase: "Este link venceu. Peça outro a quem te convidou." },
+  "senha-vencida": { frase: "Este link venceu. Peça outro em “Esqueci a senha”.", novoLink: true },
+  "link-usado": { frase: "Este link expirou ou já foi usado.", novoLink: true },
 };
 
 /**
@@ -61,9 +75,14 @@ function FormularioDeEntrada() {
           </p>
 
           {aviso ? (
-            <p role="alert" className="app-sm mt-4" style={{ color: "var(--erro)" }}>
-              {aviso}
-            </p>
+            <div role="alert" className="app-sm mt-4 flex flex-wrap items-center gap-x-2">
+              <span style={{ color: "var(--erro)" }}>{aviso.frase}</span>
+              {aviso.novoLink ? (
+                <Link href="/entrar/esqueci" className={`underline underline-offset-2 ${ALVO_DE_LINK}`} style={{ color: "var(--acento)" }}>
+                  Pedir novo link
+                </Link>
+              ) : null}
+            </div>
           ) : null}
 
           <form action={acao} className="mt-6 flex flex-col gap-4">
@@ -110,21 +129,21 @@ function FormularioDeEntrada() {
           </form>
 
           <p className="app-sm mt-4 text-center">
-            <Link href="/entrar/esqueci" className="hover:underline">
+            <Link href="/entrar/esqueci" className={`hover:underline ${ALVO_DE_LINK}`}>
               Esqueci a senha
             </Link>
           </p>
         </Painel>
 
         <p className="app-sm mt-4 text-center" style={{ color: "var(--texto-3)" }}>
-          Quem entra é o Usuário; o Membro — e tudo o que ele pode ver — é resolvido a partir dele.
+          Problemas para entrar? Fale com o administrador da sua empresa.
         </p>
         <p className="app-meta mt-2 text-center">
-          <Link href="/privacidade" className="hover:underline">
+          <Link href="/privacidade" className={`hover:underline ${ALVO_DE_LINK}`}>
             Política de Privacidade
           </Link>
           {" · "}
-          <Link href="/termos" className="hover:underline">
+          <Link href="/termos" className={`hover:underline ${ALVO_DE_LINK}`}>
             Termos e Condições
           </Link>
         </p>

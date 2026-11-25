@@ -52,3 +52,17 @@ describe("ConfirmDialog, foco inicial", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Assunto" }));
   });
 });
+
+describe("ConfirmDialog, o destrutivo sem volta (segunda passada, U-264)", () => {
+  it("CF5. `irreversivel` confirma com o vermelho cheio; o `destructive` sozinho continua o contornado", () => {
+    const { unmount } = render(<ConfirmDialog open title="Eliminar de vez?" description="Não tem volta." confirmLabel="Eliminar para sempre" destructive irreversivel onConfirm={() => {}} onCancel={() => {}} />);
+    const forte = screen.getByRole("button", { name: "Eliminar para sempre" });
+    expect(forte.classList.contains("btn-perigo-forte")).toBe(true);
+    expect(forte.classList.contains("btn-perigo")).toBe(false);
+    unmount();
+    render(<ConfirmDialog open title="Enviar à lixeira?" description="Dá para restaurar." confirmLabel="Enviar à lixeira" destructive onConfirm={() => {}} onCancel={() => {}} />);
+    const contornado = screen.getByRole("button", { name: "Enviar à lixeira" });
+    expect(contornado.classList.contains("btn-perigo")).toBe(true);
+    expect(contornado.classList.contains("btn-perigo-forte")).toBe(false);
+  });
+});

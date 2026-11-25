@@ -60,7 +60,7 @@ import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { Leitura } from "@/features/ia/leitura";
 import { atividadesSemCodigo, motivoSemCodigo } from "@/features/shell/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
@@ -500,12 +500,16 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                         <li key={l.id} className="item-solto">
                           <Icone de={Link2} tamanho="xs" style={{ color: "var(--texto-3)" }} />
                           <span className="min-w-0 flex-1">
-                            <span className="app-md block truncate" style={{ color: "var(--texto)" }}>
+                            <TextoTruncado className="app-md" style={{ color: "var(--texto)" }}>
                               {l.nome}
-                            </span>
-                            <span className="app-meta block truncate">
-                              /l/{l.slug} · {l.cliques.filter((c) => c.grupoId === grupo.id).length} clique(s) para este Grupo
-                            </span>
+                            </TextoTruncado>
+                            {/* Segunda passada · G5: o plural certo ("clique(s)" saiu) e o texto inteiro no title, quando corta. */}
+                            <TextoTruncado className="app-meta">
+                              {(() => {
+                                const cliques = l.cliques.filter((c) => c.grupoId === grupo.id).length;
+                                return `/l/${l.slug} · ${cliques} ${cliques === 1 ? "clique" : "cliques"} para este Grupo`;
+                              })()}
+                            </TextoTruncado>
                           </span>
                           <Pilula tom={l.ativo ? "sucesso" : "neutro"}>{l.ativo ? "ativo" : "inativo"}</Pilula>
                         </li>

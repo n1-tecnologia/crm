@@ -21,6 +21,18 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /**
+ * Verdadeiro se não há modal aberta, ou se `el` está dentro da modal mais
+ * interna. Segunda passada · G5: mora aqui (era de `components.tsx`, que o
+ * reexporta) para a `Dica` não depender de `components.tsx`, que agora usa a
+ * `Dica` no "Ampliar" do `SidePanel`.
+ */
+export function dentroDaModalDoTopo(el: Element | null): boolean {
+  const modais = document.querySelectorAll('[aria-modal="true"]');
+  const topo = modais[modais.length - 1];
+  return !topo || (el !== null && topo.contains(el));
+}
+
+/**
  * "direita" e "esquerda" (WP2) são da Dica numa PILHA VERTICAL de alvos (o
  * trilho): embaixo, o balão cobriria o vizinho de baixo e engoliria o clique
  * nele. Ao lado, `alinhar` vale na vertical (ver `calcularAoLado`).

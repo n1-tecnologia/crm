@@ -23,11 +23,14 @@ import Image from "next/image";
  */
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -54,22 +57,37 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { cn } from "./cn";
+import { cn, juntarIds } from "./cn";
 import { opcaoCasaComBusca } from "./busca-de-opcoes";
+import { Dica } from "./dica";
 import { Icone } from "./icone";
 import { Pilula } from "./pilula";
 import { lerDuracao, reduzido, usePresenca } from "./movimento";
-import { garantirVisivel, useFlutuanteAncorado, type MotivoDeDispensa } from "./posicao-flutuante";
+import { dentroDaModalDoTopo, garantirVisivel, useFlutuanteAncorado, type MotivoDeDispensa } from "./posicao-flutuante";
 import { TextoTruncado } from "./texto-truncado";
+
+/*
+ * Segunda passada · G5: `juntarIds` e `dentroDaModalDoTopo` moram nas folhas
+ * (`cn.ts`, `posicao-flutuante.ts`) para o `SidePanel` usar a `Dica` sem ciclo.
+ * Continuam exportados daqui, com o mesmo nome: quem os importa de
+ * `@/design/components` não muda.
+ */
+export { dentroDaModalDoTopo, juntarIds };
 
 /* ------------------------------------------------------------------ button */
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "link";
+/**
+ * "dangerSolid" (segunda passada · G5, U-264): o vermelho CHEIO, só para o que
+ * não tem volta (eliminar de vez). O "danger" contornado continua o destrutivo
+ * que se desfaz (enviar à lixeira): os dois não podem ter a mesma cara.
+ */
+export type ButtonVariant = "primary" | "secondary" | "danger" | "dangerSolid" | "ghost" | "link";
 
 const BUTTON_CLASS: Record<ButtonVariant, string> = {
   primary: "btn-solido",
   secondary: "btn-fantasma",
   danger: "btn-perigo",
+  dangerSolid: "btn-perigo-forte",
   ghost: "btn-sutil",
   link: "btn-link",
 };
@@ -81,12 +99,6 @@ const BUTTON_CLASS: Record<ButtonVariant, string> = {
  */
 function classeDoBotao(variant: ButtonVariant, size: "sm" | "md", full: boolean): string {
   return cn("btn", variant !== "link" && "alvo-toque", BUTTON_CLASS[variant], size === "sm" && "btn-sm", full && "w-full");
-}
-
-/** Os ids de um `aria-describedby`, na ordem, sem os vazios; nenhum, `undefined` (o atributo some). */
-export function juntarIds(...ids: ReadonlyArray<string | false | null | undefined>): string | undefined {
-  const todos = ids.filter((id): id is string => typeof id === "string" && id !== "");
-  return todos.length > 0 ? todos.join(" ") : undefined;
 }
 
 export function Button({
@@ -230,6 +242,16 @@ export function BotaoLink({
 
 /* ------------------------------------------------------------------- field */
 
+/**
+ * Segunda passada · G5 (U-143, U-038): o id do `<label>` de um `Field`, a partir
+ * do id do controle que ele recebe. Com ele, o controle composto (o upload de
+ * arquivos) liga o rótulo ao botão que de fato recebe o foco.
+ */
+export const idDoRotuloDoCampo = (idDoControle: string): string => `${idDoControle}-rotulo`;
+
+/** O `Field` em volta: o id do controle e o do rótulo. O `Select` do mesmo id se chama pelo rótulo (`aria-labelledby`). */
+const CampoEmVolta = createContext<{ readonly id: string; readonly rotuloId: string } | null>(null);
+
 export function Field({
   label,
   hint,
@@ -245,10 +267,12 @@ export function Field({
   readonly children: (id: string) => ReactNode;
 }) {
   const id = useId();
+  const rotuloId = idDoRotuloDoCampo(id);
+  const campo = useMemo(() => ({ id, rotuloId }), [id, rotuloId]);
   return (
     <div>
       {/* ui-ptbr.md — every input has a visible label, never a placeholder standing in for one. */}
-      <label htmlFor={id} className="rotulo">
+      <label id={rotuloId} htmlFor={id} className="rotulo">
         {label}
         {required ? (
           <span style={{ color: "var(--acento)" }} title="Obrigatório" aria-hidden>
@@ -256,7 +280,7 @@ export function Field({
           </span>
         ) : null}
       </label>
-      {children(id)}
+      <CampoEmVolta.Provider value={campo}>{children(id)}</CampoEmVolta.Provider>
       {error ? (
         <p role="alert" className="ajuda" data-erro="true">
           {error}
@@ -533,6 +557,11 @@ export function Select({
   const lista = useRef<HTMLUListElement>(null);
   const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
+  // Segunda passada · G5 (U-143): dentro de um `Field`, com o id que ele deu, o gatilho se chama pelo RÓTULO
+  // também por `aria-labelledby`, e não só pelo `label[for]`: no Chrome o combobox de botão se anunciava pelo valor
+  // ("Tarefa", "Escolher"). O nome é o mesmo onde o `label[for]` já valia; fora de um `Field`, nada muda.
+  const campoEmVolta = useContext(CampoEmVolta);
+  const rotuloDoCampo = campoEmVolta !== null && id === campoEmVolta.id ? campoEmVolta.rotuloId : undefined;
   // Um fechar só, como o do `Menu`: o escolher (o Enter na busca, o clique numa opção; WP4), o Esc e
   // o clique fora (WP6a), o gatilho que sai da vista e o clique no próprio gatilho, aberto. Com o foco
   // DENTRO do painel (a busca, uma opção), ele volta ao gatilho: o nó que o tinha desmonta e o foco
@@ -591,6 +620,7 @@ export function Select({
         aria-required={required}
         role="combobox"
         aria-haspopup="listbox"
+        aria-labelledby={rotuloDoCampo}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={ativaId}
@@ -669,9 +699,16 @@ export function MultiSelect({
   required = false,
   abrirParaCima = false,
   semOpcoes,
+  nomeAcessivel,
 }: {
   /** Required whenever a `Field` wraps it, or its `htmlFor` points at nothing. */
   readonly id?: string;
+  /**
+   * Segunda passada · G5 (U-038): o nome do campo (o rótulo do `Field`, "Produto") no lugar do "Abrir opções"
+   * padrão, que apagava o rótulo para o leitor de tela. Sem ele, o padrão de sempre (outras telas e testes o
+   * procuram por esse nome).
+   */
+  readonly nomeAcessivel?: string;
   readonly values: readonly string[];
   /**
    * WP6a — uma opção com `disabledReason` não muda: nem entra nem sai pela
@@ -793,7 +830,7 @@ export function MultiSelect({
           aria-activedescendant={ativaId}
           aria-required={required}
           onKeyDown={onKeyDown}
-          aria-label="Abrir opções"
+          aria-label={nomeAcessivel ?? "Abrir opções"}
           className="ml-auto inline-grid min-h-6 min-w-6 shrink-0 place-items-center px-1"
         >
           <Icone de={ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />
@@ -864,7 +901,9 @@ export function Chip({
     <Pilula {...(color ? { cor: color } : {})} className="gap-1.5">
       {children}
       {onRemove ? (
-        <button type="button" onClick={onRemove} aria-label="Remover" className="ml-0.5 opacity-60 hover:opacity-100">
+        // Segunda passada · G5 (U-213): o × tem o alvo de 24 px (`.chip-remover`, no fim de tokens.css), com o
+        // ícone no mesmo lugar: a caixa entra no respiro da pílula, e a altura dela não muda.
+        <button type="button" onClick={onRemove} aria-label="Remover" className="chip-remover opacity-60 hover:opacity-100">
           <Icone de={X} tamanho="xs" />
         </button>
       ) : null}
@@ -926,6 +965,12 @@ export function ConditionMarker({
 }
 
 /* ---------------------------------------------------- panel, dialog, toast */
+
+/**
+ * Segunda passada · G5 (U-217): o controle que o foco inicial do `useModal` pula (os do cabeçalho do
+ * `SidePanel`). Sem outro candidato, o foco vai à raiz do diálogo. O diálogo que não marca nada fica como era.
+ */
+const SEM_FOCO_INICIAL = { "data-sem-foco-inicial": "" } as const;
 
 export function SidePanel({
   title,
@@ -1012,19 +1057,33 @@ export function SidePanel({
       >
         {bare ? null : (
           <header className="flex shrink-0 items-center justify-between gap-4 px-6 py-4" style={{ borderBottom: "1px solid var(--linha)" }}>
-            <h2 className="ed-subtitulo truncate">{title}</h2>
+            {/* Segunda passada · G5: o título que corta leva o texto inteiro no `title` (o nome longo de uma conta). */}
+            <h2 className="ed-subtitulo min-w-0">
+              <TextoTruncado className="truncate">{title}</TextoTruncado>
+            </h2>
             <span className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setCheio((atual) => !atual)}
-                aria-label={cheio ? "Restaurar o tamanho" : "Tela cheia"}
-                title={cheio ? "Restaurar o tamanho" : "Tela cheia"}
-                aria-pressed={cheio}
-                className="btn-icone btn-icone-nu"
+              {/* Segunda passada · G5 (U-217): "Tela cheia" tinha quase o nome de "Abrir em página cheia", que sai do
+                  popup para outra página. Este só amplia o popup: "Ampliar", e a Dica diz o efeito. O nome muda com o
+                  estado ("Restaurar o tamanho"), então o alternador não leva `aria-pressed` (seria dizer duas vezes).
+                  Os dois controles do cabeçalho levam `data-sem-foco-inicial`: o foco que o `useModal` põe ao abrir
+                  nunca cai neles. No "Ampliar", esse foco abria a Dica sozinho e o primeiro Esc fechava só o balão. */}
+              <Dica
+                texto={cheio ? "Restaurar o tamanho" : "Ampliar"}
+                detalhe={cheio ? "Volta ao tamanho do popup." : "Ocupa a janela inteira, sem sair daqui."}
+                textoEhONome
+                lado="baixo"
               >
-                <Icone de={cheio ? Minimize2 : Maximize2} />
-              </button>
-              <button type="button" onClick={onClose} aria-label="Fechar" title="Fechar" className="btn-icone btn-icone-nu">
+                <button
+                  type="button"
+                  onClick={() => setCheio((atual) => !atual)}
+                  aria-label={cheio ? "Restaurar o tamanho" : "Ampliar"}
+                  className="btn-icone btn-icone-nu"
+                  {...SEM_FOCO_INICIAL}
+                >
+                  <Icone de={cheio ? Minimize2 : Maximize2} />
+                </button>
+              </Dica>
+              <button type="button" onClick={onClose} aria-label="Fechar" title="Fechar" className="btn-icone btn-icone-nu" {...SEM_FOCO_INICIAL}>
                 <Icone de={X} />
               </button>
             </span>
@@ -1062,6 +1121,7 @@ export function ConfirmDialog({
   extraLargo = false,
   focoInicial = "campo",
   semConfirmar = false,
+  irreversivel = false,
   children,
 }: {
   readonly open: boolean;
@@ -1070,6 +1130,12 @@ export function ConfirmDialog({
   readonly confirmLabel?: string;
   readonly cancelLabel?: string;
   readonly destructive?: boolean;
+  /**
+   * Segunda passada · G5 (U-264): o gesto NÃO tem volta (eliminar de vez). O confirmar é o vermelho cheio
+   * (`dangerSolid`), e não o contornado do destrutivo que se desfaz (enviar à lixeira), que tinha a mesma cara.
+   * Implica `destructive`.
+   */
+  readonly irreversivel?: boolean;
   /** When set, confirming is blocked and this says why. */
   readonly confirmDisabledReason?: string;
   /** Gravação a caminho: o botão vira o spinner e engole o clique (exige `confirmDisabledReason`, «Movendo…»). */
@@ -1163,7 +1229,7 @@ export function ConfirmDialog({
             {semConfirmar ? null : (
               <Button
                 ref={confirmar}
-                variant={destructive ? "danger" : "primary"}
+                variant={irreversivel ? "dangerSolid" : destructive ? "danger" : "primary"}
                 onClick={onConfirm}
                 disabled={confirmDisabledReason !== undefined}
                 carregando={confirmCarregando}
@@ -1543,7 +1609,9 @@ function ItemDoMenu({ item, separar, aoEscolher }: { readonly item: ItemDeMenu; 
         >
           {item.icone ? <Icone de={item.icone} tamanho="sm" className="shrink-0" /> : null}
           <span className="min-w-0 flex-1">
-            <span className="block">{item.label}</span>
+            {/* Segunda passada · G5 (U-271): o rótulo não quebra até o teto `--item-de-menu-max-w` (o menu cresce até
+                ele); passado o teto, quebra, e o item ganha respiro em cima e embaixo (`.item-menu-rotulo`). */}
+            <span className="item-menu-rotulo block">{item.label}</span>
             {item.detalhe ? <span className="app-meta block">{item.detalhe}</span> : null}
             {item.disabledReason ? (
               item.motivoNaDica ? (
@@ -1722,7 +1790,8 @@ export function ActivityTimeline({ entries }: { readonly entries: readonly Activ
                 {entry.before || entry.after ? (
                   <span style={{ color: "var(--texto-3)" }}>
                     {" "}
-                    ({entry.before ?? "—"} → {entry.after ?? "—"})
+                    {/* Segunda passada · G5: o lado vazio diz "vazio", sem travessão. */}
+                    ({entry.before ?? "vazio"} → {entry.after ?? "vazio"})
                   </span>
                 ) : null}
               </p>
@@ -1884,7 +1953,7 @@ export function StatusPicker({
                     className={cn("item-menu w-full", reason !== undefined && !selected && "opacity-50")}
                   >
                     <Pilula cor={option.color}>{option.name}</Pilula>
-                    <span className="app-meta min-w-0 flex-1 truncate">{CATEGORY_LABEL[option.category]}</span>
+                    <TextoTruncado className="app-meta min-w-0 flex-1 truncate">{CATEGORY_LABEL[option.category]}</TextoTruncado>
                     {selected ? <Icone de={Check} tamanho="xs" style={{ color: "var(--acento)" }} /> : null}
                   </button>
                 </li>
@@ -1898,13 +1967,6 @@ export function StatusPicker({
 }
 
 /* ------------------------------------------------------------------ hooks */
-
-/** Verdadeiro se não há modal aberta, ou se `el` está dentro da modal mais interna. */
-export function dentroDaModalDoTopo(el: Element | null): boolean {
-  const modais = document.querySelectorAll('[aria-modal="true"]');
-  const topo = modais[modais.length - 1];
-  return !topo || (el !== null && topo.contains(el));
-}
 
 function useDismiss(ref: React.RefObject<HTMLElement | null>, close: () => void, open = true) {
   useEffect(() => {
@@ -1963,7 +2025,9 @@ function useModal(
     const focusables = () => Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
     // O foco inicial vai para o primeiro campo, se houver; senão para o primeiro
     // focável que não seja o "Fechar" do canto; senão para o próprio diálogo.
-    const itens = focusables();
+    // Segunda passada · G5 (U-217): o que leva `data-sem-foco-inicial` (o cabeçalho
+    // do SidePanel) nunca é escolhido; o Tab continua passando por ele.
+    const itens = focusables().filter((el) => !el.hasAttribute("data-sem-foco-inicial"));
     const alvo = typeof focoInicial === "object" ? focoInicial.current : null;
     const first =
       alvo && alvo.getAttribute("aria-disabled") !== "true"
@@ -2147,7 +2211,7 @@ export function SettingRow({
           <span className="app-base block" style={{ color: "var(--texto)" }}>
             {title}
           </span>
-          <span className="app-meta block truncate">{value}</span>
+          <TextoTruncado className="app-meta block truncate">{value}</TextoTruncado>
         </span>
         {children ? (
           <span className="seta-recolhe" data-aberto={open ? "true" : "false"}>

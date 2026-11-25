@@ -20,7 +20,7 @@ import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
 import { AsideDeAtividade, EditorDeTexto, useNomeDoAtor, type Report } from "@/features/shell/ficha";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextArea, TextInput } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextArea, TextInput, TextoTruncado } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM, VERSAO_LABEL, VERSAO_TOM, estadoDoCanal } from "./rotulos";
@@ -429,12 +429,12 @@ export function FlowCompleto({
                           </td>
                           <td className="whitespace-nowrap">
                             <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-                              {v.publicadaEm ? `${fmt.instant(v.publicadaEm)}${v.publicadaPor ? ` · ${authorLabel(v.publicadaPor)}` : ""}` : "—"}
+                              {v.publicadaEm ? `${fmt.instant(v.publicadaEm)}${v.publicadaPor ? ` · ${authorLabel(v.publicadaPor)}` : ""}` : "não publicada"}
                             </span>
                           </td>
                           <td className="max-w-[20ch] whitespace-nowrap">
                             <span className="app-sm block truncate" style={{ color: "var(--texto-2)" }} title={v.notas}>
-                              {v.notas ?? "—"}
+                              {v.notas ?? "sem notas"}
                             </span>
                           </td>
                           <td>
@@ -475,12 +475,13 @@ export function FlowCompleto({
                           <li key={mensagem.id}>
                             <Link href={`/crm/caixa-de-entrada/${conversa.id}`} className="item-solto">
                               <span className="min-w-0 flex-1">
-                                <span className="app-md block truncate" style={{ color: "var(--texto)" }}>
+                                <TextoTruncado className="app-md" style={{ color: "var(--texto)" }}>
                                   {nomeDoContato ?? conversa.title}
-                                </span>
-                                <span className="app-meta block truncate">
-                                  v{mensagem.flow?.numeroDaVersao} · {fmt.relative(mensagem.createdAt)} · {mensagem.deliveryStatus ?? ""}
-                                </span>
+                                </TextoTruncado>
+                                {/* Segunda passada · G5: o que corta leva o texto inteiro no title, e sem o "·" sobrando no fim. */}
+                                <TextoTruncado className="app-meta">
+                                  {[`v${mensagem.flow?.numeroDaVersao ?? ""}`, fmt.relative(mensagem.createdAt), mensagem.deliveryStatus].filter(Boolean).join(" · ")}
+                                </TextoTruncado>
                               </span>
                               <Pilula tom={respondeu ? "sucesso" : "neutro"}>{respondeu ? "respondido" : "sem resposta"}</Pilula>
                             </Link>

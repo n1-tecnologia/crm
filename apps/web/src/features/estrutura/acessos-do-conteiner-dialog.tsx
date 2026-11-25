@@ -16,13 +16,13 @@
  * mesma do domínio (`memberReachesContainer`): a tela não deriva acesso à mão.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Grant } from "@n1/dominio";
 import { containerAdminRefusal, containerPath, memberReachesContainer, type PathNode } from "@n1/dominio/derive";
 import { ACOES_DE_ACESSO, type AcaoDeAcesso, type SujeitoDeAcesso } from "@n1/dominio/operations/acessos";
 import { concederAcesso, revogarAcesso } from "@n1/dominio/operations";
 import { useData, useRun, useSession } from "@/dados/store";
-import { Button, EmptyState, Field, Pilula, Segmentos, Select, SidePanel, Toast } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Pilula, Segmentos, Select, SidePanel, TextoTruncado, Toast } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 
 const ROTULO_DO_TIPO: Readonly<Record<PathNode["type"], string>> = { space: "Espaço", folder: "Pasta", list: "Lista" };
@@ -39,18 +39,32 @@ const ROTULO_DA_ACAO: Readonly<Record<string, string>> = {
   executar: "Executar",
 };
 
+/**
+ * "Equipe Suporte", "Papel Vendas": o tipo antes do nome, para não confundir um com o outro. Segunda passada · G5
+ * (U-213): quando o nome já começa pelo tipo ("Agente de lançamento"), o tipo não se repete ("Agente Agente de
+ * lançamento").
+ */
+function comOTipo(tipo: string, nome: string | undefined): string {
+  const limpo = (nome ?? "").trim();
+  if (limpo === "") return tipo;
+  // A palavra inteira: "Papelaria" não começa pelo tipo "Papel".
+  const comecaPeloTipo =
+    limpo.slice(0, tipo.length).toLocaleLowerCase("pt-BR") === tipo.toLocaleLowerCase("pt-BR") && /^(\s|$)/.test(limpo.slice(tipo.length));
+  return comecaPeloTipo ? limpo : `${tipo} ${limpo}`;
+}
+
 function nomeDoSujeito(state: DataState, grant: Pick<Grant, "subjectKind" | "subjectId">): string {
   switch (grant.subjectKind) {
     case "member":
       return state.members.find((m) => m.id === grant.subjectId)?.displayName ?? "Membro";
     case "team":
-      return `Equipe ${state.teams.find((t) => t.id === grant.subjectId)?.name ?? ""}`.trim();
+      return comOTipo("Equipe", state.teams.find((t) => t.id === grant.subjectId)?.name);
     case "role":
-      return `Papel ${state.roles.find((r) => r.id === grant.subjectId)?.name ?? ""}`.trim();
+      return comOTipo("Papel", state.roles.find((r) => r.id === grant.subjectId)?.name);
     case "agent":
-      return `Agente ${state.agents.find((a) => a.id === grant.subjectId)?.name ?? ""}`.trim();
+      return comOTipo("Agente", state.agents.find((a) => a.id === grant.subjectId)?.name);
     case "automation":
-      return `Automação ${state.automations.find((a) => a.id === grant.subjectId)?.name ?? ""}`.trim();
+      return comOTipo("Automação", state.automations.find((a) => a.id === grant.subjectId)?.name);
   }
 }
 
@@ -72,6 +86,11 @@ export function AcessosDoConteinerDialog({
   const [quem, setQuem] = useState("");
   const [acao, setAcao] = useState<AcaoDeAcesso>("ver");
   const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly frase: string } | null>(null);
+  // Segunda passada · G5 (U-213): o acesso que o ⋯ da linha pediu para revogar, à espera da confirmação.
+  const [revogando, setRevogando] = useState<Grant | null>(null);
+  // Revogado, a linha some com o ⋯ que abriu a confirmação: o foco vai ao ⋯ que sobrou ou ao começo de "Dar acesso".
+  const listaDeAcessos = useRef<HTMLUListElement>(null);
+  const darAcesso = useRef<HTMLElement>(null);
 
   const conteiner = containerPath(state, type, id).at(-1);
   const recusa = memberId ? containerAdminRefusal(state, memberId, type, id) : "Sem sessão.";
@@ -144,24 +163,31 @@ export function AcessosDoConteinerDialog({
           {concessoes.length === 0 ? (
             <EmptyState compact title="Ninguém recebeu acesso direto aqui." hint="Quem vê, vê pelo Papel ou por um acesso dado num nível de cima." />
           ) : (
-            <ul className="pilha-solta mt-2">
-              {concessoes.map((grant) => (
-                <li key={grant.id} className="item-solto" data-estatico="true">
-                  <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
-                    {nomeDoSujeito(state, grant)}
-                  </span>
-                  <span className="app-meta shrink-0">{ROTULO_DA_ACAO[grant.action] ?? grant.action}</span>
-                  <Button size="sm" variant="ghost" onClick={() => revogar(grant)} disabled={Boolean(recusa)} disabledReason={recusa}>
-                    Revogar
-                  </Button>
-                </li>
-              ))}
+            <ul ref={listaDeAcessos} className="pilha-solta mt-2">
+              {concessoes.map((grant) => {
+                const nome = nomeDoSujeito(state, grant);
+                return (
+                  <li key={grant.id} className="item-solto" data-estatico="true">
+                    {/* O nome que corta leva o texto inteiro no title (o "Quem vê" acima já tinha). */}
+                    <TextoTruncado className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
+                      {nome}
+                    </TextoTruncado>
+                    <span className="app-meta shrink-0">{ROTULO_DA_ACAO[grant.action] ?? grant.action}</span>
+                    {/* U-213: "Revogar" ficava à vista em toda linha, sem a cor de destrutivo. Mora no ⋯ da linha, em
+                        vermelho, e confirma antes (tirar o acesso de alguém não se vê na hora). */}
+                    <ActionMenu
+                      label={`Ações do acesso de ${nome}`}
+                      items={[{ label: "Revogar acesso…", destructive: true, onSelect: () => setRevogando(grant), ...(recusa ? { disabledReason: recusa } : {}) }]}
+                    />
+                  </li>
+                );
+              })}
             </ul>
           )}
           <p className="app-meta mt-2">Um acesso dado aqui vale também para tudo o que está dentro.</p>
         </section>
 
-        <section className="grid gap-3">
+        <section ref={darAcesso} className="grid gap-3">
           <h3 className="rotulo">Dar acesso</h3>
           <Segmentos
             rotulo="Conceder a"
@@ -210,6 +236,28 @@ export function AcessosDoConteinerDialog({
           </div>
         </section>
       </div>
+
+      {revogando ? (
+        <ConfirmDialog
+          open
+          title={`Revogar o acesso de ${nomeDoSujeito(state, revogando)}?`}
+          description={`${nomeDoSujeito(state, revogando)} deixa de poder ${(ROTULO_DA_ACAO[revogando.action] ?? revogando.action).toLocaleLowerCase("pt-BR")} ${NESTE[type]} por este acesso. Quem vê pelo Papel ou por um acesso dado num nível de cima continua vendo.`}
+          confirmLabel="Revogar"
+          destructive
+          onConfirm={() => {
+            const grant = revogando;
+            setRevogando(null);
+            revogar(grant);
+            // Depois de a confirmação devolver o foco (ao ⋯ que já não existe).
+            setTimeout(() => {
+              const destino =
+                listaDeAcessos.current?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? darAcesso.current?.querySelector<HTMLElement>("button");
+              destino?.focus();
+            }, 0);
+          }}
+          onCancel={() => setRevogando(null)}
+        />
+      ) : null}
     </SidePanel>
   );
 }

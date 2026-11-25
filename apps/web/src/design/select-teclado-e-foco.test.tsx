@@ -17,7 +17,8 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MultiSelect, Select, type Option } from "./components";
+import { Chip, Field, MultiSelect, Select, type Option } from "./components";
+import { Pilula } from "./pilula";
 
 afterEach(() => cleanup());
 
@@ -245,5 +246,73 @@ describe("MultiSelect — a opção obrigatória fica, e o foco não se perde (U
     fireEvent.click(seta);
     expect((screen.getByRole("textbox", { name: "Buscar opção" }) as HTMLInputElement).value).toBe("");
     expect(screen.getAllByRole("option")).toHaveLength(3);
+  });
+});
+
+/* ── Segunda passada · G5 ─────────────────────────────────────────────────────────────────────────── */
+
+describe("Select num Field: o nome é o rótulo também por aria-labelledby (U-143)", () => {
+  it("dentro do Field, com o id dele, o gatilho aponta o rótulo, e o nome continua o rótulo (sem o valor)", () => {
+    render(
+      <Field label="Ancorar em" required>
+        {(id) => <Select id={id} value="a" onChange={() => {}} options={OPCOES} />}
+      </Field>,
+    );
+    const gatilho = screen.getByRole("combobox", { name: "Ancorar em" });
+    const rotulo = document.getElementById(gatilho.getAttribute("aria-labelledby") ?? "");
+    expect(rotulo?.tagName).toBe("LABEL");
+    expect(rotulo?.getAttribute("for")).toBe(gatilho.id);
+  });
+
+  it("fora de um Field, ou com outro id, nada muda: nenhum aria-labelledby", () => {
+    render(
+      <>
+        <Select value="" onChange={() => {}} options={OPCOES} />
+        <Field label="Valor">
+          {(id) => (
+            <>
+              <input id={id} aria-label="Valor" />
+              <Select id="moeda" value="" onChange={() => {}} options={OPCOES} />
+            </>
+          )}
+        </Field>
+      </>,
+    );
+    for (const gatilho of screen.getAllByRole("combobox")) expect(gatilho.hasAttribute("aria-labelledby")).toBe(false);
+  });
+});
+
+describe("MultiSelect com nome (U-038) e o × do Chip (U-213)", () => {
+  it("nomeAcessivel dá o nome ao combobox; sem ele, o «Abrir opções» de sempre", () => {
+    render(
+      <>
+        <MultiSelect values={[]} onChange={() => {}} options={OPCOES} nomeAcessivel="Produto" />
+        <MultiSelect values={[]} onChange={() => {}} options={OPCOES} />
+      </>,
+    );
+    expect(screen.getByRole("combobox", { name: "Produto" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Abrir opções" })).toBeTruthy();
+  });
+
+  it("o × do Chip tem a classe do alvo de 24 px", () => {
+    render(<Chip onRemove={() => {}}>Alfa</Chip>);
+    expect(screen.getByRole("button", { name: "Remover" }).classList.contains("chip-remover")).toBe(true);
+  });
+});
+
+describe("Pilula com a cor de dado (U-215)", () => {
+  it("a cor do usuário vai como --pilula-cor, e a tinta do texto é da regra que garante o contraste", () => {
+    render(<Pilula cor="#1e3a8a">Tag escura</Pilula>);
+    const pilula = screen.getByText("Tag escura");
+    expect(pilula.getAttribute("data-tinta-do-dado")).toBe("true");
+    expect(pilula.style.getPropertyValue("--pilula-cor")).toBe("#1e3a8a");
+    expect(pilula.style.color).toBe("");
+  });
+
+  it("um token do sistema continua como era: a cor no texto, sem a marca", () => {
+    render(<Pilula cor="var(--erro)">Atrasada</Pilula>);
+    const pilula = screen.getByText("Atrasada");
+    expect(pilula.hasAttribute("data-tinta-do-dado")).toBe(false);
+    expect(pilula.style.color).toBe("var(--erro)");
   });
 });
