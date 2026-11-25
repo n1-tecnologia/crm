@@ -14,7 +14,7 @@ import { aprovarPedidoDeEntrada, receberPedidoDeEntrada, recusaExternaNoGrupo, r
 import type { Grupo, PedidoDeEntrada } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
-import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Pilula, ReguaDeSecao, Select, TextInput } from "@/features/shell/ui";
+import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Pilula, ReguaDeSecao, Select, TextInput, TextoTruncado } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { crmParaSimular, recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { ESTADO_DO_PEDIDO_LABEL, ESTADO_DO_PEDIDO_TOM, ORIGEM_DA_PARTICIPACAO_LABEL } from "./rotulos";
@@ -82,12 +82,17 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
                     )}
                     <Pilula tom={ESTADO_DO_PEDIDO_TOM[p.estado]}>{ESTADO_DO_PEDIDO_LABEL[p.estado]}</Pilula>
                   </span>
-                  <span className="app-meta block truncate">
-                    {fmt.relative(p.solicitadoEm)}
-                    {p.origemInformada ? ` · ${ORIGEM_DA_PARTICIPACAO_LABEL[p.origemInformada]}` : ""}
-                    {decisor ? ` · ${p.estado} por ${decisor}` : ""}
-                    {p.motivoDaRecusaId ? ` · ${state.catalog.find((c) => c.id === p.motivoDaRecusaId)?.name ?? ""}` : ""}
-                  </span>
+                  {/* Segunda passada · G5: o que corta leva o texto inteiro no title, e sem "·" sobrando quando falta um pedaço. */}
+                  <TextoTruncado className="app-meta">
+                    {[
+                      fmt.relative(p.solicitadoEm),
+                      p.origemInformada ? ORIGEM_DA_PARTICIPACAO_LABEL[p.origemInformada] : undefined,
+                      decisor ? `${p.estado} por ${decisor}` : undefined,
+                      p.motivoDaRecusaId ? state.catalog.find((c) => c.id === p.motivoDaRecusaId)?.name : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </TextoTruncado>
                 </span>
                 {p.estado === "pendente" ? (
                   <>

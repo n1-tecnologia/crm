@@ -248,6 +248,18 @@ describe("UploadDeArquivos — estados por arquivo", () => {
     expect(input.hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("button", { name: "Adicionar arquivos" }).getAttribute("aria-disabled")).toBe("false");
   });
+
+  it("(l) segunda passada (U-038): o input invisível sai do Tab, e o botão que recebe o foco diz de qual pergunta é", () => {
+    renderizar();
+    expect(inputDeAnexo().tabIndex).toBe(-1);
+    const botao = screen.getByRole("button", { name: "Adicionar arquivos" });
+    const descricao = (botao.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(descricao).toContain("Anexo");
+    expect(descricao).toContain("PDF, XML, JPG, PNG ou WebP.");
+  });
 });
 
 describe("Confirmacao — recibo público", () => {

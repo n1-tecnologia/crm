@@ -35,17 +35,41 @@ function contrast(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05);
 }
 
+/** O CSS sem os blocos `@media` (os degraus de tela e o movimento reduzido): o que vale em qualquer tela. */
+function semMedia(css: string): string {
+  let saida = "";
+  let i = 0;
+  while (i < css.length) {
+    const inicio = css.indexOf("@media", i);
+    if (inicio < 0) {
+      saida += css.slice(i);
+      break;
+    }
+    saida += css.slice(i, inicio);
+    let profundidade = 0;
+    let j = css.indexOf("{", inicio);
+    for (; j < css.length; j++) {
+      if (css[j] === "{") profundidade += 1;
+      else if (css[j] === "}" && --profundidade === 0) break;
+    }
+    i = j + 1;
+  }
+  return saida;
+}
+
 /**
  * Lê `--nome: valor;` do `:root` e resolve `var(--outro)` até um hex sólido.
- * Só o bloco `:root` da base: os degraus de tela redefinem MEDIDAS, nunca cor,
- * e é isso que este leitor pressupõe.
+ * Só o que vale fora dos `@media`: os degraus de tela redefinem MEDIDAS, nunca
+ * cor, e é isso que este leitor pressupõe. Vale a ÚLTIMA declaração, como no
+ * navegador: um bloco acrescentado no fim do arquivo (a segunda passada clareou
+ * o `--texto-4`) é o valor que a tela usa, e é ele que se audita.
  */
 function readTokens(): Map<string, string> {
-  const css = readFileSync(join(import.meta.dirname, "..", "estilos", "tokens.css"), "utf8");
+  const css = semMedia(readFileSync(join(import.meta.dirname, "..", "estilos", "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
   const raw = new Map<string, string>();
   for (const match of css.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
     const [, name, value] = match;
-    if (name && value && !raw.has(name)) raw.set(name, value.trim());
+    if (name && value) raw.set(name, value.trim());
   }
   const resolved = new Map<string, string>();
   const resolve = (name: string, depth = 0): string | undefined => {
@@ -92,6 +116,18 @@ describe("a rampa de texto atinge AA sobre a página e sobre o cartão", () => {
     for (const s of superficies) {
       expect(contrast(hex("--texto-4"), hex(s))).toBeGreaterThanOrEqual(AA_LARGE_AND_NON_TEXT);
     }
+  });
+
+  it("segunda passada (U-067): --texto-4 passa de 4,5:1 sobre a página e sobre o cartão dos diálogos", () => {
+    for (const s of ["--page", "--card"] as const) {
+      expect(contrast(hex("--texto-4"), hex(s)), s).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+    // E sobre o campo dentro do diálogo (o branco a 4% do --superficie-2 sobre o cartão), onde mora o placeholder.
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex("--card").slice(1 + i, 3 + i), 16) as number);
+    const campo = `#${[r, g, b].map((c) => Math.round(c! + (255 - c!) * 0.04).toString(16).padStart(2, "0")).join("")}`;
+    expect(contrast(hex("--texto-4"), campo)).toBeGreaterThanOrEqual(AA_TEXT);
+    // Continua um degrau abaixo do --texto-3 na rampa.
+    expect(luminance(hex("--texto-4"))).toBeLessThan(luminance(hex("--texto-3")));
   });
 });
 

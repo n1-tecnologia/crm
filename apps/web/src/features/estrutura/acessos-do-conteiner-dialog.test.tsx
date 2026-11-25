@@ -9,7 +9,7 @@
 
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { containerPath, memberReachesContainer } from "@n1/dominio/derive";
 import { addMemberToTeam, createTeam } from "@n1/dominio/operations/equipes";
 import { buildSeed } from "@n1/dominio/seed";
@@ -91,13 +91,30 @@ describe("AcessosDoConteinerDialog", () => {
     expect(memberReachesContainer(atual!, "mem_marcos", "list", lista.id)).toBe(true);
     expect(screen.getByText("Equipe Suporte")).toBeTruthy();
 
-    const revogar = screen.getAllByRole("button", { name: "Revogar" });
-    // A primeira é a do Proprietário (a última administrar: o domínio recusaria); a da Equipe é a outra.
+    // Segunda passada (U-213): o Revogar mora no ⋯ da linha, em vermelho, e confirma antes.
+    expect(screen.queryByRole("button", { name: "Revogar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ações do acesso de Equipe Suporte" }));
+    const item = screen.getByRole("menuitem", { name: "Revogar acesso…" });
+    expect(item.getAttribute("data-destrutivo")).toBe("true");
+    fireEvent.click(item);
+    const confirmacao = screen.getByRole("alertdialog", { name: "Revogar o acesso de Equipe Suporte?" });
+    expect(memberReachesContainer(atual!, "mem_julia", "list", lista.id)).toBe(true);
     await act(async () => {
-      fireEvent.click(revogar[revogar.length - 1]!);
+      fireEvent.click(within(confirmacao).getByRole("button", { name: "Revogar" }));
     });
     expect(memberReachesContainer(atual!, "mem_julia", "list", lista.id)).toBe(false);
     expect(memberReachesContainer(atual!, "mem_marcos", "list", lista.id)).toBe(false);
+  });
+
+  it("cancelar a confirmação não revoga nada", () => {
+    const { estado, lista } = cenario();
+    montar(estado, lista.id, estado.workspace.ownerMemberId);
+    const dono = estado.members.find((m) => m.id === estado.workspace.ownerMemberId)!.displayName;
+    fireEvent.click(screen.getByRole("button", { name: `Ações do acesso de ${dono}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Revogar acesso…" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(atual!.grants.some((g) => g.id === "grn_adm_dono_teste")).toBe(true);
   });
 
   it("quem não administra a Lista vê Conceder e Revogar desligados", () => {
@@ -105,5 +122,30 @@ describe("AcessosDoConteinerDialog", () => {
     montar(estado, lista.id, "mem_julia");
     const conceder = screen.getByRole("button", { name: "Conceder" });
     expect(conceder.hasAttribute("disabled") || conceder.getAttribute("aria-disabled") === "true").toBe(true);
+    const dono = estado.members.find((m) => m.id === estado.workspace.ownerMemberId)!.displayName;
+    fireEvent.click(screen.getByRole("button", { name: `Ações do acesso de ${dono}` }));
+    expect(screen.getByRole("menuitem", { name: /^Revogar acesso…/ }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("U-213: o Agente cujo nome já começa por «Agente» não ganha o prefixo de novo", () => {
+    const { estado, lista } = cenario();
+    const agente = estado.agents[0]!;
+    agente.name = "Agente de lançamento";
+    estado.grants.push({
+      id: "grn_agente_teste",
+      workspaceId: estado.workspace.id,
+      subjectKind: "agent",
+      subjectId: agente.id,
+      action: "ver",
+      resourceType: "list",
+      resourceId: lista.id,
+      scope: "subarvore",
+      origin: "concessaoDireta",
+      grantedBy: estado.workspace.ownerMemberId,
+      grantedAt: new Date().toISOString(),
+    });
+    montar(estado, lista.id, estado.workspace.ownerMemberId);
+    expect(screen.getByText("Agente de lançamento")).toBeTruthy();
+    expect(screen.queryByText("Agente Agente de lançamento")).toBeNull();
   });
 });

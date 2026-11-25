@@ -1030,3 +1030,84 @@ svg {
      conteúdo por baixo dela: a pista de que a lista continua (U-136). */
   --ab-sombra-rodape: 0 -12px 24px -12px rgb(0 0 0 / 0.8);
 }
+
+/* ══ Segunda passada · G5 · peças do design system e telas fora da casca ═════
+   Acrescentado no fim, num bloco só do grupo. Os tokens primeiro; depois, as
+   regras de peça, fora de camada como a base deste arquivo (vencem as de
+   `@layer components` de controles.css). Elas moram aqui, e não no fim de
+   controles.css, por dois motivos: lá o último bloco é o do WP6a, que tem de
+   continuar com uma regra só (`features/ia/wp6a-estilos.test.ts` lê do
+   comentário dele até o fim do arquivo); e a tinta da pílula usa função de
+   cor, que só mora neste arquivo (`scripts/verificar-tokens.mjs`). */
+:root {
+  /* U-067: o texto fraco (meta, ajuda, placeholder) estava em 4,37:1 sobre o
+     cartão dos diálogos. Agora: 5,0:1 sobre o cartão (#161617), 4,5:1 sobre o
+     campo dentro dele e 5,3:1 sobre a página. Continua abaixo do --texto-3. */
+  --texto-4: #86868e;
+  /* U-271: até esta largura o rótulo de um item de menu não quebra. */
+  --item-de-menu-max-w: 16rem;
+  /* U-215: a cor de dado da pílula, que a `Pilula` põe no próprio elemento. */
+  --pilula-cor: currentColor;
+}
+
+/* U-264: o confirmar do que NÃO tem volta (eliminar de vez) é o vermelho
+   cheio, com a tinta escura auditada em tokens.test.ts; o contornado
+   (`.btn-perigo`) fica para o destrutivo que se desfaz (enviar à lixeira). */
+.btn-perigo-forte {
+  background: var(--cor-perigo);
+  border-color: var(--cor-perigo);
+  color: var(--cor-perigo-texto-contraste);
+}
+.btn-perigo-forte:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--cor-perigo-forte);
+  border-color: var(--cor-perigo-forte);
+}
+
+/* U-213: o × do Chip com o alvo de 24 px. A caixa entra no respiro da pílula
+   (a margem negativa) e fica centrada na altura dela: o ícone não sai do
+   lugar e a pílula não cresce. */
+.chip-remover {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  inline-size: var(--botao-icone-xs);
+  block-size: var(--botao-icone-xs);
+  margin-block: calc((var(--pilula-h) - var(--botao-icone-xs)) / 2);
+  margin-inline-end: calc(var(--e-1) - var(--e-3));
+  border-radius: var(--r-pilula);
+}
+
+/* U-271: o menu mede pelo `min-content` (controles.css), e o rótulo de cada
+   item conta inteiro até o teto: "Quem pode mover para cá" não quebra mais em
+   192 px. Passado o teto, quebra dentro dele, e o item do menu ganha respiro
+   em cima e embaixo, para duas linhas não colarem na do vizinho (o item de uma
+   linha não muda: a altura mínima dele é maior que o texto com o respiro).
+   O menu com a largura de quem chama (o `w-72` do compositor) fica como era: lá
+   o rótulo inteiro passaria da borda. Numa janela estreita o teto sairia da
+   janela, e o rótulo volta a quebrar como antes. */
+[role="menu"]:not([class*=" w-"]) .item-menu-rotulo {
+  width: max-content;
+  max-width: var(--item-de-menu-max-w);
+}
+[role="menu"] .item-menu {
+  padding-block: var(--e-1);
+}
+@media (width < 24rem) {
+  [role="menu"]:not([class*=" w-"]) .item-menu-rotulo {
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* U-215: a pílula com a cor de DADO (Tag, Status) clareia só a cor escura até
+   a luminosidade que dá 4,5:1 sobre o fundo lavado dela, com o mesmo matiz; a
+   cor clara fica como veio. Sem a sintaxe relativa, a mistura com a tinta do
+   texto (35 % da cor) também passa de 4,5:1, até com a cor preta. */
+.pilula[data-tinta-do-dado] {
+  color: color-mix(in oklab, var(--pilula-cor) 35%, var(--texto));
+}
+@supports (color: oklch(from red l c h)) {
+  .pilula[data-tinta-do-dado] {
+    color: oklch(from var(--pilula-cor) max(l, 0.78) c h);
+  }
+}

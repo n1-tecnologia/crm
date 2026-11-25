@@ -60,7 +60,8 @@ export default function EsqueciPage() {
         </Painel>
 
         <p className="app-sm mt-4 text-center">
-          <Link href="/entrar" className="hover:underline">
+          {/* Segunda passada · G5 (U-066): o link solto com 24 px de alvo, sem mudar o desenho do texto. */}
+          <Link href="/entrar" className="inline-flex min-h-6 items-center hover:underline">
             Voltar para entrar
           </Link>
         </p>

@@ -234,3 +234,10 @@ export function SetaDeOrdem({ direcao, motivo, onClick }: { readonly direcao: "s
 // ficha (o "Salvo" da Etapa): `lerDuracao("--dur-aviso", { medidor: true })`,
 // o mesmo prazo de leitura do Toast, que o movimento reduzido não zera.
 export { lerDuracao } from "@/design/movimento";
+
+// ── Segunda passada · G5 (peças do design system) ───────────────────────────
+// O id do rótulo de um `Field` a partir do id do controle (U-038: o botão do
+// upload é descrito pelo rótulo da pergunta) e a regra da cor de dado da
+// `Pilula` (U-215), para quem precisa saber se uma cor veio do usuário.
+export { idDoRotuloDoCampo } from "@/design/components";
+export { ehCorDeDado } from "@/design/pilula";

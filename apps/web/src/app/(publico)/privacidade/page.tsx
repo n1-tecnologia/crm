@@ -5,9 +5,17 @@
  */
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { EMPRESA } from "@/features/legal/dados-da-empresa";
-import { ComoFalarConosco, DocumentoLegal, Identificacao, Itens, type SecaoLegal } from "@/features/legal/documento-legal";
+import {
+  ComoFalarConosco,
+  DocumentoLegal,
+  Identificacao,
+  Itens,
+  LinkNoTexto,
+  PedidoDeQuemNaoSabeAEmpresa,
+  PedidoDeQuemTemConta,
+  type SecaoLegal,
+} from "@/features/legal/documento-legal";
 
 export const metadata: Metadata = {
   title: "Política de Privacidade",
@@ -82,23 +90,23 @@ const secoes: readonly SecaoLegal[] = [
       <>
         <Itens>
           <li>
-            <strong>Entregar o serviço</strong> — criar a conta, autenticar, mostrar o que cada Papel pode ver, receber e enviar mensagens pelos Canais,
+            <strong>Entregar o serviço:</strong> criar a conta, autenticar, mostrar o que cada Papel pode ver, receber e enviar mensagens pelos Canais,
             registrar Negócios e operar o Financeiro. Base: execução de contrato (LGPD, art. 7º, V).
           </li>
           <li>
-            <strong>Segurança e prevenção a fraudes</strong> — detectar acesso indevido, abuso e falhas. Base: legítimo interesse (art. 7º, IX) e proteção do
+            <strong>Segurança e prevenção a fraudes:</strong> detectar acesso indevido, abuso e falhas. Base: legítimo interesse (art. 7º, IX) e proteção do
             crédito e da segurança.
           </li>
           <li>
-            <strong>Cumprir obrigações legais</strong> — guarda de registros de acesso (Marco Civil da Internet, art. 15), obrigações fiscais e ordens de
+            <strong>Cumprir obrigações legais:</strong> guarda de registros de acesso (Marco Civil da Internet, art. 15), obrigações fiscais e ordens de
             autoridades. Base: obrigação legal (art. 7º, II).
           </li>
           <li>
-            <strong>Suporte e melhoria do produto</strong> — responder pedidos, corrigir erros e entender quais recursos funcionam, preferindo dados
+            <strong>Suporte e melhoria do produto:</strong> responder pedidos, corrigir erros e entender quais recursos funcionam, preferindo dados
             agregados. Base: legítimo interesse.
           </li>
           <li>
-            <strong>Comunicações sobre o serviço</strong> — avisos de segurança, mudanças nestes documentos e convites para um Espaço de Trabalho. Quando
+            <strong>Comunicações sobre o serviço:</strong> avisos de segurança, mudanças nestes documentos e convites para um Espaço de Trabalho. Quando
             alguma comunicação depender de consentimento, pediremos e você poderá retirá-lo.
           </li>
         </Itens>
@@ -115,8 +123,8 @@ const secoes: readonly SecaoLegal[] = [
     conteudo: (
       <>
         <p>
-          Quando a empresa cliente conecta um Canal, ela nos autoriza a acessar a conta correspondente no provedor — por exemplo, a WhatsApp Business Platform
-          e o Instagram, da Meta, ou uma caixa de e-mail por IMAP e SMTP. Com essa autorização:
+          Quando a empresa cliente conecta um Canal, ela nos autoriza a acessar a conta correspondente no provedor (por exemplo, a WhatsApp Business
+          Platform e o Instagram, da Meta, ou uma caixa de e-mail por IMAP e SMTP). Com essa autorização:
         </p>
         <Itens>
           <li>lemos e enviamos mensagens, e consultamos os dados básicos da conta, só para exibir e responder as Conversas dentro do {EMPRESA.produto};</li>
@@ -255,8 +263,7 @@ const secoes: readonly SecaoLegal[] = [
         <p>Para excluir dados que tratamos como controladora ou desfazer a conexão de um Canal:</p>
         <Itens>
           <li>
-            <strong>Quem tem conta:</strong> peça o encerramento ao responsável pelo Espaço de Trabalho ou escreva para nós. Removemos os dados nos prazos da
-            seção “Por quanto tempo guardamos”.
+            <strong>Quem tem conta:</strong> <PedidoDeQuemTemConta /> Removemos os dados nos prazos da seção “Por quanto tempo guardamos”.
           </li>
           <li>
             <strong>Quem conectou um Canal da Meta:</strong> desconecte o Canal em Caixa de Entrada › Configurações › Canais e, se quiser, remova o aplicativo
@@ -264,8 +271,7 @@ const secoes: readonly SecaoLegal[] = [
             já foi gravado pelos meios acima.
           </li>
           <li>
-            <strong>Quem é Contato de uma empresa:</strong> fale com a própria empresa. Se não souber quem é, escreva para nós, informando o telefone, o
-            e-mail ou o perfil pelo qual você conversou.
+            <strong>Quem é Contato de uma empresa:</strong> fale com a própria empresa. <PedidoDeQuemNaoSabeAEmpresa />
           </li>
         </Itens>
         <p>Confirmaremos o recebimento e, concluída a exclusão, avisaremos você.</p>
@@ -311,7 +317,7 @@ const secoes: readonly SecaoLegal[] = [
           Dúvidas sobre esta Política ou sobre o tratamento dos seus dados? <ComoFalarConosco />
         </p>
         <p>
-          Os termos de uso do serviço estão em <Link href="/termos" className="hover:underline" style={{ color: "var(--acento)" }}>Termos e Condições</Link>.
+          Os termos de uso do serviço estão em <LinkNoTexto href="/termos">Termos e Condições</LinkNoTexto>.
         </p>
       </>
     ),

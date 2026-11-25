@@ -43,6 +43,7 @@ import {
   Pilula,
   ReguaDeSecao,
   StateSeal,
+  TextoTruncado,
   type AcaoDoCabecalho,
   type ItemDeMenu,
 } from "@/features/shell/ui";
@@ -99,7 +100,11 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   }
 
   const documentos = state.documents.filter((d) => d.collectionId === colecao.id);
-  const documentosAtivos = documentos.filter((d) => d.lifecycle === "ativo");
+  // Segunda passada · G5 (U-228): o Documento na lixeira ficava na lista enquanto o cabeçalho e a aba diziam 0. A
+  // lista e as contagens são dos Documentos fora da lixeira (ativos e arquivados, os dois na lista); os da lixeira
+  // vão numa seção à parte, contados à parte, com o caminho de volta.
+  const foraDaLixeira = documentos.filter((d) => d.lifecycle !== "naLixeira");
+  const documentosNaLixeira = documentos.filter((d) => d.lifecycle === "naLixeira");
   const concessoes = state.collectionGrants.filter((g) => g.collectionId === colecao.id);
   const proprietario = state.members.find((m) => m.id === colecao.ownerMemberId);
   const ativa = colecao.lifecycle === "ativo";
@@ -179,7 +184,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
             {colecao.isPrivate ? <Pilula tom="aviso">privada</Pilula> : null}
           </>
         }
-        meta={`${documentosAtivos.length} Documento${documentosAtivos.length === 1 ? "" : "s"}`}
+        meta={`${foraDaLixeira.length} Documento${foraDaLixeira.length === 1 ? "" : "s"}${documentosNaLixeira.length > 0 ? ` · ${documentosNaLixeira.length} na lixeira` : ""}`}
         actions={<AcoesDoCabecalho primaria={primariaDaAba} menu={menu} destrutivas={destrutivas} rotuloDoMenu="Ações da Coleção" />}
         {...(colecao.description || proprietario
           ? {
@@ -190,7 +195,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
                       {colecao.description}
                     </span>
                   ) : null}
-                  <span className="app-meta">Proprietário: {proprietario?.displayName ?? "—"}</span>
+                  <span className="app-meta">Proprietário: {proprietario?.displayName ?? "não informado"}</span>
                 </>
               ),
             }
@@ -208,7 +213,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
         abas={ABAS.map((chave) => ({
           chave,
           rotulo: ROTULO_DA_ABA[chave],
-          ...(chave === "documentos" ? { contador: documentosAtivos.length } : chave === "fontes" ? { contador: colecao.sources.length } : chave === "acesso" ? { contador: concessoes.length } : {}),
+          ...(chave === "documentos" ? { contador: foraDaLixeira.length } : chave === "fontes" ? { contador: colecao.sources.length } : chave === "acesso" ? { contador: concessoes.length } : {}),
         }))}
         ativa={aba}
         aoTrocar={(chave) => setAba(chave as Aba)}
@@ -220,7 +225,8 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
           {aba === "documentos" ? (
             <AbaDocumentos
               colecao={colecao}
-              documentos={documentos}
+              documentos={foraDaLixeira}
+              naLixeira={documentosNaLixeira}
               recente={recente}
               onAdicionar={() => setDialogo("documento")}
               onNovaFonte={() => setDialogo("fonte")}
@@ -324,6 +330,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
 function AbaDocumentos({
   colecao,
   documentos,
+  naLixeira,
   recente,
   recusaCriar,
   recusaFonte,
@@ -334,7 +341,10 @@ function AbaDocumentos({
   report,
 }: {
   readonly colecao: Collection;
+  /** Os Documentos fora da lixeira (ativos e arquivados): a lista e a contagem da aba. */
   readonly documentos: readonly KnowledgeDocument[];
+  /** Os da lixeira, numa seção à parte (segunda passada · G5, U-228). */
+  readonly naLixeira: readonly KnowledgeDocument[];
   readonly recente: string | null;
   readonly recusaCriar?: string;
   readonly recusaFonte?: string;
@@ -348,85 +358,99 @@ function AbaDocumentos({
   const run = useRun();
   const { memberId } = useSession();
 
-  if (documentos.length === 0) {
+  // Uma linha por Documento: a mesma na lista e na seção da lixeira (o ⋯ de cada uma traz o caminho de volta).
+  const linha = (documento: KnowledgeDocument) => {
+    const corrente = documento.versions.find((v) => v.number === documento.currentVersion);
+    const fonte = colecao.sources.find((s) => s.id === documento.sourceId);
+    const href = `/ia/conhecimento/documentos/${documento.id}`;
+    const arquivadoOuNaLixeira = documento.lifecycle !== "ativo";
+    const estadoEfetivoAtivo = documento.lifecycle === "ativo" && colecao.lifecycle === "ativo";
+
+    const recusaMover =
+      recusaNoDocumento(state, memberId, documento, "excluir") ??
+      (documento.lifecycle === "naLixeira"
+        ? "Restaure o Documento da lixeira antes de mover."
+        : fonte?.kind !== "envioManual"
+          ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
+          : undefined);
+    const recusaVersao = recusaNoDocumento(state, memberId, documento, "editar") ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
+    const recusaArquivar = recusaNoDocumento(state, memberId, documento, "editar") ?? (colecao.lifecycle === "ativo" ? undefined : "Restaure a Coleção antes.");
+    const recusaRestaurar =
+      recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar") ??
+      (colecao.lifecycle === "naLixeira" ? "Restaure a Coleção antes." : undefined);
+
+    const menu = [
+      { label: "Mover para outra Coleção", onSelect: () => onMover(documento.id), ...(recusaMover ? { disabledReason: recusaMover } : {}) },
+      { label: "Nova Versão", onSelect: () => onNovaVersao(documento.id), ...(recusaVersao ? { disabledReason: recusaVersao } : {}) },
+      arquivadoOuNaLixeira
+        ? {
+            label: documento.lifecycle === "naLixeira" ? "Restaurar da lixeira" : "Restaurar",
+            onSelect: () => report(run((data, me) => restaurarDocumento(data, me, documento.id)), "Documento restaurado."),
+            ...(recusaRestaurar ? { disabledReason: recusaRestaurar } : {}),
+          }
+        : {
+            label: "Arquivar",
+            onSelect: () => report(run((data, me) => arquivarDocumento(data, me, documento.id)), "Documento arquivado."),
+            ...(recusaArquivar ? { disabledReason: recusaArquivar } : {}),
+          },
+    ];
+
     return (
-      <EmptyState
-        title="Nenhum Documento."
-        hint="Envie um arquivo ou configure uma Fonte."
-        action={
-          <span className="flex flex-wrap items-center justify-center gap-2">
-            {/* O mesmo "Adicionar Documento" do cabeçalho, onde a pessoa está olhando: comum, não sólido (uma ação sólida por tela). */}
-            <Button onClick={onAdicionar} disabled={recusaCriar !== undefined} {...(recusaCriar ? { disabledReason: recusaCriar } : {})}>
-              Adicionar Documento
-            </Button>
-            <Button onClick={onNovaFonte} disabled={recusaFonte !== undefined} {...(recusaFonte ? { disabledReason: recusaFonte } : {})}>
-              Nova Fonte
-            </Button>
-          </span>
-        }
-      />
+      <li key={documento.id} className="item-solto" data-recente={documento.id === recente || undefined} data-atenuado={arquivadoOuNaLixeira ? "true" : undefined}>
+        <Link href={href} onNavigate={() => marcarSeMuda(href)} className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
+          <TextoTruncado>{documento.title}</TextoTruncado>
+        </Link>
+        <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <Pilula>{CONTENT_TYPE_LABEL[documento.contentType]}</Pilula>
+          {corrente ? <Pilula tom={PROCESSING_TOM[corrente.processing]}>{PROCESSING_LABEL[corrente.processing] ?? corrente.processing}</Pilula> : null}
+          <span className="app-meta">{fonte?.name ?? "Fonte eliminada"}</span>
+          {fonteDesatualiza(fonte) ? (
+            <ConditionMarker tone="warning" title={`A Fonte “${fonte?.name}” está ${LIFECYCLE_LABEL[fonte?.state ?? ""] ?? fonte?.state}: o Documento não atualiza.`}>
+              desatualizado
+            </ConditionMarker>
+          ) : null}
+          <StateSeal state={documento.lifecycle} />
+        </span>
+        <ActionMenu label={`Ações de ${documento.title}`} items={menu} />
+      </li>
     );
-  }
+  };
 
   return (
-    <ul className="pilha-solta cascata">
-      {documentos.map((documento) => {
-        const corrente = documento.versions.find((v) => v.number === documento.currentVersion);
-        const fonte = colecao.sources.find((s) => s.id === documento.sourceId);
-        const href = `/ia/conhecimento/documentos/${documento.id}`;
-        const arquivadoOuNaLixeira = documento.lifecycle !== "ativo";
-        const estadoEfetivoAtivo = documento.lifecycle === "ativo" && colecao.lifecycle === "ativo";
-
-        const recusaMover =
-          recusaNoDocumento(state, memberId, documento, "excluir") ??
-          (documento.lifecycle === "naLixeira"
-            ? "Restaure o Documento da lixeira antes de mover."
-            : fonte?.kind !== "envioManual"
-              ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
-              : undefined);
-        const recusaVersao = recusaNoDocumento(state, memberId, documento, "editar") ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
-        const recusaArquivar = recusaNoDocumento(state, memberId, documento, "editar") ?? (colecao.lifecycle === "ativo" ? undefined : "Restaure a Coleção antes.");
-        const recusaRestaurar =
-          recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar") ??
-          (colecao.lifecycle === "naLixeira" ? "Restaure a Coleção antes." : undefined);
-
-        const menu = [
-          { label: "Mover para outra Coleção", onSelect: () => onMover(documento.id), ...(recusaMover ? { disabledReason: recusaMover } : {}) },
-          { label: "Nova Versão", onSelect: () => onNovaVersao(documento.id), ...(recusaVersao ? { disabledReason: recusaVersao } : {}) },
-          arquivadoOuNaLixeira
-            ? {
-                label: documento.lifecycle === "naLixeira" ? "Restaurar da lixeira" : "Restaurar",
-                onSelect: () => report(run((data, me) => restaurarDocumento(data, me, documento.id)), "Documento restaurado."),
-                ...(recusaRestaurar ? { disabledReason: recusaRestaurar } : {}),
-              }
-            : {
-                label: "Arquivar",
-                onSelect: () => report(run((data, me) => arquivarDocumento(data, me, documento.id)), "Documento arquivado."),
-                ...(recusaArquivar ? { disabledReason: recusaArquivar } : {}),
-              },
-        ];
-
-        return (
-          <li key={documento.id} className="item-solto" data-recente={documento.id === recente || undefined} data-atenuado={arquivadoOuNaLixeira ? "true" : undefined}>
-            <Link href={href} onNavigate={() => marcarSeMuda(href)} className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
-              {documento.title}
-            </Link>
-            <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-              <Pilula>{CONTENT_TYPE_LABEL[documento.contentType]}</Pilula>
-              {corrente ? <Pilula tom={PROCESSING_TOM[corrente.processing]}>{PROCESSING_LABEL[corrente.processing] ?? corrente.processing}</Pilula> : null}
-              <span className="app-meta">{fonte?.name ?? "Fonte eliminada"}</span>
-              {fonteDesatualiza(fonte) ? (
-                <ConditionMarker tone="warning" title={`A Fonte “${fonte?.name}” está ${LIFECYCLE_LABEL[fonte?.state ?? ""] ?? fonte?.state}: o Documento não atualiza.`}>
-                  desatualizado
-                </ConditionMarker>
-              ) : null}
-              <StateSeal state={documento.lifecycle} />
+    <>
+      {documentos.length === 0 ? (
+        <EmptyState
+          title="Nenhum Documento."
+          hint="Envie um arquivo ou configure uma Fonte."
+          action={
+            <span className="flex flex-wrap items-center justify-center gap-2">
+              {/* O mesmo "Adicionar Documento" do cabeçalho, onde a pessoa está olhando: comum, não sólido (uma ação sólida por tela). */}
+              <Button onClick={onAdicionar} disabled={recusaCriar !== undefined} {...(recusaCriar ? { disabledReason: recusaCriar } : {})}>
+                Adicionar Documento
+              </Button>
+              <Button onClick={onNovaFonte} disabled={recusaFonte !== undefined} {...(recusaFonte ? { disabledReason: recusaFonte } : {})}>
+                Nova Fonte
+              </Button>
             </span>
-            <ActionMenu label={`Ações de ${documento.title}`} items={menu} />
-          </li>
-        );
-      })}
-    </ul>
+          }
+        />
+      ) : (
+        <ul className="pilha-solta cascata">{documentos.map(linha)}</ul>
+      )}
+      {naLixeira.length > 0 ? (
+        <section className="mt-6 grid gap-2" aria-label="Documentos na lixeira">
+          <ReguaDeSecao rotulo="Na lixeira" contagem={naLixeira.length} />
+          <p className="app-meta">
+            Não contam entre os Documentos da Coleção. Voltam pelo ⋯ de cada um, em “Restaurar da lixeira”, e também aparecem na{" "}
+            <Link href="/configuracoes/lixeira?familia=Documento" className="underline underline-offset-2">
+              Lixeira do Espaço
+            </Link>
+            .
+          </p>
+          <ul className="pilha-solta">{naLixeira.map(linha)}</ul>
+        </section>
+      ) : null}
+    </>
   );
 }
 
@@ -462,7 +486,7 @@ function AbaFontes({ colecao, recente }: { readonly colecao: Collection; readonl
                   <span className="app-base block" style={{ color: "var(--texto)" }}>
                     {fonte.name}
                   </span>
-                  {fonte.config ? <span className="app-meta block max-w-64 truncate">{fonte.config}</span> : null}
+                  {fonte.config ? <TextoTruncado className="app-meta max-w-64">{fonte.config}</TextoTruncado> : null}
                 </td>
                 <td className="py-2">
                   <span className="flex flex-wrap gap-1">
@@ -471,13 +495,14 @@ function AbaFontes({ colecao, recente }: { readonly colecao: Collection; readonl
                   </span>
                 </td>
                 <td className="py-2">
+                  {/* Segunda passada · G5: o vazio em palavras, sem travessão. */}
                   <span className="app-base block" style={{ color: "var(--texto)" }}>
-                    {manual ? "—" : politicaDeAtualizacao(fonte.updatePolicy)}
+                    {manual ? "a cada envio" : politicaDeAtualizacao(fonte.updatePolicy)}
                   </span>
-                  <span className="app-meta block">{manual ? "a plataforma" : (configurador ?? "—")}</span>
+                  <span className="app-meta block">{manual ? "a plataforma" : (configurador ?? "não informado")}</span>
                 </td>
                 <td className="app-meta py-2">
-                  {fonte.lastUpdateResult ?? (manual ? "—" : "ainda não atualizou")}
+                  {fonte.lastUpdateResult ?? (manual ? "nenhum envio ainda" : "ainda não atualizou")}
                   {fonte.lastUpdateAt ? <span className="block">{fmt.relative(fonte.lastUpdateAt)}</span> : null}
                 </td>
               </tr>
@@ -514,8 +539,8 @@ function AbaAcesso({
         <dl className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
           <div className="flex items-baseline justify-between gap-3">
             <dt className="app-meta">Proprietário</dt>
-            <dd className="app-base truncate" style={{ color: "var(--texto)" }}>
-              {proprietario?.displayName ?? "—"}
+            <dd className="app-base min-w-0" style={{ color: "var(--texto)" }}>
+              <TextoTruncado>{proprietario?.displayName ?? "não informado"}</TextoTruncado>
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3">
@@ -554,8 +579,8 @@ function AbaAcesso({
                 <tr key={grant.id} data-recente={grant.id === recente || undefined}>
                   <td>
                     <span className="flex items-center gap-2">
-                      <Link href={href} onNavigate={() => marcarSeMuda(href)} className="app-base truncate hover:underline" style={{ color: "var(--texto)" }}>
-                        {agente?.name ?? grant.agentId}
+                      <Link href={href} onNavigate={() => marcarSeMuda(href)} className="app-base min-w-0 hover:underline" style={{ color: "var(--texto)" }}>
+                        <TextoTruncado>{agente?.name ?? grant.agentId}</TextoTruncado>
                       </Link>
                       {agente ? <StateSeal state={agente.lifecycle} /> : null}
                     </span>

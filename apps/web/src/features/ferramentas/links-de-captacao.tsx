@@ -26,7 +26,7 @@ import type { CriterioDeCaptacao, LinkDeCaptacao } from "@n1/dominio/types";
 import { Selo } from "@/features/estrutura/icone-de-tipo";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilula, ReguaDeSecao, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilula, ReguaDeSecao, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import { crmParaSimular, useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { CRITERIO_LABEL } from "./rotulos";
 import { useParametros } from "./url";
@@ -101,10 +101,10 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
                     <span className="identificador">/l/{link.slug}</span>
                     <Pilula tom={link.ativo ? "sucesso" : "neutro"}>{link.ativo ? "ativo" : "inativo"}</Pilula>
                   </span>
-                  <span className="app-meta block truncate">
-                    {CRITERIO_LABEL[link.criterio]} · {elegiveis.length} de {link.gruposElegiveisIds.length} Grupo{link.gruposElegiveisIds.length === 1 ? "" : "s"} elegíve{link.gruposElegiveisIds.length === 1 ? "l" : "is"} · {fmt.number(link.cliques.length)} clique{link.cliques.length === 1 ? "" : "s"}
-                    {proximo ? ` · próximo: ${proximo.nome}` : ""}
-                  </span>
+                  {/* Segunda passada · G5: o resumo que corta leva o texto inteiro no title. */}
+                  <TextoTruncado className="app-meta">
+                    {`${CRITERIO_LABEL[link.criterio]} · ${elegiveis.length} de ${link.gruposElegiveisIds.length} Grupo${link.gruposElegiveisIds.length === 1 ? "" : "s"} elegíve${link.gruposElegiveisIds.length === 1 ? "l" : "is"} · ${fmt.number(link.cliques.length)} clique${link.cliques.length === 1 ? "" : "s"}${proximo ? ` · próximo: ${proximo.nome}` : ""}`}
+                  </TextoTruncado>
                 </span>
                 <Button size="sm" onClick={() => clicar(link)} disabled={motivoSemDestino !== undefined} {...(motivoSemDestino ? { disabledReason: motivoSemDestino } : {})}>
                   Simular clique

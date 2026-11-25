@@ -18,12 +18,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { transportePublico } from "@/dados/transporte-publico";
 import type { FormularioPublicoDto, PerguntaPublica, ResultadoDeTicket } from "@/dados/transporte-publico";
-import { ehGatilho, invalidadasPor, perguntasVisiveis, secoesDoFormulario } from "./campos-condicionais";
+import { ehGatilho, invalidadasPor, perguntasVisiveis, secoesDoFormulario, temRevisao } from "./campos-condicionais";
 import { Confirmacao } from "./confirmacao";
+import { textosDoFormulario } from "./textos";
 import { COPY_AGUARDE_UPLOAD, UploadDeArquivos, type ArquivoDeUpload } from "./upload-de-arquivos";
 import { Button, ConfirmDialog, Field, MultiSelect, Painel, RecordRow, Select, TextArea, TextInput } from "@/features/shell/ui";
-
-const COPY_ERRO_GENERICO = "Não foi possível enviar a solicitação. Seus dados continuam aqui; tente novamente.";
 
 /** A máscara de apresentação — vem do Campo, pelo DTO (`mask`), nunca do rótulo (checklist 1.3). */
 type TipoDeMascara = NonNullable<PerguntaPublica["mask"]>;
@@ -160,6 +159,8 @@ export function FormularioPublico({
 
   // Checklist 1.2/1.3 — a ordem, as seções e as condições são do Formulário (o DTO), não desta página.
   const perguntas = formulario.questions;
+  // U-231: o botão, o erro e a confirmação dizem de QUAL Formulário é (o Financeiro só na Solicitação de pagamento).
+  const textos = useMemo(() => textosDoFormulario(formulario), [formulario]);
   const secoes = useMemo(() => secoesDoFormulario(perguntas), [perguntas]);
   const visiveisAgora = useMemo(() => perguntasVisiveis(perguntas, respostas), [perguntas, respostas]);
   const perguntasRenderizadas = useMemo(() => perguntas.filter((p) => visiveisAgora.has(p.id)), [perguntas, visiveisAgora]);
@@ -310,7 +311,7 @@ export function FormularioPublico({
     } else if (resultado.tipo === "conflito") {
       setErroGeral(resultado.erro);
     } else {
-      setErroGeral(COPY_ERRO_GENERICO);
+      setErroGeral(textos.erroGenerico);
     }
   }
 
@@ -352,6 +353,8 @@ export function FormularioPublico({
       return (
         <MultiSelect
           id={id}
+          // U-038: o combobox se chama pelo rótulo da pergunta ("Produto"), não pelo "Abrir opções" padrão.
+          nomeAcessivel={pergunta.label}
           required={pergunta.required}
           values={valores}
           options={(pergunta.options ?? []).map((o) => ({ value: o, label: o }))}
@@ -407,24 +410,38 @@ export function FormularioPublico({
     return <TextInput id={id} required={pergunta.required} value={bruto} onChange={(v) => atualizarResposta(pergunta.id, v)} />;
   }
 
+  // U-250: as respostas que a Revisão repetiria; sem nenhuma, ou num Formulário curto, ela não aparece.
+  const respondidas = perguntasRenderizadas.filter((p) => p.kind !== "file" && (respostas[p.id] ?? "").trim() !== "");
+  const comRevisao = temRevisao(secoes, respondidas.length);
+
+  // Checklist 1.4 — o título e a introdução são o nome e a descrição do Formulário. U-231: o cabeçalho fica também
+  // na confirmação (a pessoa sabe a que respondeu), sem a introdução, que é instrução de preenchimento.
+  const cabecalho = (
+    <header className="grid gap-1">
+      <p className="ed-eyebrow">CRM N1</p>
+      <h1 ref={headingRef} tabIndex={-1} className="ed-titulo">
+        {formulario.title}
+      </h1>
+      {!enviado && formulario.intro ? (
+        <p className="app-base" style={{ color: "var(--texto-3)" }}>
+          {formulario.intro}
+        </p>
+      ) : null}
+    </header>
+  );
+
   if (enviado) {
-    return <Confirmacao numero={enviado} aoEnviarOutra={reiniciar} />;
+    return (
+      <>
+        {cabecalho}
+        <Confirmacao numero={enviado} textos={textos} aoEnviarOutra={reiniciar} />
+      </>
+    );
   }
 
   return (
     <>
-      <header className="grid gap-1">
-        <p className="ed-eyebrow">CRM N1</p>
-        {/* Checklist 1.4 — o título e a introdução são o nome e a descrição do Formulário. */}
-        <h1 ref={headingRef} tabIndex={-1} className="ed-titulo">
-          {formulario.title}
-        </h1>
-        {formulario.intro ? (
-          <p className="app-base" style={{ color: "var(--texto-3)" }}>
-            {formulario.intro}
-          </p>
-        ) : null}
-      </header>
+      {cabecalho}
       <Painel solido className="p-6">
         <form className="grid gap-6" onSubmit={(event) => void aoSubmeter(event)} noValidate>
           {erroGeral ? (
@@ -477,18 +494,18 @@ export function FormularioPublico({
             );
           })}
 
-          <fieldset className="grid gap-2 rounded-[var(--r-controle)] p-3" style={{ border: "1px solid var(--linha)" }}>
-            <legend className="rotulo px-1">Revisão</legend>
-            <dl className="grid gap-1">
-              {perguntasRenderizadas
-                .filter((p) => p.kind !== "file" && (respostas[p.id] ?? "").trim() !== "")
-                .map((p) => (
+          {comRevisao ? (
+            <fieldset className="grid gap-2 rounded-[var(--r-controle)] p-3" style={{ border: "1px solid var(--linha)" }}>
+              <legend className="rotulo px-1">Revisão</legend>
+              <dl className="grid gap-1">
+                {respondidas.map((p) => (
                   <RecordRow key={p.id} label={p.label}>
                     {valorExibido(p, respostas[p.id] ?? "")}
                   </RecordRow>
                 ))}
-            </dl>
-          </fieldset>
+              </dl>
+            </fieldset>
+          ) : null}
 
           <span className="flex justify-end">
             <Button
@@ -497,7 +514,7 @@ export function FormularioPublico({
               disabled={enviando || algumUploadPendente}
               disabledReason={enviando ? "Enviando…" : COPY_AGUARDE_UPLOAD}
             >
-              {enviando ? "Enviando solicitação…" : "Enviar solicitação"}
+              {enviando ? textos.enviando : textos.enviar}
             </Button>
           </span>
         </form>

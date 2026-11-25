@@ -5,9 +5,8 @@
  */
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { EMPRESA } from "@/features/legal/dados-da-empresa";
-import { ComoFalarConosco, DocumentoLegal, Identificacao, Itens, type SecaoLegal } from "@/features/legal/documento-legal";
+import { ComoFalarConosco, DocumentoLegal, Identificacao, Itens, LinkNoTexto, type SecaoLegal } from "@/features/legal/documento-legal";
 
 export const metadata: Metadata = {
   title: "Termos e Condições",
@@ -23,16 +22,15 @@ const secoes: readonly SecaoLegal[] = [
         <p>
           Estes Termos regem o uso do {EMPRESA.produto}, plataforma de trabalho, CRM, Caixa de Entrada, Financeiro e automações oferecida pela {EMPRESA.nome}.
           Ao criar uma conta, aceitar um convite ou usar a plataforma, você declara que leu e concorda com eles e com a{" "}
-          <Link href="/privacidade" className="hover:underline" style={{ color: "var(--acento)" }}>
-            Política de Privacidade
-          </Link>
-          .
+          <LinkNoTexto href="/privacidade">Política de Privacidade</LinkNoTexto>.
         </p>
         <p>
           Você precisa ter 18 anos ou mais. Se usa a plataforma em nome de uma empresa, declara ter poderes para vinculá-la a estes Termos. Se não concorda
           com algum ponto, não use o serviço.
         </p>
-        <Identificacao />
+        {/* U-073: nos Termos a linha é "Empresa responsável". "Controladora" aqui contradizia a seção 6, em que a
+            empresa cliente é a controladora dos dados que coloca na plataforma e a Tria Company, a operadora. */}
+        <Identificacao rotuloDaEmpresa="Empresa responsável" />
       </>
     ),
   },
@@ -131,17 +129,13 @@ const secoes: readonly SecaoLegal[] = [
     conteudo: (
       <>
         <p>
-          O conteúdo que você registra no {EMPRESA.produto} — Contatos, Conversas, Negócios, arquivos e demais dados — continua sendo seu ou da sua empresa.
-          Você nos concede uma licença limitada, só para operar, proteger e melhorar o serviço para você.
+          O conteúdo que você registra no {EMPRESA.produto} (Contatos, Conversas, Negócios, arquivos e demais dados) continua sendo seu ou da sua
+          empresa. Você nos concede uma licença limitada, só para operar, proteger e melhorar o serviço para você.
         </p>
         <p>
           Em relação a dados pessoais de terceiros que a empresa cliente coloca na plataforma, ela é a controladora e a {EMPRESA.nome} é a operadora. A
           empresa garante que tem base legal para o tratamento e para nos entregar esses dados, e que informou os titulares como a lei exige. Como tratamos
-          os dados está na{" "}
-          <Link href="/privacidade" className="hover:underline" style={{ color: "var(--acento)" }}>
-            Política de Privacidade
-          </Link>
-          .
+          os dados está na <LinkNoTexto href="/privacidade">Política de Privacidade</LinkNoTexto>.
         </p>
       </>
     ),
@@ -222,8 +216,8 @@ const secoes: readonly SecaoLegal[] = [
             inadimplência.
           </li>
           <li>
-            Depois do encerramento, você pode exportar seus dados por até 30 dias. Passado esse prazo, eles são removidos como descrito na Política de
-            Privacidade, ressalvados os que a lei nos obriga a manter.
+            Depois do encerramento, você pode exportar seus dados por até 30 dias. Passado esse prazo, eles são removidos como descrito na{" "}
+            <LinkNoTexto href="/privacidade#retencao">Política de Privacidade</LinkNoTexto>, ressalvados os que a lei nos obriga a manter.
           </li>
         </Itens>
       </>

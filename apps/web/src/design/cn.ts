@@ -39,3 +39,14 @@ export function cn(...entradas: Classe[]): string {
 
   return saida.join(" ");
 }
+
+/**
+ * Segunda passada · G5: os ids de um `aria-describedby`, na ordem, sem os
+ * vazios; nenhum, `undefined` (o atributo some). Mora aqui, na folha sem
+ * dependência, para `components.tsx` poder usar a `Dica` sem ciclo no grafo de
+ * `design/` (a `Dica` também junta ids). `components.tsx` o reexporta.
+ */
+export function juntarIds(...ids: ReadonlyArray<string | false | null | undefined>): string | undefined {
+  const todos = ids.filter((id): id is string => typeof id === "string" && id !== "");
+  return todos.length > 0 ? todos.join(" ") : undefined;
+}

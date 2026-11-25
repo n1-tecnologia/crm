@@ -356,7 +356,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                               </td>
                               <td className="whitespace-nowrap">
                                 <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-                                  {g.vinculadoAComunidadeEm ? fmt.relative(g.vinculadoAComunidadeEm) : "—"}
+                                  {g.vinculadoAComunidadeEm ? fmt.relative(g.vinculadoAComunidadeEm) : "sem data"}
                                 </span>
                               </td>
                               <td>

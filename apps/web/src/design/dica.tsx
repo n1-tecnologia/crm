@@ -43,11 +43,10 @@ import {
 } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { cn } from "./cn";
-import { dentroDaModalDoTopo, juntarIds } from "./components";
+import { cn, juntarIds } from "./cn";
 import { Icone } from "./icone";
 import { lerDuracao } from "./movimento";
-import { temCamadaDoTopo, useFlutuanteAncorado, type AlinhamentoDoFlutuante, type LadoDoFlutuante } from "./posicao-flutuante";
+import { dentroDaModalDoTopo, temCamadaDoTopo, useFlutuanteAncorado, type AlinhamentoDoFlutuante, type LadoDoFlutuante } from "./posicao-flutuante";
 
 export interface PropsDaDica {
   /** A linha principal: o rótulo, ou uma explicação curta. */
@@ -91,6 +90,16 @@ export interface PropsDaDica {
  */
 let abertas = 0;
 let fechouEm = Number.NEGATIVE_INFINITY;
+
+/**
+ * Segunda passada · G5 (U-264): o texto e o detalhe numa frase só, para o
+ * `aria-describedby`. O ". " entre os dois só quando o texto não termina em
+ * pontuação: a frase que já fecha com ponto não ganha outro ("junto com ele..").
+ */
+export function juntarFrases(texto: string, detalhe: string): string {
+  const fim = texto.trimEnd();
+  return /[.!?…:;]$/.test(fim) ? `${fim} ${detalhe}` : `${fim}. ${detalhe}`;
+}
 
 /** Algum ponteiro que paira (mouse, caneta)? Sem `matchMedia` (o jsdom), supõe que sim: o `title` de sempre. */
 function pairaOPonteiro(): boolean {
@@ -148,7 +157,7 @@ export function Dica({
   const camada = temCamadaDoTopo();
   // Derivado no render: nenhum efeito copia `desligada` para o estado.
   const visivel = aberta && !desligada && camada;
-  const descricao = textoEhONome ? detalhe : detalhe ? `${texto}. ${detalhe}` : texto;
+  const descricao = textoEhONome ? detalhe : detalhe ? juntarFrases(texto, detalhe) : texto;
 
   // A âncora é o primeiro elemento do invólucro. Antes do gancho, que a lê no
   // mesmo commit. O `ref` do filho fica intocado.

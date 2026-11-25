@@ -15,6 +15,7 @@
  * a barra e a lista para baixo e as devolvia ao sumir.
  */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Layers, Users, Workflow } from "lucide-react";
@@ -29,6 +30,7 @@ import { AbaFlows } from "./aba-flows";
 import { AbaGrupos } from "./aba-grupos";
 import { useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros, type AbaDeFerramentas } from "./url";
+import { LIXEIRA_DOS_FLOWS } from "./ver-na-lixeira";
 
 const TITULO: Record<AbaDeFerramentas, string> = { grupos: "Grupos", comunidades: "Comunidades", flows: "Flows" };
 const ICONE = { grupos: Users, comunidades: Layers, flows: Workflow } as const;
@@ -147,9 +149,15 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
           tone="success"
           onDismiss={() => setLixeira(null)}
           acao={
-            <Button size="sm" variant="ghost" onClick={desfazerLixeira}>
-              Desfazer
-            </Button>
+            // Segunda passada · G5 (U-262): a Lixeira do Espaço lista os Flows (U-228), e o aviso leva a ela, recortada.
+            <span className="flex shrink-0 items-center gap-2">
+              <Button size="sm" variant="ghost" onClick={desfazerLixeira}>
+                Desfazer
+              </Button>
+              <Link href={LIXEIRA_DOS_FLOWS} className="app-base underline">
+                Ver na lixeira
+              </Link>
+            </span>
           }
         >
           “{lixeira.nome}” foi para a lixeira.

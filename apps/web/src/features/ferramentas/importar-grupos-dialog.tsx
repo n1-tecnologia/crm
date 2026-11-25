@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { GRUPOS_NO_PROVEDOR, importarGruposDoCanal, recusaDoCanal } from "@n1/dominio/operations";
 import type { Report } from "@/features/shell/ficha";
-import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { ConfirmDialog, Field, Select, TextoTruncado } from "@/features/shell/ui";
 import { crmParaSimular, montarCrmDasFerramentas, useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
@@ -78,12 +78,10 @@ function Formulario({ onClose, report }: { readonly onClose: () => void; readonl
             {noProvedor.map((g) => (
               <li key={g.jid} className="item-solto">
                 <span className="min-w-0 flex-1">
-                  <span className="app-md block truncate" style={{ color: "var(--texto)" }}>
+                  <TextoTruncado className="app-md" style={{ color: "var(--texto)" }}>
                     {g.nome}
-                  </span>
-                  <span className="app-meta block truncate">
-                    {g.participantes.length + 1} participantes · Canal {g.papelDoCanal}
-                  </span>
+                  </TextoTruncado>
+                  <TextoTruncado className="app-meta">{`${g.participantes.length + 1} participantes · Canal ${g.papelDoCanal}`}</TextoTruncado>
                 </span>
                 <span className="app-meta">{existentes.has(g.jid) ? "já existe" : "novo"}</span>
               </li>

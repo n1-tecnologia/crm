@@ -48,6 +48,15 @@ export interface Secao {
   readonly perguntas: readonly PerguntaPublica[];
 }
 
+/**
+ * Segunda passada · G5 (U-250): a Revisão só num Formulário LONGO (duas seções com título, ou mais) e só
+ * quando já há resposta. Num Formulário curto ela repetia, logo abaixo dos campos, o que acabou de ser
+ * digitado e empurrava o Enviar para fora da tela; antes de digitar, era uma caixa vazia com o título.
+ */
+export function temRevisao(secoes: readonly Secao[], respondidas: number): boolean {
+  return respondidas > 0 && secoes.filter((s) => s.titulo !== undefined).length >= 2;
+}
+
 /** As perguntas na ordem do Formulário, em blocos: cada troca de seção começa um bloco novo. */
 export function secoesDoFormulario(perguntas: readonly PerguntaPublica[]): readonly Secao[] {
   const secoes: { titulo?: string; perguntas: PerguntaPublica[] }[] = [];
