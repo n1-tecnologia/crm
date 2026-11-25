@@ -1219,3 +1219,80 @@ daqui em diante (e o que mudou em 15-11, 15-20, 15-24 e 15-25):
   pacote: a lista que recolhe abaixo de 96rem (e o "Conversas" que a traz de volta), a estrela no hover, o Ordenar aceso, o ponto ao
   vivo da Reunião e o transbordo das abas só foram provados no jsdom e no CSS; o foco que atravessa a navegação, no jsdom, com a
   remontagem simulada.
+
+<!-- WP6a · IA, Ferramentas e Painéis (início do bloco) -->
+
+**IA, Ferramentas e Painéis depois da auditoria de UI (WP6a).** O que mudou nas telas e as peças que ficam para
+quem vier depois:
+
+- Código de regra fora da tela. As recusas da IA e das Ferramentas ainda chegam do domínio com "(RN-AGE-07)",
+  "(B94)", "(C40)", "(D-15-12)" ou "(24, 12.1)". `features/ia/sem-codigo.ts` (`semCodigoDeRegra`, `motivoSemCodigo`,
+  `atividadesSemCodigo` para o `detail` do Registro de Atividade) tira, na hora de mostrar, só o parêntese que é
+  inteiro código ("(v2)", "(3 itens)" e "(1.024)" ficam: a seção tem um ou dois dígitos depois do ponto). A limpeza é
+  NA ORIGEM do valor (a recusa que vira faixa, `title`, motivo de botão ou item do ⋯): `recusaSePronta` das
+  Ferramentas já devolve a frase limpa, e as fichas da IA limpam `recusaEditar`, `recusaAdministrar`, `motivoAtivar`,
+  `motivoRestaurar`, a recusa da Integração e `fraseDaRecusa` do Construtor. `features/ia/avisos.ts`
+  (`useAvisosSemCodigo`) é o `useAvisos` da ficha com o mesmo filtro. `features/ia/sem-codigo.test.ts` varre os
+  `.ts`/`.tsx` de `features/ia`, `features/ferramentas`, `features/paineis` e das rotas `ia`, `ferramentas` e
+  `paineis`, sem os comentários, e falha com um código numa frase; os testes de tela (`wp6a-editores.test.tsx`,
+  `wp6a-ferramentas.test.tsx`) varrem o texto e os `title` das fichas montadas. Quando o domínio parar de mandar o
+  código, o filtro não tira nada e pode sair.
+- Peças novas, fora do barril (são da IA e das Ferramentas): `ListaDeProblemas` (`features/ia/lista-de-problemas.tsx`:
+  problema e aviso com ícone e "Corrigir" que leva ao lugar; `contarProblemas`), `Leitura` (`features/ia/leitura.tsx`:
+  o valor de uma `LinhaDeProp` que não se edita vai no `controle` como texto, nunca como botão desligado; `numero`
+  para contagens), `CampoQueGrava` e `CampoDeArquivo` (`features/ia/campos.tsx`), `ICONE_DO_COMPONENTE`
+  (`features/ferramentas/icone-do-componente.ts`), `estadoDoCanal` (`features/ferramentas/rotulos.ts`: "conectado",
+  "com erro", "desconectado") e `ChaveDeFiltro` (`features/ferramentas/chave-de-filtro.tsx`: o `Toggle` do sistema
+  com a contagem, "Mostrar arquivados (N)", o mesmo desenho da grade de Personalizar).
+- `CampoQueGrava` grava no Enter e no blur e adota o valor que muda por fora SEM remontar (a `key` com o valor tirava o
+  foco a cada Enter); Esc desiste da edição (o texto volta e o blur seguinte não grava) e só fica no campo quando havia
+  o que desistir.
+- Editores com Versão (Automação, Habilidade, Flow e a ficha do Agente) e a Coleção: UMA ação sólida, a do estado
+  ("Publicar vN", "Criar rascunho a partir da vN", "Restaurar" ou "Restaurar da lixeira" fora de uso, "Ativar",
+  "Ensaiar", a da aba na Coleção), por `AcoesDoCabecalho`; o resto no ⋯, com as destrutivas no fim. Arquivar é
+  destrutiva nas fichas e nos cartões de Personalizar, com confirmação destrutiva. A Validação lista os problemas e
+  leva a cada um, sem botão de publicar ao lado. A mesma ação tem o mesmo rótulo nos dois ⋯ ("Descartar rascunho…").
+- O botão sólido desligado é neutro, e as abas que rolam têm o anel de foco por dentro (bloco WP6a de
+  `controles.css`), **só nas telas do pacote**: os layouts de `app/(shell)/ia`, `/ferramentas` e `/paineis` marcam a
+  área com `<div className="contents" data-area="…">` (sem caixa, sem transform, overflow nem container: a Lei 2), e
+  toda regra do bloco começa por `:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"])`
+  (`features/ia/wp6a-estilos.test.ts`). Levar o desenho às outras telas é decisão do integrador, com reauditoria.
+- Construtor de Agentes: "Salvar rascunho" manda só o rascunho (`createAgent` com um argumento, como o schema da
+  api); "Publicar e ativar" cria e, confirmada a criação, chama `ativarAgente` num segundo `runConfirmado`. Sair com
+  alterações pede confirmação por três caminhos: o clique num `<a>` do app (interceptado na captura do `document`),
+  todo `navegar` de `useNavegar` (o trilho, o atalho "/", "Minha conta": `registrarGuardaDeSaida`, um bloco no fim de
+  `features/shell/navegacao.ts` e uma linha no começo do `navegar`) e o `beforeunload` (recarregar, fechar a aba). O Voltar do navegador é um `popstate`
+  que não se cancela: enquanto há alteração, o rascunho fica guardado na aba (`sessionStorage`,
+  `n1:construtor-de-agente:<id ou novo>`, sem o avatar), e o Construtor que abre de novo o recupera e diz isso, com
+  "Descartar". Sair sem salvar, descartar e salvar apagam a guarda. A sombra da barra de publicar observa cada filho da
+  área que rola (o conteúdo que cresce) e se refaz quando o acordeão aberto muda.
+- `Select` e `MultiSelect` (sobre o contrato do WP4, `design/busca-do-seletor.test.tsx`: setas e Enter na busca, Home e
+  End ficam com o texto): o Esc e o clique fora devolvem o foco ao gatilho (`preventScroll`); a lista sem opção nenhuma
+  diz por quê (`semOpcoes`, também no `MultiSelect`), e a busca sem resultado diz o termo; o detalhe da opção encolhe
+  primeiro, até 45 % da linha, com o texto inteiro no `title` (o nome nunca é a parte escondida). No `MultiSelect`, a
+  opção com `disabledReason` fica travada nos dois sentidos (o chip vem sem o ×; quem chama não passa o motivo para a
+  opção já escolhida que deve poder sair, como o Link de Captação faz). Na integração, o conflito de uma linha no
+  detalhe da opção do `Select` ficou com a do WP6a (`DetalheDaOpcao`), e cada seletor fecha por um `fechar` só, como o
+  `Menu`: o escolher do `Select` (WP4), o Esc e o clique fora (WP6a) e o gatilho que sai da vista devolvem ao gatilho
+  (no `MultiSelect`, à seta do campo) o foco que estava no painel, sem rolar a tela, e esquecem a busca.
+- Personalizar: um h1 só ("Personalizar") e as seções como links na casca; o cartão tem um selo só, com o porquê no
+  `title`, no máximo dois fatos, e fatos e ações descem juntos ao pé; os arquivados saem da grade e voltam por
+  "Mostrar arquivados (N)", e o vazio e a busca dizem o que a chave tirou ("Tudo em X está arquivado.", "1 item
+  arquivado tem esse termo"), com o botão que os traz; o cartão sem ficha (a Ferramenta em Plugins) não é link
+  (`CatalogItem.href` opcional); uma seção que não existe é um vazio com caminho.
+- Chat: a faixa de prévia é o único aviso à vista; as regiões vivas (sem resposta, mensagem copiada) ficam montadas
+  desde a chegada e fora da lista das Mensagens; "Copiar mensagem" responde no próprio botão (o visto por
+  `--dur-realce`), sem um Toast que empurrava o fio. O compositor diz o Agente uma vez, na pílula da fileira.
+- Flows: o "foi para a lixeira" com Desfazer é da `TelaDeFerramentas` (o popup chama `aoEnviarALixeira` e fecha), o
+  foco volta ao "Novo Flow", e a lista ganhou "Mostrar os da lixeira (N)" (`?lixeira=1`), porque a Lixeira do Espaço
+  ainda não lista Flows. O Novo Flow espera o servidor (`runConfirmado`, "Criando…") antes de abrir o construtor; quem
+  cancela no meio fica onde está, e a tela avisa que o Flow foi criado (`aoCriarDepoisDeFechar`). Nas fichas de
+  Grupo e Comunidade, o que não se edita é texto e cada linha tem o seu ícone; o "Novo Link de Captação…" voltou ao ⋯
+  do topo dos Grupos (a seção dos Links fica depois de todos os Grupos).
+- 404: `app/not-found.tsx` (fora da casca, para o endereço que não casa com rota nenhuma) e `app/(shell)/not-found.tsx`.
+- Ficou de fora: o menu da IA no trilho e a árvore de Sessões do Chat moram em `app-shell.tsx`, que é do WP2.
+  Dependem do back: criar Painel, a lixeira de Habilidade e de Coleção, renomear e apagar Sessão do Chat, o esquema
+  de parâmetros de cada Ferramenta (a Ação de Automação ainda pede "Parâmetros avançados") e as recusas do domínio
+  sem o código.
+
+<!-- WP6a · IA, Ferramentas e Painéis (fim do bloco) -->

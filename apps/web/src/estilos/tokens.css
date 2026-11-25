@@ -1021,3 +1021,12 @@ svg {
     --caixa-atribuido-lista-w: 22rem;
   }
 }
+
+/* ── WP6a · IA, Ferramentas e Painéis ───────────────────────────────────────
+   Acrescentado no fim, num bloco só do pacote (os outros pacotes também
+   escrevem neste arquivo). */
+:root {
+  /* A sombra no topo da barra de publicar do Construtor de Agentes enquanto há
+     conteúdo por baixo dela: a pista de que a lista continua (U-136). */
+  --ab-sombra-rodape: 0 -12px 24px -12px rgb(0 0 0 / 0.8);
+}

@@ -14,6 +14,7 @@ import { copiarHabilidadeDaPlataforma, recusaDeConvidado } from "@n1/dominio/ope
 import { efeitoDeclarado, versaoCorrenteDaHabilidade } from "@n1/dominio/derive-ia";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
 import { EFEITO_LABEL } from "../rotulos";
+import { semCodigoDeRegra } from "../sem-codigo";
 
 export function CopiarDaPlataformaDialog({
   skillId: habilidadeInicial,
@@ -53,13 +54,13 @@ export function CopiarDaPlataformaDialog({
     <ConfirmDialog
       open={open}
       title="Copiar da plataforma"
-      description="A cópia é uma Habilidade nova do Espaço de Trabalho: Versão 1 em rascunho idêntica à Versão escolhida, com Proveniência e sem vínculo vivo (DO-HAB-07). As Concessões não migram, e nada é exercível sem publicar (RN-HAB-05)."
+      description="A cópia é uma Habilidade nova do Espaço de Trabalho: Versão 1 em rascunho idêntica à Versão escolhida, com Proveniência e sem vínculo vivo. As Concessões não migram, e nada é exercível sem publicar."
       confirmLabel="Copiar e abrir"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => {
         const r = run((data, me) => copiarHabilidadeDaPlataforma(data, me, skillId, numero));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         reset();

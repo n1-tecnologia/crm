@@ -12,11 +12,14 @@
  */
 
 import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Layers, Users, Workflow } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
-import { recusaDeMembroAtivo, sincronizarComunidade, sincronizarGrupo } from "@n1/dominio/operations";
-import { useAvisos } from "@/features/shell/ficha";
-import { ActionMenu, Button, Icone, PageHeader } from "@/features/shell/ui";
+import { recusaDeMembroAtivo, restaurarFlowDaLixeira, sincronizarComunidade, sincronizarGrupo } from "@n1/dominio/operations";
+import { useAvisosSemCodigo } from "@/features/ia/avisos";
+import { marcarChegada } from "@/features/shell/recente";
+import { ActionMenu, Button, Icone, PageHeader, Toast } from "@/features/shell/ui";
+import type { FlowNaLixeira } from "./flow-popup";
 import { AbaComunidades } from "./aba-comunidades";
 import { AbaFlows } from "./aba-flows";
 import { AbaGrupos } from "./aba-grupos";
@@ -30,15 +33,49 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   const state = useData((data) => data);
   const run = useRun();
   const router = useRouter();
-  const { set } = useParametros();
-  const { avisos, report } = useAvisos();
+  const { get, set, pathname } = useParametros();
+  const { avisos, report } = useAvisosSemCodigo();
   const { memberId } = useSession();
   // O Canal vem de GET /canais (3.4.8): as sincronizações levam o `crm` como as fichas.
   const crm = useCrmDasFerramentas(useCanaisDasFerramentas());
   // A mesma recusa que cada sincronização devolveria: o item já nasce desligado com ela.
   const recusaDeMembro = recusaDeMembroAtivo(state, memberId);
 
+  /*
+    WP6a (U-262) — o Flow que acabou de ir para a lixeira. O aviso é da TELA,
+    com Desfazer: o do popup morria junto com ele, e a lista dizia "Nenhum Flow
+    ainda" como se ele nunca tivesse existido. O foco, que caía no body (a
+    linha aberta some da lista), volta ao "Novo Flow" quando o popup fecha.
+  */
+  const [lixeira, setLixeira] = useState<FlowNaLixeira | null>(null);
+  const novoFlow = useRef<HTMLButtonElement>(null);
+  const focarNovoFlow = useRef(false);
+  const flowAberto = get("flow");
+  useEffect(() => {
+    if (!focarNovoFlow.current || flowAberto) return;
+    focarNovoFlow.current = false;
+    novoFlow.current?.focus();
+  }, [flowAberto, lixeira]);
+  const aoEnviarALixeira = (flow: FlowNaLixeira) => {
+    focarNovoFlow.current = true;
+    setLixeira(flow);
+  };
+  const desfazerLixeira = () => {
+    if (!lixeira) return;
+    const r = run((data, me) => restaurarFlowDaLixeira(data, me, lixeira.id));
+    setLixeira(null);
+    if (!r.ok) {
+      report(r, "");
+      return;
+    }
+    // De volta como estava: a ficha reabre, e o aviso vai nela (o da tela ficaria atrás do véu).
+    marcarChegada(pathname, `“${lixeira.nome}” saiu da lixeira.`);
+    set({ flow: lixeira.id });
+  };
+
   const grupos = state.grupos.filter((g) => g.lifecycle !== "naLixeira").length;
+  // A mesma frase do "Novo Link" da seção dos Links (`links-de-captacao.tsx`).
+  const semGrupoParaLink = !state.grupos.some((g) => g.lifecycle === "ativo") ? "Crie um Grupo primeiro: o Link manda cada clique para um Grupo." : undefined;
   const comunidades = state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length;
   const flows = state.flows.filter((f) => f.lifecycle !== "naLixeira").length;
   const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -73,10 +110,12 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
         <Button variant="primary" size="sm" onClick={() => set({ criar: "grupo" })}>
           Novo Grupo
         </Button>
+        {/* WP6a (U-158): o "Novo Link" da seção dos Links fica no fim da página, depois de todos os Grupos: o ⋯ do
+            topo é o atalho, desligado com o mesmo motivo quando não há Grupo para onde mandar o clique. */}
         <ActionMenu
           items={[
-            { label: "Novo Link de Captação", onSelect: () => set({ criar: "link" }) },
-            { label: "Importar do Canal", onSelect: () => set({ criar: "importar" }) },
+            { label: "Novo Link de Captação…", onSelect: () => set({ criar: "link" }), ...(semGrupoParaLink ? { disabledReason: semGrupoParaLink } : {}) },
+            { label: "Importar do Canal…", onSelect: () => set({ criar: "importar" }) },
             { label: "Sincronizar tudo", onSelect: sincronizarTudo, ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : {}) },
           ]}
         />
@@ -89,7 +128,7 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
         <ActionMenu items={[{ label: "Sincronizar tudo", onSelect: sincronizarTudo, ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : {}) }]} />
       </>
     ) : (
-      <Button variant="primary" size="sm" onClick={() => set({ criar: "flow" })}>
+      <Button ref={novoFlow} variant="primary" size="sm" onClick={() => set({ criar: "flow" })}>
         Novo Flow
       </Button>
     );
@@ -97,8 +136,34 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   return (
     <div className="flex h-full flex-col">
       <PageHeader path="Ferramentas" icon={<Icone de={ICONE[aba]} tamanho="sm" />} title={TITULO[aba]} meta={contagem} actions={acoes} />
-      <div className="px-4 pt-2">{avisos}</div>
-      {aba === "grupos" ? <AbaGrupos report={report} /> : aba === "comunidades" ? <AbaComunidades /> : <AbaFlows onAbrirConstrutor={(id) => router.push(`/ferramentas/flows/${id}`)} />}
+      <div className="px-4 pt-2">
+        {avisos}
+        {lixeira ? (
+          <Toast
+            key={lixeira.id}
+            tone="success"
+            onDismiss={() => setLixeira(null)}
+            acao={
+              <Button size="sm" variant="ghost" onClick={desfazerLixeira}>
+                Desfazer
+              </Button>
+            }
+          >
+            “{lixeira.nome}” foi para a lixeira.
+          </Toast>
+        ) : null}
+      </div>
+      {aba === "grupos" ? (
+        <AbaGrupos report={report} />
+      ) : aba === "comunidades" ? (
+        <AbaComunidades />
+      ) : (
+        <AbaFlows
+          onAbrirConstrutor={(id) => router.push(`/ferramentas/flows/${id}`)}
+          aoEnviarALixeira={aoEnviarALixeira}
+          aoCriarDepoisDeFechar={(_id, nome) => report({ ok: true }, `Flow “${nome}” criado. Ele está na lista; abra-o para montar as Telas.`)}
+        />
+      )}
     </div>
   );
 }

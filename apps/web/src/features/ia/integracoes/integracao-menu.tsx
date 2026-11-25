@@ -22,7 +22,8 @@ import { useState, type ReactNode } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { conectarIntegracao, desconectarIntegracao, impactoDaIntegracao, recusaDeAdministrarIntegracao, type ImpactoDaIntegracao } from "@n1/dominio/operations";
 import type { Id, Integration } from "@n1/dominio/types";
-import { useAvisos } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "../avisos";
+import { motivoSemCodigo } from "../sem-codigo";
 import { ConfirmDialog } from "@/features/shell/ui";
 
 export interface ItemDoMenuDaIntegracao {
@@ -51,10 +52,11 @@ export function useIntegracoesMenu(): {
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const [desconectando, setDesconectando] = useState<Id | null>(null);
 
-  const recusa = recusaDeAdministrarIntegracao(state, memberId);
+  // WP6a (U-138): a recusa vai ao item do ⋯ e ao Desconectar desligado, sem o código da regra ("(B35)").
+  const recusa = motivoSemCodigo(recusaDeAdministrarIntegracao(state, memberId));
   const alvo = desconectando ? state.integrations.find((i) => i.id === desconectando) : undefined;
   const impacto = alvo ? impactoDaIntegracao(state, alvo, "desconectada") : undefined;
 
@@ -98,7 +100,7 @@ export function useIntegracoesMenu(): {
       <ConfirmDialog
         open={alvo !== undefined}
         title={alvo ? `Desconectar “${alvo.name}”?` : "Desconectar Integração?"}
-        description="As Ferramentas que ela expõe seguem permitidas aos Agentes e ficam inoperantes até reconectar; nada é retirado em silêncio (18, 7.4)."
+        description="As Ferramentas que ela expõe seguem permitidas aos Agentes e ficam inoperantes até reconectar; nada é retirado em silêncio."
         confirmLabel="Desconectar"
         destructive
         {...(recusa ? { confirmDisabledReason: recusa } : {})}

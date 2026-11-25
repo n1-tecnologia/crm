@@ -22,6 +22,7 @@ import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import { useCanais } from "@/dados/crm/canais";
 import { useContatos } from "@/dados/crm/contatos";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
+import { motivoSemCodigo } from "@/features/ia/sem-codigo";
 
 const PAGINA_MAXIMA = LIMITES_CRM.paginaMaxima;
 const SEM_CANAIS: readonly Canal[] = [];
@@ -105,9 +106,13 @@ export function useCrmDasFerramentas(canais: CanaisDasFerramentas, contatos?: re
 /**
  * Uma recusa de Canal só vale depois que os Canais chegaram: antes, a lista vazia faria toda
  * Ferramenta dizer "Canal não encontrado." num instante.
+ *
+ * WP6a (U-138) — a recusa vira motivo visível de controle desligado (o "Enviar a um Contato" do ⋯, o
+ * Publicar do construtor, as linhas do Grupo), então sai daqui sem o código da regra: a frase do
+ * domínio ainda traz "(RN-FLW-01)" ou "(RN-ATV-08)".
  */
 export function recusaSePronta(canais: CanaisDasFerramentas, recusa: () => string | undefined): string | undefined {
-  return canais.pronto ? recusa() : undefined;
+  return canais.pronto ? motivoSemCodigo(recusa()) : undefined;
 }
 
 export interface OpcaoDeContato {

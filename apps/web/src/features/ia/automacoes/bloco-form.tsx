@@ -189,7 +189,7 @@ function CampoDoBloco({ campo, ctx, valor, onChange }: { readonly campo: CampoSp
       // Todos os Agentes aparecem; os que não estão ativos dizem por quê (§11) — a validação recusaria na publicação.
       const agentes = state.agents
         .filter((a) => a.lifecycle !== "naLixeira")
-        .map((a) => ({ value: a.id, label: a.name, ...(a.lifecycle === "ativo" ? {} : { disabledReason: `Agente ${a.lifecycle === "rascunho" ? "em rascunho" : a.lifecycle}: só um Agente ativo é invocado (RN-AUT-06).` }) }));
+        .map((a) => ({ value: a.id, label: a.name, ...(a.lifecycle === "ativo" ? {} : { disabledReason: `Agente ${a.lifecycle === "rascunho" ? "em rascunho" : a.lifecycle}: só um Agente ativo é invocado.` }) }));
       return (
         <Field {...comum}>
           {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder="Escolher o Agente" searchable options={agentes} />}

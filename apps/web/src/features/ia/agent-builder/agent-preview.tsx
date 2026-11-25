@@ -22,15 +22,23 @@ export type PreviewTab = "configurar" | "construir" | "previsualizar";
 export function SegmentedControl({
   value,
   onChange,
+  semConfigurar = false,
 }: {
   readonly value: PreviewTab;
   readonly onChange: (tab: PreviewTab) => void;
+  /**
+   * WP6a (U-152): na tela larga a configuração já está à esquerda, e a aba
+   * "Configurar" do painel direito não mudava nada. Só a tela estreita, onde os
+   * painéis viram abas, a mostra.
+   */
+  readonly semConfigurar?: boolean;
 }) {
-  const opcoes: ReadonlyArray<{ readonly id: PreviewTab; readonly label: string; readonly Icone: typeof Settings }> = [
+  const todas: ReadonlyArray<{ readonly id: PreviewTab; readonly label: string; readonly Icone: typeof Settings }> = [
     { id: "configurar", label: "Configurar", Icone: Settings },
     { id: "construir", label: "Construir", Icone: Hammer },
     { id: "previsualizar", label: "Pré-visualizar", Icone: Play },
   ];
+  const opcoes = semConfigurar ? todas.filter((o) => o.id !== "configurar") : todas;
   return (
     <div role="tablist" aria-label="Modo" className="inline-flex gap-1 rounded-[10px] border border-[var(--ab-borda)] bg-[var(--ab-painel)] p-1">
       {opcoes.map(({ id, label, Icone }) => {
@@ -88,7 +96,7 @@ export function AgentPreview({
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[14px] border border-[var(--ab-borda)] bg-[#050506]">
       {showControl ? (
         <div className="absolute left-4 top-4 z-10 max-[899px]:hidden">
-          <SegmentedControl value={tab} onChange={onTab} />
+          <SegmentedControl value={tab === "configurar" ? "previsualizar" : tab} onChange={onTab} semConfigurar />
         </div>
       ) : null}
 

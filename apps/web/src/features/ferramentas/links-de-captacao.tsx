@@ -30,6 +30,7 @@ import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilu
 import { crmParaSimular, useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { CRITERIO_LABEL } from "./rotulos";
 import { useParametros } from "./url";
+import { motivoSemCodigo, semCodigoDeRegra } from "@/features/ia/sem-codigo";
 
 export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) {
   const state = useData((data) => data);
@@ -43,6 +44,8 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
   const canaisDoCrm = useCanaisDasFerramentas();
 
   const links = state.linksDeCaptacao.filter((l) => l.lifecycle !== "naLixeira");
+  // WP6a (U-134): sem Grupo nenhum, um Link não tem para onde mandar o clique: o "Novo Link" desliga e diz o caminho.
+  const semGrupo = !state.grupos.some((g) => g.lifecycle === "ativo") ? "Crie um Grupo primeiro: o Link manda cada clique para um Grupo." : undefined;
 
   const clicar = (link: LinkDeCaptacao) => {
     const r = run((data) => registrarClique(data, link.id));
@@ -72,9 +75,17 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
 
   return (
     <section>
-      <ReguaDeSecao rotulo="Links de Captação" contagem={links.length} acao={<Button size="sm" onClick={() => set({ criar: "link" })}>Novo Link</Button>} />
+      <ReguaDeSecao
+        rotulo="Links de Captação"
+        contagem={links.length}
+        acao={
+          <Button size="sm" onClick={() => set({ criar: "link" })} disabled={semGrupo !== undefined} {...(semGrupo ? { disabledReason: semGrupo } : {})}>
+            Novo Link
+          </Button>
+        }
+      />
       {links.length === 0 ? (
-        <EmptyState compact title="Nenhum Link de Captação." hint="Um Link é o endereço público que manda cada clique ao Link de convite de um Grupo elegível." />
+        <EmptyState compact title="Nenhum Link de Captação." hint="Um Link é o endereço público que manda cada clique para o convite de um Grupo." />
       ) : (
         <ul className="pilha-solta">
           {links.map((link) => {
@@ -106,10 +117,10 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
                       label: "Zerar cliques dos Grupos",
                       onSelect: () => {
                         for (const id of link.gruposElegiveisIds) run((data, me) => zerarCliques(data, me, id));
-                        report({ ok: true }, "Cliques contabilizados zerados nos Grupos deste Link (RN-GRP-08).");
+                        report({ ok: true }, "Cliques contabilizados zerados nos Grupos deste Link.");
                       },
                     },
-                    { label: "Enviar à lixeira", destructive: true, onSelect: () => report(run((data, me) => enviarLinkALixeira(data, me, link.id)), "Link enviado à lixeira.") },
+                    { label: "Enviar à lixeira", destructive: true, separador: true, onSelect: () => report(run((data, me) => enviarLinkALixeira(data, me, link.id)), "Link enviado à lixeira.") },
                   ]}
                 />
               </li>
@@ -160,13 +171,17 @@ function FormularioDeLink({ linkId, onClose, report }: { readonly linkId?: strin
   const opcoes = state.grupos
     .filter((g) => g.lifecycle !== "naLixeira")
     .map((g) => {
-      const recusa = recusaDeElegibilidade(state, g, "whatsapp");
-      const motivo = recusa ?? motivoDeInelegibilidade(state, g);
+      // WP6a (U-138): as frases do domínio ainda trazem o código da regra ("(RN-COM-07)", "(INV-GRP-06)"),
+      // e as duas vão à tela (o detalhe à vista e o motivo no `title`).
+      const recusa = motivoSemCodigo(recusaDeElegibilidade(state, g, "whatsapp"));
+      const motivo = recusa ?? motivoSemCodigo(motivoDeInelegibilidade(state, g));
       return {
         value: g.id,
         label: g.nome,
         detail: motivo ? `agora: ${motivo}` : "elegível agora",
-        ...(recusa ? { disabledReason: recusa } : {}),
+        // A opção recusada não entra; a que já está no Link e deixou de valer SAI (o MultiSelect trava a opção
+        // com motivo nos dois sentidos, e o Link ficaria preso a um Grupo que ele não aceita mais).
+        ...(recusa && !grupos.includes(g.id) ? { disabledReason: recusa } : {}),
       };
     });
 
@@ -177,7 +192,7 @@ function FormularioDeLink({ linkId, onClose, report }: { readonly linkId?: strin
       ? run((data, me) => editarLinkDeCaptacao(data, me, existente.id, { nome, criterio, gruposElegiveisIds: grupos, ativo }))
       : run((data, me) => criarLinkDeCaptacao(data, me, { nome, ...(slug.trim() ? { slug } : {}), criterio, gruposElegiveisIds: grupos, ativo }));
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, existente ? "Link alterado." : `Link criado em /l/${r.value.slug}.`);
@@ -188,7 +203,7 @@ function FormularioDeLink({ linkId, onClose, report }: { readonly linkId?: strin
     <ConfirmDialog
       open
       title={existente ? "Editar Link de Captação" : "Novo Link de Captação"}
-      description="Um endereço público que manda cada clique ao Link de convite de um Grupo elegível. O Link referencia Grupos, nunca endereços — regenerar o convite de um Grupo não o quebra (RN-GRP-06)."
+      description="Um endereço público que manda cada clique para o convite de um Grupo. Ele aponta para os Grupos, não para os convites: gerar um convite novo num Grupo não quebra o Link."
       confirmLabel={existente ? "Gravar" : "Criar Link"}
       wide
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
@@ -204,8 +219,8 @@ function FormularioDeLink({ linkId, onClose, report }: { readonly linkId?: strin
             {(id) => <TextInput id={id} value={slug} onChange={setSlug} placeholder="lancamento-outubro" disabled={existente !== undefined} disabledReason="O endereço não muda depois de criado." />}
           </Field>
         </div>
-        <Field label="Grupos elegíveis" required hint="Na ordem em que forem escolhidos: com o Critério “por ordem”, o primeiro elegível recebe o clique. O Grupo de avisos nunca entra (RN-COM-07).">
-          {(id) => <MultiSelect id={id} values={grupos} onChange={setGrupos} options={opcoes} placeholder="Escolher os Grupos" />}
+        <Field label="Grupos elegíveis" required hint="Na ordem em que forem escolhidos: com o Critério “por ordem”, o primeiro elegível recebe o clique. O Grupo de avisos nunca entra.">
+          {(id) => <MultiSelect id={id} values={grupos} onChange={setGrupos} options={opcoes} placeholder="Escolher os Grupos" semOpcoes="Nenhum Grupo ainda: crie um Grupo antes do Link." />}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Critério">
@@ -227,8 +242,9 @@ function FormularioDeLink({ linkId, onClose, report }: { readonly linkId?: strin
             </span>
             <div className="flex items-center gap-3 py-1">
               <Toggle checked={ativo} onChange={setAtivo} labelledBy="lcp-ativo" />
-              <span className="app-sm" style={{ color: "var(--texto-3)" }}>
-                Inativo, o endereço não encaminha ninguém.
+              {/* WP6a (U-134): a frase acompanha a chave (antes era fixa, "Inativo…", com a chave ligada). */}
+              <span className="app-sm" style={{ color: "var(--texto-3)" }} aria-live="polite">
+                {ativo ? "Ligado: o endereço já encaminha os cliques." : "Desligado: o endereço não encaminha ninguém."}
               </span>
             </div>
           </div>

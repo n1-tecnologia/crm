@@ -180,7 +180,8 @@ export default function ChatPage() {
               </p>
             ) : null}
 
-            <p className="app-sm chat-nota">Suas Sessões e pastas ficam no menu, em Chat. Nenhum Papel dá acesso a Sessão alheia.</p>
+            {/* WP6a (U-232): antes de começar, a pessoa já sabe que o Chat ainda não responde. */}
+            <p className="app-sm chat-nota">Prévia: o Chat ainda não responde, mas guarda o que você escrever. Suas Sessões e pastas ficam no menu, em Chat, e ninguém mais as lê sem você compartilhar.</p>
           </div>
         </CorpoDeTela>
       </div>

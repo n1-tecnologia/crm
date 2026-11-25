@@ -96,6 +96,7 @@ export function useNavegar(): [(href: string) => void, boolean] {
   const pendente = useNavegando();
   const navegar = useCallback(
     (href: string) => {
+      if (guardaDeSaida?.(href)) return;
       if (mesmoEndereco(href)) {
         router.push(href);
         return;
@@ -107,3 +108,27 @@ export function useNavegar(): [(href: string) => void, boolean] {
   );
   return [navegar, pendente];
 }
+
+// ── WP6a · A guarda de saída (início do bloco) ───────────────────────────────
+
+/**
+ * WP6a (U-229) — uma tela com trabalho não salvo (o Construtor de Agentes) segura
+ * a navegação que passa por `useNavegar`: o trilho da casca, o atalho "/" da barra
+ * global, "Minha conta" e todo outro `navegar`. A guarda recebe o destino e devolve
+ * `true` quando o segurou (ela pergunta e, confirmada a saída, navega por conta
+ * própria, com `router.push`, sem passar por aqui de novo). Um clique num `<a>` não
+ * passa por `navegar`: quem guarda o ouve na captura do `document`. Uma tela por vez:
+ * registrar outra substitui a anterior, e soltar só solta a própria.
+ */
+type GuardaDeSaida = (href: string) => boolean;
+let guardaDeSaida: GuardaDeSaida | null = null;
+
+/** Liga a guarda; devolve como soltá-la. */
+export function registrarGuardaDeSaida(guarda: GuardaDeSaida): () => void {
+  guardaDeSaida = guarda;
+  return () => {
+    if (guardaDeSaida === guarda) guardaDeSaida = null;
+  };
+}
+
+// ── WP6a · A guarda de saída (fim do bloco) ──────────────────────────────────

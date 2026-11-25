@@ -6,6 +6,9 @@
  * lista-os e desliga o botão com o mesmo motivo que `publishAutomation`
  * responderia (RN-AUT-07). A vigente passa a obsoleta no mesmo ato; uma
  * Automação em rascunho passa a ativa.
+ *
+ * WP6a (U-233): a Versão em que nenhuma Ação roda hoje publica, mas o aviso
+ * vem aqui também, antes do clique.
  */
 
 import { useState } from "react";
@@ -13,7 +16,9 @@ import { useRun } from "@/dados/store";
 import { publishAutomation, type ProblemaDeAutomacao } from "@n1/dominio/operations";
 import type { Automation, AutomationVersion } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
-import { ConditionMarker, ConfirmDialog } from "@/features/shell/ui";
+import { ConfirmDialog } from "@/features/shell/ui";
+import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "../lista-de-problemas";
+import { semCodigoDeRegra } from "../sem-codigo";
 import { resumoDoGatilho } from "./automacao-spec";
 
 const contagem = (n: number, singular: string, plural: string): string => `${n} ${n === 1 ? singular : plural}`;
@@ -23,6 +28,7 @@ export function PublicarAutomacaoDialog({
   rascunho,
   vigente,
   problemas,
+  nenhumaAcaoRoda = false,
   onClose,
   report,
 }: {
@@ -30,12 +36,22 @@ export function PublicarAutomacaoDialog({
   readonly rascunho: AutomationVersion;
   readonly vigente: AutomationVersion | undefined;
   readonly problemas: readonly ProblemaDeAutomacao[];
+  readonly nenhumaAcaoRoda?: boolean;
   readonly onClose: () => void;
   readonly report: Report;
 }) {
   const run = useRun();
   const [erro, setErro] = useState<string | null>(null);
-  const motivo = problemas.length === 0 ? undefined : problemas.length === 1 ? problemas[0]?.mensagem : `${problemas.length} problemas de validação (RN-AUT-07).`;
+  const motivo =
+    problemas.length === 0
+      ? undefined
+      : problemas.length === 1
+        ? semCodigoDeRegra(problemas[0]?.mensagem ?? "")
+        : `Corrija antes de publicar: ${contarProblemas(problemas.length)}.`;
+  const itens: ItemDaValidacao[] = [
+    ...problemas.map((p) => ({ mensagem: p.mensagem, tipo: "problema" as const })),
+    ...(nenhumaAcaoRoda ? [{ mensagem: "Nenhuma Ação desta Versão roda hoje: publicada, a Automação não faz nada acontecer.", tipo: "aviso" as const }] : []),
+  ];
   return (
     <ConfirmDialog
       open
@@ -52,7 +68,7 @@ export function PublicarAutomacaoDialog({
       onConfirm={() => {
         const r = run((data, me) => publishAutomation(data, me, automation.id));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, vigente ? `Versão ${r.value.number} publicada. A Versão ${vigente.number} passou a obsoleta.` : `Versão ${r.value.number} publicada.`);
@@ -64,20 +80,7 @@ export function PublicarAutomacaoDialog({
         <p className="app-base" style={{ color: "var(--texto)" }}>
           Gatilho {resumoDoGatilho(rascunho.trigger)} · {contagem(rascunho.conditions.length, "Condição", "Condições")} · {contagem(rascunho.actions.length, "Ação", "Ações")}
         </p>
-        {problemas.length > 0 ? (
-          <ol className="grid gap-1.5">
-            {problemas.map((p, i) => (
-              <li key={i} className="app-sm flex items-start gap-2" style={{ color: "var(--texto-2)" }}>
-                <ConditionMarker tone="danger">{p.regra}</ConditionMarker>
-                <span className="min-w-0 flex-1">{p.mensagem}</span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="app-sm" style={{ color: "var(--sucesso)" }}>
-            Nenhum problema. A Versão pode ser publicada.
-          </p>
-        )}
+        <ListaDeProblemas itens={itens} semProblema="Nenhum problema: a Versão pode ser publicada." />
         {erro ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
             {erro}

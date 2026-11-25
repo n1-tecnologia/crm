@@ -17,6 +17,7 @@ import { OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { EXECUTA_LABEL, NAO_EXECUTA_LABEL } from "../rotulos";
 import { useFunisDoEscopo, type FunisParaOEscopo } from "./funis-do-escopo";
+import { semCodigoDeRegra } from "../sem-codigo";
 
 const ESCOPOS: readonly AutomationScopeType[] = ["workspace", "space", "folder", "list", "funnel", "inbox", "queue", "grupo", "comunidade", "flow"];
 
@@ -64,7 +65,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
       : !registroId
         ? `Escolha ${OBJECT_TYPE_LABEL[scopeType] ? `a ${OBJECT_TYPE_LABEL[scopeType]}` : "o registro"} do escopo.`
         : tipoDoGatilho === "evento" && eventType !== "" && !eventoValido
-          ? "O Evento escolhido não ocorre neste escopo (RN-AUT-07)."
+          ? "O Evento escolhido não ocorre neste escopo."
           : undefined);
 
   const trocarEscopo = (tipo: AutomationScopeType) => {
@@ -94,7 +95,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
         // `funis`: os Funis que a tela tem, só para aplicar na hora; o servidor o descarta e relê de plataforma.funis (T-15-92).
         const r = run((data, me) => (scopeType === "funnel" ? criarAutomacao(data, me, entrada, funis.funis) : criarAutomacao(data, me, entrada)));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         onDone(`Automação “${r.value.name}” criada com a Versão 1 em rascunho.`, r.value.id);
@@ -110,7 +111,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Escopo" required hint="Fixado na criação e nunca mudado depois (RN-AUT-02): delimita onde o Gatilho escuta, não onde as Ações agem.">
+          <Field label="Escopo" required hint="Fixado na criação e nunca mudado depois: delimita onde o Gatilho escuta, não onde as Ações agem.">
             {(id) => <Select id={id} value={scopeType} onChange={(v) => trocarEscopo(v as AutomationScopeType)} options={ESCOPOS.map((t) => ({ value: t, label: OBJECT_TYPE_LABEL[t] ?? t }))} />}
           </Field>
           <Field label={OBJECT_TYPE_LABEL[scopeType] ?? "Registro"} required {...(registros.length === 0 ? { hint: "Nenhum registro ativo deste tipo." } : {})}>
@@ -130,7 +131,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Gatilho inicial" hint="Pode ficar para o editor; publicar exige exatamente um Gatilho (INV-AUT-03).">
+          <Field label="Gatilho inicial" hint="Pode ficar para o editor; publicar exige exatamente um Gatilho.">
             {(id) => (
               <Select
                 id={id}
@@ -142,7 +143,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
             )}
           </Field>
           {tipoDoGatilho === "evento" ? (
-            <Field label="Evento" hint="Só os Eventos que ocorrem no escopo escolhido (RN-AUT-07).">
+            <Field label="Evento" hint="Só os Eventos que ocorrem no escopo escolhido.">
               {(id) => (
                 <Select
                   id={id}

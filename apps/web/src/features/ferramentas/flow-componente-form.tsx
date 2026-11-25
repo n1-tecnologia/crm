@@ -17,9 +17,11 @@ import { CATALOGO_DE_COMPONENTES, editarComponente, type ProblemaDeValidacao } f
 import { camposDaTela, camposDeFlow, telasOrdenadas } from "@n1/dominio/derive-ferramentas";
 import type { AcaoDeComponente, ComponenteDeFlow, CondicaoDeComponente, OpcaoDeComponente, OperadorDeCondicao, PropriedadesDeComponente, TelaDeFlow, TipoDeAcao, VersaoDeFlow } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
-import { Button, ConditionMarker, Field, Icone, MultiSelect, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
+import { Button, Field, Icone, MultiSelect, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 import { SPEC_POR_TIPO, type PropSpec } from "./flow-spec";
 import { TIPO_DE_ACAO_LABEL } from "./rotulos";
+import { ListaDeProblemas } from "@/features/ia/lista-de-problemas";
+import { semCodigoDeRegra } from "@/features/ia/sem-codigo";
 
 const OPERADORES: ReadonlyArray<{ readonly value: OperadorDeCondicao; readonly label: string }> = [
   { value: "igual", label: "igual a" },
@@ -77,7 +79,7 @@ export function FormularioDeComponente({
       }),
     );
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, `${def.rotulo} gravado.`);
@@ -96,19 +98,11 @@ export function FormularioDeComponente({
         </button>
       </div>
       <div className="grid gap-4 p-3">
-        {problemas.length > 0 ? (
-          <ul className="grid gap-1">
-            {problemas.map((p, i) => (
-              <li key={i} className="app-sm flex items-start gap-2" style={{ color: "var(--erro)" }}>
-                <ConditionMarker tone="danger">{p.regra}</ConditionMarker>
-                <span>{p.mensagem}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {/* WP6a: a frase do problema, sem o número da regra como rótulo. */}
+        {problemas.length > 0 ? <ListaDeProblemas itens={problemas.map((p) => ({ mensagem: p.mensagem, tipo: "problema" as const }))} semProblema="" /> : null}
 
         {def.entrada ? (
-          <Field label="Nome" required hint="Chave do Campo de Flow e da Resposta; único na Versão. Letras minúsculas, dígitos e sublinhado." {...(nomeRepetido ? { error: `“${nome.trim()}” já existe nesta Versão (INV-FLW-04).` } : nomeInvalido ? { error: "Só letras minúsculas, dígitos e sublinhado, começando por letra." } : {})}>
+          <Field label="Nome" required hint="Chave do Campo de Flow e da Resposta; único na Versão. Letras minúsculas, dígitos e sublinhado." {...(nomeRepetido ? { error: `“${nome.trim()}” já existe nesta Versão.` } : nomeInvalido ? { error: "Só letras minúsculas, dígitos e sublinhado, começando por letra." } : {})}>
             {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="por_exemplo_cidade" invalid={nomeRepetido || nomeInvalido} />}
           </Field>
         ) : null}
@@ -135,8 +129,8 @@ export function FormularioDeComponente({
                       ...(Object.keys(TIPO_DE_ACAO_LABEL) as TipoDeAcao[]).map((t) => ({
                         value: t,
                         label: TIPO_DE_ACAO_LABEL[t],
-                        ...(t === "concluir" && !tela.terminal ? { disabledReason: "“Concluir” só cabe em Tela terminal (7.5.3)." } : {}),
-                        ...(t === "trocaDeDados" && !flow?.pontoDeTrocaDeDados ? { disabledReason: "Exige um Ponto de troca de dados no Flow (RN-FLW-10)." } : {}),
+                        ...(t === "concluir" && !tela.terminal ? { disabledReason: "“Concluir” só cabe em Tela terminal." } : {}),
+                        ...(t === "trocaDeDados" && !flow?.pontoDeTrocaDeDados ? { disabledReason: "Exige um Ponto de troca de dados no Flow." } : {}),
                       })),
                     ]}
                   />

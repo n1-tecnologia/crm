@@ -1161,3 +1161,33 @@
   right: var(--e-1);
   background: var(--sucesso);
 }
+
+/* ── WP6a · IA, Ferramentas e Painéis ───────────────────────────────────────
+   Acrescentado no fim, num bloco só do pacote. Fora de camada de propósito:
+   vence o `.btn[aria-disabled]` (opacidade 0,4) e o `.btn-solido` da camada.
+   SÓ nas telas do pacote: os layouts de `/ia`, `/ferramentas` e `/paineis`
+   marcam a área (`data-area`, num invólucro `display: contents`, sem caixa e
+   sem nada que prenda um diálogo fixo, Lei 2). As outras telas foram revisadas
+   com o desenho de antes, e levar isto a elas é decisão do integrador.
+   1. O botão sólido DESLIGADO não leva o degradê da marca: a 40 % ele ainda era
+      o roxo da tela, e o destaque ia para o que não se pode fazer (U-130: os
+      dois "Publicar v1" desligados dos editores). Fica neutro, legível, com o
+      motivo de sempre. Pendente (`aria-busy`, o "Publicando…") continua roxo:
+      é a ação que está acontecendo. */
+:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"]) .btn.btn-solido:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  background: var(--superficie-3);
+  color: var(--texto-3);
+  box-shadow: none;
+  opacity: 1;
+}
+/* 2. As abas da fileira que rola (`Abas`): a fileira tem `overflow-x: auto` e a
+      altura da aba, então cortava o anel de foco (2 px para fora) em cima,
+      embaixo e na ponta, e sobrava um traço vertical (U-144). O anel vai para
+      DENTRO da aba. O sublinhado da ativa, a 1 px abaixo da caixa, também era
+      cortado: sobe para a borda de baixo da própria aba. */
+:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"]) [role="tablist"].sem-barra [role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"]) [role="tablist"].sem-barra .sublinhado::after {
+  bottom: 0;
+}

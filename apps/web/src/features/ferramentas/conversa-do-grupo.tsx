@@ -92,7 +92,7 @@ export function ConversaDoGrupo({
       ) : null}
       <div ref={rolagem} className="min-h-0 flex-1 overflow-y-auto p-3" style={{ minHeight: "12rem" }}>
         {mensagens.length === 0 ? (
-          <EmptyState compact title={conversa ? "Nenhuma Mensagem ainda." : "Este Grupo ainda não tem Conversa de grupo."} hint={conversa ? undefined : "A primeira Mensagem enviada a cria (RN-GRP-13)."} />
+          <EmptyState compact title={conversa ? "Nenhuma Mensagem ainda." : "Este Grupo ainda não tem Conversa de grupo."} hint={conversa ? undefined : "A primeira Mensagem enviada a cria."} />
         ) : (
           <ol className="grid gap-2">
             {mensagens.map((m) => {

@@ -33,9 +33,15 @@ export default function PaineisPage() {
       />
       <CorpoDeTela>
         {items.length === 0 ? (
+          /*
+            WP6a (U-137): o vazio dizia uma regra técnica e não tinha caminho. Criar Painel
+            ainda não existe em operação nenhuma (só a semente traz Painéis): a frase diz
+            para que serve um Painel e, sem prometer um botão que não há, que criar por
+            aqui ainda não está disponível.
+          */
           <EmptyState
             title="Nenhum Painel ainda."
-            hint="Um Painel lê as entidades com as permissões de quem o consulta e nunca guarda dados."
+            hint="Um Painel reúne os números do time num só lugar, cada um visto com as permissões de quem abre. Criar um Painel por aqui ainda não está disponível."
           />
         ) : (
           /*

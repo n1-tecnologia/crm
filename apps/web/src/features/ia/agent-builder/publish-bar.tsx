@@ -29,6 +29,7 @@ export function PublishBar({
   proximaVersao = 1,
   disabledReason,
   error,
+  sombra = false,
 }: {
   readonly dirty: boolean;
   readonly publishing: boolean;
@@ -44,20 +45,26 @@ export function PublishBar({
   readonly proximaVersao?: number;
   readonly disabledReason?: string;
   readonly error: string | null;
+  /** WP6a (U-136): há conteúdo por baixo da barra — a sombra no topo é a pista de que a lista continua. */
+  readonly sombra?: boolean;
 }) {
   const disabled = publishing || disabledReason !== undefined;
   const motivoId = useId();
   const rotuloPrimario = modo === "novo" ? "Publicar e ativar" : `Publicar versão ${proximaVersao}`;
   const classeDesligado = "cursor-not-allowed opacity-60";
   return (
-    <div className="sticky bottom-0 z-10 -mx-5 mt-2 grid gap-2 border-t border-[var(--ab-borda)] bg-[var(--ab-painel)] px-5 py-3">
+    <div
+      className="sticky bottom-0 z-10 -mx-5 mt-2 grid gap-2 border-t border-[var(--ab-borda)] bg-[var(--ab-painel)] px-5 py-3"
+      data-mais-abaixo={sombra || undefined}
+      style={sombra ? { boxShadow: "var(--ab-sombra-rodape)" } : undefined}
+    >
       <div className="flex flex-wrap items-center gap-3">
         {/* A base mínima faz os botões descerem de linha no painel estreito, em vez de o aviso quebrar em três. */}
         <span className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-[13px]">
           {dirty ? (
             <>
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--ab-alteracao)]" />
-              <span className="text-[var(--ab-texto-2)]">Alterações não publicadas</span>
+              <span className="text-[var(--ab-texto-2)]">{modo === "novo" ? "Alterações não salvas" : "Alterações não publicadas"}</span>
               <span
                 tabIndex={0}
                 role="note"
@@ -83,9 +90,9 @@ export function PublishBar({
                 </Link>
               ) : null}
             </>
-          ) : (
+          ) : modo === "existente" ? (
             <span className="text-[var(--ab-texto-3)]">Nada alterado desde a última publicação</span>
-          )}
+          ) : null}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {/* Só o Agente novo escolhe entre rascunho e ativo: o existente muda de estado na ficha (D1). */}
@@ -121,9 +128,15 @@ export function PublishBar({
             aria-disabled={disabled}
             aria-describedby={disabledReason || error ? motivoId : undefined}
             title={disabledReason}
-            className={`inline-flex h-[48px] items-center justify-center gap-2 rounded-[9px] bg-[var(--ab-roxo-forte)] px-5 text-[14px] font-medium text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ab-roxo)] ${
-              disabled ? classeDesligado : "hover:bg-[#6d31d6]"
+            className={`inline-flex h-[48px] items-center justify-center gap-2 rounded-[9px] px-5 text-[14px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ab-roxo)] ${
+              // WP6a (U-130, U-153): desligado não leva o roxo cheio — o destaque é do que dá para fazer.
+              publishing
+                ? "cursor-not-allowed bg-[var(--ab-roxo-forte)] text-white"
+                : disabled
+                  ? "cursor-not-allowed bg-[var(--ab-elevado)] text-[var(--ab-texto-3)]"
+                  : "bg-[var(--ab-roxo-forte)] text-white hover:bg-[#6d31d6]"
             }`}
+            aria-busy={publishing || undefined}
           >
             {publishing ? <Loader2 className="girando size-4" aria-hidden="true" /> : null}
             {publishing ? "Publicando…" : rotuloPrimario}

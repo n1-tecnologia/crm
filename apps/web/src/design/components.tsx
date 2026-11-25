@@ -475,6 +475,21 @@ function BuscaDeOpcoes({
   );
 }
 
+/** WP6a — o texto da lista sem nenhuma opção não é o da busca sem resultado (as aspas vazias “” pareciam uma busca). */
+function textoDaListaVazia(semOpcoes: string | undefined, totalDeOpcoes: number, query: string): string {
+  if (totalDeOpcoes === 0) return semOpcoes ?? "Nenhuma opção disponível.";
+  return `Nenhuma opção corresponde a “${query.trim()}”.`;
+}
+
+/**
+ * WP6a — o detalhe de uma opção encolhe PRIMEIRO, até 45 % da linha, e corta com o texto inteiro no `title`: o
+ * nome nunca é a parte escondida ("v1 · escrita irreversível · da plataforma" levava o nome da Habilidade às
+ * reticências, e pelo teclado não havia como lê-lo).
+ */
+function DetalheDaOpcao({ children }: { readonly children: string }) {
+  return <TextoTruncado className="app-meta min-w-0 max-w-[45%] truncate">{children}</TextoTruncado>;
+}
+
 export function Select({
   id,
   value,
@@ -518,7 +533,18 @@ export function Select({
   const lista = useRef<HTMLUListElement>(null);
   const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
-  useDismiss(root, () => setOpen(false), open);
+  // Um fechar só, como o do `Menu`: o escolher (o Enter na busca, o clique numa opção; WP4), o Esc e
+  // o clique fora (WP6a) e o gatilho que sai da vista. Com o foco DENTRO do painel (a busca, uma
+  // opção), ele volta ao gatilho: o nó que o tinha desmonta e o foco cairia no <body> (num diálogo, o
+  // leitor perdia o lugar); com o foco já fora (o Tab), não há o que devolver. Nunca puxa a tela até o
+  // gatilho, e a busca é esquecida: reabrir mostra a lista inteira.
+  const fechar = () => {
+    const dentro = painel.current?.contains(document.activeElement) ?? false;
+    setOpen(false);
+    setQuery("");
+    if (dentro) gatilho.current?.focus({ preventScroll: true });
+  };
+  useDismiss(root, fechar, open);
   // O painel na camada do topo, com a largura do gatilho (mínimo 12rem): sai
   // do corte do diálogo, do quadro e da tabela, e vira quando falta janela.
   const { naCamadaDoTopo, atributos } = useFlutuanteAncorado(painel, {
@@ -526,12 +552,7 @@ export function Select({
     ancoraRef: gatilho,
     largura: "ancora",
     focoInicialRef: searchable ? busca : undefined,
-    aoDispensar: (motivo: MotivoDeDispensa) => {
-      const dentro = painel.current?.contains(document.activeElement) ?? false;
-      setOpen(false);
-      // Fora da vista: devolve o foco sem puxar a tela de volta até o gatilho.
-      if (motivo === "fora-de-vista" && dentro) gatilho.current?.focus({ preventScroll: true });
-    },
+    aoDispensar: fechar,
   });
 
   const chosen = options.find((option) => option.value === value);
@@ -540,13 +561,8 @@ export function Select({
   const choose = (index: number) => {
     const option = shown[index];
     if (!option || option.disabledReason !== undefined) return;
-    // Escolher com o foco DENTRO do painel (na busca, pelo Enter; numa opção, pelo clique) fecha o
-    // painel com o foco nele: sem isto o foco caía no <body> e, num diálogo, o leitor perdia o lugar.
-    const dentro = painel.current?.contains(document.activeElement) ?? false;
     onChange(option.value);
-    setOpen(false);
-    setQuery("");
-    if (dentro) gatilho.current?.focus({ preventScroll: true });
+    fechar();
   };
   // A opção das SETAS rola à vista (só a lista: a página e o diálogo ficam). O
   // ponteiro também troca a ativa, mas nunca rola: a lista andaria sob ele.
@@ -612,7 +628,7 @@ export function Select({
           <ul ref={lista} id={listId} role="listbox" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="app-meta px-2 py-3 text-center">
-                {options.length === 0 && semOpcoes !== undefined ? semOpcoes : `Nenhuma opção corresponde a “${query}”.`}
+                {textoDaListaVazia(semOpcoes, options.length, query)}
               </li>
             ) : (
               shown.map((option, index) => (
@@ -635,7 +651,7 @@ export function Select({
                     {option.color ? <span aria-hidden="true" className="pilula-ponto" style={{ background: option.color }} /> : null}
                     <TextoTruncado className="min-w-0 flex-1 truncate">{option.label}</TextoTruncado>
                     {option.marca ? <MarcaDaOpcao marca={option.marca} /> : null}
-                    {option.detail ? <span className="app-meta shrink-0">{option.detail}</span> : null}
+                    {option.detail ? <DetalheDaOpcao>{option.detail}</DetalheDaOpcao> : null}
                     {option.value === value ? <Icone de={Check} tamanho="xs" style={{ color: "var(--acento)" }} /> : null}
                   </button>
                 </li>
@@ -656,10 +672,17 @@ export function MultiSelect({
   placeholder = "Escolher",
   required = false,
   abrirParaCima = false,
+  semOpcoes,
 }: {
   /** Required whenever a `Field` wraps it, or its `htmlFor` points at nothing. */
   readonly id?: string;
   readonly values: readonly string[];
+  /**
+   * WP6a — uma opção com `disabledReason` não muda: nem entra nem sai pela
+   * lista, e, escolhida, o chip dela não tem o × (o motivo fica no `title`).
+   * É a ação obrigatória (o "ver" de uma Concessão de Coleção). A escolhida que
+   * deixou de valer e deve poder sair vem sem o motivo (o Grupo de um Link de Captação).
+   */
   readonly options: readonly Option[];
   readonly onChange: (values: readonly string[]) => void;
   readonly placeholder?: string;
@@ -667,6 +690,8 @@ export function MultiSelect({
   readonly required?: boolean;
   /** Num compositor preso à base da tela o menu não tem para onde descer. */
   readonly abrirParaCima?: boolean;
+  /** O texto da lista quando NÃO há opção nenhuma; com busca sem resultado, vale o texto da busca. */
+  readonly semOpcoes?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -677,7 +702,15 @@ export function MultiSelect({
   const lista = useRef<HTMLUListElement>(null);
   const busca = useRef<HTMLInputElement>(null);
   const listId = useId();
-  useDismiss(root, () => setOpen(false), open);
+  // O fechar do `Select`, com o foco que estava na lista (a busca) de volta ao campo: o Esc e o
+  // clique fora (WP6a) e o campo que sai da vista.
+  const fechar = () => {
+    const dentro = painel.current?.contains(document.activeElement) ?? false;
+    setOpen(false);
+    setQuery("");
+    if (dentro) chevron.current?.focus({ preventScroll: true });
+  };
+  useDismiss(root, fechar, open);
   // Preso ao CAMPO inteiro (os chips quebram linha e ele cresce), não ao chevron.
   const { naCamadaDoTopo, atributos } = useFlutuanteAncorado(painel, {
     aberto: open,
@@ -685,16 +718,14 @@ export function MultiSelect({
     largura: "ancora",
     lado: abrirParaCima ? "cima" : "baixo",
     focoInicialRef: busca,
-    aoDispensar: (motivo: MotivoDeDispensa) => {
-      const dentro = painel.current?.contains(document.activeElement) ?? false;
-      setOpen(false);
-      if (motivo === "fora-de-vista" && dentro) chevron.current?.focus({ preventScroll: true });
-    },
+    aoDispensar: fechar,
   });
 
   const shown = query.trim() ? options.filter((option) => opcaoCasaComBusca(option, query)) : options;
 
+  const travada = (value: string): string | undefined => options.find((o) => o.value === value)?.disabledReason;
   const toggle = (value: string) => {
+    if (travada(value) !== undefined) return;
     onChange(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
   };
   const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(
@@ -732,8 +763,21 @@ export function MultiSelect({
         ) : (
           values.map((value) => {
             const option = options.find((o) => o.value === value);
-            return (
-              <Chip key={value} onRemove={() => toggle(value)} color={option?.color}>
+            const motivo = option?.disabledReason;
+            // WP6a — a obrigatória fica sem o ×; tirar outra devolve o foco ao campo (o × desmonta e o foco cairia no <body>).
+            return motivo !== undefined ? (
+              <span key={value} title={motivo} className="inline-flex">
+                <Chip color={option?.color}>{option?.label ?? value}</Chip>
+              </span>
+            ) : (
+              <Chip
+                key={value}
+                onRemove={() => {
+                  toggle(value);
+                  chevron.current?.focus({ preventScroll: true });
+                }}
+                color={option?.color}
+              >
                 {option?.label ?? value}
               </Chip>
             );
@@ -752,7 +796,7 @@ export function MultiSelect({
           aria-required={required}
           onKeyDown={onKeyDown}
           aria-label="Abrir opções"
-          className="ml-auto shrink-0 px-1"
+          className="ml-auto inline-grid min-h-6 min-w-6 shrink-0 place-items-center px-1"
         >
           <Icone de={ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />
         </button>
@@ -778,7 +822,7 @@ export function MultiSelect({
           />
           <ul ref={lista} id={listId} role="listbox" aria-multiselectable="true" className="relative max-h-64 overflow-y-auto p-1">
             {shown.length === 0 ? (
-              <li className="app-meta px-2 py-3 text-center">Nenhuma opção corresponde a “{query}”.</li>
+              <li className="app-meta px-2 py-3 text-center">{textoDaListaVazia(semOpcoes, options.length, query)}</li>
             ) : (
               shown.map((option, index) => {
                 const marcada = values.includes(option.value);
@@ -790,6 +834,8 @@ export function MultiSelect({
                       id={`${listId}-${index}`}
                       tabIndex={-1}
                       aria-selected={marcada}
+                      aria-disabled={option.disabledReason !== undefined || undefined}
+                      title={option.disabledReason}
                       data-highlighted={index === activeIndex ? "" : undefined}
                       onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => toggle(option.value)}
@@ -798,8 +844,8 @@ export function MultiSelect({
                       <span aria-hidden="true" className="caixa" data-state={marcada ? "checked" : undefined}>
                         {marcada ? <Icone de={Check} tamanho="xs" /> : null}
                       </span>
-                      <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                      {option.detail ? <span className="app-meta shrink-0">{option.detail}</span> : null}
+                      <TextoTruncado className="min-w-0 flex-1 truncate">{option.label}</TextoTruncado>
+                      {option.detail ? <DetalheDaOpcao>{option.detail}</DetalheDaOpcao> : null}
                     </button>
                   </li>
                 );
@@ -2172,12 +2218,20 @@ export function RecordPanel({
               {title}
               {count !== undefined ? <span className="app-meta app-numero"> {count}</span> : null}
             </span>
-            <Icone de={open ? ChevronUp : ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />
+            {action ? null : <Icone de={open ? ChevronUp : ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />}
           </button>
         </h2>
         {/* A ação fica FORA do botão que abre e fecha: um link dentro de um
             botão não é clicável de forma confiável. */}
         {action ? <span className="shrink-0">{action}</span> : null}
+        {/* WP6a (U-130): com ação, a seta vai para a PONTA, depois dela (ficava
+            no meio, entre o título e a ação). Só para o ponteiro: o teclado e o
+            leitor de tela abrem e fecham pelo título, que tem o aria-expanded. */}
+        {action ? (
+          <span aria-hidden="true" className="grid shrink-0 cursor-pointer place-items-center px-1" onClick={() => setOpen((atual) => !atual)}>
+            <Icone de={open ? ChevronUp : ChevronDown} tamanho="xs" style={{ color: "var(--texto-4)" }} />
+          </span>
+        ) : null}
       </div>
       {open ? (
         <div id={bodyId} className="px-4 py-3" style={{ borderTop: "1px solid var(--linha)" }}>

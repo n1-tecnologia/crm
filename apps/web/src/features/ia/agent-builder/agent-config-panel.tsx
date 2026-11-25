@@ -16,7 +16,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useData } from "@/dados/store";
 import { Toggle } from "@/features/shell/ui";
 import { AgentIdentity } from "./agent-identity";
@@ -35,6 +35,9 @@ import {
   type ResponseFormat,
   type Section,
 } from "./state";
+
+/** WP6a — o plural certo, nunca "sugestão(ões)". */
+const contar = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
 
 let sequencia = 0;
 const novoId = () => `ab_${(sequencia += 1)}`;
@@ -119,10 +122,33 @@ export function AgentConfigPanel({
     ? (modelos.find((m) => m.id === draft.modelId)?.name ?? "—")
     : "Padrão da plataforma";
 
+  // WP6a (U-136) — as seções abaixo da dobra ficavam atrás da barra fixa, sem
+  // pista. A barra ganha sombra enquanto há conteúdo por baixo dela, e o
+  // `scroll-padding-bottom` faz o foco (Tab) parar ACIMA da barra, não sob ela.
+  // Quem muda de altura é o CONTEÚDO (abrir um acordeão, somar um conhecimento ou
+  // um quebra-gelo), não a caixa que rola, de altura fixa: o observador olha cada
+  // filho dela, e a medida se refaz também quando o acordeão aberto muda.
+  const rolagem = useRef<HTMLDivElement>(null);
+  const [maisAbaixo, setMaisAbaixo] = useState(false);
+  useEffect(() => {
+    const el = rolagem.current;
+    if (!el) return;
+    const medir = () => setMaisAbaixo(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    medir();
+    el.addEventListener("scroll", medir, { passive: true });
+    const observador = typeof ResizeObserver === "function" ? new ResizeObserver(medir) : null;
+    observador?.observe(el);
+    for (const filho of Array.from(el.children)) observador?.observe(filho);
+    return () => {
+      el.removeEventListener("scroll", medir);
+      observador?.disconnect();
+    };
+  }, [open]);
+
   return (
     <div className="flex h-full min-h-0 flex-col rounded-[14px] border border-[var(--ab-borda)] bg-[var(--ab-painel)]">
       {/* A área que rola; a barra de publicar é `sticky` no fim dela. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5">
+      <div ref={rolagem} className="min-h-0 flex-1 scroll-pb-40 overflow-y-auto px-5 pt-5">
         <header className="mb-5">
           <h1 className="text-[24px] font-semibold leading-tight text-[var(--ab-texto)]">Configurar agente</h1>
           <p className="mt-1 text-[14px] text-[var(--ab-texto-2)]">
@@ -151,7 +177,7 @@ export function AgentConfigPanel({
             onToggle={() => toggle("quebraGelos")}
             onAdd={adicionarQuebraGelo}
             addLabel="Adicionar quebra-gelo"
-            summary={draft.icebreakers.length > 0 ? `${draft.icebreakers.length} sugestão(ões)` : "Sugestões iniciais de conversa"}
+            summary={draft.icebreakers.length > 0 ? contar(draft.icebreakers.length, "sugestão", "sugestões") : "Sugestões iniciais de conversa"}
           >
             {draft.icebreakers.length === 0 ? (
               <p className="text-[13px] text-[var(--ab-texto-3)]">
@@ -185,7 +211,7 @@ export function AgentConfigPanel({
             onToggle={() => toggle("conhecimento")}
             onAdd={() => setNovoConhecimento({ kind: "url", label: "" })}
             addLabel="Adicionar conhecimento"
-            summary={draft.knowledge.length > 0 ? `${draft.knowledge.length} fonte(s)` : "Arquivos, documentos, URLs ou bases"}
+            summary={draft.knowledge.length > 0 ? contar(draft.knowledge.length, "fonte", "fontes") : "Arquivos, documentos, URLs ou bases"}
           >
             <div className="grid gap-2">
               {draft.knowledge.map((entry) => (
@@ -327,7 +353,7 @@ export function AgentConfigPanel({
             icon={<Wrench className="size-4" aria-hidden="true" />}
             open={open === "ferramentas"}
             onToggle={() => toggle("ferramentas")}
-            summary={draft.toolIds.length > 0 ? `${draft.toolIds.length} ativa(s)` : "Nenhuma ativa"}
+            summary={draft.toolIds.length > 0 ? contar(draft.toolIds.length, "ativa", "ativas") : "Nenhuma ativa"}
           >
             {ferramentas.length === 0 ? (
               <p className="text-[13px] text-[var(--ab-texto-3)]">
@@ -401,18 +427,18 @@ export function AgentConfigPanel({
           {/* Leitura do Agente publicado: histórico e números vêm das Execuções. */}
           <ConfigAccordion
             id={`${ids}-logs`}
-            title="Logs"
+            title="Execuções"
             icon={<ScrollText className="size-4" aria-hidden="true" />}
             open={open === "logs"}
             onToggle={() => toggle("logs")}
-            summary={publishedAgentId ? `${execucoesDoAgente} Execução(ões)` : "Disponível depois de publicar"}
+            summary={publishedAgentId ? contar(execucoesDoAgente, "Execução", "Execuções") : "Disponível depois de publicar"}
           >
             <AgentLogs agentId={publishedAgentId} />
           </ConfigAccordion>
 
           <ConfigAccordion
             id={`${ids}-dashboard`}
-            title="Dashboard"
+            title="Resumo das Execuções"
             icon={<LayoutDashboard className="size-4" aria-hidden="true" />}
             open={open === "dashboard"}
             onToggle={() => toggle("dashboard")}
@@ -433,6 +459,7 @@ export function AgentConfigPanel({
           modo={modo}
           proximaVersao={proximaVersao}
           error={error}
+          sombra={maisAbaixo}
           {...(publishDisabledReason ? { disabledReason: publishDisabledReason } : {})}
         />
       </div>

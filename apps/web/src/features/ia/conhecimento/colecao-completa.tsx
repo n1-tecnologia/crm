@@ -25,24 +25,26 @@ import {
 } from "@n1/dominio/operations";
 import type { Collection, KnowledgeDocument, KnowledgeSource } from "@n1/dominio/types";
 import { LIFECYCLE_LABEL, PROCESSING_LABEL, SOURCE_KIND_LABEL } from "@/features/shell/format";
-import { useAvisos } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "../avisos";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
 import { useFormat } from "@/features/shell/use-format";
 import {
   Abas,
+  AcoesDoCabecalho,
   ActionMenu,
   Button,
   ConditionMarker,
   ConfirmDialog,
   CorpoDeTela,
   EmptyState,
-  Icone,
   PageHeader,
   Painel,
   Pilula,
   ReguaDeSecao,
   StateSeal,
+  type AcaoDoCabecalho,
+  type ItemDeMenu,
 } from "@/features/shell/ui";
 import { AdicionarDocumentoDialog } from "./adicionar-documento-dialog";
 import { ConcederColecaoDialog } from "./conceder-colecao-dialog";
@@ -71,7 +73,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const recente = useRecente();
   const [navegar] = useNavegar();
   const query = useSearchParams();
@@ -111,7 +113,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
   const somenteLeitura = naLixeira
     ? "Esta Coleção está na lixeira: nada aqui é editável até restaurá-la."
     : colecao.lifecycle === "arquivado"
-      ? "Coleção arquivada: as Fontes estão pausadas e os Agentes não a consultam. Restaure para voltar a editar (12.5)."
+      ? "Coleção arquivada: as Fontes estão pausadas e os Agentes não a consultam. Restaure para voltar a editar."
       : recusaNaColecao(state, memberId, colecao, "criar");
 
   const abrirDoDocumento = (tipo: "mover" | "versao", documentId: string) => {
@@ -119,26 +121,46 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
     setDialogo(tipo);
   };
 
-  const menu = [
-    { label: "Nova Fonte", onSelect: () => setDialogo("fonte"), ...(recusaFonte ? { disabledReason: recusaFonte } : {}) },
-    { label: "Dar acesso a um Agente", onSelect: () => setDialogo("conceder"), ...(recusaConceder ? { disabledReason: recusaConceder } : {}) },
+  /*
+    WP6a (U-163): UMA ação sólida, a da aba aberta — Adicionar Documento, Nova
+    Fonte ou Dar acesso a um Agente —, e ela não se repete no ⋯ nem em botão
+    sólido dentro da aba (na aba Acesso eram dois roxos lado a lado).
+  */
+  /*
+    Fora de uso (arquivada ou na lixeira), a sólida é Restaurar (PADRÕES §1), como na
+    Automação, na Habilidade e no Agente: antes ela seguia sendo a da aba, desligada
+    com "Restaure a Coleção antes.", e o caminho ficava escondido no ⋯.
+  */
+  const recusaRestaurar = recusaNaColecao(state, memberId, colecao, naLixeira ? "excluir" : "administrar");
+  const primariaDaAba: AcaoDoCabecalho = !ativa
+    ? {
+        rotulo: naLixeira ? "Restaurar da lixeira" : "Restaurar",
+        onClick: () => report(run((data, me) => restaurarColecao(data, me, colecao.id)), "Coleção restaurada."),
+        ...(recusaRestaurar ? { desligadoPor: recusaRestaurar } : {}),
+      }
+    : aba === "fontes"
+      ? { rotulo: "Nova Fonte", icone: Plus, onClick: () => setDialogo("fonte"), ...(recusaFonte ? { desligadoPor: recusaFonte } : {}) }
+      : aba === "acesso"
+        ? { rotulo: "Dar acesso a um Agente", onClick: () => setDialogo("conceder"), ...(recusaConceder ? { desligadoPor: recusaConceder } : {}) }
+        : { rotulo: "Adicionar Documento", icone: Plus, onClick: () => setDialogo("documento"), ...(recusaCriar ? { desligadoPor: recusaCriar } : {}) };
+  // A ação da aba só sai do ⋯ quando ela é a sólida.
+  const daAba = (alvo: Aba): boolean => ativa && (aba === alvo || (alvo === "documentos" && aba === "retencao"));
+  const menu: ItemDeMenu[] = [
+    ...(daAba("documentos") ? [] : [{ label: "Adicionar Documento…", onSelect: () => setDialogo("documento"), ...(recusaCriar ? { disabledReason: recusaCriar } : {}) }]),
+    ...(daAba("fontes") ? [] : [{ label: "Nova Fonte…", onSelect: () => setDialogo("fonte"), ...(recusaFonte ? { disabledReason: recusaFonte } : {}) }]),
+    ...(daAba("acesso") ? [] : [{ label: "Dar acesso a um Agente…", onSelect: () => setDialogo("conceder"), ...(recusaConceder ? { disabledReason: recusaConceder } : {}) }]),
     colecao.isPrivate
       ? {
           label: "Tornar pública",
           onSelect: () => report(run((data, me) => editarColecao(data, me, colecao.id, { isPrivate: false })), "Coleção tornada pública."),
           ...(recusaFonte ? { disabledReason: recusaFonte } : {}),
         }
-      : { label: "Tornar privada", onSelect: () => setDialogo("privar"), ...(recusaFonte ? { disabledReason: recusaFonte } : {}) },
-    ativa
-      ? { label: "Arquivar", onSelect: () => setDialogo("arquivar"), ...(recusaAdministrar ? { disabledReason: recusaAdministrar } : {}) }
-      : {
-          label: naLixeira ? "Restaurar da lixeira" : "Restaurar",
-          onSelect: () => report(run((data, me) => restaurarColecao(data, me, colecao.id)), "Coleção restaurada."),
-          ...(recusaNaColecao(state, memberId, colecao, naLixeira ? "excluir" : "administrar")
-            ? { disabledReason: recusaNaColecao(state, memberId, colecao, naLixeira ? "excluir" : "administrar") }
-            : {}),
-        },
+      : { label: "Tornar privada…", onSelect: () => setDialogo("privar"), ...(recusaFonte ? { disabledReason: recusaFonte } : {}) },
   ];
+  // Arquivar é destrutiva aqui e no cartão de Personalizar: fim do ⋯, em vermelho, com confirmação destrutiva.
+  const destrutivas: Omit<ItemDeMenu, "destructive">[] = ativa
+    ? [{ label: "Arquivar…", onSelect: () => setDialogo("arquivar"), ...(recusaAdministrar ? { disabledReason: recusaAdministrar } : {}) }]
+    : [];
 
   const fechar = () => setDialogo(null);
 
@@ -158,21 +180,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
           </>
         }
         meta={`${documentosAtivos.length} Documento${documentosAtivos.length === 1 ? "" : "s"}`}
-        actions={
-          <>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<Icone de={Plus} tamanho="xs" />}
-              onClick={() => setDialogo("documento")}
-              disabled={recusaCriar !== undefined}
-              {...(recusaCriar ? { disabledReason: recusaCriar } : {})}
-            >
-              Adicionar Documento
-            </Button>
-            <ActionMenu items={menu} />
-          </>
-        }
+        actions={<AcoesDoCabecalho primaria={primariaDaAba} menu={menu} destrutivas={destrutivas} rotuloDoMenu="Ações da Coleção" />}
         {...(colecao.description || proprietario
           ? {
               details: (
@@ -223,9 +231,9 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
               report={report}
             />
           ) : aba === "fontes" ? (
-            <AbaFontes colecao={colecao} recente={recente} onNovaFonte={() => setDialogo("fonte")} {...(recusaFonte ? { recusaFonte } : {})} />
+            <AbaFontes colecao={colecao} recente={recente} />
           ) : aba === "acesso" ? (
-            <AbaAcesso colecao={colecao} recente={recente} onConceder={() => setDialogo("conceder")} {...(recusaConceder ? { recusaConceder } : {})} report={report} />
+            <AbaAcesso colecao={colecao} recente={recente} report={report} />
           ) : (
             <AbaRetencao colecao={colecao} />
           )}
@@ -285,7 +293,7 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
       <ConfirmDialog
         open={dialogo === "privar"}
         title={`Tornar “${colecao.name}” privada?`}
-        description="Interrompe as origens Papel e herança: só você, o Proprietário, age nela — nem Administradores nem o Proprietário do Espaço de Trabalho (17.2). As Concessões a Agentes permanecem."
+        description="Só você, o Proprietário, passa a agir nela: nem Administradores nem o Proprietário do Espaço de Trabalho entram. Os Agentes que já têm acesso continuam com ele."
         confirmLabel="Tornar privada"
         {...(recusaFonte ? { confirmDisabledReason: recusaFonte } : {})}
         onConfirm={() => {
@@ -297,8 +305,9 @@ export function ColecaoCompleta({ colecaoId }: { readonly colecaoId: string }) {
       <ConfirmDialog
         open={dialogo === "arquivar"}
         title={`Arquivar “${colecao.name}”?`}
-        description="Arquivar pausa as Fontes e tira a Coleção das consultas dos Agentes no mesmo ato; os Documentos e as Concessões ficam guardados (12.5). Restaurar desfaz."
+        description="Arquivar pausa as Fontes e tira a Coleção das consultas dos Agentes no mesmo ato; os Documentos e as Concessões ficam guardados. Restaurar desfaz."
         confirmLabel="Arquivar"
+        destructive
         {...(recusaAdministrar ? { confirmDisabledReason: recusaAdministrar } : {})}
         onConfirm={() => {
           fechar();
@@ -346,7 +355,8 @@ function AbaDocumentos({
         hint="Envie um arquivo ou configure uma Fonte."
         action={
           <span className="flex flex-wrap items-center justify-center gap-2">
-            <Button variant="primary" onClick={onAdicionar} disabled={recusaCriar !== undefined} {...(recusaCriar ? { disabledReason: recusaCriar } : {})}>
+            {/* O mesmo "Adicionar Documento" do cabeçalho, onde a pessoa está olhando: comum, não sólido (uma ação sólida por tela). */}
+            <Button onClick={onAdicionar} disabled={recusaCriar !== undefined} {...(recusaCriar ? { disabledReason: recusaCriar } : {})}>
               Adicionar Documento
             </Button>
             <Button onClick={onNovaFonte} disabled={recusaFonte !== undefined} {...(recusaFonte ? { disabledReason: recusaFonte } : {})}>
@@ -372,7 +382,7 @@ function AbaDocumentos({
           (documento.lifecycle === "naLixeira"
             ? "Restaure o Documento da lixeira antes de mover."
             : fonte?.kind !== "envioManual"
-              ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte (RN-CNH-08)."
+              ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
               : undefined);
         const recusaVersao = recusaNoDocumento(state, memberId, documento, "editar") ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
         const recusaArquivar = recusaNoDocumento(state, memberId, documento, "editar") ?? (colecao.lifecycle === "ativo" ? undefined : "Restaure a Coleção antes.");
@@ -406,7 +416,7 @@ function AbaDocumentos({
               {corrente ? <Pilula tom={PROCESSING_TOM[corrente.processing]}>{PROCESSING_LABEL[corrente.processing] ?? corrente.processing}</Pilula> : null}
               <span className="app-meta">{fonte?.name ?? "Fonte eliminada"}</span>
               {fonteDesatualiza(fonte) ? (
-                <ConditionMarker tone="warning" title={`A Fonte “${fonte?.name}” está ${LIFECYCLE_LABEL[fonte?.state ?? ""] ?? fonte?.state}: o Documento não atualiza (6.3).`}>
+                <ConditionMarker tone="warning" title={`A Fonte “${fonte?.name}” está ${LIFECYCLE_LABEL[fonte?.state ?? ""] ?? fonte?.state}: o Documento não atualiza.`}>
                   desatualizado
                 </ConditionMarker>
               ) : null}
@@ -422,22 +432,15 @@ function AbaDocumentos({
 
 /* ---------------------------------------------------------------- fontes */
 
-function AbaFontes({ colecao, recente, recusaFonte, onNovaFonte }: { readonly colecao: Collection; readonly recente: string | null; readonly recusaFonte?: string; readonly onNovaFonte: () => void }) {
+function AbaFontes({ colecao, recente }: { readonly colecao: Collection; readonly recente: string | null }) {
   const state = useData((data) => data);
   const fmt = useFormat();
   return (
     <div className="grid gap-2">
-      <ReguaDeSecao
-        rotulo="Fontes"
-        contagem={colecao.sources.length}
-        acao={
-          <Button size="sm" onClick={onNovaFonte} disabled={recusaFonte !== undefined} {...(recusaFonte ? { disabledReason: recusaFonte } : {})}>
-            Nova Fonte
-          </Button>
-        }
-      />
+      {/* "Nova Fonte" é a ação sólida do cabeçalho nesta aba. */}
+      <ReguaDeSecao rotulo="Fontes" contagem={colecao.sources.length} />
       <p className="app-meta">
-        A Envio manual veio com a Coleção e não se remove, pausa nem reconfigura (RN-CNH-04). Uma Fonte pausada ou com erro deixa os seus Documentos desatualizados (6.3).
+        O Envio manual veio com a Coleção: não se remove, não pausa e não muda de configuração. Uma Fonte pausada ou com erro deixa os Documentos dela desatualizados.
       </p>
       {/* Quatro colunas que quebram linha: a tabela cabe em 1024 sem rolar de lado. */}
       <table className="tabela">
@@ -454,7 +457,7 @@ function AbaFontes({ colecao, recente, recusaFonte, onNovaFonte }: { readonly co
             const configurador = fonte.configuredByMemberId ? state.members.find((m) => m.id === fonte.configuredByMemberId)?.displayName : undefined;
             const manual = fonte.kind === "envioManual";
             return (
-              <tr key={fonte.id} data-recente={fonte.id === recente || undefined} title={manual ? "Fonte implícita: não pode ser removida, pausada nem reconfigurada (RN-CNH-04)." : undefined}>
+              <tr key={fonte.id} data-recente={fonte.id === recente || undefined} title={manual ? "O Envio manual veio com a Coleção: não se remove, não pausa e não muda de configuração." : undefined}>
                 <td className="py-2">
                   <span className="app-base block" style={{ color: "var(--texto)" }}>
                     {fonte.name}
@@ -491,14 +494,10 @@ function AbaFontes({ colecao, recente, recusaFonte, onNovaFonte }: { readonly co
 function AbaAcesso({
   colecao,
   recente,
-  recusaConceder,
-  onConceder,
   report,
 }: {
   readonly colecao: Collection;
   readonly recente: string | null;
-  readonly recusaConceder?: string;
-  readonly onConceder: () => void;
   readonly report: (result: { ok: boolean; error?: string }, message: string) => void;
 }) {
   const state = useData((data) => data);
@@ -522,28 +521,19 @@ function AbaAcesso({
           <div className="flex items-baseline justify-between gap-3">
             <dt className="app-meta">Privada</dt>
             <dd className="app-base" style={{ color: "var(--texto)" }}>
-              {colecao.isPrivate ? "sim — só o Proprietário age nela (17.2)" : "não"}
+              {colecao.isPrivate ? "sim: só o Proprietário age nela" : "não"}
             </dd>
           </div>
         </dl>
-        <p className="app-meta mt-2">
-          A Coleção é o único Recurso de permissão do Conhecimento: Documento, Versão e Fragmento herdam e nunca têm permissão própria.
-        </p>
+        <p className="app-meta mt-2">Quem pode ver a Coleção pode ver os Documentos dela: o Documento não tem permissão própria.</p>
       </Painel>
 
-      <ReguaDeSecao
-        rotulo="Agentes com acesso"
-        contagem={concessoes.length}
-        acao={
-          <Button size="sm" variant="primary" onClick={onConceder} disabled={recusaConceder !== undefined} {...(recusaConceder ? { disabledReason: recusaConceder } : {})}>
-            Dar acesso a um Agente
-          </Button>
-        }
-      />
-      <p className="app-meta">A Concessão é gravada aqui e o Agente a exibe como Conhecimento acessível (DO-CNH-12); na consulta vale a interseção com quem delega (A9.3).</p>
+      {/* "Dar acesso a um Agente" é a ação sólida do cabeçalho nesta aba (antes eram dois roxos). */}
+      <ReguaDeSecao rotulo="Agentes com acesso" contagem={concessoes.length} />
+      <p className="app-meta">Cada Agente daqui consulta os Documentos desta Coleção. Quando ele age em nome de alguém, só vê o que essa pessoa também vê.</p>
 
       {concessoes.length === 0 ? (
-        <EmptyState compact title="Nenhum Agente tem acesso a esta Coleção." hint="Sem Concessão, nenhum Agente consulta os Documentos daqui." />
+        <EmptyState compact title="Nenhum Agente tem acesso a esta Coleção." hint="Sem acesso, nenhum Agente consulta os Documentos daqui. Use Dar acesso a um Agente, no alto." />
       ) : (
         <table className="tabela">
           <thead>
@@ -625,8 +615,8 @@ function AbaRetencao({ colecao }: { readonly colecao: Collection }) {
         </div>
       </dl>
       <p className="app-meta mt-3">
-        Política de retenção de versões (7.5): padrão da plataforma, dentro dos tetos dela (B34). A Versão corrente nunca é alcançada (INV-CNH-06); uma Versão eliminada por
-        retenção deixa as Referências que a citam com marcador (RN-CNH-22). Ajustá-la fica para uma próxima versão do protótipo.
+        Quantas Versões antigas de cada Documento ficam guardadas, e por quanto tempo. A Versão corrente nunca é apagada. Mudar estes números ainda não
+        está disponível.
       </p>
     </Painel>
   );
