@@ -43,6 +43,9 @@ import { assignConversation, reopenConversation, resolveConversation, trashConve
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
 import type { ActorRef } from "@n1/dominio/types";
 
+/** "1 membro", "12 membros": o número concorda com a palavra (era "membro(s)", segunda passada). */
+const contagemDeMembros = (n: number): string => `${n} ${n === 1 ? "membro" : "membros"}`;
+
 export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: string }) {
   const state = useData((data) => data);
   const run = useRun();
@@ -146,7 +149,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
               <Link href={`/ferramentas/grupos?grupo=${grupo.id}`} className="underline" style={{ color: "var(--acento)" }}>
                 {grupo.nome}
               </Link>{" "}
-              · {membrosDoGrupo(grupo).length} membro(s){grupo.papelNaComunidade === "avisos" ? " · Grupo de avisos" : ""}
+              · {contagemDeMembros(membrosDoGrupo(grupo).length)}{grupo.papelNaComunidade === "avisos" ? " · Grupo de avisos" : ""}
             </p>
           ) : (
             <p className="app-meta">Conversa de grupo · {conversation.groupIdentifier?.name} · o Grupo não está mais na plataforma.</p>
@@ -233,7 +236,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
                   <Link href={`/ferramentas/grupos?grupo=${grupo.id}`} className="hover:underline">
                     {grupo.nome}
                   </Link>
-                  <span className="app-meta block">{membrosDoGrupo(grupo).length} membro(s) · a Participação é a fonte, não esta Conversa (RN-GRP-12)</span>
+                  <span className="app-meta block">{contagemDeMembros(membrosDoGrupo(grupo).length)}</span>
                 </p>
               ) : (
                 <EmptyState compact title="O Grupo não está mais na plataforma." />

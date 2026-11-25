@@ -43,7 +43,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import type { EstadoDoContato } from "@n1/dominio/crm/contatos";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
-import { Abas, ActionMenu, Button, ConfirmDialog, Toast, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
+import { Abas, ActionMenu, Button, ConfirmDialog, semCodigoDeRegra, Toast, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
 
 /** O `StateSeal` conhece `naLixeira`; a api fala `na_lixeira`. */
 export function seloDoEstado(estado: EstadoDoContato): string {
@@ -54,25 +54,92 @@ const ROTULO_MASCULINO: Record<EstadoCrm, string> = { ativo: "Ativos", arquivado
 const ROTULO_FEMININO: Record<EstadoCrm, string> = { ativo: "Ativas", arquivado: "Arquivadas", na_lixeira: "Lixeira" };
 const ORDEM: readonly EstadoCrm[] = ["ativo", "arquivado", "na_lixeira"];
 
-/** Ativos / Arquivados / Lixeira (Empresas: Ativas / Arquivadas / Lixeira). O estado mora na URL, em quem chama. */
+/**
+ * Ativos / Arquivados / Lixeira (Empresas: Ativas / Arquivadas / Lixeira). O estado mora na URL, em quem chama.
+ * `contagens` (segunda passada, U-122) põe o total de cada aba nela: o número do cabeçalho dizia "0 Funis" na
+ * Lixeira, e quem a abria lia que a conta não tinha Funil nenhum. A aba sem número é a que ainda não se sabe.
+ */
 export function AbasDeEstado({
   valor,
   onChange,
   feminino = false,
+  contagens,
 }: {
   readonly valor: EstadoCrm;
   readonly onChange: (estado: EstadoCrm) => void;
   readonly feminino?: boolean;
+  readonly contagens?: Partial<Record<EstadoCrm, number | undefined>>;
 }) {
   const rotulos = feminino ? ROTULO_FEMININO : ROTULO_MASCULINO;
   return (
     <Abas
       rotulo="Estado"
-      abas={ORDEM.map((estado) => ({ chave: estado, rotulo: rotulos[estado] }))}
+      abas={ORDEM.map((estado) => {
+        const contador = contagens?.[estado];
+        return { chave: estado, rotulo: rotulos[estado], ...(contador !== undefined ? { contador } : {}) };
+      })}
       ativa={valor}
       aoTrocar={(chave) => onChange(chave as EstadoCrm)}
     />
   );
+}
+
+/**
+ * Leva o foco à aba ativa das `AbasDeEstado` que moram em `dentro` (revisão da segunda passada). O "Limpar busca" de
+ * uma aba vazia some junto com a barra da busca (sem nada digitado, a aba vazia não tem o que buscar): o foco que ia ao
+ * campo caía no `<body>`. A aba ativa fica, e é de onde se troca o recorte.
+ */
+export function focarAbaAtiva(dentro: HTMLElement | null): void {
+  dentro?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+}
+
+// ── O número do cabeçalho e a Lixeira vazia das listas (segunda passada, U-122 e U-123) ──
+
+const NUMERO = new Intl.NumberFormat("pt-BR");
+
+/** As palavras do registro no número do cabeçalho ("1 Empresa", "3 Empresas"); `feminino` vale para "arquivadas". */
+export interface PalavrasDoRegistro {
+  readonly um: string;
+  readonly varios: string;
+  readonly feminino?: boolean;
+}
+
+/**
+ * O número do cabeçalho das listas do CRM diz o RECORTE que a tela mostra (U-122): "1 Empresa" nas ativas,
+ * "3 arquivadas", "0 na Lixeira" e, com busca, "0 de 1 na busca" (o total da aba, quando já se sabe). Antes ele
+ * seguia a aba calado e dizia "0 Funis" na Lixeira.
+ */
+export function contagemDoRecorte(
+  estado: EstadoCrm,
+  total: number,
+  palavras: PalavrasDoRegistro,
+  busca?: { readonly termo: string; readonly totalDaAba: number | undefined },
+): string {
+  const n = NUMERO.format(total);
+  if (busca && busca.termo.trim() !== "") {
+    return busca.totalDaAba !== undefined ? `${n} de ${NUMERO.format(busca.totalDaAba)} na busca` : `${n} na busca`;
+  }
+  if (estado === "na_lixeira") return `${n} na Lixeira`;
+  if (estado === "arquivado") {
+    const palavra = palavras.feminino ? (total === 1 ? "arquivada" : "arquivadas") : total === 1 ? "arquivado" : "arquivados";
+    return `${n} ${palavra}`;
+  }
+  return `${n} ${total === 1 ? palavras.um : palavras.varios}`;
+}
+
+/**
+ * A frase da Lixeira vazia, UMA para Contatos, Empresas, Funis e Negócios (U-123): cada lista dizia outra coisa,
+ * e a das Empresas falava em "Contato admin" para uma Lixeira sem nada. Diz o que a pessoa precisa saber: o que
+ * vai para a Lixeira fica lá, nada sai sozinho, e volta por "Restaurar".
+ */
+export const FRASE_DA_LIXEIRA_DO_CRM = "O que vai para a Lixeira fica aqui até ser restaurado ou excluído de vez: nada sai sozinho.";
+
+/**
+ * A célula sem valor das listas do CRM (o e-mail, o domínio, a matriz que não há): vazia à vista e dita ao leitor de
+ * tela. Era o travessão, que a regra de texto tira da interface (segunda passada).
+ */
+export function SemValorNaCelula() {
+  return <span className="sr-only">não informado</span>;
 }
 
 // ── A recusa: a frase e os links ─────────────────────────────────────────────
@@ -114,7 +181,8 @@ export function ConteudoDaRecusa({ erro }: { readonly erro: ErroDeApi | Error })
 
   return (
     <>
-      <span className="block">{erro.message}</span>
+      {/* A frase da api sem o código da regra (segunda passada): "(INV-EMP-05)" é de quem escreveu a regra. */}
+      <span className="block">{semCodigoDeRegra(erro.message)}</span>
       {empresas.length > 0 ? (
         <ListaDeLinks
           rotulo="Empresas afetadas"
@@ -379,6 +447,7 @@ export function ConfirmacaoComRecusa({
   executar,
   aoConcluir,
   aoFechar,
+  impedimento,
 }: {
   readonly titulo: string;
   readonly descricao: string;
@@ -393,6 +462,11 @@ export function ConfirmacaoComRecusa({
   /** Depois do 2xx: o aviso de sucesso e fechar. */
   readonly aoConcluir: () => void;
   readonly aoFechar: () => void;
+  /**
+   * O que impede ANTES do clique, conferido por quem abre (segunda passada, U-257: o último admin da Empresa visto
+   * da ficha do Contato). Trava o confirmar com a frase e mostra o corpo (a frase e a saída). `undefined`: nada impede.
+   */
+  readonly impedimento?: { readonly frase: string; readonly corpo: ReactNode } | undefined;
 }) {
   const [enviando, setEnviando] = useState(false);
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
@@ -409,7 +483,7 @@ export function ConfirmacaoComRecusa({
     }
   };
 
-  const motivo = enviando ? rotuloEmEspera : recusa && recusa.status === 409 ? recusa.message : undefined;
+  const motivo = enviando ? rotuloEmEspera : recusa && recusa.status === 409 ? recusa.message : impedimento?.frase;
   return (
     <ConfirmDialog
       open
@@ -422,7 +496,7 @@ export function ConfirmacaoComRecusa({
       onConfirm={() => void confirmar()}
       onCancel={aoFechar}
     >
-      {recusa ? <CaixaDaRecusa erro={recusa} /> : null}
+      {recusa ? <CaixaDaRecusa erro={recusa} /> : impedimento ? impedimento.corpo : null}
     </ConfirmDialog>
   );
 }

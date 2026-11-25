@@ -80,7 +80,7 @@ function maisRecentePrimeiro(a: ActivityRecord, b: ActivityRecord): number {
  */
 export function useAtividades(alvo: { readonly tipo: string; readonly id: string } | undefined) {
   const antigas = useData((data) => data.activity);
-  const { data, error, isLoading } = useAtividadesDoCrm(
+  const { data, error, isLoading, mutate } = useAtividadesDoCrm(
     alvo ? { objetoTipo: alvo.tipo, objetoId: alvo.id } : {},
     { pausado: alvo === undefined },
   );
@@ -95,5 +95,7 @@ export function useAtividades(alvo: { readonly tipo: string; readonly id: string
     atividades: [...porId.values()].sort(maisRecentePrimeiro),
     carregando: isLoading,
     erro: error,
+    /** Relê `GET /atividades` (o "Tentar de novo" de quem mostra a falha). Acréscimo da segunda passada: quem não usa não muda. */
+    tentarDeNovo: () => void mutate(),
   };
 }

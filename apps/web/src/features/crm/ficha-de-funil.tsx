@@ -67,6 +67,7 @@ import {
   Button,
   CorpoDeTela,
   Field,
+  motivoSemCodigo,
   PageHeader,
   Pilula,
   RecordPanel,
@@ -194,7 +195,8 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
   const router = useRouter();
   const { removingStageId, openRemoveStage, closeRemoveStage } = useRemoveStageDialog();
   const { migrating, openMigrate, closeMigrate } = useMigrateFunnelDialog();
-  const motivoDePapel = usePodeNoCrm("editar", "funil");
+  // O motivo do Papel sem o código da regra ("(RN-FUN-17)").
+  const motivoDePapel = motivoSemCodigo(usePodeNoCrm("editar", "funil"));
   const [aviso, setAviso] = useState<string | null>(null);
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
   // O "Adicionar Etapa": para onde vai o foco quando uma Etapa sai (a linha some com o ⋯ que abriu o diálogo).

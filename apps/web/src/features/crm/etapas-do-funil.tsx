@@ -33,7 +33,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { Check } from "lucide-react";
+import { ArrowDown, ArrowUp, Check } from "lucide-react";
 import {
   LIMITE_DE_ETAPAS_POR_FUNIL,
   validarNomeDeEtapa,
@@ -46,7 +46,7 @@ import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { adicionarEtapa, editarEtapa, reordenarEtapas } from "@/dados/crm/funis";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
-import { ActionMenu, Button, CabecalhoDePainel, Field, Icone, lerDuracao, Painel, SetaDeOrdem, TextInput } from "@/features/shell/ui";
+import { ActionMenu, BotaoDeIcone, Button, CabecalhoDePainel, Field, Icone, lerDuracao, Painel, TextInput } from "@/features/shell/ui";
 
 type Agir = (acao: () => Promise<unknown>, sucesso?: string) => Promise<boolean>;
 
@@ -157,6 +157,8 @@ function LinhaDeEtapa({
   };
 
   const motivoDeRemover = motivo ?? (validarRemocaoDeEtapa(total).ok ? undefined : "Um Funil precisa de ao menos uma Etapa.");
+  const motivoDeSubir = motivo ?? (indice === 0 ? "Já é a primeira Etapa." : undefined);
+  const motivoDeDescer = motivo ?? (indice === total - 1 ? "Já é a última Etapa." : undefined);
 
   return (
     <li className="item-solto" data-bloco="true" data-estatico="true">
@@ -214,15 +216,18 @@ function LinhaDeEtapa({
           ) : (
             <span className="app-meta app-numero">Probabilidade padrão {etapa.probabilidadePadrao}%</span>
           )}
-          <SetaDeOrdem
-            direcao="subir"
-            motivo={motivo ?? (indice === 0 ? "Já é a primeira Etapa." : undefined)}
+          {/* U-185: as setas dizem de qual Etapa são (eram dez "Subir" e "Descer" iguais pela lista de botões). */}
+          <BotaoDeIcone
+            rotulo={`Subir a Etapa ${etapa.nome}`}
+            icone={ArrowUp}
             onClick={() => onMover(-1)}
+            {...(motivoDeSubir ? { desligadoPor: motivoDeSubir } : {})}
           />
-          <SetaDeOrdem
-            direcao="descer"
-            motivo={motivo ?? (indice === total - 1 ? "Já é a última Etapa." : undefined)}
+          <BotaoDeIcone
+            rotulo={`Descer a Etapa ${etapa.nome}`}
+            icone={ArrowDown}
             onClick={() => onMover(1)}
+            {...(motivoDeDescer ? { desligadoPor: motivoDeDescer } : {})}
           />
           <ActionMenu
             label={`Ações da Etapa ${etapa.nome}`}

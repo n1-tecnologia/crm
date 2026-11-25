@@ -11,16 +11,21 @@
  * aplica. Linha totalmente em branco é ignorada. Como o editor de Endereços, é
  * de RASCUNHO: devolve o mapa e a frase de erro, e quem o usa decide quando
  * gravar.
+ *
+ * A SEGUNDA PASSADA (U-121, como o editor de Endereços): "Adicionar campo" leva o foco ao Nome do campo da
+ * linha nova; a linha nova, ainda não salva, diz que é nova e sai por "Cancelar"; remover ou cancelar devolve o
+ * foco ao "Adicionar campo". A contagem da seção é a do que está salvo (quem conta é a ficha).
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LIMITES_CRM,
   validarCamposAdicionais,
   type CamposAdicionais,
   type ValorDeCampoAdicional,
 } from "@n1/dominio/crm/comum";
-import { Button, Field, TextInput } from "@/features/shell/ui";
+import { useIdentidadesDasLinhas } from "@/features/crm/editor-de-enderecos";
+import { Button, Field, Pilula, TextInput } from "@/features/shell/ui";
 
 interface Linha {
   readonly chave: string;
@@ -72,6 +77,8 @@ export function EditorDeCamposAdicionais({
   const [originais] = useState(valor);
   const [linhas, setLinhas] = useState<Linha[]>(() => linhasDe(valor));
   const [erro, setErro] = useState<string | undefined>(undefined);
+  const identidades = useIdentidadesDasLinhas(linhas.length);
+  const adicionar = useRef<HTMLButtonElement>(null);
 
   const atualizar = (proximas: Linha[]) => {
     setLinhas(proximas);
@@ -80,60 +87,106 @@ export function EditorDeCamposAdicionais({
     onChange(resultado.campos, resultado.erro);
   };
 
+  const novo = () => {
+    identidades.acrescentar();
+    atualizar([...linhas, { chave: "", texto: "" }]);
+  };
+
+  const remover = (indice: number) => {
+    identidades.tirar(indice);
+    atualizar(linhas.filter((_, i) => i !== indice));
+    // A linha some com o botão que tinha o foco: ele vai ao "Adicionar campo".
+    adicionar.current?.focus();
+  };
+
   const noLimite = linhas.length >= LIMITES_CRM.camposAdicionaisMaximo;
   const semAdicionar = disabled || noLimite;
   const motivo = disabled ? "Edição indisponível." : `No máximo ${LIMITES_CRM.camposAdicionaisMaximo} campos adicionais.`;
 
   return (
     <div className="grid gap-3">
-      {linhas.map((linha, indice) => (
-        <div key={indice} className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
-          <Field label="Nome do campo">
-            {(id) => (
-              <TextInput
-                id={id}
-                value={linha.chave}
-                onChange={(chave) => atualizar(linhas.map((l, i) => (i === indice ? { ...l, chave } : l)))}
-                disabled={disabled}
-              />
-            )}
-          </Field>
-          <Field label="Valor">
-            {(id) => (
-              <TextInput
-                id={id}
-                value={linha.texto}
-                onChange={(texto) => atualizar(linhas.map((l, i) => (i === indice ? { ...l, texto } : l)))}
-                disabled={disabled}
-              />
-            )}
-          </Field>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => atualizar(linhas.filter((_, i) => i !== indice))}
+      {linhas.map((linha, indice) => {
+        const identidade = identidades.identidades[indice];
+        return (
+          <LinhaDeCampo
+            key={identidade?.id ?? `linha-${indice}`}
+            linha={linha}
+            indice={indice}
+            nova={identidade?.nova ?? false}
+            focarAoMontar={identidade !== undefined && identidade.id === identidades.focarId}
             disabled={disabled}
-            {...(disabled ? { disabledReason: "Edição indisponível." } : {})}
-          >
-            {`Remover campo ${indice + 1}`}
-          </Button>
-        </div>
-      ))}
+            onChange={(proxima) => atualizar(linhas.map((l, i) => (i === indice ? proxima : l)))}
+            onRemover={() => remover(indice)}
+          />
+        );
+      })}
       {erro ? (
         <p role="alert" className="ajuda" data-erro="true">
           {erro}
         </p>
       ) : null}
       <span>
-        <Button
-          size="sm"
-          onClick={() => atualizar([...linhas, { chave: "", texto: "" }])}
-          disabled={semAdicionar}
-          {...(semAdicionar ? { disabledReason: motivo } : {})}
-        >
+        <Button ref={adicionar} size="sm" onClick={novo} disabled={semAdicionar} {...(semAdicionar ? { disabledReason: motivo } : {})}>
           Adicionar campo
         </Button>
       </span>
+    </div>
+  );
+}
+
+function LinhaDeCampo({
+  linha,
+  indice,
+  nova,
+  focarAoMontar,
+  disabled,
+  onChange,
+  onRemover,
+}: {
+  readonly linha: Linha;
+  readonly indice: number;
+  /** Nasceu neste rascunho: ainda não está salva, e sai por "Cancelar". */
+  readonly nova: boolean;
+  readonly focarAoMontar: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (proxima: Linha) => void;
+  readonly onRemover: () => void;
+}) {
+  const primeiro = useRef<HTMLSpanElement>(null);
+
+  // A linha que "Adicionar campo" acabou de criar recebe o foco no Nome do campo.
+  useEffect(() => {
+    if (focarAoMontar) primeiro.current?.querySelector("input")?.focus();
+  }, [focarAoMontar]);
+
+  return (
+    <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" data-linha-nova={nova ? "true" : undefined}>
+      {nova ? (
+        <p className="sm:col-span-3">
+          <Pilula tom="info">Novo, ainda não salvo</Pilula>
+        </p>
+      ) : null}
+      <Field label="Nome do campo">
+        {(id) => (
+          <span ref={primeiro} className="contents">
+            <TextInput id={id} value={linha.chave} onChange={(chave) => onChange({ ...linha, chave })} disabled={disabled} />
+          </span>
+        )}
+      </Field>
+      <Field label="Valor">
+        {(id) => <TextInput id={id} value={linha.texto} onChange={(texto) => onChange({ ...linha, texto })} disabled={disabled} />}
+      </Field>
+      <Button size="sm" variant="ghost" onClick={onRemover} disabled={disabled} {...(disabled ? { disabledReason: "Edição indisponível." } : {})}>
+        {/* "Cancelar" à vista; o nome diz QUAL linha (U-185): duas linhas novas eram "Cancelar, Cancelar" no leitor. */}
+        {nova ? (
+          <>
+            {"Cancelar "}
+              <span className="sr-only">{`o campo ${indice + 1}`}</span>
+          </>
+        ) : (
+          `Remover campo ${indice + 1}`
+        )}
+      </Button>
     </div>
   );
 }

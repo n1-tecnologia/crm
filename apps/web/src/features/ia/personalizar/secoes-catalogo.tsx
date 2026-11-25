@@ -674,6 +674,14 @@ export function ConectoresCatalogo() {
       ...state.tools.filter((t) => t.integrationId === integracao.id).map((t) => t.id),
     ]).size;
     const sistema = `Sistema ${integracao.systemType.toUpperCase()}`;
+    const menu = itensDe(integracao);
+    /*
+      U-181 (segunda passada): fora do ar (desconectada ou com erro), o "Conectar" (ou "Reconectar") fica À VISTA no
+      cartão, com o nome da Integração, e abre a MESMA confirmação de `useIntegracoesMenu` (a de Configurações ›
+      Integrações): o menu de um item só escondia justamente a ação do estado em que ela está. O item continua no ⋯
+      (o mesmo gesto pelos dois caminhos, como em Configurações).
+    */
+    const conectar = integracao.state === "conectada" ? undefined : menu[0];
     return {
       id: integracao.id,
       title: integracao.name,
@@ -687,7 +695,16 @@ export function ConectoresCatalogo() {
             ? { label: "com erro", tone: "perigo" as const }
             : { label: "desconectada", tone: "atencao" as const },
       facts: [{ label: `expõe ${plural(ferramentas, "Ferramenta", "Ferramentas")}`, tone: "acento" as const }],
-      menu: itensDe(integracao),
+      ...(conectar
+        ? {
+            onAction: {
+              label: `${conectar.label} ${integracao.name}`,
+              onSelect: conectar.onSelect,
+              ...(conectar.disabledReason ? { disabledReason: conectar.disabledReason } : {}),
+            },
+          }
+        : {}),
+      menu,
       recente: integracao.id === recente,
     };
   });

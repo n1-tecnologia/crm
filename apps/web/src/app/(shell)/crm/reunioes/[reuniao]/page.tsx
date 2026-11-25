@@ -377,7 +377,7 @@ export default function ReuniaoPage({
                   <span className="grid h-full place-items-center">
                     <ActorAvatar
                       kind="member"
-                      name={eu?.displayName ?? "—"}
+                      name={eu?.displayName ?? "Você"}
                       size="grande"
                     />
                   </span>
@@ -385,7 +385,7 @@ export default function ReuniaoPage({
               </span>
               <span className="app-xs flex items-center gap-1.5 px-2 py-1" style={{ color: "var(--texto)" }}>
                 <span className="truncate">
-                  {eu?.displayName ?? "—"} (você)
+                  {eu ? `${eu.displayName} (você)` : "Você"}
                 </span>
               </span>
             </span>
@@ -578,7 +578,7 @@ export default function ReuniaoPage({
                 >
                   <dl className="grid gap-2">
                     <RecordRow label="Negócio">{negocio.titulo}</RecordRow>
-                    <RecordRow label="Objeto">{negocio.objeto || "—"}</RecordRow>
+                    <RecordRow label="Objeto">{negocio.objeto || "não informado"}</RecordRow>
                     <RecordRow label="Valor">
                       {negocio.valor
                         ? fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })
@@ -603,7 +603,7 @@ export default function ReuniaoPage({
                     <RecordRow label="Fechamento previsto">
                       {negocio.dataPrevistaFechamento
                         ? fmt.civilDate(negocio.dataPrevistaFechamento)
-                        : "—"}
+                        : "não informado"}
                     </RecordRow>
                   </dl>
                 </RecordPanel>

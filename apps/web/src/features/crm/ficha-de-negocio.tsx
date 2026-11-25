@@ -8,8 +8,11 @@
  *
  * O que a 007 NÃO guarda não aparece aqui, nem desabilitado, nem como "em
  * breve" (D-02): Vínculos Contato-Negócio N:N e papéis, Tags, Comentários,
- * Anexos, histórico de Etapas, Requisitos de entrada e temperatura. O Negócio
- * mostra a sua Empresa ou o seu Contato, um só.
+ * Anexos, Notas, Requisitos de entrada e temperatura. O Negócio mostra a sua
+ * Empresa ou o seu Contato, um só. Desde a segunda passada (U-115) a ficha tem
+ * a seção Atividades, a linha do tempo do Negócio (`useAtividades`): o que o
+ * modelo antigo registrou, inclusive as mudanças de Etapa, e o que o novo
+ * registrar.
  *
  * Cada gesto é uma rota: editar é `PATCH /negocios/:id` só com o que mudou
  * (`validarEdicao` antes, a mesma função do serviço); trocar a Etapa ou o
@@ -51,6 +54,8 @@ import {
   type EdicaoDeNegocio,
   type NegocioDetalhado,
 } from "@n1/dominio/crm/negocios";
+import { actorLabel } from "@n1/dominio/derive";
+import { useAtividades } from "@/dados/crm/atividades";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useFunil, useFunis } from "@/dados/crm/funis";
 import {
@@ -63,7 +68,9 @@ import {
   valorDigitadoParaDecimal,
 } from "@/dados/crm/negocios";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
+import { useData } from "@/dados/store";
 import { MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
+import { civilParaDataDigitada } from "@/features/crm/data-digitada";
 import { DialogoDeEncerramento, type ModoDeEncerramento } from "@/features/crm/dialogo-de-encerramento";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import {
@@ -79,11 +86,16 @@ import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seleto
 import { consumirChegada, lerChegada, marcarChegada } from "@/features/shell/recente";
 import {
   AcoesDoCabecalho,
+  ActivityTimeline,
+  atividadesSemCodigo,
   AvisosFlutuantes,
   Button,
   ConfirmDialog,
   CorpoDeTela,
+  EmptyState,
+  EsqueletoDeLinhas,
   Field,
+  motivoSemCodigo,
   PageHeader,
   Painel,
   Pilula,
@@ -152,12 +164,6 @@ type ErrosDeEdicao = Partial<Record<"titulo" | "valor" | "moeda" | "probabilidad
 
 type ResultadoDaEdicao = { readonly ok: true; readonly edicao: EdicaoDeNegocio } | { readonly ok: false; readonly erros: ErrosDeEdicao };
 
-/** "AAAA-MM-DD" → "DD/MM/AAAA", o jeito de digitar do Brasil. */
-function civilParaDigitada(data: string): string {
-  const [ano, mes, dia] = data.split("-");
-  return ano && mes && dia ? `${dia}/${mes}/${ano}` : data;
-}
-
 function valoresDeEdicao(negocio: Negocio): ValoresDeEdicao {
   return {
     titulo: negocio.titulo,
@@ -166,7 +172,7 @@ function valoresDeEdicao(negocio: Negocio): ValoresDeEdicao {
     valor: negocio.valor === null ? "" : negocio.valor.replace(".", ","),
     moeda: negocio.moeda,
     probabilidade: negocio.probabilidade === null ? "" : String(negocio.probabilidade),
-    dataPrevista: negocio.dataPrevistaFechamento ? civilParaDigitada(negocio.dataPrevistaFechamento) : "",
+    dataPrevista: negocio.dataPrevistaFechamento ? civilParaDataDigitada(negocio.dataPrevistaFechamento) : "",
     origem: negocio.origem ?? "",
     proprietarioId: negocio.proprietarioId,
   };
@@ -650,11 +656,92 @@ function SecaoDeEncerramento({ detalhado }: { readonly detalhado: NegocioDetalha
     <Section title="Encerramento">
       <Painel className="p-4">
         <dl>
-          <LinhaDeDado rotulo={negocio.situacao === "ganho" ? "Motivo do ganho" : "Motivo da perda"}>{motivo ?? "—"}</LinhaDeDado>
-          <LinhaDeDado rotulo="Nota de encerramento">{negocio.notaEncerramento ?? "—"}</LinhaDeDado>
-          <LinhaDeDado rotulo="Encerrado em">{negocio.encerradoEm ? fmt.instant(negocio.encerradoEm) : "—"}</LinhaDeDado>
+          <LinhaDeDado rotulo={negocio.situacao === "ganho" ? "Motivo do ganho" : "Motivo da perda"}>{motivo ?? "não informado"}</LinhaDeDado>
+          <LinhaDeDado rotulo="Nota de encerramento">{negocio.notaEncerramento ?? "não informado"}</LinhaDeDado>
+          <LinhaDeDado rotulo="Encerrado em">{negocio.encerradoEm ? fmt.instant(negocio.encerradoEm) : "não informado"}</LinhaDeDado>
         </dl>
       </Painel>
+    </Section>
+  );
+}
+
+// ── Atividades (segunda passada, U-115) ─────────────────────────────────────
+
+const ATIVIDADES_POR_VEZ = 10;
+
+/**
+ * O que já aconteceu com o Negócio (U-115: a ficha não tinha histórico nenhum). É a linha do tempo de
+ * `useAtividades({ tipo: "deal", id })`, as duas fontes de Atividade (o modelo antigo, já hidratado, e
+ * `GET /atividades`, que filtra pelo objeto), a mais recente primeiro, de 10 em 10. As mudanças de Etapa que o
+ * modelo antigo registrou aparecem aqui; as do modelo novo, quando a api passar a registrá-las (as Notas do
+ * Negócio também dependem dela). O detalhe sai sem o código de regra que o domínio grava nele.
+ */
+function SecaoDeAtividades({ negocioId }: { readonly negocioId: string }) {
+  const fmt = useFormat();
+  const state = useData((data) => data);
+  const { atividades, carregando, erro, tentarDeNovo } = useAtividades({ tipo: "deal", id: negocioId });
+  const [visiveis, setVisiveis] = useState(ATIVIDADES_POR_VEZ);
+  const registros = atividadesSemCodigo(atividades);
+
+  const corpo = () => {
+    if (registros.length === 0) {
+      if (carregando) return <EsqueletoDeLinhas quantidade={2} />;
+      // A leitura falhou e não há nada do modelo antigo: não se sabe se há Atividade, então a seção não diz que não há
+      // (afirmava "Nenhuma Atividade" ao lado do aviso de falha). Só o aviso, com o "Tentar de novo".
+      if (erro) {
+        return (
+          <EmptyState
+            compact
+            title="Não foi possível carregar o histórico agora."
+            hint="Pode ser o servidor ou a conexão."
+            action={
+              <Button size="sm" onClick={tentarDeNovo}>
+                Tentar de novo
+              </Button>
+            }
+          />
+        );
+      }
+      return <EmptyState compact title="Nenhuma Atividade registrada neste Negócio." />;
+    }
+    return (
+      <>
+        <ActivityTimeline
+          entries={registros.slice(0, visiveis).map((registro) => ({
+            id: registro.id,
+            at: fmt.instant(registro.at),
+            actorName: actorLabel(state, registro.actor),
+            actorKind: registro.actor.kind,
+            ...(registro.delegate ? { delegateName: actorLabel(state, registro.delegate) } : {}),
+            action: registro.action,
+            ...(registro.before ? { before: registro.before } : {}),
+            ...(registro.after ? { after: registro.after } : {}),
+            ...(registro.detail ? { detail: registro.detail } : {}),
+          }))}
+        />
+        {visiveis < registros.length ? (
+          <div className="mt-3">
+            <Button variant="ghost" size="sm" onClick={() => setVisiveis((quantas) => quantas + ATIVIDADES_POR_VEZ)}>
+              {`Mostrar mais ${Math.min(ATIVIDADES_POR_VEZ, registros.length - visiveis)}`}
+            </Button>
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  return (
+    <Section title="Atividades" {...(registros.length > 0 ? { count: registros.length } : {})}>
+      {/* Com parte do histórico à vista (o modelo antigo), a falha da leitura diz que ele está incompleto. */}
+      {erro && registros.length > 0 ? (
+        <p className="app-meta mb-2 flex flex-wrap items-center gap-2" role="status">
+          <span>Não foi possível carregar todo o histórico agora.</span>
+          <Button variant="link" size="sm" onClick={tentarDeNovo}>
+            Tentar de novo
+          </Button>
+        </p>
+      ) : null}
+      {corpo()}
     </Section>
   );
 }
@@ -700,7 +787,8 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
   const semMover = usePodeNoCrm("mover", "negocio");
   const semGanhar = usePodeNoCrm("ganhar", "negocio");
   const semPerder = usePodeNoCrm("perder", "negocio");
-  const semReabrir = usePodeNoCrm("reabrir", "negocio", { situacao: negocio.situacao });
+  // O motivo do Papel sem o código da regra ("(RN-NEG-10)").
+  const semReabrir = motivoSemCodigo(usePodeNoCrm("reabrir", "negocio", { situacao: negocio.situacao }));
 
   const ativo = negocio.estado === "ativo";
   const aberto = negocio.situacao === "aberto";
@@ -839,7 +927,7 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
           <Painel className="p-4">
             <dl>
               <LinhaDeDado rotulo="Título">{negocio.titulo}</LinhaDeDado>
-              <LinhaDeDado rotulo="Objeto">{negocio.objeto ?? "—"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Objeto">{negocio.objeto ?? "não informado"}</LinhaDeDado>
               <LinhaDeDado rotulo="Valor">
                 <span className="app-numero">{negocio.valor === null ? "sem valor declarado" : fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })}</span>
               </LinhaDeDado>
@@ -851,9 +939,9 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
                   </Pilula>
                 ) : null}
               </LinhaDeDado>
-              <LinhaDeDado rotulo="Data prevista de fechamento">{negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Origem">{negocio.origem ?? "—"}</LinhaDeDado>
-              <LinhaDeDado rotulo="Descrição">{negocio.descricao ?? "—"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Data prevista de fechamento">{negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Origem">{negocio.origem ?? "não informado"}</LinhaDeDado>
+              <LinhaDeDado rotulo="Descrição">{negocio.descricao ?? "não informado"}</LinhaDeDado>
             </dl>
           </Painel>
         </Section>
@@ -869,6 +957,7 @@ export function FichaDeNegocio({ negocioId, detalhado }: { readonly negocioId: s
           onMudarDeFunil={() => setMudandoDeFunil(true)}
         />
         <SecaoDeEncerramento detalhado={detalhado} />
+        <SecaoDeAtividades negocioId={negocioId} />
       </CorpoDeTela>
     </div>
   );

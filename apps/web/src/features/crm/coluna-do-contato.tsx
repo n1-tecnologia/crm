@@ -43,7 +43,8 @@ import { useData } from "@/dados/store";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { empresaDoContato } from "@/features/crm/empresa-do-contato";
 import { IconeDoCanal } from "@/features/crm/icone-do-canal";
-import { Icone, RecordPanel, Select, cn, type TamanhoIcone } from "@/features/shell/ui";
+import { marcarSeMuda } from "@/features/shell/navegacao";
+import { Icone, RecordPanel, Select, TextoTruncado, cn, type TamanhoIcone } from "@/features/shell/ui";
 import type { Id } from "@n1/dominio/types";
 
 /** A ordem em que a pessoa procura: primeiro por onde se fala, depois onde ela existe. */
@@ -107,15 +108,20 @@ export function ColunaDoContato({
         <div className="flex items-start gap-3">
           <AvatarDoContato nome={contato.nome} sobrenome={contato.sobrenome} tamanho="grande" />
           <span className="min-w-0 flex-1">
-            <span className="ed-subtitulo block min-w-0 truncate">{nome}</span>
+            <TextoTruncado className="ed-subtitulo block min-w-0">{nome}</TextoTruncado>
             {empresa?.cargo ? (
-              <span className="app-base block truncate" style={{ color: "var(--texto-3)" }}>
+              <TextoTruncado className="app-base block" style={{ color: "var(--texto-3)" }}>
                 {empresa.cargo}
-              </span>
+              </TextoTruncado>
             ) : null}
             {empresa ? (
-              <Link href={`/crm/empresas/${empresa.empresaId}`} className="app-base block truncate hover:underline" style={{ color: "var(--texto-3)" }}>
-                {empresa.empresaNome}
+              <Link
+                href={`/crm/empresas/${empresa.empresaId}`}
+                onNavigate={() => marcarSeMuda(`/crm/empresas/${empresa.empresaId}`)}
+                className="app-base block min-w-0 hover:underline"
+                style={{ color: "var(--texto-3)" }}
+              >
+                <TextoTruncado className="block">{empresa.empresaNome}</TextoTruncado>
               </Link>
             ) : null}
           </span>
@@ -161,13 +167,13 @@ export function ColunaDoContato({
                   </span>
                   <span className="sr-only">{rotulo}:</span>
                   {externo ? (
-                    <a href={externo} target="_blank" rel="noreferrer" className="identificador min-w-0 flex-1 truncate hover:underline" style={{ color: "var(--acento)" }}>
-                      {exibido}
+                    <a href={externo} target="_blank" rel="noreferrer" className="identificador min-w-0 flex-1 hover:underline" style={{ color: "var(--acento)" }}>
+                      <TextoTruncado className="block">{exibido}</TextoTruncado>
                     </a>
                   ) : (
-                    <span className="identificador min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+                    <TextoTruncado className="identificador min-w-0 flex-1" style={{ color: "var(--texto)" }}>
                       {exibido}
-                    </span>
+                    </TextoTruncado>
                   )}
                 </li>
               );
@@ -175,9 +181,9 @@ export function ColunaDoContato({
           <li className="flex min-w-0 items-center gap-2.5">
             <Icone de={User} tamanho="sm" style={{ color: "var(--acento)" }} />
             <span className="sr-only">Proprietário:</span>
-            <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+            <TextoTruncado className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
               {nomeDoMembro(contato.proprietarioId)}
-            </span>
+            </TextoTruncado>
           </li>
         </ul>
       </RecordPanel>
@@ -262,7 +268,8 @@ function AcoesRapidas({
                 <span className="sr-only">{acao.indisponivel}</span>
               </span>
             ) : acao.href?.startsWith("/") ? (
-              <Link href={acao.href} className="grid justify-items-center gap-1">
+              // U-095: o atalho do painel (Abrir ficha) marca a navegação, como os links da casca.
+              <Link href={acao.href} onNavigate={() => marcarSeMuda(acao.href as string)} className="grid justify-items-center gap-1">
                 {conteudo}
               </Link>
             ) : acao.href ? (

@@ -125,7 +125,8 @@ describe("página /crm/empresas — a lista pela api", () => {
     expect(screen.getByText("Júlia Prado")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Nova Empresa" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Alfa/ }).getAttribute("href")).toContain("/crm/empresas?empresa=e1");
-    expect(screen.getByRole("tab", { name: "Ativas" })).toBeTruthy();
+    // U-122: a aba diz o total dela (a lista à vista conta por ela mesma).
+    expect(screen.getByRole("tab", { name: /^Ativas/ }).textContent).toBe("Ativas1");
 
     // WP5 (crm-39, crm-50): sem a coluna Estado, vazia em Ativas; e a lista é o contêiner das colunas que somem
     // por largura (antes não havia `@container` e o Documento nunca aparecia).

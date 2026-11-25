@@ -21,6 +21,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { StoreProvider } from "@/dados/store";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import type { Transporte } from "@/dados/transporte";
 import { makeFormatters } from "@/features/shell/format";
 import NegociosPage from "@/app/(shell)/crm/negocios/page";
@@ -125,6 +126,8 @@ function rotear(regras: { exigeMotivoPerda?: boolean; exigeValorGanho?: boolean;
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_API_URL = "http://api";
+  // U-258: o último Funil escolhido mora no localStorage; cada teste começa sem lembrança.
+  window.localStorage.clear();
   navegacao.busca = "";
   navegacao.push.mockReset();
   navegacao.replace.mockReset();
@@ -286,7 +289,8 @@ describe("QuadroDoFunil — arrastar é mover (D-05, T-07-32)", () => {
     fireEvent.dragStart(cartao("Contrato Ana"));
     fireEvent.drop(coluna("Proposta"));
 
-    expect(await screen.findByText(frase)).toBeTruthy();
+    // A recusa da api aparece sem o código da regra (segunda passada).
+    expect(await screen.findByText(semCodigoDeRegra(frase))).toBeTruthy();
     await waitFor(() => expect(within(coluna("Prospecção")).getByText("Contrato Ana")).toBeTruthy());
     expect(within(coluna("Proposta")).queryByText("Contrato Ana")).toBeNull();
   });
@@ -351,7 +355,7 @@ describe("QuadroDoFunil — encerrar e reabrir (D-05, D-14)", () => {
     const linhaDoGanho = screen.getByText("Fechado Gama").closest("li") as HTMLElement;
     const reabrirGanho = within(linhaDoGanho).getByRole("button", { name: "Reabrir" });
     expect(reabrirGanho.getAttribute("aria-disabled")).toBe("true");
-    expect(reabrirGanho.getAttribute("title")).toBe("Só Administrador ou Proprietário reabre um Negócio ganho (RN-NEG-10).");
+    expect(reabrirGanho.getAttribute("title")).toBe("Só Administrador ou Proprietário reabre um Negócio ganho.");
 
     rotas["POST /negocios/n5/reabrir"] = () => resposta(200, { ok: true, dados: {} });
     const linhaDoPerdido = screen.getByText("Perdido Delta").closest("li") as HTMLElement;
@@ -683,5 +687,30 @@ describe("Negócios — revisão do WP5", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Excluir permanentemente" }));
     await waitFor(() => expect(gravacoes()).toEqual(["DELETE /negocios/n1/permanente"]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Renovação Beta" })));
+  });
+});
+
+describe("Negócios — segunda passada (U-258)", () => {
+  const CHAVE = "n1:crm:funil-do-quadro:mem_julia";
+
+  it("escolher um Funil o lembra para o Membro; entrar sem ?funil= abre no lembrado, e um lembrado fora do ativo cai no padrão", async () => {
+    await abrirQuadro();
+    fireEvent.click(screen.getByRole("combobox", { name: "Funil" }));
+    fireEvent.click(screen.getByRole("option", { name: /Parcerias/ }));
+    expect(window.localStorage.getItem(CHAVE)).toBe("f1");
+    cleanup();
+
+    // De volta pelo menu (sem ?funil=): o quadro abre em Parcerias, não no padrão.
+    rotas["GET /negocios?estado=ativo&funilId=f1&limite=200&deslocamento=0"] = () => resposta(200, { ok: true, itens: [], total: 0 });
+    rotas["GET /funis/f1"] = () => resposta(200, { ok: true, dados: { funil: FUNIL_OUTRO, etapas: [etapa("e9", "Contato inicial", 1, 10)] } });
+    rotear();
+    render(provedores(<NegociosPage />));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Funil" }).textContent).toContain("Parcerias"), { timeout: 3000 });
+    cleanup();
+
+    // O lembrado de outro Membro não vale aqui; e um lembrado que não está entre os ativos cai no padrão.
+    window.localStorage.setItem(CHAVE, "f-arquivado");
+    await abrirQuadro();
+    expect(screen.getByRole("combobox", { name: "Funil" }).textContent).toContain("Vendas");
   });
 });

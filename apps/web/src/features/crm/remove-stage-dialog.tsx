@@ -24,6 +24,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { remapearEtapa, removerEtapa, useFunil } from "@/dados/crm/funis";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { caminhoAgora } from "@/features/crm/create-record-dialog";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { CabecalhoDePainel, ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
 
@@ -36,18 +37,20 @@ export function useRemoveStageDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
+  // O caminho da hora do gesto (N-crm-01): lido no render, na ficha do Funil aberta pela lista, era o da lista, e o
+  // "Remover" da Etapa levava a `/crm/funis?remapear-etapa=…`, sem diálogo.
   return {
     removingStageId: query.get(REMOVE_STAGE_PARAM),
     openRemoveStage: (stageId) => {
       const next = new URLSearchParams(query.toString());
       next.set(REMOVE_STAGE_PARAM, stageId);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeRemoveStage: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(REMOVE_STAGE_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };

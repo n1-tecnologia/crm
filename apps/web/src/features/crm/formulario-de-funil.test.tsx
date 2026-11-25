@@ -117,7 +117,8 @@ describe("DialogoNovoFunil", () => {
 
   it("a única Etapa não pode ser removida e diz por quê", () => {
     render(<DialogoNovoFunil open onClose={vi.fn()} onCriado={vi.fn()} />);
-    const remover = screen.getByRole("button", { name: "Remover" });
+    // U-185: o Remover diz de qual Etapa é (pela posição, como os campos da linha).
+    const remover = screen.getByRole("button", { name: "Remover a Etapa 1" });
     expect(remover.getAttribute("aria-disabled")).toBe("true");
     expect(document.body.textContent).toContain("Um Funil precisa de ao menos uma Etapa.");
   });
@@ -154,7 +155,7 @@ describe("DialogoNovoFunil", () => {
     expect(screen.getByText("Etapa 2: A probabilidade da Etapa é um número inteiro de 0 a 100.")).toBeTruthy();
 
     // Subir a Etapa com erro: a linha vira a 1ª, o erro vai junto com ela e a frase diz a posição nova.
-    fireEvent.click(screen.getAllByRole("button", { name: "Subir" })[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Subir a Etapa 2" }));
     expect(screen.queryByText(/^Etapa 2: A probabilidade/)).toBeNull();
     const erro = screen.getByText("Etapa 1: A probabilidade da Etapa é um número inteiro de 0 a 100.");
     expect(erro.closest("li")).toBe(screen.getByLabelText("Probabilidade padrão da Etapa 1 (%)").closest("li"));

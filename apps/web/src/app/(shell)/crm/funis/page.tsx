@@ -17,6 +17,10 @@
  * Restaurar. As recusas passam por `MensagemDeRecusa`, num aviso que flutua sobre
  * a lista. Sem a coluna Estado (a aba já diz); os Negócios abertos aparecem a
  * partir de `@3xl` do contêiner da lista.
+ *
+ * Segunda passada (U-122, U-123): cada aba diz o total dela (Ativos · Arquivados · Lixeira, por `limite=1`) e o
+ * cabeçalho diz o recorte ("2 Funis", "1 arquivado", "0 na Lixeira"; dizia "0 Funis" na Lixeira); a Lixeira vazia
+ * tem a frase única do CRM.
  */
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -25,11 +29,19 @@ import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum"
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirFunilPermanentemente, restaurarFunil, useFunis } from "@/dados/crm/funis";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { AbasDeEstado, AcoesDaLinhaDaLixeira, MensagemDeRecusa, oQueSeApagaDoFunil, useExclusaoNaLista } from "@/features/crm/ciclo-de-vida";
+import {
+  AbasDeEstado,
+  AcoesDaLinhaDaLixeira,
+  contagemDoRecorte,
+  FRASE_DA_LIXEIRA_DO_CRM,
+  MensagemDeRecusa,
+  oQueSeApagaDoFunil,
+  useExclusaoNaLista,
+} from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoFunil } from "@/features/crm/formulario-de-funil";
 import { consumirChegada, lerChegada } from "@/features/shell/recente";
-import { AvisosFlutuantes, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader, Pilula, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, motivoSemCodigo, PageHeader, Pilula, Toast } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
 
 const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly dica: string }> = {
@@ -37,7 +49,7 @@ const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly di
   arquivado: { titulo: "Nenhum Funil arquivado.", dica: "Funis arquivados não recebem Negócios novos." },
   na_lixeira: {
     titulo: "Nenhum Funil na Lixeira.",
-    dica: "Funis excluídos ficam aqui até serem restaurados ou excluídos permanentemente.",
+    dica: FRASE_DA_LIXEIRA_DO_CRM,
   },
 };
 
@@ -50,8 +62,9 @@ export default function FunisPage() {
   const pathname = usePathname();
   const parametros = useSearchParams();
   const estado = estadoDaUrl(parametros.get("estado"));
-  const semPermissaoParaCriar = usePodeNoCrm("criar", "funil");
-  const semPermissaoParaRestaurar = usePodeNoCrm("restaurar", "funil");
+  // Os motivos do Papel sem o código da regra ("(RN-FUN-17)").
+  const semPermissaoParaCriar = motivoSemCodigo(usePodeNoCrm("criar", "funil"));
+  const semPermissaoParaRestaurar = motivoSemCodigo(usePodeNoCrm("restaurar", "funil"));
 
   const [criando, setCriando] = useState(false);
   const [limite, setLimite] = useState<number>(LIMITES_CRM.paginaPadrao);
@@ -63,12 +76,20 @@ export default function FunisPage() {
   }, [pathname]);
 
   const { data, error, isLoading, isValidating } = useFunis({ estado, limite });
+  // U-122: o total de cada aba, um pedido de uma linha por aba.
+  const ativos = useFunis({ estado: "ativo", limite: 1 });
+  const arquivados = useFunis({ estado: "arquivado", limite: 1 });
+  const naLixeira = useFunis({ estado: "na_lixeira", limite: 1 });
 
   // `keepPreviousData` mostra a lista anterior enquanto a nova chega; ao trocar de aba ela é de outro estado.
   const dados = data && data.itens.every((item) => item.funil.estado === estado) ? data : undefined;
   const itens = dados?.itens ?? [];
   const total = dados?.total ?? 0;
   const carregando = isLoading || (dados === undefined && !error) || (isValidating && itens.length === 0);
+  // A aba que está à vista conta pela própria lista (o mesmo número que a tela mostra).
+  const daAba = (aba: EstadoCrm, leitura: { readonly data?: { readonly total: number } | undefined }): number | undefined =>
+    aba === estado && dados ? dados.total : leitura.data?.total;
+  const contagens = { ativo: daAba("ativo", ativos), arquivado: daAba("arquivado", arquivados), na_lixeira: daAba("na_lixeira", naLixeira) };
 
   const trocarEstado = (proximo: EstadoCrm) => {
     const seguinte = new URLSearchParams(parametros.toString());
@@ -138,7 +159,7 @@ export default function FunisPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Funis"
-        meta={`${total} ${total === 1 ? "Funil" : "Funis"}`}
+        {...(dados ? { meta: contagemDoRecorte(estado, total, { um: "Funil", varios: "Funis" }) } : {})}
         actions={
           semPermissaoParaCriar === undefined ? (
             <Button variant="primary" onClick={() => setCriando(true)}>
@@ -157,7 +178,7 @@ export default function FunisPage() {
         }}
       />
 
-      <AbasDeEstado valor={estado} onChange={trocarEstado} />
+      <AbasDeEstado valor={estado} onChange={trocarEstado} contagens={contagens} />
 
       {exclusao.dialogo}
 

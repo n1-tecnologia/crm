@@ -27,6 +27,7 @@ import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useFunil, useFunis, type FiltroDeFunis } from "@/dados/crm/funis";
 import { criarNegocio, valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { dataDigitadaParaCivil, MENSAGEM_DA_DATA } from "@/features/crm/data-digitada";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
@@ -41,7 +42,8 @@ export const MOTIVO_SEM_FUNIL = "Nenhum Funil ativo: crie um em Funis antes do p
 export const MOTIVO_SEM_ETAPA = "O Funil escolhido não tem Etapa: configure-o antes de criar.";
 export const MENSAGEM_DO_VALOR = "Informe um valor com até 2 casas decimais (ex.: 1.234,56).";
 export const MENSAGEM_DA_PROBABILIDADE = "A probabilidade é um número inteiro de 0 a 100.";
-export const MENSAGEM_DA_DATA = "Use uma data válida (DD/MM/AAAA).";
+// A data digitada mora em `data-digitada.ts` (a Data de nascimento do Contato usa a mesma, U-111); as exportações daqui ficam.
+export { dataDigitadaParaCivil, MENSAGEM_DA_DATA } from "@/features/crm/data-digitada";
 
 export type DonoDoNegocio = "empresa" | "contato";
 
@@ -99,14 +101,6 @@ export type ResultadoDaMontagem =
   | { readonly ok: false; readonly erros: ErrosDoNegocio };
 
 const aparado = (texto: string): string => texto.trim();
-
-/** "DD/MM/AAAA" → "AAAA-MM-DD"; "AAAA-MM-DD" passa; o resto é `undefined`. O domínio confere se o dia existe. */
-export function dataDigitadaParaCivil(texto: string): string | undefined {
-  const limpo = aparado(texto);
-  const brasileira = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(limpo);
-  if (brasileira) return `${brasileira[3]}-${brasileira[2]}-${brasileira[1]}`;
-  return /^\d{4}-\d{2}-\d{2}$/.test(limpo) ? limpo : undefined;
-}
 
 /** O campo do `OperationResult` do domínio → o campo da tela. */
 function campoDe(campo: string | undefined): keyof ErrosDoNegocio {

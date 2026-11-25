@@ -38,11 +38,11 @@ export const ORIENTACAO_DO_PROVEDOR: Readonly<Record<ProvedorDeCanal, Orientacao
     passos: [
       "Use o celular com o WhatsApp do número que vai atender.",
       "No celular, abra Aparelhos conectados e toque em Conectar um aparelho.",
-      "Leia o QR code que vai aparecer aqui.",
+      "Crie o Canal aqui. A ficha dele abre o QR code: leia-o com o celular.",
     ],
     espacoReservado: {
       titulo: "QR code da sessão",
-      texto: "Depois de criar o Canal, o QR code aparece aqui.",
+      texto: "Depois de criar o Canal, a ficha dele mostra o QR code e o renova até o celular ler.",
     },
   },
   "instagram-graph": {

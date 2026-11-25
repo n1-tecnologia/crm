@@ -22,6 +22,7 @@ import {
   type FunilDetalhado,
 } from "@n1/dominio/crm/funis";
 import { StoreProvider } from "@/dados/store";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import type { Transporte } from "@/dados/transporte";
 import { useFunil } from "@/dados/crm/funis";
 import FunilPage from "@/app/(shell)/crm/funis/[funil]/page";
@@ -197,7 +198,9 @@ describe("FichaDeFunil — Etapas", () => {
     montar();
 
     await screen.findByRole("list", { name: "Etapas do Funil" });
-    const sobem = screen.getAllByRole("button", { name: "Subir" });
+    // U-185: cada seta diz de qual Etapa é.
+    const sobem = screen.getAllByRole("button", { name: /^Subir a Etapa / });
+    expect(sobem.map((botao) => botao.getAttribute("aria-label"))).toEqual(["Subir a Etapa Novo", "Subir a Etapa Proposta"]);
     expect(sobem[0]?.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(sobem[1]!);
 
@@ -415,9 +418,9 @@ describe("FichaDeFunil — Funil", () => {
     expect(container.textContent).toContain("Novo");
     expect(container.textContent).toContain("Proposta");
     const frase = podeNoCrm("membro", "ativo", "editar", "funil");
-    for (const nome of ["Subir", "Descer", "Adicionar Etapa"]) {
+    for (const nome of [/^Subir a Etapa /, /^Descer a Etapa /, "Adicionar Etapa"]) {
       const botoes = screen.getAllByRole("button", { name: nome });
-      for (const botao of botoes) expect(botao.getAttribute("aria-disabled"), nome).toBe("true");
+      for (const botao of botoes) expect(botao.getAttribute("aria-disabled"), String(nome)).toBe("true");
     }
     expect(typeof frase).toBe("string");
     // O ⋯ do cabeçalho: tudo desligado com a frase do Papel, nunca escondido.
@@ -425,7 +428,8 @@ describe("FichaDeFunil — Funil", () => {
     for (const nome of ["Definir como padrão", "Migrar Negócios", "Arquivar", "Excluir"]) {
       expect(screen.getByRole("menuitem", { name: nome }).getAttribute("aria-disabled"), nome).toBe("true");
     }
-    expect(screen.getByRole("menuitem", { name: "Excluir" }).getAttribute("title")).toBe(frase);
+    // A frase do Papel aparece sem o código da regra (segunda passada: "(RN-FUN-17)").
+    expect(screen.getByRole("menuitem", { name: "Excluir" }).getAttribute("title")).toBe(semCodigoDeRegra(frase ?? ""));
     for (const chave of screen.getAllByRole("switch")) expect((chave as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByLabelText("Nome da Etapa Novo")).toBeNull();
     fireEvent.click(within(linhasDeEtapa()[0]!).getByRole("button", { name: "Ações da Etapa Novo" }));

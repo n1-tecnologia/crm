@@ -194,12 +194,10 @@ export function CatalogGrid({
       <BarraDeFiltros>
         <label className="relative block">
           <span className="sr-only">Buscar em {title}</span>
-          <Icone
-            de={Search}
-            tamanho="xs"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-            style={{ color: "var(--texto-4)" }}
-          />
+          {/* O ícone centra por flex, como na busca da Caixa: nada de `transform` em repouso. */}
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center" style={{ color: "var(--texto-4)" }}>
+            <Icone de={Search} tamanho="xs" />
+          </span>
           <input
             value={busca}
             onChange={(event) => setBusca(event.target.value)}

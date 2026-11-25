@@ -33,8 +33,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useId, useRef, useState, type ReactNode } from "react";
-import { ArrowUpDown, Settings, SlidersHorizontal, Star, Users } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ArrowUpDown, Search, Settings, SlidersHorizontal, Star, Users } from "lucide-react";
 import { useCanais } from "@/dados/crm/canais";
 import {
   chaveDeConversas,
@@ -44,6 +44,7 @@ import {
   type FiltroDeConversasNaTela,
 } from "@/dados/crm/conversas";
 import { useData, useRun, useSession } from "@/dados/store";
+import { marcarSeMuda } from "@/features/shell/navegacao";
 import { useRecente } from "@/features/shell/recente";
 // "Não lida" e a última atividade moram no domínio: o resumo do Início conta as mesmas mensagens novas.
 import { naoLidas, ultimaAtividade as lastActivity } from "@n1/dominio/derive-resumo";
@@ -146,6 +147,29 @@ const CHAVES_DO_FILTRO = [
  */
 export const MOTIVO_SEM_PRAZO = "Esta Caixa ainda não tem Prazo de resposta.";
 
+/** A espera entre a última tecla e a busca ir ao endereço (e à api): uma ida por pausa, não por letra. */
+export const ESPERA_DA_BUSCA_DA_CAIXA_MS = 300;
+
+/** O termo da busca no endereço (`?q=`), aparado. */
+export function buscaDoEndereco(valor: string | null): string {
+  return (valor ?? "").trim();
+}
+
+/** Quantos endereços pedidos (e ainda não confirmados pelo roteador) a coluna guarda: só os últimos importam. */
+const PEDIDOS_GUARDADOS = 20;
+
+/**
+ * O endereço confirmado mudou: é o eco de um pedido desta coluna ou veio de fora? `pedidos` são os endereços que ela
+ * pediu e que o roteador ainda não confirmou, na ordem. O App Router descarta a navegação pendente quando outra começa
+ * (`dispatchAction` do Next: "navigations take priority over any pending actions"), então só o pedido mais novo chega a
+ * ser confirmado: o eco é a ÚLTIMA ocorrência do endereço na fila, e ele leva junto os anteriores (que não voltam mais).
+ * O que não está na fila veio de fora (Voltar, um link) e esvazia a fila.
+ */
+export function conferirEco(pedidos: readonly string[], confirmada: string): { readonly eco: boolean; readonly pedidos: readonly string[] } {
+  const posicao = pedidos.lastIndexOf(confirmada);
+  return posicao >= 0 ? { eco: true, pedidos: pedidos.slice(posicao + 1) } : { eco: false, pedidos: [] };
+}
+
 export function InboxColumns({ children }: { readonly children: ReactNode }) {
   const filas = useData((data) => data.queues);
   const canais = useCanais({ limite: LIMITES_CRM.paginaMaxima });
@@ -171,24 +195,95 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
   /** O botão Filtros: é para ele que o foco volta depois de "Limpar filtros", que some com o recorte. */
   const filtrosRef = useRef<HTMLButtonElement>(null);
 
-  const trocarEndereco = (proximo: URLSearchParams) =>
-    router.replace(proximo.size > 0 ? `${pathname}?${proximo}` : pathname, { scroll: false });
+  /*
+    U-102: a busca da lista. O termo vai ao endereço (`?q=`, 300 ms depois da última tecla) e à api como `q`
+    (`GET /conversas` busca no título, que nasce como o nome do Contato), mantendo a aba, o escopo e os filtros.
+    É a busca da tela do "/" (`data-atalho-busca` e `aria-keyshortcuts` no campo, a regra do WP2): o atalho não
+    tira mais a pessoa do CRM para a busca global.
+
+    O App Router só confirma o endereço novo (e só então `useSearchParams` muda) depois da ida ao servidor. Até lá a
+    pessoa continua digitando: o `?q=` que volta é o ECO do que o próprio campo gravou e não pode reconduzir o campo
+    (apagava a letra digitada na espera). `pedidos` guarda os endereços que esta coluna pediu e o roteador ainda não
+    confirmou: o eco sai da fila sem tocar no campo; o que não está nela veio de fora (Voltar, um link) e reconduz o
+    campo. E toda gravação (a busca, a aba, a ordem, os filtros) parte do ÚLTIMO endereço pedido, não do confirmado:
+    a aba trocada na espera da busca, e a busca gravada na espera da aba, não se desfazem uma à outra.
+  */
+  const consultaConfirmada = query.toString();
+  const busca = buscaDoEndereco(query.get("q"));
+  const [texto, setTexto] = useState(busca);
+  const [pedidos, setPedidos] = useState<readonly string[]>([]);
+  const [consultaVista, setConsultaVista] = useState(consultaConfirmada);
+  if (consultaConfirmada !== consultaVista) {
+    setConsultaVista(consultaConfirmada);
+    const conferido = conferirEco(pedidos, consultaConfirmada);
+    setPedidos(conferido.pedidos);
+    if (!conferido.eco && busca !== texto.trim()) setTexto(busca);
+  }
+  /** O endereço de onde a próxima gravação parte: o último pedido daqui que ainda não voltou, ou o confirmado. */
+  const consultaPedida = pedidos.at(-1) ?? consultaConfirmada;
+  const campoDaBusca = useRef<HTMLInputElement>(null);
+  const esperaDaBusca = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (esperaDaBusca.current) clearTimeout(esperaDaBusca.current);
+    },
+    [],
+  );
+
+  /**
+   * Pede o endereço ao roteador (sem rolar) e o guarda na fila dos pedidos; o que não muda nada não vai. Voltar ao
+   * endereço já confirmado não volta como eco (o endereço não muda): a fila esvazia, e o pedido descarta o que estava
+   * a caminho.
+   */
+  const gravarConsulta = (proxima: URLSearchParams) => {
+    const consulta = proxima.toString();
+    if (consulta === consultaPedida) return;
+    setPedidos((atuais) => (consulta === consultaConfirmada ? [] : [...atuais.slice(-(PEDIDOS_GUARDADOS - 1)), consulta]));
+    router.replace(consulta !== "" ? `${pathname}?${consulta}` : pathname, { scroll: false });
+  };
+  const gravarBusca = (termo: string) => {
+    const proxima = new URLSearchParams(consultaPedida);
+    if (termo === "") proxima.delete("q");
+    else proxima.set("q", termo);
+    gravarConsulta(proxima);
+  };
+  // A espera grava o que o campo tem QUANDO ela vence, a partir do endereço daquele momento (o desenho mais recente).
+  const gravarBuscaAoVencer = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    gravarBuscaAoVencer.current = () => gravarBusca(texto.trim());
+  });
+  const aoDigitar = (valor: string) => {
+    setTexto(valor);
+    if (esperaDaBusca.current) clearTimeout(esperaDaBusca.current);
+    esperaDaBusca.current = setTimeout(() => {
+      esperaDaBusca.current = null;
+      gravarBuscaAoVencer.current();
+    }, ESPERA_DA_BUSCA_DA_CAIXA_MS);
+  };
+  /** "Limpar busca" (no vazio e na linha do resumo): esvazia o campo e o endereço, e o foco volta ao campo. */
+  const limparBusca = () => {
+    if (esperaDaBusca.current) clearTimeout(esperaDaBusca.current);
+    esperaDaBusca.current = null;
+    setTexto("");
+    gravarBusca("");
+    campoDaBusca.current?.focus();
+  };
 
   const setFilter = (key: string, value: string, fallback: string) => {
-    const next = new URLSearchParams(query.toString());
+    const next = new URLSearchParams(consultaPedida);
     if (value === fallback) next.delete(key);
     else next.set(key, value);
-    trocarEndereco(next);
+    gravarConsulta(next);
   };
 
   /** Grava os quatro filtros de uma vez (o "sem filtro" sai do endereço). */
   const aplicarFiltros = (filtros: FiltrosDaCaixa) => {
-    const next = new URLSearchParams(query.toString());
+    const next = new URLSearchParams(consultaPedida);
     for (const [chave, campo] of CHAVES_DO_FILTRO) {
       if (filtros[campo] === SEM_FILTRO[campo]) next.delete(chave);
       else next.set(chave, filtros[campo]);
     }
-    trocarEndereco(next);
+    gravarConsulta(next);
   };
 
   /*
@@ -267,6 +362,29 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
               href="/crm/caixa-de-entrada/configuracoes"
             />
           </div>
+          {/* U-102: a busca da lista, logo abaixo da barra. O ícone centra por flex (nada de transform em repouso). */}
+          <div className="px-3 py-2" style={{ borderBottom: "1px solid var(--linha-sutil)" }}>
+            <label htmlFor="busca-da-caixa" className="sr-only">
+              Buscar Conversa
+            </label>
+            <span className="relative block">
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center" style={{ color: "var(--texto-4)" }}>
+                <Icone de={Search} tamanho="xs" />
+              </span>
+              <input
+                ref={campoDaBusca}
+                id="busca-da-caixa"
+                type="search"
+                data-atalho-busca=""
+                aria-keyshortcuts="/"
+                value={texto}
+                onChange={(evento) => aoDigitar(evento.target.value)}
+                placeholder="Buscar pelo nome da Conversa"
+                className="campo pl-9"
+                style={{ height: "var(--controle-h-sm)" }}
+              />
+            </span>
+          </div>
         </div>
 
         <ListaDaCaixa
@@ -277,7 +395,9 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
           canalId={channelId}
           filaId={queueId}
           abertaId={openId}
-          consulta={query.toString()}
+          consulta={consultaPedida}
+          busca={busca}
+          aoLimparBusca={limparBusca}
           temFiltro={temFiltro}
           aoLimparFiltros={limparFiltros}
           aoTrocarAba={(chave) => setFilter("aba", chave, "naoLidos")}
@@ -378,8 +498,14 @@ interface PropsDaLista {
   readonly canalId: string;
   readonly filaId: string;
   readonly abertaId: string | undefined;
-  /** A query string atual, sem `?`: ela acompanha o link para trocar de Conversa não perder o recorte. */
+  /**
+   * A query string sem `?`: ela acompanha o link para trocar de Conversa não perder o recorte. É a do último endereço
+   * pedido (U-102): a Conversa aberta na espera da busca ou da aba leva o recorte que a pessoa acabou de escolher.
+   */
   readonly consulta: string;
+  /** O termo da busca (`?q=`, U-102), aparado; `""` sem busca. */
+  readonly busca: string;
+  readonly aoLimparBusca: () => void;
   /** Há escopo, estado, Canal ou Fila no endereço (a aba não conta). */
   readonly temFiltro: boolean;
   readonly aoLimparFiltros: () => void;
@@ -562,8 +688,67 @@ export function contagemDeConversas(n: number): string {
   return `${n} ${n === 1 ? "Conversa" : "Conversas"}`;
 }
 
-/** O vazio diz o que é e o próximo passo (§14): com filtro, "Limpar filtros"; sem, o porquê de cada aba. */
-function VazioDaCaixa({ aba, temFiltro, aoLimparFiltros }: { readonly aba: Aba; readonly temFiltro: boolean; readonly aoLimparFiltros: () => void }) {
+/**
+ * "Limpar busca" e "Limpar filtros", cada um só quando vale, e os DOIS quando valem os dois (com a busca e o recorte
+ * ao mesmo tempo, o vazio e a linha do resumo ofereciam só a busca, e tirar o recorte voltava a ser um caminho longo).
+ */
+function SaidasDoRecorte({
+  busca,
+  aoLimparBusca,
+  temFiltro,
+  aoLimparFiltros,
+  variante,
+}: {
+  readonly busca: string;
+  readonly aoLimparBusca: () => void;
+  readonly temFiltro: boolean;
+  readonly aoLimparFiltros: () => void;
+  /** "link" na linha do resumo; "botao" no vazio. */
+  readonly variante: "link" | "botao";
+}) {
+  if (busca === "" && !temFiltro) return null;
+  const estilo = variante === "link" ? ({ variant: "link" } as const) : {};
+  return (
+    <span className={cn("flex flex-wrap items-center", variante === "link" ? "gap-3" : "justify-center gap-2")}>
+      {busca !== "" ? (
+        <Button {...estilo} size="sm" onClick={aoLimparBusca}>
+          Limpar busca
+        </Button>
+      ) : null}
+      {temFiltro ? (
+        <Button {...estilo} size="sm" onClick={aoLimparFiltros}>
+          Limpar filtros
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
+/** O vazio diz o que é e o próximo passo (§14): com busca, "Limpar busca"; com filtro, "Limpar filtros"; sem, o porquê de cada aba. */
+function VazioDaCaixa({
+  aba,
+  busca,
+  aoLimparBusca,
+  temFiltro,
+  aoLimparFiltros,
+}: {
+  readonly aba: Aba;
+  readonly busca: string;
+  readonly aoLimparBusca: () => void;
+  readonly temFiltro: boolean;
+  readonly aoLimparFiltros: () => void;
+}) {
+  if (busca !== "") {
+    return (
+      <EmptyState
+        title={`Nenhuma Conversa com “${busca}” neste recorte.`}
+        hint="A busca olha o nome da Conversa, que nasce como o nome do Contato."
+        action={
+          <SaidasDoRecorte busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} variante="botao" />
+        }
+      />
+    );
+  }
   if (temFiltro) {
     return (
       <EmptyState
@@ -603,6 +788,8 @@ function ListaDaCaixa({
   filaId,
   abertaId,
   consulta,
+  busca,
+  aoLimparBusca,
   temFiltro,
   aoLimparFiltros,
   aoTrocarAba,
@@ -628,6 +815,8 @@ function ListaDaCaixa({
     ...(situacao !== "todos" ? { situacao: situacao as SituacaoDaConversa } : {}),
     ...(canalId !== "todos" ? { canalId } : {}),
     ...(filaId !== "todas" && filaId !== "semFila" ? { filaId } : {}),
+    // U-102: a busca vale para a lista e para os contadores das abas (o recorte é um só).
+    ...(busca !== "" ? { q: busca } : {}),
   };
   const daAba: FiltroDeConversasNaTela =
     aba === "naoLidos" ? { naoLidas: true } : aba === "marcados" ? { comEstrela: true } : {};
@@ -638,7 +827,13 @@ function ListaDaCaixa({
   const marcadosNoRecorte = useRecorte({ ...doRecorte, comEstrela: true, limite: 1 }, noCliente);
 
   const recorteDoGrupo = { escopo, situacao, canalId, filaId };
-  const gruposDoRecorte = conversasAntigas.filter((c) => grupoNoRecorte(c, recorteDoGrupo, memberId));
+  // O Grupo segue no estado antigo: a busca o recorta aqui, pelo nome, como a api recorta a Conversa pelo título.
+  const termo = busca.toLocaleLowerCase("pt-BR");
+  const gruposDoRecorte = conversasAntigas.filter(
+    (c) =>
+      grupoNoRecorte(c, recorteDoGrupo, memberId) &&
+      (termo === "" || (c.groupIdentifier?.name ?? c.title).toLocaleLowerCase("pt-BR").includes(termo)),
+  );
   const gruposDaAba = gruposDoRecorte.filter((c) =>
     aba === "naoLidos" ? naoLidas(c, memberId) > 0 : aba === "marcados" ? c.starredBy.includes(memberId) : true,
   );
@@ -723,16 +918,12 @@ function ListaDaCaixa({
         */}
         {lista.comDados && !emErro && itens.length > 0 ? (
           <p
-            className="app-meta app-numero flex items-center justify-between gap-2 px-3 py-1.5"
+            className="app-meta app-numero flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-1.5"
             style={{ borderBottom: "1px solid var(--linha-sutil)" }}
             data-resumo-da-lista=""
           >
             <span>{resumo}</span>
-            {temFiltro ? (
-              <Button variant="link" size="sm" onClick={aoLimparFiltros}>
-                Limpar filtros
-              </Button>
-            ) : null}
+            <SaidasDoRecorte busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} variante="link" />
           </p>
         ) : null}
       </div>
@@ -755,7 +946,7 @@ function ListaDaCaixa({
         </div>
       ) : lista.carregada && !emErro && itens.length === 0 ? (
         <div className="p-3">
-          <VazioDaCaixa aba={aba} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} />
+          <VazioDaCaixa aba={aba} busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} />
         </div>
       ) : (
         <>
@@ -800,6 +991,8 @@ function ListaDaCaixa({
                 >
                   <Link
                     href={`/crm/caixa-de-entrada/${item.id}${consulta !== "" ? `?${consulta}` : ""}`}
+                    // U-095: abrir a Conversa marca a navegação: a barra de rota acende enquanto a próxima tela carrega.
+                    onNavigate={() => marcarSeMuda(`/crm/caixa-de-entrada/${item.id}${consulta !== "" ? `?${consulta}` : ""}`)}
                     aria-current={aberta ? "page" : undefined}
                     aria-describedby={janelaExpirada ? idDaJanela : undefined}
                     className="flex min-w-0 flex-1 gap-2"

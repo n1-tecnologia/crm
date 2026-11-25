@@ -21,6 +21,18 @@ export const CREATE_PARAM = "criar";
 
 export type CrmFamily = "contato" | "empresa" | "negocio";
 
+/**
+ * O caminho do endereço AGORA, para os diálogos do CRM abertos por parâmetro de URL. Lido na hora do gesto (abrir e
+ * fechar), nunca no render (N-crm-01, como o `useCreateContainerDialog` do WP4): logo depois de uma navegação suave a
+ * página rende antes de o App Router gravar o endereço novo e, se ela não rende de novo (dados no cache), o caminho
+ * lido no render ficava o da página ANTERIOR. O "Novo Contato" aberto vindo de Empresas mandava para
+ * `/crm/empresas?criar=contato`, e o "Mover…" de uma Conversa aberta pela lista abria o diálogo sobre a Conversa de
+ * antes. Usam: `useCreateRecordDialog`, `useMoveConversationDialog`, `useRemoveStageDialog` e `useMigrateFunnelDialog`.
+ */
+export function caminhoAgora(): string {
+  return typeof window === "undefined" ? "" : window.location.pathname;
+}
+
 export function useCreateRecordDialog(family: CrmFamily): {
   readonly creating: boolean;
   readonly openCreate: () => void;
@@ -28,18 +40,18 @@ export function useCreateRecordDialog(family: CrmFamily): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
   return {
     creating: query.get(CREATE_PARAM) === family,
     openCreate: () => {
       const next = new URLSearchParams(query.toString());
       next.set(CREATE_PARAM, family);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeCreate: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(CREATE_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };

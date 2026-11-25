@@ -99,7 +99,8 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
         }
         title={queue.name}
         seal={<StateSeal state={queue.lifecycle} />}
-        meta={`${totalDeConversas ?? "—"} Conversa(s) ativa(s)`}
+        // O número concorda com a palavra (era "Conversa(s) ativa(s)"); enquanto a contagem não chega, nada.
+        {...(totalDeConversas !== undefined ? { meta: `${totalDeConversas} ${totalDeConversas === 1 ? "Conversa ativa" : "Conversas ativas"}` } : {})}
       />
 
       <CorpoDeTela>
@@ -115,7 +116,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
               <CabecalhoDePainel titulo="Elegíveis" contagem={eligibleMemberIds.size} />
               <div className="p-3">
                 <p className="app-meta mb-2 px-1">
-                  Ser elegível concede ver as Conversas que passam por esta Fila — e nada além disso.
+                  Ser elegível concede ver as Conversas que passam por esta Fila, e nada além disso.
                 </p>
                 {eligibleMemberIds.size === 0 ? (
                   <EmptyState
@@ -154,11 +155,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                           <div className="app-meta shrink-0 text-right">
                             <p>{AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}</p>
                             <p className="app-numero">
-                              <CargaDoMembro filaId={queue.id} membroId={memberId} />
-                              {queue.maxConversationsPerAttendant !== undefined
-                                ? ` de ${queue.maxConversationsPerAttendant}`
-                                : ""}{" "}
-                              Conversa(s)
+                              <CargaDoMembro filaId={queue.id} membroId={memberId} maximo={queue.maxConversationsPerAttendant} />
                             </p>
                           </div>
                         </li>
@@ -262,7 +259,12 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
 }
 
 /** Quantas Conversas abertas o Membro tem nesta Fila: o `total` de uma consulta de uma linha. */
-function CargaDoMembro({ filaId, membroId }: { readonly filaId: string; readonly membroId: string }) {
+function CargaDoMembro({ filaId, membroId, maximo }: { readonly filaId: string; readonly membroId: string; readonly maximo: number | undefined }) {
   const carga = useConversas({ filaId, atribuidoId: membroId, situacao: "aberta", limite: 1 });
-  return <>{carga.data?.total ?? "—"}</>;
+  const total = carga.data?.total;
+  // A leitura que falhou diz que falhou (com a api fora, "carregando" ficava para sempre).
+  if (total === undefined) return <>{carga.error ? "Conversas indisponíveis agora" : "carregando as Conversas"}</>;
+  // "5 de 15 Conversas", "1 Conversa": a palavra concorda com o último número (era "Conversa(s)").
+  const ultimo = maximo ?? total;
+  return <>{`${total}${maximo !== undefined ? ` de ${maximo}` : ""} ${ultimo === 1 ? "Conversa" : "Conversas"}`}</>;
 }
