@@ -4566,3 +4566,152 @@ inteira do `apps/web` verde: 271 arquivos, 3.381 casos (os dois novos da Empresa
   rastreados por `-o`, e o aviso sumiu. O diff não muda: com `core.autocrlf`, ele já mostrava só as 78 linhas acrescentadas.
 - O gatilho do ⋯ da Tarefa na Lixeira: "Ações de {nome}", como o das linhas do CRM (o parágrafo do r2-escritor-a-1-01, acima).
 - A asserção do WP4 que nunca falhava: agora prova a Lista sem ⋯, e o comentário diz o que a tela faz (os Testes, acima).
+
+<!-- Terceira passada · P3-9 (IA, Ferramentas e Formulário público: a Ação da Automação, o cartão Metadado do Documento, o diálogo Novo Flow, o Documento na lixeira e a validação do Formulário). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-9: a Ação e a Validação da Automação, o Metadado e a lixeira do Documento, o Novo Flow e o resumo do Formulário público
+
+Parte 2 da terceira passada, por cima da parte 1 já fundida. As causas do diagnóstico conferiram no código de agora (as linhas
+andaram); a parte 1 não tinha resolvido nenhum dos seis itens. Uma diferença do diagnóstico: o rascunho de Lista do seed
+(`aut_lista_rascunho`) nasce SEM Ação (o seed limpa as Ações dele, e a Validação diz "Adicione ao menos uma Ação."), então os
+testes do U-233 lhe dão a Ação "Criar Tarefa" das outras Automações do seed, com o `targetExpression` "lst_funil_sdr", que é o
+cenário da auditoria (uma Ação que nenhum motor executa, sem problema nenhum).
+
+**U-233, a Ação da Automação e a Validação.**
+
+- `automacoes/automacao-spec.ts`: o campo "Em qual registro (opcional)" (`targetExpression`, com o exemplo "lst_funil_sdr" e a
+  ajuda "O identificador do registro em que a Ferramenta agiria.") saiu de `PARAMS_LIVRES`: a Ferramenta sem formulário próprio
+  fica só com "Parâmetros avançados (opcional)", que já fala em linguagem comum. Nada lê o valor (o domínio só o copia, em
+  `automacoes-editor.ts`), e ele continua indo e voltando sem o campo: `valorDaAcao` o põe no valor plano, o `BlocoForm` só
+  troca a chave do campo mexido, e `acaoDoValor` o devolve à Ação. O cartão (`resumoDaAcao`) perdeu o "· em …": diz "Com
+  parâmetros avançados" ou "Sem parâmetros".
+- `lista-de-problemas.tsx`: a manchete só é verde sem item nenhum (nem aviso) e sem a prop nova `neutra`; nos outros casos vai
+  no `--texto-2` das linhas. Só a Automação manda aviso hoje (o construtor de Flow e a Habilidade mandam só problema), então a
+  cor só muda nela.
+- `automacoes/editor-de-automacao.tsx`: `recusaPublicar` diz "Restaure a Automação antes de publicar." logo depois da recusa
+  de administrar, com a Automação fora de uso (arquivada ou na lixeira): o "Publicar vN" do ⋯ da aba Versões ficava ligado na
+  lixeira, e o `publishAutomation` do domínio não recusa. O `PainelDeValidacao` recebe `editavel` e `foraDeUso`: fora de uso, a
+  manchete é "Nenhum problema na vN." no tom neutro (era "o rascunho pode ser publicado", em verde, ao lado do "Restaurar");
+  com rascunho e nenhuma Ação que rode, "Nenhum problema impede a publicação." (o aviso vem logo embaixo); nos outros casos, a
+  frase de antes. O "Corrigir" de cada problema só aparece com `editavel` (o rascunho, sem recusa de editar); antes bastava
+  existir rascunho, também na lixeira.
+- `automacoes/publicar-automacao-dialog.tsx`: com o aviso de que nenhuma Ação roda, a manchete é "Nenhum problema impede a
+  publicação.", fora do verde; sem ele, a de antes ("Nenhum problema: a Versão pode ser publicada.", verde).
+
+**U-237, o cartão Metadado do Documento.** `CampoQueGrava` (`features/ia/campos.tsx`) ganhou `multilinha`: o controle passa a
+ser o `TextArea` do sistema com `rows={1}` e `autoGrow`, que cresce com o texto até o teto do componente (o `maxHeight` padrão)
+e só então rola. O resto é o de sempre: o Enter grava e não quebra linha (o `preventDefault` do invólucro), o Esc desiste, sair
+do campo grava, e desligado diz o motivo. A quebra de linha que chega colada vira espaço: o valor continua uma linha só, como o
+campo de uma linha já deixava, e a tela só o quebra para mostrar. Rótulos e Resumo da ficha do Documento usam `multilinha`: o
+valor longo quebra na largura do cartão e fica inteiro à vista, sem entrar no campo para rolar, e o `title` deixa de ser
+preciso. Sem a prop nada muda (os Atributos do editor de Automação).
+
+No celular, a altura do toque (achado da revisão): o `TextArea` leva só `.campo`, sem o `.alvo-toque` do `TextInput`, e o de
+uma linha ficava com uns 37,5 px abaixo de 768 px, sob os 44 px de todo controle (o alvo de toque de
+`docs/05-design-system/DIRECAO-VISUAL.md` e de `COMPONENTES.md`). O invólucro do multilinha marca `data-multilinha="true"`, e o
+bloco "Terceira passada · P3-9" no fim de `estilos/componentes.css` dá ao textarea filho dele a altura mínima do `.alvo-toque`
+(`--controle-h-lg`), na camada e no degrau dele (`@layer components`, `max-width: 767px`), só com `min-height`. O bloco não foi
+para o fim de `controles.css`: lá o fim é o bloco do WP6a, que o `wp6a-estilos.test.ts` lê até o fim do arquivo como uma regra
+só, e `componentes.css` é o arquivo do `.alvo-toque`.
+
+**r2-escritor-a-2-01, o Documento na lixeira.** `motivoSemVersaoNova(documento, colecao)`, em `conhecimento/rotulos.ts` ao lado
+de `estadoDaColecao`, escolhe a frase pelo estado efetivo (B36): Coleção na lixeira, "Restaure a Coleção da lixeira antes de
+criar uma Versão."; Documento na lixeira, "Restaure o Documento da lixeira antes de criar uma Versão." (no molde do vizinho
+"Restaure o Documento da lixeira antes de mover."); o Documento ou a Coleção arquivados, a frase de antes ("Um Documento
+arquivado não recebe Versão nova."); ativo, nenhuma. Com os dois na lixeira, a da Coleção, porque `restaurarDocumento` recusa
+enquanto ela está lá ("Restaure a Coleção antes.", o mesmo motivo do "Restaurar da lixeira" desligado ao lado). Os três lugares
+trocaram o literal pela função, depois da recusa de permissão do domínio: `documento-completo.tsx` (o "Nova Versão" do
+cabeçalho, o "Restaurar Versão…" do ⋯, o "Restaurar esta Versão" de cada linha e o diálogo do Texto da Versão),
+`colecao-completa.tsx` (o "Nova Versão" do ⋯ de cada Documento, inclusive na seção da lixeira) e `nova-versao-dialog.tsx`. O
+desenho do botão não mudou: a segunda parte do achado não procedia (o sólido desligado do WP6a).
+
+**r2-escritor-b-1-01, o Novo Flow que voltava a oferecer "Criar".** Em `ferramentas/criar-flow-dialog.tsx`, no molde do U-224
+(Criar Espaço, Pasta e Lista): o aceite do servidor não volta o `criando` a falso. O diálogo guarda `criado` (`{ id, nome }`), o
+botão fica desligado e carregando com o motivo "Abrindo o construtor…" (era "Criando…" antes da resposta, e continua), e o corpo
+diz "Flow “<nome>” criado. Abrindo o construtor…" num `<p role="status">`, no lugar do erro. Quem fecha é a navegação (o
+`router.push` do `onCreated`). Fechado nesse meio (Cancelar, X, Esc ou véu), o `onCancel` chama `aoCriarDepoisDeFechar(id,
+nome)` antes de `onClose`, como quem cancela no "Criando…": a pessoa fica na lista, com o aviso de que o Flow foi criado.
+
+**r2-escritor-b-1-02, o erro que ficava depois do Nome corrigido.** O erro do diálogo virou `{ texto, campo }`, com o `field`
+da recusa local e, quando vem, o da recusa do servidor. O do Nome sai do pé e mora embaixo do Nome, no molde da linha da Etapa:
+dentro da função do `Field`, depois do `TextInput`, um `<p id="<id>-erro" role="alert" class="ajuda" data-erro="true">`, e o
+`TextInput` recebe `invalid` e o `aria-describedby` dessa frase; mudar o Nome a tira na hora (a recusa do servidor com o campo
+do Nome vai para o mesmo lugar, sem o "Não foi possível criar o Flow:"). A mais, na mesma classe do achado: o erro do Canal
+("Escolha um Canal ativo.") sai quando o Canal muda, tanto o da recusa local quanto o da recusa do servidor com o campo do Canal
+(este com o "Não foi possível criar o Flow:" na frente), e mexer no Nome não o tira. Ele fica no pé porque o `Select` do sistema
+não tem `aria-invalid` nem `aria-describedby` (dar-lhe isso é `design/components.tsx`, fora deste grupo). O pé fica para o erro
+do Canal e para o que não é de campo nenhum: o do servidor, com "Não foi possível criar o Flow:", e o do Membro.
+
+**U-238, o resumo do Formulário público.** Em `formulario-publico/formulario.tsx`, `erroGeral` passou a ser só a frase do
+servidor (recusa, conflito, falha), que segue como é até o próximo envio. A validação local liga `validacaoLocal` (o envio que
+passa a desliga, antes de o servidor responder), e o resumo é derivado: `erroGeral ?? (validacaoLocal && pendentes > 0 ?
+frase : null)`, com "Responda o campo obrigatório antes de enviar." para um e "Responda os N campos obrigatórios antes de
+enviar." (`formatarNumero`) para mais. Os pendentes são os erros das perguntas à mostra (`errosAMostra`, que também dá os
+links): a pergunta que um gatilho escondeu sai da conta e do link, e um `field` do servidor que não é pergunta fica, como antes.
+Preenchido o último, o resumo some, também depois do Tab; com dois e um preenchido, passa ao singular com um link só. O foco vai
+ao resumo a cada tentativa inválida, local ou do servidor, por `tentativasInvalidas` (um contador), e não pela troca da frase:
+o segundo envio inválido com a mesma frase não o focava.
+
+**Testes.** Casos novos: `automacoes/automacao-spec.test.ts` (a spec do "Criar Tarefa" só com `params`; a Ação do seed que vai e
+volta com o `targetExpression`; o cartão sem "lst_funil"); `wp6a-editores.test.tsx` (a Validação e o Publicar pelo estado: a
+manchete sem Ação que rode e o cartão sem o id, a lixeira no tom neutro sem "Corrigir", o "Publicar v1" do ⋯ da aba Versões na
+lixeira e na arquivada, a Ação que roda em verde e na lixeira neutra sem aviso, o "Corrigir" só onde se edita; Rótulos e Resumo
+como textarea de uma linha, e os dois casos de antes do Metadado com `HTMLTextAreaElement`; o Documento na lixeira e o
+arquivado); `wp6a-ia.test.tsx` (a manchete do Publicar com e sem aviso, a regra da cor da `ListaDeProblemas`, o `CampoQueGrava
+multilinha` em sete casos, entre eles a altura do toque: a marca no invólucro, o seletor da regra que pega o textarea, e a regra
+lida de `componentes.css` na camada, no degrau e no token do `.alvo-toque`; a linha de texto sem a marca, com o `.alvo-toque`; o
+Nova Versão do Documento na lixeira); `conhecimento/estado-da-colecao-e-da-fonte.test.tsx` (`motivoSemVersaoNova` nos estados,
+os dois na lixeira inclusive, e o ⋯ da lista da Coleção); `ferramentas/wp6a-ferramentas.test.tsx` (o "Abrindo o construtor…" e
+o segundo clique que não cria outro Flow; o erro do Nome embaixo dele e a saída ao corrigir; o do Canal no pé, que sai ao trocar
+o Canal; a recusa do servidor com campo, pelo servidor falso que agora também recusa pela regra com `field`: a do Nome embaixo
+dele, ligada a ele e sem o "Não foi possível criar o Flow:", que sai ao mudar o Nome, e a do Canal no pé, com a frase inteira,
+que sai ao trocar o Canal e não ao mexer no Nome; fechar durante o "Abrindo…" avisa, e fechar sem criar não); e
+`formulario-publico/formulario.test.tsx`, num describe próprio no fim (um obrigatório que, preenchido, tira o resumo também depois
+do Tab; dois e um preenchido, no singular com um link só; dois envios inválidos que focam o resumo nos dois; a recusa do servidor
+que fica depois de mexer no campo; a pergunta escondida por um gatilho fora da conta). Os casos de antes ficaram: o "recusado pelo
+servidor, diz por quê…" do Novo Flow (a frase no pé, erro sem campo), o (e) do Formulário e o cancelado no "Criando…".
+
+**Decisões para o dono vetar.**
+
+1. U-233 (a do plano): o campo "Em qual registro" sai do formulário da Ação. A outra saída era mostrá-lo só nas Ações que já têm
+   um valor guardado, com a ajuda de que ele não tem efeito, mas aí os ids internos do seed apareceriam no formulário. Desfazer é
+   devolver a linha a `PARAMS_LIVRES` e o "· em …" a `resumoDaAcao`.
+2. U-233: "Restaure a Automação antes de publicar." vale fora de uso, na lixeira e também arquivada; e o "Corrigir" passou a
+   seguir `editavel`, que inclui a recusa de permissão (quem não administra deixou de ver um "Corrigir" que abria o bloco sem
+   poder gravar).
+3. U-237 (a do plano): os Rótulos como selos ficam fora. Mostrar os selos ao lado do campo repetiria os rótulos (C5), e trocar o
+   campo por selos com × e um campo de acrescentar é peça nova do design system (o `Chip` com o nome do × por rótulo, o corte com
+   `title`, o foco depois de remover), numa passada própria. Daqui: a quebra de linha colada vira espaço (o risco que o
+   diagnóstico deixava em aberto), para o valor continuar uma linha só.
+4. r2-escritor-a-2-01: com o Documento e a Coleção na lixeira, a frase da Coleção (o primeiro passo).
+5. r2-escritor-b-1-01: a frase "Flow “<nome>” criado. Abrindo o construtor…" fica no corpo e no motivo do botão; se a navegação
+   falhar sem erro, o diálogo fica nela até alguém fechá-lo, como em Criar Espaço, Pasta e Lista.
+6. r2-escritor-b-1-02: o erro do Canal segue no pé, mas sai quando o Canal muda.
+7. U-238: a pergunta que um gatilho escondeu sai da conta e dos links do resumo (o diagnóstico não a tratava).
+
+**Fora deste grupo, do domínio ou do backend.**
+
+- U-233: um esquema de parâmetros por Ferramenta (os campos gerados e o seletor do registro), a regra que barra publicar uma
+  Versão sem Ação que roda (`validarAutomacao`, `packages/dominio/src/operations/ia/automacoes-validacao.ts`) e `publishAutomation`
+  recusar a Automação arquivada ou na lixeira, que a api aceita numa chamada direta. O `targetExpression` continua no dado do
+  seed, com ids internos.
+- r2-escritor-b-1-02: o `Select` com `aria-invalid` e `aria-describedby` e um id para o erro do `Field` (`design/components.tsx`,
+  dividido pelo P3-1 e pelo P3-4): com ele, o erro do Canal iria para baixo do Canal, e todo formulário ganharia a ligação.
+- U-237: o `TextArea` do sistema com o `.alvo-toque` quando `rows === 1` (`design/components.tsx`), numa passada do design
+  system. Com ele, a marca `data-multilinha` e o bloco do P3-9 no fim de `componentes.css` sobram e saem juntos.
+
+**Sem prova no navegador.** Tudo foi provado no jsdom: a cor da manchete e a aba Versões em `/ia/automacoes/<id>` (U-233); a
+quebra dos Rótulos e do Resumo a 1366 e a 1920, a altura que o cartão ganha com um Resumo longo e os 44 px deles abaixo de 768
+px (U-237: o jsdom não aplica o CSS, e a prova é a marca no DOM com a regra lida do arquivo); o "Abrindo o construtor…" durante
+a compilação da rota do construtor e o fechar nesse meio, com a navegação mais recente vencendo (r2-escritor-b-1-01); o anúncio
+do resumo no leitor de tela quando passa ao singular (U-238).
+
+**O portão.** Na base, antes de qualquer edição, os seis arquivos de teste do grupo passaram (110 casos). No estado final, com
+as correções da revisão: `typecheck` limpo (769 arquivos), `lint` limpo (775 arquivos, nenhum erro nem aviso),
+`verificar:tokens` limpo (472 tokens, 501 arquivos, 0 falhas) e a suíte inteira do `apps/web` verde (269 arquivos, 3392 casos).
+Os seis arquivos do grupo somam 149 casos, 39 novos: `automacao-spec.test.ts` (5), `wp6a-editores.test.tsx` (38),
+`wp6a-ia.test.tsx` (33), `estado-da-colecao-e-da-fonte.test.tsx` (8), `wp6a-ferramentas.test.tsx` (36) e `formulario.test.tsx`
+(29). A mutação desfez uma correção por vez e rodou o teste dela: 33 trocas, as 27 da primeira rodada (uma por correção) e 6 das
+correções da revisão (do U-237, o invólucro sem a marca, o CSS sem a regra e a regra noutro degrau; do r2-escritor-b-1-02, a
+recusa do servidor com o campo do Nome que ganha o "Não foi possível criar o Flow:", a que perde o campo do Nome e a do Canal
+que perde o campo). O teste caiu nas 33, e os arquivos voltaram idênticos (sha1).

@@ -16,7 +16,7 @@
  */
 
 import { useRef, useState } from "react";
-import { TextInput } from "@/features/shell/ui";
+import { TextArea, TextInput } from "@/features/shell/ui";
 
 /**
  * O valor gravado pode mudar por fora (a gravação daqui volta normalizada, outra aba
@@ -27,6 +27,20 @@ import { TextInput } from "@/features/shell/ui";
  * Esc desiste da edição (C7, texto que a pessoa quis largar): o texto volta ao gravado
  * e nada se grava no blur seguinte. O Esc fica no campo só quando havia o que desistir;
  * sem edição, segue para quem o espera (o popup que fecha).
+ *
+ * Terceira passada · P3-9 (U-237): `multilinha` troca a linha de texto pelo `TextArea` do
+ * sistema, de uma linha que cresce com o texto (`autoGrow`, até o teto do componente): o
+ * valor longo quebra na largura do cartão e fica à vista sem entrar no campo (o Resumo do
+ * Documento tinha 903 px de texto num campo de 292 px, sem quebra e sem `title`). O resto
+ * não muda: o Enter grava e não quebra linha (o `preventDefault` do invólucro), o Esc
+ * desiste e sair do campo grava. A quebra de linha que chega colada vira espaço, como o
+ * campo de uma linha já fazia: o valor continua uma linha só, que a tela só quebra para
+ * mostrar. Sem a prop, nada muda (os Atributos da Automação).
+ *
+ * No celular, o `TextArea` não leva o `.alvo-toque` que o `TextInput` leva, e o de uma
+ * linha ficava com uns 37,5 px abaixo de 768 px, sob os 44 px de todo controle. O
+ * invólucro marca `data-multilinha`, e o bloco do P3-9 no fim de `componentes.css` dá ao
+ * textarea filho dele a altura mínima do `.alvo-toque` (`--controle-h-lg`), no mesmo degrau.
  */
 export function CampoQueGrava({
   id,
@@ -34,6 +48,7 @@ export function CampoQueGrava({
   onSave,
   placeholder,
   motivo,
+  multilinha = false,
 }: {
   readonly id: string;
   readonly valor: string;
@@ -41,6 +56,8 @@ export function CampoQueGrava({
   readonly placeholder?: string;
   /** Por que não edita: o campo desliga e diz isso. */
   readonly motivo?: string;
+  /** O texto longo quebra linha na largura do campo, que cresce com ele (U-237). */
+  readonly multilinha?: boolean;
 }) {
   const [texto, setTexto] = useState(valor);
   const [valorVisto, setValorVisto] = useState(valor);
@@ -58,9 +75,15 @@ export function CampoQueGrava({
     onSave(texto);
     setGravadoAgora(texto);
   };
+  const mudar = (novo: string) => {
+    desistiu.current = false;
+    setTexto(multilinha ? novo.replace(/[ \t]*[\r\n]+[ \t]*/g, " ") : novo);
+  };
+  const desligado = { disabled: motivo !== undefined, ...(motivo ? { disabledReason: motivo } : {}) };
   return (
     <span
       className="block min-w-0"
+      {...(multilinha ? { "data-multilinha": "true" } : {})}
       onFocus={() => setFocado(true)}
       onBlur={() => {
         setFocado(false);
@@ -82,17 +105,11 @@ export function CampoQueGrava({
         }
       }}
     >
-      <TextInput
-        id={id}
-        value={texto}
-        onChange={(novo) => {
-          desistiu.current = false;
-          setTexto(novo);
-        }}
-        {...(placeholder ? { placeholder } : {})}
-        disabled={motivo !== undefined}
-        {...(motivo ? { disabledReason: motivo } : {})}
-      />
+      {multilinha ? (
+        <TextArea id={id} value={texto} onChange={mudar} rows={1} autoGrow {...(placeholder ? { placeholder } : {})} {...desligado} />
+      ) : (
+        <TextInput id={id} value={texto} onChange={mudar} {...(placeholder ? { placeholder } : {})} {...desligado} />
+      )}
     </span>
   );
 }

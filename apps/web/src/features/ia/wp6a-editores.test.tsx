@@ -185,6 +185,99 @@ describe("Editor de Automação: uma ação sólida por estado (U-130)", () => {
   });
 });
 
+describe("Terceira passada · P3-9 (U-233): a Validação e o Publicar seguem o estado da Automação", () => {
+  const automacao = (id: string) => {
+    const a = state.automations.find((x) => x.id === id);
+    if (!a) throw new Error(`o seed mudou: falta ${id}`);
+    return a;
+  };
+  const validacao = (): HTMLElement => screen.getByRole("heading", { name: /Validação/ }).closest("section") as HTMLElement;
+  const AVISO = "Nenhuma Ação desta Versão roda hoje: publicada, a Automação não faz nada acontecer.";
+
+  // O rascunho de Lista do seed nasce sem Ação (a Validação diz "Adicione ao menos uma Ação."). Aqui ele ganha a Ação
+  // "Criar Tarefa" das outras Automações do seed, com o id interno no `targetExpression`: sem problema nenhum e com uma
+  // Ação que nenhum motor executa, como a Automação da auditoria (a Ação "Lembrar", que também não roda).
+  beforeEach(() => {
+    const rascunho = automacao("aut_lista_rascunho").versions[0];
+    if (!rascunho) throw new Error("o seed mudou: aut_lista_rascunho sem Versão");
+    rascunho.actions.push({ order: 0, kind: "escrita", toolId: "criar_tarefa", params: "Criar Tarefa de acompanhamento", targetExpression: "lst_funil_sdr" });
+  });
+
+  it("com rascunho e nenhuma Ação que rode, a manchete diz «Nenhum problema impede a publicação.» fora do verde, com o aviso embaixo; o cartão da Ação não mostra o id interno", async () => {
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    const manchete = within(validacao()).getByText("Nenhum problema impede a publicação.");
+    expect(manchete.style.color).toBe("var(--texto-2)");
+    expect(within(validacao()).getByText(AVISO)).toBeTruthy();
+    expect(validacao().textContent).not.toContain("pode ser publicad");
+    // A Ação "Criar Tarefa" do seed guarda "lst_funil_sdr": o cartão diz só que tem parâmetros.
+    expect(screen.getByText("Com parâmetros avançados")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("lst_funil");
+  });
+
+  it("na lixeira, a manchete diz «Nenhum problema na v1.» no tom neutro, sem «pode ser publicado» nem «Corrigir»", async () => {
+    automacao("aut_lista_rascunho").lifecycle = "naLixeira";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    expect(solidos().map((b) => b.textContent)).toEqual(["Restaurar"]);
+    const manchete = within(validacao()).getByText("Nenhum problema na v1.");
+    expect(manchete.style.color).toBe("var(--texto-2)");
+    expect(validacao().textContent).not.toContain("pode ser publicad");
+    expect(validacao().textContent).not.toContain("impede a publicação");
+    expect(within(validacao()).queryAllByRole("button", { name: /Corrigir/ })).toHaveLength(0);
+  });
+
+  it("na lixeira, o “Publicar v1” do ⋯ da aba Versões fica desligado e diz para restaurar", async () => {
+    automacao("aut_lista_rascunho").lifecycle = "naLixeira";
+    nav.query = "aba=versoes";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    await abrirMenu("Ações");
+    const publicar = screen.getByRole("menuitem", { name: /^Publicar v1/ });
+    expect(desligado(publicar)).toBe(true);
+    expect(publicar.getAttribute("title")).toBe("Restaure a Automação antes de publicar.");
+  });
+
+  it("com uma Ação que roda, o rascunho tem a manchete de sempre, em verde; na lixeira, «Nenhum problema na v1.» no tom neutro, mesmo sem aviso", async () => {
+    const rascunho = automacao("aut_lista_rascunho").versions[0];
+    if (!rascunho) throw new Error("o seed mudou: aut_lista_rascunho sem Versão");
+    // "Comentar na Tarefa" roda no motor de Lista: sem problema nenhum e sem o aviso.
+    rascunho.actions.splice(0, rascunho.actions.length, { order: 0, kind: "escrita", toolId: "tarefa.comentar", params: JSON.stringify({ template: "Bem-vindo, {{titulo}}" }) });
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    expect(within(validacao()).getByText("Nenhum problema: o rascunho pode ser publicado.").style.color).toBe("var(--sucesso)");
+    expect(within(validacao()).queryByText(AVISO)).toBeNull();
+    cleanup();
+    automacao("aut_lista_rascunho").lifecycle = "naLixeira";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    expect(within(validacao()).getByText("Nenhum problema na v1.").style.color).toBe("var(--texto-2)");
+    expect(within(validacao()).queryByText(AVISO)).toBeNull();
+  });
+
+  it("o “Corrigir” de um problema só aparece onde se edita: no rascunho em uso sim, na lixeira não", async () => {
+    // Sem a Ação, a Validação aponta "Adicione ao menos uma Ação." no bloco das Ações.
+    const rascunho = automacao("aut_lista_rascunho").versions[0];
+    if (!rascunho) throw new Error("o seed mudou: aut_lista_rascunho sem Versão");
+    rascunho.actions.length = 0;
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    expect(within(validacao()).getAllByRole("button", { name: /^Corrigir/ })).toHaveLength(1);
+    cleanup();
+    automacao("aut_lista_rascunho").lifecycle = "naLixeira";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    expect(within(validacao()).getAllByRole("listitem").length).toBeGreaterThan(0);
+    expect(within(validacao()).queryAllByRole("button", { name: /^Corrigir/ })).toHaveLength(0);
+  });
+
+  it("arquivada, o “Publicar v1” do ⋯ também diz para restaurar; em rascunho, ele segue ligado", async () => {
+    automacao("aut_lista_rascunho").lifecycle = "arquivado";
+    nav.query = "aba=versoes";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    await abrirMenu("Ações");
+    expect(screen.getByRole("menuitem", { name: /^Publicar v1/ }).getAttribute("title")).toBe("Restaure a Automação antes de publicar.");
+    cleanup();
+    automacao("aut_lista_rascunho").lifecycle = "rascunho";
+    await montar(<EditorDeAutomacao automationId="aut_lista_rascunho" />);
+    await abrirMenu("Ações");
+    expect(desligado(screen.getByRole("menuitem", { name: /^Publicar v1/ }))).toBe(false);
+  });
+});
+
 // ── Habilidade ──────────────────────────────────────────────────────────────────────────────────
 
 describe("Habilidade: a sólida do estado e o rascunho sujo (U-130)", () => {
@@ -309,7 +402,7 @@ describe("Coleção: a sólida da aba, e Restaurar fora de uso (U-163)", () => {
 describe("Documento: o Metadado que grava (C7)", () => {
   it("digitar nos Rótulos, Esc e sair não grava nada", async () => {
     await montar(<DocumentoCompleto documentId="doc_3" />);
-    const rotulos = screen.getByLabelText(/^Rótulos/) as HTMLInputElement;
+    const rotulos = screen.getByLabelText(/^Rótulos/) as HTMLTextAreaElement;
     const antes = rotulos.value;
     rotulos.focus();
     fireEvent.change(rotulos, { target: { value: `${antes}, rascunho` } });
@@ -321,7 +414,7 @@ describe("Documento: o Metadado que grava (C7)", () => {
 
   it("Enter grava e o foco fica no campo (o campo não remonta)", async () => {
     await montar(<DocumentoCompleto documentId="doc_3" />);
-    const resumo = screen.getByLabelText(/^Resumo/) as HTMLInputElement;
+    const resumo = screen.getByLabelText(/^Resumo/) as HTMLTextAreaElement;
     resumo.focus();
     fireEvent.change(resumo, { target: { value: "Casos reais, com números." } });
     await act(async () => {
@@ -330,6 +423,51 @@ describe("Documento: o Metadado que grava (C7)", () => {
     expect(chamadas()).toContain("editarDocumento");
     expect(screen.getByLabelText(/^Resumo/)).toBe(resumo);
     expect(document.activeElement).toBe(resumo);
+    expect(resumo.value).toBe("Casos reais, com números.");
+  });
+
+  it("Terceira passada · P3-9 (U-237): Rótulos e Resumo quebram linha (um textarea de uma linha que cresce), com o valor inteiro à vista", async () => {
+    const documento = state.documents.find((d) => d.id === "doc_3");
+    if (!documento) throw new Error("o seed mudou: falta doc_3");
+    const resumoLongo = "Casos reais de alunos que dobraram o faturamento em seis meses, com os números de antes e de depois de cada um.";
+    Object.assign(documento, { metadata: { ...documento.metadata, labels: ["comercial", "casos de sucesso", "rótulo com nome comprido de propósito"], summary: resumoLongo } });
+    await montar(<DocumentoCompleto documentId="doc_3" />);
+    const rotulos = screen.getByLabelText(/^Rótulos/) as HTMLTextAreaElement;
+    const resumo = screen.getByLabelText(/^Resumo/) as HTMLTextAreaElement;
+    for (const campo of [rotulos, resumo]) {
+      expect(campo.tagName).toBe("TEXTAREA");
+      expect(campo.rows).toBe(1);
+    }
+    expect(rotulos.value).toBe("comercial, casos de sucesso, rótulo com nome comprido de propósito");
+    expect(resumo.value).toBe(resumoLongo);
+  });
+});
+
+describe("Terceira passada · P3-9 (r2-escritor-a-2-01): o Documento na lixeira explica a Versão nova pela lixeira, não como arquivado", () => {
+  const documento = () => {
+    const d = state.documents.find((x) => x.id === "doc_3");
+    if (!d) throw new Error("o seed mudou: falta doc_3");
+    return d;
+  };
+
+  it("na lixeira, o “Nova Versão” e o “Restaurar Versão…” do ⋯ dizem para restaurar o Documento da lixeira", async () => {
+    documento().lifecycle = "naLixeira";
+    await montar(<DocumentoCompleto documentId="doc_3" />);
+    const novaVersao = screen.getByRole("button", { name: "Nova Versão" });
+    expect(desligado(novaVersao)).toBe(true);
+    expect(novaVersao.getAttribute("title")).toBe("Restaure o Documento da lixeira antes de criar uma Versão.");
+    await abrirMenu("Ações");
+    const restaurarVersao = screen.getByRole("menuitem", { name: /^Restaurar Versão…/ });
+    expect(restaurarVersao.getAttribute("title")).toBe("Restaure o Documento da lixeira antes de criar uma Versão.");
+    // O vizinho já falava da lixeira: os dois agora concordam.
+    expect(screen.getByRole("menuitem", { name: /^Mover para outra Coleção/ }).getAttribute("title")).toBe("Restaure o Documento da lixeira antes de mover.");
+    expect(document.body.textContent).not.toContain("Um Documento arquivado não recebe Versão nova.");
+  });
+
+  it("arquivado, continua “Um Documento arquivado não recebe Versão nova.”", async () => {
+    documento().lifecycle = "arquivado";
+    await montar(<DocumentoCompleto documentId="doc_3" />);
+    expect(screen.getByRole("button", { name: "Nova Versão" }).getAttribute("title")).toBe("Um Documento arquivado não recebe Versão nova.");
   });
 });
 

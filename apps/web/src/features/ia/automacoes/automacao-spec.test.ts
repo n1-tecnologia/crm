@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
 import { FERRAMENTAS_QUE_EXECUTAM } from "@n1/dominio/operations";
-import { FERRAMENTAS_DEPRECIADAS, ferramentaDepreciada, specDaAcao } from "./automacao-spec";
+import { FERRAMENTAS_DEPRECIADAS, acaoDoValor, ferramentaDepreciada, resumoDaAcao, specDaAcao, tipoDaAcao, valorDaAcao } from "./automacao-spec";
 
 describe("Ferramentas legadas do seletor de Ação", () => {
   const state = buildSeed();
@@ -31,5 +31,39 @@ describe("Ferramentas legadas do seletor de Ação", () => {
     expect(executavel.legadoDe).toBeUndefined();
     const foraDoCatalogo = specDaAcao(state, { kind: "escrita", toolId: "inexistente" });
     expect(foraDoCatalogo.legadoDe).toBeUndefined();
+  });
+});
+
+describe("Terceira passada · P3-9 (U-233): a Ferramenta sem formulário próprio não pede o id do registro", () => {
+  const state = buildSeed();
+  /** A Ação do seed que guarda o id interno: "Criar Tarefa" (sem formulário próprio) com `targetExpression`. */
+  const acaoDoSeed = () => {
+    const acao = state.automations.find((a) => a.id === "aut_rascunho")?.versions[0]?.actions.find((a) => a.toolId === "criar_tarefa");
+    if (!acao) throw new Error("o seed mudou: falta a Ação criar_tarefa de aut_rascunho");
+    return acao;
+  };
+
+  it("a spec tem só os Parâmetros avançados: o “Em qual registro” com o exemplo “lst_funil_sdr” saiu", () => {
+    const spec = specDaAcao(state, { kind: "escrita", toolId: "criar_tarefa" });
+    expect(spec.campos.map((c) => c.chave)).toEqual(["params"]);
+    expect(spec.campos.map((c) => c.rotulo)).toEqual(["Parâmetros avançados (opcional)"]);
+    expect(spec.campos.some((c) => (c.placeholder ?? "").includes("lst_"))).toBe(false);
+  });
+
+  it("o valor guardado vai e volta sem o campo: gravar a Ação de novo não o perde", () => {
+    const acao = acaoDoSeed();
+    expect(acao.targetExpression).toBe("lst_funil_sdr");
+    const tipo = tipoDaAcao(acao);
+    if (!tipo) throw new Error("a Ação do seed tem a Ferramenta");
+    const volta = acaoDoValor(state, tipo, valorDaAcao(state, acao));
+    expect(volta.targetExpression).toBe("lst_funil_sdr");
+    expect(volta.params).toBe(acao.params);
+  });
+
+  it("o cartão da Ação não mostra o id interno do registro", () => {
+    const resumo = resumoDaAcao(state, acaoDoSeed());
+    expect(resumo).toBe("Com parâmetros avançados");
+    expect(resumo).not.toContain("lst_funil");
+    expect(resumoDaAcao(state, { ...acaoDoSeed(), params: "" })).toBe("Sem parâmetros");
   });
 });

@@ -23,12 +23,26 @@ export interface ItemDaValidacao {
   readonly onde?: string;
 }
 
-export function ListaDeProblemas({ itens, semProblema }: { readonly itens: readonly ItemDaValidacao[]; readonly semProblema: string }) {
+/**
+ * Terceira passada · P3-9 (U-233): a manchete só fica verde quando não há item nenhum (nem aviso) e quem chama não
+ * pede o tom neutro (`neutra`: a Automação fora de uso, que não publica). Com um aviso logo embaixo, o verde de "tudo
+ * certo" desmentia o aviso; nos outros casos ela vai no cinza das linhas.
+ */
+export function ListaDeProblemas({
+  itens,
+  semProblema,
+  neutra = false,
+}: {
+  readonly itens: readonly ItemDaValidacao[];
+  readonly semProblema: string;
+  readonly neutra?: boolean;
+}) {
   const problemas = itens.filter((i) => i.tipo === "problema").length;
+  const verde = itens.length === 0 && !neutra;
   return (
     <div className="grid gap-2">
       {problemas === 0 ? (
-        <p className="app-sm" style={{ color: "var(--sucesso)" }}>
+        <p className="app-sm" style={{ color: verde ? "var(--sucesso)" : "var(--texto-2)" }}>
           {semProblema}
         </p>
       ) : null}

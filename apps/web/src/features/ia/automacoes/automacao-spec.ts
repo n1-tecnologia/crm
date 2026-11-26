@@ -431,6 +431,11 @@ const TEMPLATE_DA_TAREFA = "Marcadores: {{titulo}}, {{vencimento}}, {{cliente}},
   WP6a (U-233) — a Ferramenta que ainda não roda numa Automação não tem
   formulário próprio: os parâmetros ficam num campo avançado, opcional, que diz
   em linguagem comum que nada vai acontecer com eles por enquanto.
+
+  Terceira passada · P3-9 (U-233): o campo "Em qual registro (opcional)" saiu. Ele pedia o id interno do registro (o
+  exemplo era "lst_funil_sdr") e nada o lê: o domínio só o copia (automacoes-editor.ts) e nenhum motor o usa. O valor
+  que uma Ação já guarda continua indo e voltando sem o campo, porque `valorDaAcao` e `acaoDoValor` o tratam fora da
+  spec (e o `BlocoForm` muda só a chave do campo que mudou).
 */
 const PARAMS_LIVRES: readonly CampoSpec[] = [
   {
@@ -440,7 +445,6 @@ const PARAMS_LIVRES: readonly CampoSpec[] = [
     destino: "raiz",
     ajuda: "Esta Ferramenta ainda não roda numa Automação: o que você escrever aqui fica guardado, sem efeito. É texto no formato JSON.",
   },
-  { chave: "targetExpression", rotulo: "Em qual registro (opcional)", controle: "texto", destino: "raiz", placeholder: "lst_funil_sdr", ajuda: "O identificador do registro em que a Ferramenta agiria." },
 ];
 
 /** A spec de cada Ferramenta que um motor executa; as demais recebem parâmetros livres. */
@@ -646,9 +650,11 @@ export function resumoDaAcao(state: DataState, action: AutomationAction): string
     case "contato.definirCampo":
       return `${nomeDoCampo(spec.definitionId)} = ${String(spec.value ?? "vazio")}`;
     default: {
-      // WP6a (U-233): o cartão não mostra o JSON cru; o texto inteiro fica no formulário da Ação.
+      // WP6a (U-233): o cartão não mostra o JSON cru; o texto inteiro fica no formulário da Ação. Terceira passada · P3-9
+      // (U-233): nem o id interno do registro (o "· em lst_funil_sdr" das Ações do seed), que nada lê e o formulário
+      // deixou de pedir.
       const comParametros = action.params.trim() !== "" && action.params.trim() !== "{}";
-      return `${comParametros ? "Com parâmetros avançados" : "Sem parâmetros"}${action.targetExpression ? ` · em ${action.targetExpression}` : ""}`;
+      return comParametros ? "Com parâmetros avançados" : "Sem parâmetros";
     }
   }
 }

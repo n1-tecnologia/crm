@@ -70,6 +70,11 @@ let canaisDaApi: Canal[];
 let recusaDoServidor: string | undefined;
 /** Quando definido, o servidor falso só responde depois que esta promessa cumprir. */
 let adiar: Promise<void> | undefined;
+/**
+ * Quando definido, o servidor falso recusa a próxima gravação pela regra do domínio que ele rodou: a frase e o campo
+ * (`OperationResult.field`), com o estado de antes. A cópia local aceitou; quem diz não é o servidor.
+ */
+let recusaDeRegraDoServidor: { readonly error: string; readonly field: string } | undefined;
 
 function canal(parcial: Partial<Canal> & Pick<Canal, "id" | "nome">): Canal {
   return {
@@ -121,6 +126,7 @@ beforeEach(() => {
   gravados = [];
   recusaDoServidor = undefined;
   adiar = undefined;
+  recusaDeRegraDoServidor = undefined;
   canaisDaApi = [canal({ id: CANAL, nome: "WhatsApp Vendas" }), canal({ id: CANAL_DO_SEED, nome: "Canal do CRM novo", identificadorExterno: "+5511987654321" })];
   vi.stubGlobal(
     "fetch",
@@ -153,6 +159,10 @@ function transporte(): Transporte {
       gravados.push(pedido);
       if (adiar) await adiar;
       if (recusaDoServidor !== undefined) return { tipo: "falha", erro: recusaDoServidor };
+      if (recusaDeRegraDoServidor !== undefined) {
+        // O store devolve à tela o `resultado` como veio, com o campo; o estado fica o de antes (nada foi gravado).
+        return { tipo: "estado", resultado: { ok: false, ...recusaDeRegraDoServidor }, estado: { data: state, revisao: pedido.revisao, ordens: {}, memberId: "" } };
+      }
       return { tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } };
     }),
     hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
@@ -237,6 +247,131 @@ describe("Novo Flow espera o servidor (U-227)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
     });
     await waitFor(() => expect(aoCriar).toHaveBeenCalledTimes(1));
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-01): aceito, o botão fica em «Abrindo o construtor…» até a navegação, o corpo diz que criou, e outro clique não cria outro Flow", async () => {
+    const aoCriar = vi.fn();
+    await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={aoCriar} />);
+    fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Agendamento" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
+    });
+    await waitFor(() => expect(aoCriar).toHaveBeenCalledTimes(1));
+
+    // O diálogo segue aberto (quem o fecha é a navegação), sem voltar a oferecer "Criar".
+    const dialogo = screen.getByRole("dialog", { name: "Novo Flow" });
+    const botao = within(dialogo).getByRole("button", { name: "Criar e abrir o construtor" });
+    expect(botao.getAttribute("aria-disabled")).toBe("true");
+    expect(botao.getAttribute("aria-busy")).toBe("true");
+    expect(botao.getAttribute("title")).toBe("Abrindo o construtor…");
+    expect(within(dialogo).getByRole("status").textContent).toBe("Flow “Agendamento” criado. Abrindo o construtor…");
+    expect(within(dialogo).queryByRole("alert")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(botao);
+    });
+    expect(chamadas().filter((nome) => nome === "criarFlow")).toHaveLength(1);
+    expect(aoCriar).toHaveBeenCalledTimes(1);
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-02): o erro do Nome mora embaixo do Nome, ligado a ele, e some quando o Nome muda", async () => {
+    await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />);
+    const nome = screen.getByLabelText(/^Nome/) as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "x".repeat(101) } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
+    });
+
+    const erro = screen.getByRole("alert");
+    expect(erro.textContent).toBe("O nome passa de 100 caracteres.");
+    expect(nome.getAttribute("aria-invalid")).toBe("true");
+    expect(nome.getAttribute("aria-describedby")).toBe(erro.id);
+    // No campo do Nome (o mesmo bloco do rótulo e do controle), não no pé do corpo.
+    expect(erro.parentElement).toBe(nome.parentElement);
+    expect(chamadas()).not.toContain("criarFlow");
+
+    // Corrigir o Nome tira a frase e o estado de erro na hora, sem outro clique em Criar.
+    fireEvent.change(nome, { target: { value: "Agendamento" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(nome.getAttribute("aria-invalid")).toBe("false");
+    expect(nome.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-02): o erro do Canal fica no pé, sem marcar o Nome, e some quando o Canal muda", async () => {
+    // Um Canal que a lista ainda traz, mas arquivado: a operação recusa com o campo "canal".
+    canaisDaApi = [canal({ id: CANAL_COM_ERRO, nome: "Canal Velho", estado: "arquivado" }), canal({ id: CANAL, nome: "WhatsApp Vendas" })];
+    await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />);
+    const seletor = screen.getByRole("combobox", { name: /^Canal publicador/ });
+    await waitFor(() => expect(seletor.textContent).toContain("Canal Velho"));
+    const nome = screen.getByLabelText(/^Nome/) as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Agendamento" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
+    });
+    expect(screen.getByRole("alert").textContent).toBe("Escolha um Canal ativo.");
+    expect(nome.getAttribute("aria-invalid")).toBe("false");
+    expect(chamadas()).not.toContain("criarFlow");
+
+    fireEvent.click(seletor);
+    fireEvent.click(screen.getByRole("option", { name: /WhatsApp Vendas/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-02): a recusa do SERVIDOR com o campo do Nome mora embaixo do Nome, sem o «Não foi possível criar o Flow:», e some quando o Nome muda", async () => {
+    // A cópia local aceita o Nome; a regra que o servidor rodou recusa e diz que a frase é do Nome.
+    recusaDeRegraDoServidor = { error: "O nome passa de 100 caracteres.", field: "nome" };
+    const aoCriar = vi.fn();
+    await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={aoCriar} />);
+    const nome = screen.getByLabelText(/^Nome/) as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Agendamento" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
+    });
+
+    const erro = await screen.findByRole("alert");
+    expect(chamadas()).toContain("criarFlow");
+    expect(erro.textContent).toBe("O nome passa de 100 caracteres.");
+    expect(screen.queryByText(/Não foi possível criar o Flow/)).toBeNull();
+    expect(nome.getAttribute("aria-invalid")).toBe("true");
+    expect(nome.getAttribute("aria-describedby")).toBe(erro.id);
+    // No campo do Nome (o mesmo bloco do rótulo e do controle), não no pé do corpo.
+    expect(erro.parentElement).toBe(nome.parentElement);
+    // A recusa desliga o "Criando…": o Nome digitado fica, o construtor não abre e o botão volta a criar.
+    expect(nome.value).toBe("Agendamento");
+    expect(aoCriar).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Criar e abrir o construtor" }).getAttribute("aria-busy")).not.toBe("true");
+
+    fireEvent.change(nome, { target: { value: "Agendamento da consulta" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(nome.getAttribute("aria-invalid")).toBe("false");
+    expect(nome.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-02): a recusa do SERVIDOR com o campo do Canal fica no pé, com o «Não foi possível criar o Flow:», e some quando o Canal muda, não quando o Nome muda", async () => {
+    // O Canal que a lista trazia ativo deixou de estar no servidor: a regra recusa com o campo "canal".
+    recusaDeRegraDoServidor = { error: "Escolha um Canal ativo.", field: "canal" };
+    await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />);
+    const seletor = screen.getByRole("combobox", { name: /^Canal publicador/ });
+    await waitFor(() => expect(seletor.textContent).toContain("WhatsApp Vendas"));
+    const nome = screen.getByLabelText(/^Nome/) as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Agendamento" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
+    });
+
+    const erro = await screen.findByRole("alert");
+    expect(chamadas()).toContain("criarFlow");
+    expect(erro.textContent).toBe("Não foi possível criar o Flow: Escolha um Canal ativo.");
+    expect(erro.parentElement).not.toBe(nome.parentElement);
+    expect(nome.getAttribute("aria-invalid")).toBe("false");
+
+    // A frase não é do Nome: mexer nele não a tira.
+    fireEvent.change(nome, { target: { value: "Agendamento da consulta" } });
+    expect(screen.getByRole("alert").textContent).toBe("Não foi possível criar o Flow: Escolha um Canal ativo.");
+
+    fireEvent.click(seletor);
+    fireEvent.click(screen.getByRole("option", { name: /Canal do CRM novo/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("Terceira passada · P3-1 (U-159): Categoria e Canal publicador ficam cada um na sua linha, sem a grade de duas colunas", async () => {
@@ -519,6 +654,36 @@ describe("Novo Flow cancelado durante o “Criando…” (C7)", () => {
     });
     await waitFor(() => expect(aoCriarDepoisDeFechar).toHaveBeenCalledWith(expect.any(String), "Agendamento"));
     expect(aoCriar).not.toHaveBeenCalled();
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-01): fechado durante o «Abrindo o construtor…», quem mostra a lista é avisado de que o Flow foi criado", async () => {
+    const aoCriar = vi.fn();
+    const aoCriarDepoisDeFechar = vi.fn();
+    function Hospede() {
+      const [aberto, setAberto] = useState(true);
+      return <CriarFlowDialog open={aberto} onClose={() => setAberto(false)} onCreated={aoCriar} aoCriarDepoisDeFechar={aoCriarDepoisDeFechar} />;
+    }
+    await montar(<Hospede />);
+    fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Agendamento" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
+    });
+    await waitFor(() => expect(aoCriar).toHaveBeenCalledTimes(1));
+    expect(aoCriarDepoisDeFechar).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog", { name: "Novo Flow" })).toBeNull();
+    expect(aoCriarDepoisDeFechar).toHaveBeenCalledTimes(1);
+    expect(aoCriarDepoisDeFechar).toHaveBeenCalledWith(expect.any(String), "Agendamento");
+  });
+
+  it("Terceira passada · P3-9 (r2-escritor-b-1-01): fechado sem ter criado, ninguém é avisado", async () => {
+    const aoCriarDepoisDeFechar = vi.fn();
+    const aoFechar = vi.fn();
+    await montar(<CriarFlowDialog open onClose={aoFechar} onCreated={() => undefined} aoCriarDepoisDeFechar={aoCriarDepoisDeFechar} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(aoFechar).toHaveBeenCalledTimes(1);
+    expect(aoCriarDepoisDeFechar).not.toHaveBeenCalled();
   });
 });
 

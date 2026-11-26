@@ -276,9 +276,18 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
     recusaEditar ??
     (rascunho ? undefined : `Sem rascunho: o Gatilho, as Condições, as Ações e a Política de erro só mudam num rascunho a partir da v${versao.number}. O nome e a descrição gravam direto, em Atributos.`);
   const problemas = validarAutomacao(state, automation, versao);
+  // Terceira passada · P3-9 (U-233): fora de uso (arquivada ou na lixeira), o "Publicar vN" do ⋯ da aba Versões ficava
+  // ligado, e o `publishAutomation` do domínio não recusa (a regra que falta é do domínio e da api): a tela pede para
+  // restaurar antes, como o "Restaure a Automação antes de editar." do resto da ficha.
   const recusaPublicar =
     motivoSemCodigo(recusaDeAdministrarAutomacao(state, memberId, automation, "publicar")) ??
-    (!rascunho ? "Não há rascunho para publicar." : problemas.length > 0 ? `Corrija antes de publicar: ${contarProblemas(problemas.length)}.` : undefined);
+    (foraDeUso
+      ? "Restaure a Automação antes de publicar."
+      : !rascunho
+        ? "Não há rascunho para publicar."
+        : problemas.length > 0
+          ? `Corrija antes de publicar: ${contarProblemas(problemas.length)}.`
+          : undefined);
   // WP6a (U-233): uma Versão cujas Ações não rodam hoje publica sem fazer nada acontecer — a Validação avisa antes.
   const nenhumaAcaoRoda = versao.actions.length > 0 && !versao.actions.some((a) => executaAcao(automation.scopeType, a));
   const motivoInoperante = inoperanteComFunis(state, automation, funis);
@@ -433,7 +442,7 @@ export function EditorDeAutomacao({ automationId }: { readonly automationId: str
                 />
               </div>
               <div className="grid gap-3 xl:grid-cols-3">
-                <PainelDeValidacao problemas={problemas} versao={versao} rascunho={rascunho} selecionar={selecionar} nenhumaAcaoRoda={nenhumaAcaoRoda} />
+                <PainelDeValidacao problemas={problemas} versao={versao} rascunho={rascunho} editavel={editavel} foraDeUso={foraDeUso} selecionar={selecionar} nenhumaAcaoRoda={nenhumaAcaoRoda} />
                 <PainelDePolitica automation={automation} versao={versao} editavel={editavel} motivoLeitura={motivoLeitura} report={report} />
                 <PainelDeAtributos automation={automation} recusaEditar={recusaEditar} rotuloDoEscopo={rotuloDoEscopo} nomeDoEscopo={nomeDoEscopo} hrefDoEscopo={hrefDoEscopo} report={report} />
               </div>
@@ -1071,17 +1080,26 @@ const NOME_DO_BLOCO: Record<BlocoDoEditor, string> = { gatilho: "Gatilho", condi
  * WP6a (U-130, U-233): a Validação não publica — Publicar mora só no cabeçalho.
  * Cada problema leva a "Corrigir" no bloco (só num rascunho, onde dá para
  * editar), e o aviso de que nenhuma Ação roda hoje aparece ANTES de publicar.
+ *
+ * Terceira passada · P3-9 (U-233): a manchete diz o que vale no estado. Fora de uso, "Nenhum problema na vN.", no
+ * tom neutro (a Automação na lixeira dizia "o rascunho pode ser publicado" ao lado do "Restaurar"); com rascunho e
+ * nenhuma Ação que rode, "Nenhum problema impede a publicação.", sem prometer que a publicação faz algo (o aviso vem
+ * logo embaixo). O "Corrigir" só aparece onde se edita de fato (`editavel`: o rascunho, sem recusa de editar).
  */
 function PainelDeValidacao({
   problemas,
   versao,
   rascunho,
+  editavel,
+  foraDeUso,
   selecionar,
   nenhumaAcaoRoda,
 }: {
   readonly problemas: readonly ProblemaDeAutomacao[];
   readonly versao: AutomationVersion;
   readonly rascunho: AutomationVersion | undefined;
+  readonly editavel: boolean;
+  readonly foraDeUso: boolean;
   readonly selecionar: (bloco: BlocoDoEditor | null, indice?: number | "nova") => void;
   readonly nenhumaAcaoRoda: boolean;
 }) {
@@ -1095,15 +1113,21 @@ function PainelDeValidacao({
       mensagem: p.mensagem,
       tipo: "problema" as const,
       onde: NOME_DO_BLOCO[p.bloco],
-      ...(p.bloco !== "politica" && rascunho ? { corrigir: () => irAte(p) } : {}),
+      ...(p.bloco !== "politica" && editavel ? { corrigir: () => irAte(p) } : {}),
     })),
     ...(nenhumaAcaoRoda
       ? [{ mensagem: "Nenhuma Ação desta Versão roda hoje: publicada, a Automação não faz nada acontecer.", tipo: "aviso" as const }]
       : []),
   ];
+  const semProblema =
+    foraDeUso || !rascunho
+      ? `Nenhum problema na v${versao.number}.`
+      : nenhumaAcaoRoda
+        ? "Nenhum problema impede a publicação."
+        : "Nenhum problema: o rascunho pode ser publicado.";
   return (
     <RecordPanel title="Validação" {...(problemas.length > 0 ? { count: problemas.length } : {})}>
-      <ListaDeProblemas itens={itens} semProblema={rascunho ? "Nenhum problema: o rascunho pode ser publicado." : `Nenhum problema na v${versao.number}.`} />
+      <ListaDeProblemas itens={itens} semProblema={semProblema} neutra={foraDeUso} />
     </RecordPanel>
   );
 }

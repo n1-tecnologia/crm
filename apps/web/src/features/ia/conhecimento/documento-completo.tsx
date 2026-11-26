@@ -51,7 +51,7 @@ import { MoverDocumentoDialog } from "./mover-documento-dialog";
 import { NovaVersaoDialog } from "./nova-versao-dialog";
 import { CampoQueGrava } from "../campos";
 import { Leitura } from "../leitura";
-import { CONTENT_TYPE_LABEL, MEDIA_TYPE_LABEL, PROCESSING_TOM, REPRESENTACAO_LABEL, VERSION_ORIGIN_LABEL, tamanhoDoArquivo } from "./rotulos";
+import { CONTENT_TYPE_LABEL, MEDIA_TYPE_LABEL, PROCESSING_TOM, REPRESENTACAO_LABEL, VERSION_ORIGIN_LABEL, motivoSemVersaoNova, tamanhoDoArquivo } from "./rotulos";
 import { atividadesSemCodigo } from "@/features/shell/sem-codigo";
 
 type Dialogo = "versao" | "mover" | "restaurar" | "lixeira" | null;
@@ -109,7 +109,8 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
 
   // As mesmas frases de `permissoes-ia` e das operações: o controle desligado diz o que a operação diria.
   const recusaEditar = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (naLixeira ? "Restaure o Documento antes de editar." : undefined);
-  const recusaVersao = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
+  // Terceira passada · P3-9 (r2-escritor-a-2-01): a frase pelo estado efetivo; na lixeira, restaurar antes (era "arquivado").
+  const recusaVersao = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? motivoSemVersaoNova(documento, colecao);
   const recusaMover =
     limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "excluir")) ??
     (documento.lifecycle === "naLixeira"
@@ -374,13 +375,15 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
 
             {/* WP6a (U-237): os campos do Metadado na largura do cartão, um embaixo do outro. Na linha de
                 propriedade, o rótulo de 10 rem deixava o valor e o editor com 91 px, o texto vazava do
-                cartão e empurrava a página para o lado. */}
+                cartão e empurrava a página para o lado. Terceira passada · P3-9 (U-237): e quebram linha
+                (`multilinha`): o valor longo fica inteiro à vista, sem entrar no campo para rolar. */}
             <RecordPanel title="Metadado">
               <div className="grid min-w-0 gap-3">
                 <Field label="Rótulos" hint="Separados por vírgula.">
                   {(id) => (
                     <CampoQueGrava
                       id={id}
+                      multilinha
                       valor={documento.metadata.labels.join(", ")}
                       onSave={(v) => gravar({ labels: v.split(",").map((r) => r.trim()).filter((r) => r.length > 0) }, "Rótulos alterados.")}
                       placeholder="Ex.: contrato, 2026"
@@ -392,6 +395,7 @@ export function DocumentoCompleto({ documentId }: { readonly documentId: string 
                   {(id) => (
                     <CampoQueGrava
                       id={id}
+                      multilinha
                       valor={documento.metadata.summary ?? ""}
                       onSave={(v) => gravar({ summary: v }, v.trim() ? "Resumo alterado." : "Resumo apagado.")}
                       placeholder="Uma frase sobre o Documento"

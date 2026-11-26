@@ -20,7 +20,7 @@ import type { Transporte } from "@/dados/transporte";
 import { AgenteCompleto } from "../agentes/agente-completo";
 import { ColecaoCompleta } from "./colecao-completa";
 import { ConcederColecaoDialog } from "./conceder-colecao-dialog";
-import { estadoDaColecao, SOURCE_STATE_LABEL } from "./rotulos";
+import { estadoDaColecao, motivoSemVersaoNova, SOURCE_STATE_LABEL } from "./rotulos";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
 vi.mock("@/autenticacao/cliente-navegador", () => ({
@@ -137,5 +137,48 @@ describe("na tela", () => {
     expect(within(linhaDaUrl).getByText("pausada")).toBeTruthy();
     const linhaDoManual = screen.getByText("Envio manual").closest("tr") as HTMLElement;
     expect(within(linhaDoManual).getByText("ativa")).toBeTruthy();
+  });
+});
+
+describe("Terceira passada · P3-9 (r2-escritor-a-2-01): por que o Documento não recebe Versão nova, pelo estado efetivo", () => {
+  const NA_LIXEIRA = "Restaure o Documento da lixeira antes de criar uma Versão.";
+  const COLECAO_NA_LIXEIRA = "Restaure a Coleção da lixeira antes de criar uma Versão.";
+  const ARQUIVADO = "Um Documento arquivado não recebe Versão nova.";
+
+  it("a frase de cada estado (B36: vale o mais restritivo entre o Documento e a Coleção)", () => {
+    expect(motivoSemVersaoNova({ lifecycle: "naLixeira" }, { lifecycle: "ativo" })).toBe(NA_LIXEIRA);
+    expect(motivoSemVersaoNova({ lifecycle: "naLixeira" }, { lifecycle: "arquivado" })).toBe(NA_LIXEIRA);
+    expect(motivoSemVersaoNova({ lifecycle: "ativo" }, { lifecycle: "naLixeira" })).toBe(COLECAO_NA_LIXEIRA);
+    expect(motivoSemVersaoNova({ lifecycle: "arquivado" }, { lifecycle: "naLixeira" })).toBe(COLECAO_NA_LIXEIRA);
+    // Os dois na lixeira: a Coleção antes, porque o Documento só sai da lixeira depois dela.
+    expect(motivoSemVersaoNova({ lifecycle: "naLixeira" }, { lifecycle: "naLixeira" })).toBe(COLECAO_NA_LIXEIRA);
+    expect(motivoSemVersaoNova({ lifecycle: "arquivado" }, { lifecycle: "ativo" })).toBe(ARQUIVADO);
+    expect(motivoSemVersaoNova({ lifecycle: "ativo" }, { lifecycle: "arquivado" })).toBe(ARQUIVADO);
+    expect(motivoSemVersaoNova({ lifecycle: "ativo" }, { lifecycle: "ativo" })).toBeUndefined();
+  });
+
+  it("na lista da Coleção, o “Nova Versão” do ⋯ de um Documento da lixeira diz para restaurar; o arquivado, a frase de sempre", async () => {
+    const documentos = state.documents.filter((d) => d.collectionId === "col_comercial");
+    const [naLixeira, arquivado] = documentos;
+    if (!naLixeira || !arquivado) throw new Error("o seed mudou: col_comercial com menos de dois Documentos");
+    naLixeira.lifecycle = "naLixeira";
+    arquivado.lifecycle = "arquivado";
+    await montar(<ColecaoCompleta colecaoId="col_comercial" />);
+
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${naLixeira.title}` }));
+    expect(screen.getByRole("menuitem", { name: /^Nova Versão/ }).getAttribute("title")).toBe(NA_LIXEIRA);
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${naLixeira.title}` }));
+
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${arquivado.title}` }));
+    expect(screen.getByRole("menuitem", { name: /^Nova Versão/ }).getAttribute("title")).toBe(ARQUIVADO);
+  });
+
+  it("com a Coleção na lixeira, o “Nova Versão” de cada Documento diz para restaurar a Coleção", async () => {
+    colecao("col_comercial").lifecycle = "naLixeira";
+    const documento = state.documents.find((d) => d.collectionId === "col_comercial");
+    if (!documento) throw new Error("o seed mudou: col_comercial sem Documento");
+    await montar(<ColecaoCompleta colecaoId="col_comercial" />);
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${documento.title}` }));
+    expect(screen.getByRole("menuitem", { name: /^Nova Versão/ }).getAttribute("title")).toBe(COLECAO_NA_LIXEIRA);
   });
 });

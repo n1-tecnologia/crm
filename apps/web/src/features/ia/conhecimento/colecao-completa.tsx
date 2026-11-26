@@ -55,7 +55,7 @@ import { ConcederColecaoDialog } from "./conceder-colecao-dialog";
 import { MoverDocumentoDialog } from "./mover-documento-dialog";
 import { NovaFonteDialog } from "./nova-fonte-dialog";
 import { NovaVersaoDialog } from "./nova-versao-dialog";
-import { CONTENT_TYPE_LABEL, GRANT_ACTION_LABEL, PROCESSING_TOM, SOURCE_STATE_LABEL, SOURCE_STATE_TOM, politicaDeAtualizacao } from "./rotulos";
+import { CONTENT_TYPE_LABEL, GRANT_ACTION_LABEL, PROCESSING_TOM, SOURCE_STATE_LABEL, SOURCE_STATE_TOM, motivoSemVersaoNova, politicaDeAtualizacao } from "./rotulos";
 
 type Aba = "documentos" | "fontes" | "acesso" | "retencao";
 
@@ -370,7 +370,6 @@ function AbaDocumentos({
     const fonte = colecao.sources.find((s) => s.id === documento.sourceId);
     const href = `/ia/conhecimento/documentos/${documento.id}`;
     const arquivadoOuNaLixeira = documento.lifecycle !== "ativo";
-    const estadoEfetivoAtivo = documento.lifecycle === "ativo" && colecao.lifecycle === "ativo";
 
     const recusaMover =
       limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "excluir")) ??
@@ -379,7 +378,8 @@ function AbaDocumentos({
         : fonte?.kind !== "envioManual"
           ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
           : undefined);
-    const recusaVersao = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (estadoEfetivoAtivo ? undefined : "Um Documento arquivado não recebe Versão nova.");
+    // Terceira passada · P3-9 (r2-escritor-a-2-01): pelo estado efetivo; o da seção da lixeira diz para restaurar antes.
+    const recusaVersao = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? motivoSemVersaoNova(documento, colecao);
     const recusaArquivar = limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, "editar")) ?? (colecao.lifecycle === "ativo" ? undefined : "Restaure a Coleção antes.");
     const recusaRestaurar =
       limparMotivoDoDominio(recusaNoDocumento(state, memberId, documento, documento.lifecycle === "naLixeira" ? "excluir" : "editar")) ??
