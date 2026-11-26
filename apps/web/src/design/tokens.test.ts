@@ -205,3 +205,21 @@ describe("os componentes leem token, nunca cor nem geometria literal", () => {
     expect(calls.length).toBe(modals.length);
   });
 });
+
+/* ── Terceira passada · P3-4 ─────────────────────────────────────────────────────────────────────────────── */
+
+describe("terceira passada · P3-4 (r2-fin-3-01): a coluna Status cresce com os degraus da letra", () => {
+  const css = readFileSync(join(import.meta.dirname, "..", "estilos", "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  /** O valor de um token na base (fora dos `@media`) ou num degrau de tela (`@media (min-width: Npx)`): vale o último. */
+  const valor = (nome: string, degrau?: number): string | undefined => {
+    const onde = degrau === undefined ? semMedia(css) : [...css.matchAll(new RegExp(`@media \\(min-width: ${degrau}px\\)\\s*\\{([\\s\\S]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
+    return [...onde.matchAll(new RegExp(`${nome}:\\s*([^;]+);`, "g"))].map((m) => m[1]?.trim()).at(-1);
+  };
+
+  it("9rem na base e em 1440, 10rem a partir de 1760 e 11rem a partir de 2200 (o texto de 85 px em 13 px, a pílula e o --celula-x)", () => {
+    expect(valor("--coluna-status-w")).toBe("9rem");
+    expect(valor("--coluna-status-w", 1440)).toBeUndefined();
+    expect(valor("--coluna-status-w", 1760)).toBe("10rem");
+    expect(valor("--coluna-status-w", 2200)).toBe("11rem");
+  });
+});

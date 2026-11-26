@@ -27,6 +27,9 @@ type Report = (result: { ok: boolean; error?: string }, message: string) => void
 /** Uma mudança de Status do Quadro: a Tarefa e o Status de destino. */
 type MudancaDeStatus = { readonly taskId: string; readonly statusId: string };
 
+/** O invólucro do "Mostrar"/"Recolher" de uma coluna de conclusão (U-034): o foco o acha por aqui, não pelo nome. */
+const SELETOR_DO_ALTERNAR_DA_COLUNA = "[data-alternar-coluna]";
+
 /**
  * MUDAR O STATUS NO QUADRO (segunda passada, U-049), o mesmo para o Quadro das Listas e o conversacional:
  *
@@ -86,7 +89,14 @@ export function useMudarStatusNoQuadro({
     if (tarefa && tarefa.statusId !== pedido.statusId) return;
     focarDepois.current = null;
     const cartao = [...(trilho.current?.querySelectorAll<HTMLElement>("[data-cartao]") ?? [])].find((no) => no.dataset.cartao === pedido.taskId);
-    if (cartao) cartao.focus();
+    if (cartao) {
+      cartao.focus();
+      return;
+    }
+    // Terceira passada · P3-4 (U-034): na coluna RECOLHIDA o cartão não está à vista; o foco vai ao "Mostrar" dela, que
+    // diz quantas há e abre a coluna. Sem ele (a Tarefa saiu do filtro), ao "+" da coluna, como antes.
+    const mostrar = colunaDe(pedido.statusId)?.querySelector<HTMLElement>(`${SELETOR_DO_ALTERNAR_DA_COLUNA} button[aria-expanded="false"]`);
+    if (mostrar) mostrar.focus();
     else focarMaisDaColuna(pedido.statusId);
   });
 
@@ -139,6 +149,18 @@ export function useMudarStatusNoQuadro({
  * paginação de todo Quadro fica como pendência dele.
  */
 export const CARTOES_POR_COLUNA = 30;
+
+/**
+ * Terceira passada · P3-4 (U-034): a coluna de CONCLUSÃO nasce recolhida, com a contagem e "Mostrar". Fora da lente
+ * financeira, é a de categoria concluída ou fechada (as 28 concluídas da Lista do Flow IA esticavam o corpo a 7.782 px e
+ * empurravam o que pede trabalho para baixo das colunas compridas). Na lente, é a de HISTÓRICO (`statusDeHistorico`: pago
+ * e negado; recebido, descartado e estornado), a mesma régua dos grupos recolhidos da tabela: "aprovado" é de categoria
+ * concluída mas ainda espera o "pago" do Aprovador, e ficaria escondido justo onde há trabalho.
+ */
+export function colunaDeConclusao(definition: Pick<Definition, "id" | "category">, financeiro?: FinanceProfile): boolean {
+  if (financeiro) return statusDeHistorico(financeiro, definition.id);
+  return definition.category === "concluido" || definition.category === "fechado";
+}
 
 /**
  * O Quadro das Listas operacionais — e das Contas (Financeiro) — no quadro
@@ -219,8 +241,12 @@ export function QuadroDeTarefas({
     onError,
     ...(financeiro ? { financeiro } : {}),
   });
-  /** O ⋯ do cartão (U-049): o caminho do teclado para o que o arraste faz. Na lente, as contas não mudam de Lista. */
-  const menuDoCartao = (task: Task) => {
+  /**
+   * O ⋯ do cartão (U-049): o caminho do teclado para o que o arraste faz. Na lente, as contas não mudam de Lista.
+   * Terceira passada · P3-4 (U-166): os itens são uma função, montada só com o ⋯ aberto: a seção "Mudar Status" pergunta
+   * ao domínio por Status, e cada um dos até 240 cartões à vista fazia isso a cada desenho do Quadro.
+   */
+  const itensDoCartao = (task: Task): ItemDeMenu[] => {
     const salvando = naoConfirmados.has(task.id);
     const escreve = taskWriteRefusal(state, memberId, task.id) === undefined;
     const ativa = effectiveLifecycleOfTask(state, task.id) === "ativo";
@@ -235,7 +261,7 @@ export function QuadroDeTarefas({
             ? MOTIVO_DA_CONTA_ARQUIVADA
             : "Uma Tarefa arquivada ou na lixeira é somente leitura."
           : undefined;
-    const itens: ItemDeMenu[] = [
+    return [
       ...(financeiro ? [] : [{ label: "Mover para outra Lista…", onSelect: () => openMove(task.id), ...(recusa ? { disabledReason: recusa } : {}) }]),
       ...[...definitions]
         .filter((d) => d.id !== task.statusId)
@@ -254,8 +280,38 @@ export function QuadroDeTarefas({
           };
         }),
     ];
-    return <ActionMenu label={`Mais opções de ${nomeDoCartaoDeTarefa(task)}`} menuClassName="w-72" items={itens} />;
   };
+  const menuDoCartao = (task: Task) => (
+    <ActionMenu label={`Mais opções de ${nomeDoCartaoDeTarefa(task)}`} menuClassName="w-72" items={() => itensDoCartao(task)} />
+  );
+  /*
+   * Terceira passada · P3-4 (U-034): a coluna de conclusão (`colunaDeConclusao`) com cartões nasce recolhida, com a
+   * contagem e "Mostrar"; a escolha da pessoa (mostrar, recolher) vale até sair da tela, como os grupos da tabela da
+   * lente. Soltar um cartão nela continua mudando o Status (o `onDrop` é da coluna inteira), e ela segue recolhida.
+   */
+  const [escolhaDaColuna, setEscolhaDaColuna] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const recolhida = (definition: Definition, quantas: number): boolean => {
+    const escolha = escolhaDaColuna.get(definition.id);
+    return escolha === undefined ? quantas > 0 && colunaDeConclusao(definition, financeiro) : !escolha;
+  };
+  /** O "Mostrar" ou o "Recolher" que recebe o foco depois do desenho: o botão que o tinha troca de lugar no gesto. */
+  const focarAlternar = useRef<string | null>(null);
+  useEffect(() => {
+    const statusId = focarAlternar.current;
+    if (statusId === null) return;
+    focarAlternar.current = null;
+    [...(trilho.current?.querySelectorAll<HTMLElement>(SELETOR_DO_ALTERNAR_DA_COLUNA) ?? [])]
+      .find((no) => no.dataset.alternarColuna === statusId)
+      ?.querySelector("button")
+      ?.focus();
+  });
+  const alternarColuna = (definition: Definition, mostrar: boolean) => {
+    focarAlternar.current = definition.id;
+    setEscolhaDaColuna((atual) => new Map(atual).set(definition.id, mostrar));
+  };
+  const itens = financeiro ? "contas" : solicitacoes ? "solicitações" : "Tarefas";
+  const recolhidas = (quantas: number) =>
+    fmt.contagem(quantas, `${nomeDoItem} recolhida`, `${itens} recolhidas`);
   /*
    * A ordem antes do corte (PADRÕES §15), só na Lista financeira: a da
    * Visualização, quando ela ordena; senão, as colunas abertas por vencimento e
@@ -263,7 +319,18 @@ export function QuadroDeTarefas({
    * mais antigo. O índice das quitações sai uma vez por render.
    */
   const ordemDaVisualizacao = financeiro === undefined || !naOrdemDoEstado(state, tasks);
-  const quitacoes = financeiro && !ordemDaVisualizacao ? quitacoesDaLista(state, financeiro.listId) : undefined;
+  // Uma passada só: cada Tarefa na coluna do Status dela (era um `filter` das Tarefas por coluna).
+  const porStatus = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const daColuna = porStatus.get(task.statusId);
+    if (daColuna) daColuna.push(task);
+    else porStatus.set(task.statusId, [task]);
+  }
+  // O índice das quitações só sai quando uma coluna de histórico está aberta (U-034: elas nascem recolhidas).
+  const quitacoes =
+    financeiro && !ordemDaVisualizacao && definitions.some((d) => statusDeHistorico(financeiro, d.id) && !recolhida(d, porStatus.get(d.id)?.length ?? 0))
+      ? quitacoesDaLista(state, financeiro.listId)
+      : undefined;
   const mostrarMais = (statusId: string, ordenados: readonly Task[], limite: number) => {
     const coluna = rodapes.current.get(statusId)?.closest<HTMLElement>(".trilho");
     const proximo = primeiraDaProxima(ordenados, limite, aVista, CARTOES_POR_COLUNA);
@@ -289,14 +356,18 @@ export function QuadroDeTarefas({
     <RolagemNoTopo>
       <div ref={trilho} className="flex gap-4">
         {definitions.map((definition) => {
-          const group = tasks.filter((task) => task.statusId === definition.id);
+          const group = porStatus.get(definition.id) ?? [];
           const soma = financeiro ? group.reduce((total, task) => total + valorDaConta(task), 0) : 0;
           const limite = limites.get(definition.id) ?? CARTOES_POR_COLUNA;
+          // U-034: a coluna de conclusão com cartões, recolhida (pela regra ou pela pessoa), não desenha nenhum: nem
+          // ordena nem corta a página (as 2.902 pagas de Contas a pagar ficam para quando ela abrir).
+          const fechada = recolhida(definition, group.length);
+          const alternavel = colunaDeConclusao(definition, financeiro) && group.length > 0;
           const ordenados =
-            financeiro && !ordemDaVisualizacao && group.length > 1
+            !fechada && financeiro && !ordemDaVisualizacao && group.length > 1
               ? ordenarContas(state, group, statusDeHistorico(financeiro, definition.id), quitacoes)
               : group;
-          const fatia = financeiro ? fatiaDaPagina(ordenados, limite, aVista, CARTOES_POR_COLUNA) : undefined;
+          const fatia = financeiro && !fechada ? fatiaDaPagina(ordenados, limite, aVista, CARTOES_POR_COLUNA) : undefined;
           const visiveis = fatia?.visiveis ?? group;
           return (
             <ColunaDeQuadro
@@ -310,7 +381,11 @@ export function QuadroDeTarefas({
                   rotulo={definition.name}
                   oQue={novoItem}
                   aberto={criandoEm === definition.id}
-                  onClick={() => setCriandoEm((atual) => (atual === definition.id ? null : definition.id))}
+                  onClick={() => {
+                    // Criar numa coluna recolhida a abre: a Tarefa que nasce ali fica à vista.
+                    if (criandoEm !== definition.id && fechada) setEscolhaDaColuna((atual) => new Map(atual).set(definition.id, true));
+                    setCriandoEm((atual) => (atual === definition.id ? null : definition.id));
+                  }}
                   {...(motivoDoMais ? { motivo: motivoDoMais } : {})}
                 />
               }
@@ -338,6 +413,15 @@ export function QuadroDeTarefas({
                   }
                 : {})}
             >
+              {alternavel && !fechada ? (
+                // U-034: a coluna de conclusão aberta pela pessoa se recolhe de novo pelo mesmo lugar.
+                <span data-alternar-coluna={definition.id} className="flex justify-end">
+                  <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => alternarColuna(definition, false)}>
+                    {"Recolher "}
+                    <span className="sr-only">{`${fmt.contagem(group.length, nomeDoItem, itens)} em “${definition.name}”`}</span>
+                  </Button>
+                </span>
+              ) : null}
               {criandoEm === definition.id && onCreateInGroup ? (
                 <CompositorNoGrupo
                   placeholder={financeiro ? `${financeiro.labels.novaPlaceholder} em “${definition.name}”` : `${novoItem} em “${definition.name}”`}
@@ -353,6 +437,20 @@ export function QuadroDeTarefas({
               ) : null}
               {group.length === 0 ? (
                 <VazioDaColuna texto={`Nenhuma ${nomeDoItem} em “${definition.name}”.`} />
+              ) : fechada ? (
+                // U-034: recolhida, a coluna diz quantas guarda e mostra pelo "Mostrar", que leva o nome dela.
+                <span
+                  data-alternar-coluna={definition.id}
+                  className="grid justify-items-center gap-2 rounded-[var(--r-painel)] border border-[var(--linha)] px-2 py-4 text-center"
+                >
+                  <span className="app-sm" style={{ color: "var(--texto-3)" }}>
+                    {recolhidas(group.length)}
+                  </span>
+                  <Button size="sm" variant="ghost" aria-expanded={false} onClick={() => alternarColuna(definition, true)}>
+                    {"Mostrar "}
+                    <span className="sr-only">{`${fmt.contagem(group.length, nomeDoItem, itens)} em “${definition.name}”`}</span>
+                  </Button>
+                </span>
               ) : (
                 visiveis.map((task) => (
                   <CartaoDeTarefa

@@ -99,6 +99,17 @@ describe("BotaoDeSelecao", () => {
     const botao = screen.getByRole("button", { name: "Selecionar várias" });
     expect((botao as HTMLButtonElement).disabled || botao.getAttribute("aria-disabled") === "true").toBe(true);
   });
+
+  it("terceira passada · P3-4 (r2-trabalho-2-1-04): o `rotulo` troca o «Selecionar várias», e ligado continua «Sair da seleção»", () => {
+    const aoAlternar = vi.fn();
+    const { rerender } = render(<BotaoDeSelecao selecionando={false} aoAlternar={aoAlternar} rotulo="Selecionar na Lista" />);
+    expect(screen.queryByRole("button", { name: "Selecionar várias" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Selecionar na Lista" }));
+    expect(aoAlternar).toHaveBeenCalledTimes(1);
+    rerender(<BotaoDeSelecao selecionando aoAlternar={aoAlternar} rotulo="Selecionar na Lista" />);
+    expect(screen.getByRole("button", { name: "Sair da seleção" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Selecionar na Lista" })).toBeNull();
+  });
 });
 
 describe("SelecaoEmLote", () => {

@@ -135,13 +135,20 @@ const arquivada = (task: Task): boolean => task.lifecycle !== "ativo";
  * U-166: o grupo sai sem resolver a configuração da Lista para as contas pagas e
  * negadas (o Status basta), e `isOverdue` já ignora a categoria terminal: antes,
  * cada uma das 3.034 contas pedia `effectiveListConfig` duas vezes por render.
+ *
+ * Terceira passada · P3-4 (r2-fin-2-03): a conta em autorização bancária vai ao
+ * grupo dela, vencida ou não, no molde de "Em cobrança" em Contas a receber. Com
+ * a vencida testada antes, toda autorização atrasada caía em Vencidas e o cartão
+ * "Aguardando autorização" dizia 0 justamente quando elas passavam do prazo (a
+ * Visualização salva "Aguardando autorização", pelo Status, as mostrava). O cartão
+ * diz quantas estão vencidas, e a data da linha continua vermelha.
  */
 const pagarGroupOf = (state: DataState, task: Task, now: Date): FinanceGroup => {
   if (arquivada(task)) return "arquivadas";
   if (task.statusId === CP.status.pago) return "pagas";
   if (task.statusId === CP.status.negado) return "negadas";
-  if (isOverdue(state, task, now)) return "vencidas";
   if (task.statusId === CP.status.emAutorizacao) return "autorizacao";
+  if (isOverdue(state, task, now)) return "vencidas";
   if (task.statusId === CP.status.paraPagar) return "aPagar";
   return "programadas";
 };

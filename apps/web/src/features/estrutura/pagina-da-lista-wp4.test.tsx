@@ -21,20 +21,21 @@
  * Molde de `tarefa-salvando.test.tsx`: `StoreProvider` de verdade e um transporte que o teste controla.
  */
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CATALOGO_SOLICITACAO_DE_PAGAMENTO, DIFERENCA_VAZIA } from "@n1/dominio";
 import { effectiveListConfig, isTerminalCategory } from "@n1/dominio/derive";
-import { CP, archiveContainer, changeTaskStatus, createTask, statusOptionRefusal } from "@n1/dominio/operations";
+import { CP, archiveContainer, changeTaskStatus, createTask, statusOptionRefusal, syncIdSequence } from "@n1/dominio/operations";
 import { evoluirConfiguracaoDeSolicitacoes, LISTA_ID as LISTA_SOLICITACOES } from "@n1/dominio/solicitacao-de-pagamento-evolver";
 import { buildSeed } from "@n1/dominio/seed";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
-import { StoreProvider, useRun } from "@/dados/store";
+import { StoreProvider, useRun, useSincronia } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
 import { COLUNAS_DA_TABELA } from "@/features/estrutura/tabela-de-tarefas";
+import { focarCampoDeCriacao } from "@/features/estrutura/barra-de-criacao";
 
 const roteador = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 /** A busca do endereço que a página lê. O `replace` deste teste não a muda: no Next ela chega depois, numa transição. */
@@ -54,10 +55,17 @@ const LISTA = "lst_prospeccao";
 
 let state: DataState;
 let dono: string;
-/** O que o servidor responde a cada gravação: aceita, recusa a operação, ou falha (rede). */
-let resposta: { readonly tipo: "aceita" } | { readonly tipo: "recusa" | "falha"; readonly erro: string };
+/**
+ * O que o servidor responde a cada gravação: aceita, recusa a operação, falha (rede) ou fica sem resposta (a gravação
+ * incerta da Frente A, que a revisão do P3-4 usa para o foco dos avisos).
+ */
+let resposta: { readonly tipo: "aceita" } | { readonly tipo: "recusa" | "falha" | "incerta"; readonly erro: string };
 /** Com uma promessa aqui, o transporte segura a resposta até ela resolver. */
 let segurar: Promise<void> | null;
+/** O que a próxima leitura de `GET /estado` devolve (uma vez); sem nada, a rede está caída. */
+let leitura: (() => Awaited<ReturnType<Transporte["hidratar"]>>) | null;
+/** O "Tentar de novo" da faixa de sincronia (`useSincronia`): a releitura que a casca pede. */
+let sincronia: ReturnType<typeof useSincronia> | null;
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -75,6 +83,8 @@ beforeEach(() => {
   dono = state.workspace.ownerMemberId;
   resposta = { tipo: "aceita" };
   segurar = null;
+  leitura = null;
+  sincronia = null;
 });
 
 afterEach(() => {
@@ -90,10 +100,24 @@ function transporte(): Transporte {
         return { tipo: "diferenca", resultado: { ok: false, error: resposta.erro }, diferenca: DIFERENCA_VAZIA, revisao: pedido.revisao, revisaoAnterior: pedido.revisao };
       }
       if (resposta.tipo === "falha") return { tipo: "falha", erro: resposta.erro };
+      if (resposta.tipo === "incerta") return { tipo: "incerta", erro: resposta.erro };
       return { tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } };
     }),
-    hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+    hidratar: vi.fn(async () => {
+      const proxima = leitura;
+      leitura = null;
+      return proxima ? proxima() : { tipo: "falha" as const, erro: "não configurado neste teste." };
+    }),
   };
+}
+
+/** Guarda o `useSincronia` da casca (num efeito: nada fora do componente muda durante o desenho). */
+function EspiaoDaSincronia() {
+  const atual = useSincronia();
+  useEffect(() => {
+    sincronia = atual;
+  });
+  return null;
 }
 
 /** Um gesto de OUTRO componente (a árvore, o popup): roda uma operação no mesmo store, fora da página. */
@@ -207,25 +231,42 @@ describe("Página da Lista — o cabeçalho com AcoesDoCabecalho (WP4)", () => {
   });
 });
 
-describe("Página da Lista — as Listas do Financeiro ficam como eram (outro pacote do pente fino)", () => {
-  it("«Configurações» e «Acessos» à vista, o ⋯ sem Acessos nem Nova Tarefa de modelo, e «De modelo» na barra da conta", async () => {
+describe("Página da Lista — as Listas do Financeiro com o cabeçalho das outras Listas (terceira passada · P3-4, U-036, U-180, U-196)", () => {
+  it("«Configurações» é o atalho de ícone com o nome no link, o ⋯ «Ações» vem logo depois e «Acessos» é item dele; «De modelo» continua na barra da conta", async () => {
     await montar(CP.listId);
 
+    // Era o botão com texto, ao lado de «Acessos» à vista: seis controles no cabeçalho de Contas a pagar.
     const configuracoes = screen.getByRole("link", { name: "Configurações" });
-    expect(configuracoes.textContent).toBe("Configurações");
+    expect(configuracoes.getAttribute("href")).toBe(`/estrutura/listas/${CP.listId}/configuracoes`);
+    expect(configuracoes.textContent).toBe("");
+    // O vídeo do Financeiro: `link Configurações` → `following::button[@aria-label='Ações'][1]` (gravar.mjs:178).
     expect(configuracoes.compareDocumentPosition(acoesDoCabecalho()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Acessos" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acessos" })).toBeNull();
 
     fireEvent.click(acoesDoCabecalho());
-    expect(nomesDoMenu()).not.toContain("Acessos");
+    expect(nomesDoMenu()).toContain("Acessos");
     expect(nomesDoMenu()).not.toContain("Nova Tarefa de modelo");
     expect(nomesDoMenu().at(-1)).toBe("Mover para…");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Acessos" }));
+    expect(screen.getByRole("dialog", { name: /^Acessos · Lista/ })).toBeTruthy();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
     // O campo da conta nova abre pela primária da lente e traz "De modelo", como antes.
     // (Os "+" dos grupos se chamam "Nova conta em “X”" desde a segunda passada: o nome exato é o da primária.)
     fireEvent.click(screen.getByRole("button", { name: "+ Nova conta" }));
     expect(screen.getByRole("button", { name: "De modelo" })).toBeTruthy();
+  });
+
+  it("em Contas a receber, «Nova série de parcelas» continua secundária: o atalho, ela, a primária e o ⋯, nessa ordem", async () => {
+    await montar("lst_contas_a_receber");
+    const configuracoes = screen.getByRole("link", { name: "Configurações" });
+    const serie = screen.getByRole("button", { name: "Nova série de parcelas" });
+    const primaria = screen.getByRole("button", { name: "+ Nova conta a receber" });
+    const acoes = acoesDoCabecalho();
+    const depois = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(depois(configuracoes, serie) && depois(serie, primaria) && depois(primaria, acoes)).toBe(true);
+    expect(configuracoes.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Acessos" })).toBeNull();
   });
 });
 
@@ -458,13 +499,29 @@ describe("Página da Lista — uma barra só, e o painel dos filtros por cima (U
     const painel = screen.getByRole("group", { name: "Filtros" });
     // O painel flutua sobre o corpo: ele não está dentro do que rola, e a tabela não desce.
     expect(painel.closest(".corpo-de-tela")).toBeNull();
-    fireEvent.change(within(painel).getByLabelText("Buscar"), { target: { value: "Marina" } });
+    // Terceira passada · P3-4 (U-033): a busca mora na barra, à vista, e o painel não a repete.
+    expect(within(painel).queryByLabelText("Buscar")).toBeNull();
+    fireEvent.change(within(barra).getByRole("searchbox", { name: "Buscar nesta Lista" }), { target: { value: "Marina" } });
     expect(within(barra).getByRole("button", { name: "Salvar Visualização" })).toBeTruthy();
 
-    // O Esc fecha o painel e devolve o foco ao "Filtros".
-    fireEvent.keyDown(within(painel).getByLabelText("Buscar"), { key: "Escape" });
+    // O Esc fecha o painel e devolve o foco ao "Filtros" (dado noutro controle do painel: a busca não mora mais nele).
+    fireEvent.keyDown(within(painel).getByRole("checkbox", { name: "Só vencidas" }), { key: "Escape" });
     expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Filtros/ }));
+  });
+
+  it("terceira passada · P3-4 (U-033): a busca fica à vista com o painel fechado, filtra a Lista, e o «Filtros» não a conta", async () => {
+    await montar();
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    const busca = screen.getByRole("searchbox", { name: "Buscar nesta Lista" });
+    // O único campo de texto à vista era o «Nova Tarefa», que cria uma Tarefa no Enter.
+    expect(busca.closest(".barra-de-filtros")).toBe(screen.getByLabelText("Título da nova Tarefa").closest(".barra-de-filtros"));
+    const tarefa = umaTarefa();
+    fireEvent.change(busca, { target: { value: tarefa.title } });
+    expect(screen.getAllByRole("button", { name: tarefa.title }).length).toBeGreaterThan(0);
+    // A contagem do filtro diz quantas passaram, e o «Filtros» segue sem número (a busca não é dele).
+    expect(screen.getByRole("button", { name: /^Filtros/ }).textContent).toBe("Filtros");
+    expect(screen.getByRole("button", { name: "Limpar" })).toBeTruthy();
   });
 
   it("a tabela tem layout automático: as colunas têm a largura estável da conta, e o título fica com o resto sem alargá-la", async () => {
@@ -506,8 +563,8 @@ describe("Página da Lista — uma barra só, e o painel dos filtros por cima (U
 
   it("salvar a Visualização pelo teclado leva o foco ao chip dela («Salvar Visualização» some no mesmo gesto)", async () => {
     await montar();
-    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
-    fireEvent.change(within(screen.getByRole("group", { name: "Filtros" })).getByLabelText("Buscar"), { target: { value: "Marina" } });
+    // U-033 (terceira passada · P3-4): a busca é a da barra, à vista.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar nesta Lista" }), { target: { value: "Marina" } });
     const salvar = screen.getByRole("button", { name: "Salvar Visualização" });
     salvar.focus();
     fireEvent.click(salvar);
@@ -529,12 +586,14 @@ describe("Página da Lista — a Lista arquivada diz que é só leitura (U-263)"
     await montar();
     const faixa = screen.getByText(/^Lista arquivada: só leitura\./).closest("[role=status]") as HTMLElement;
     expect(within(faixa).getByRole("button", { name: "Desarquivar" })).toBeTruthy();
-    // Fechamento · Frente B (U-272): o selo do título concorda com a faixa (era «arquivado»).
-    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivada")).toBeTruthy();
-    expect(within(screen.getByRole("heading", { level: 1 })).queryByText("arquivado")).toBeNull();
+    // Fechamento · Frente B (U-272): o selo do título concorda com a faixa (era «arquivado»). Procurado no cabeçalho, e não
+    // no `h1`: o U-063 do P3-2 tira o selo de dentro dele, e esta busca vale antes e depois da fusão.
+    const cabecalho = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+    expect(within(cabecalho).getByText("arquivada")).toBeTruthy();
+    expect(within(cabecalho).queryByText("arquivado")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
-    fireEvent.change(within(screen.getByRole("group", { name: "Filtros" })).getByLabelText("Buscar"), { target: { value: "x" } });
+    // U-033 (terceira passada · P3-4): a busca é a da barra, que fora do ativo fica só com as Visualizações.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar nesta Lista" }), { target: { value: "x" } });
     expect(screen.queryByRole("button", { name: "Salvar Visualização" })).toBeNull();
 
     await act(async () => {
@@ -786,5 +845,195 @@ describe("Página da Lista — as Solicitações de pagamento (U-175)", () => {
     await montar(LISTA_SOLICITACOES);
     expect(screen.queryByRole("region", { name: "Resumo da conta" })).toBeNull();
     expect(screen.getByRole("dialog", { name: primeira!.title })).toBeTruthy();
+  });
+
+  it("terceira passada · P3-4: a barra fala em solicitação e o campo abre sob demanda, pela primária «+ Nova solicitação», como na lente", async () => {
+    comSolicitacoes();
+    await montar(LISTA_SOLICITACOES);
+    // Fechado, o campo não está na barra; o fim dela (as Visualizações e a seleção) continua à vista.
+    expect(screen.queryByLabelText("Título da nova solicitação")).toBeNull();
+    expect(screen.queryByLabelText("Título da nova Tarefa")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Filtros/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Selecionar várias" })).toBeTruthy();
+
+    const primaria = screen.getByRole("button", { name: "+ Nova solicitação" });
+    primaria.focus();
+    fireEvent.click(primaria);
+    const campo = screen.getByLabelText("Título da nova solicitação");
+    expect(campo.getAttribute("placeholder")).toBe("Nova solicitação");
+    expect(document.activeElement).toBe(campo);
+    const criar = screen.getByRole("button", { name: "Criar" });
+    expect(criar.getAttribute("aria-disabled")).toBe("true");
+    expect(criar.getAttribute("title")).toBe("Escreva o título da solicitação.");
+
+    // O Esc (como o «Cancelar») fecha o campo, e o foco volta à primária que o abriu.
+    fireEvent.keyDown(campo, { key: "Escape" });
+    expect(screen.queryByLabelText("Título da nova solicitação")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Nova solicitação" }));
+  });
+
+  it("terceira passada · P3-4: com o campo fechado, o foco que os avisos da criação incerta mandam ao campo vai à primária que o abre", async () => {
+    comSolicitacoes();
+    await montar(LISTA_SOLICITACOES);
+    // Fechamento · Frente A: o aviso que sai devolve o foco ao `#nova-tarefa`; fechado, ele não existe nas Solicitações.
+    expect(document.getElementById("nova-tarefa")).toBeNull();
+    focarCampoDeCriacao();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Nova solicitação" }));
+    // Aberto, é o campo, como sempre.
+    fireEvent.click(screen.getByRole("button", { name: "+ Nova solicitação" }));
+    screen.getByRole("button", { name: "+ Nova solicitação" }).focus();
+    focarCampoDeCriacao();
+    expect(document.activeElement).toBe(screen.getByLabelText("Título da nova solicitação"));
+  });
+
+  it("terceira passada · P3-4: a solicitação criada pelo campo nasce na Lista, e o campo fecha", async () => {
+    comSolicitacoes();
+    await montar(LISTA_SOLICITACOES);
+    fireEvent.click(screen.getByRole("button", { name: "+ Nova solicitação" }));
+    fireEvent.change(screen.getByLabelText("Título da nova solicitação"), { target: { value: "Cadeira ergonômica" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+    });
+    expect(screen.getAllByRole("button", { name: "Cadeira ergonômica" }).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Título da nova solicitação")).toBeNull();
+  });
+});
+
+/* ── Terceira passada · P3-4 ─────────────────────────────────────────────────── */
+
+describe("Página da Lista — terceira passada · P3-4 (U-034): as colunas de conclusão do Quadro nascem recolhidas", () => {
+  it("a coluna concluída nasce recolhida, com a contagem e «Mostrar»; soltar nela muda o Status e ela segue recolhida; «Mostrar» e «Recolher» alternam e levam o foco", async () => {
+    const definicoes = effectiveListConfig(state, LISTA)!.statusSet.definitions;
+    // As Tarefas que a página desenha: as raiz fora da lixeira (a do seed em "Entregue" está arquivada, e aparece).
+    const daLista = (statusId: string) => state.tasks.filter((t) => t.listId === LISTA && t.parentTaskId === undefined && t.lifecycle !== "naLixeira" && t.statusId === statusId);
+    const concluida = definicoes.find((d) => d.category === "concluido" && daLista(d.id).length === 1)!;
+    expect(concluida).toBeDefined();
+    const tarefa = umaTarefa();
+    const daTarefa = definicoes.find((d) => d.id === tarefa.statusId)!;
+    expect(isTerminalCategory(daTarefa.category)).toBe(false);
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+
+    const coluna = () => colunaDoQuadro(concluida.name);
+    expect(coluna().querySelectorAll(".card-negocio")).toHaveLength(0);
+    expect(within(coluna()).getByText("1 Tarefa recolhida")).toBeTruthy();
+    expect(within(coluna()).getByRole("button", { name: `Mostrar 1 Tarefa em “${concluida.name}”` }).getAttribute("aria-expanded")).toBe("false");
+    // A coluna que não é de conclusão não recolhe.
+    expect(colunaDoQuadro(daTarefa.name).querySelectorAll(".card-negocio").length).toBeGreaterThan(0);
+
+    // Soltar um cartão na coluna recolhida continua mudando o Status; ela segue recolhida, com a contagem nova.
+    fireEvent.dragStart(screen.getAllByText(tarefa.title)[0]!.closest("button, a") as HTMLElement);
+    fireEvent.drop(coluna());
+    expect(await screen.findByText(`“${tarefa.title}” foi para ${concluida.name}.`)).toBeTruthy();
+    expect(within(coluna()).getByText("2 Tarefas recolhidas")).toBeTruthy();
+    expect(coluna().querySelectorAll(".card-negocio")).toHaveLength(0);
+
+    // «Mostrar» abre a coluna e o foco vai ao «Recolher», no lugar do botão que saiu; «Recolher» a fecha de novo.
+    fireEvent.click(within(coluna()).getByRole("button", { name: `Mostrar 2 Tarefas em “${concluida.name}”` }));
+    expect(coluna().querySelectorAll(".card-negocio")).toHaveLength(2);
+    const recolher = within(coluna()).getByRole("button", { name: `Recolher 2 Tarefas em “${concluida.name}”` });
+    expect(recolher.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(recolher);
+    fireEvent.click(recolher);
+    expect(coluna().querySelectorAll(".card-negocio")).toHaveLength(0);
+    expect(document.activeElement).toBe(within(coluna()).getByRole("button", { name: `Mostrar 2 Tarefas em “${concluida.name}”` }));
+  });
+
+  it("a coluna de conclusão vazia só diz que está vazia (nada a recolher), e o «+» de uma recolhida a abre com o compositor", async () => {
+    const definicoes = effectiveListConfig(state, LISTA)!.statusSet.definitions;
+    const daLista = (statusId: string) => state.tasks.filter((t) => t.listId === LISTA && t.parentTaskId === undefined && t.lifecycle !== "naLixeira" && t.statusId === statusId);
+    const vazia = definicoes.find((d) => d.category === "fechado" && daLista(d.id).length === 0)!;
+    const concluida = definicoes.find((d) => d.category === "concluido" && daLista(d.id).length > 0)!;
+    expect(vazia).toBeDefined();
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const colunaVazia = colunaDoQuadro(vazia.name);
+    expect(within(colunaVazia).getByText(`Nenhuma Tarefa em “${vazia.name}”.`)).toBeTruthy();
+    expect(within(colunaVazia).queryByRole("button", { name: /^Mostrar/ })).toBeNull();
+
+    // Recolhida antes do "+"; o "+" a abre, com o compositor por cima dos cartões.
+    expect(colunaDoQuadro(concluida.name).querySelectorAll(".card-negocio")).toHaveLength(0);
+    fireEvent.click(within(colunaDoQuadro(concluida.name)).getByRole("button", { name: `Nova Tarefa em “${concluida.name}”` }));
+    const aberta = colunaDoQuadro(concluida.name);
+    expect(within(aberta).getByLabelText(`Nova Tarefa em “${concluida.name}”`, { selector: "input" })).toBeTruthy();
+    expect(aberta.querySelectorAll(".card-negocio").length).toBeGreaterThan(0);
+  });
+
+  it("pelo ⋯ do cartão, a Tarefa que vai para a coluna recolhida leva o foco ao «Mostrar» dela (o cartão não está à vista)", async () => {
+    const definicoes = effectiveListConfig(state, LISTA)!.statusSet.definitions;
+    const concluida = definicoes.find(
+      (d) => d.category === "concluido" && state.tasks.some((t) => t.listId === LISTA && t.parentTaskId === undefined && t.lifecycle !== "naLixeira" && t.statusId === d.id),
+    )!;
+    const tarefa = umaTarefa();
+    expect(statusOptionRefusal(state, dono, tarefa, concluida.id)).toBeUndefined();
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const nome = tarefa.readableId ? `${tarefa.title}, ${tarefa.readableId}` : tarefa.title;
+    fireEvent.click(screen.getByRole("button", { name: `Mais opções de ${nome}` }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: concluida.name }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: `Mudar para “${concluida.name}”` }));
+    });
+    expect(await screen.findByText(`“${tarefa.title}” foi para ${concluida.name}.`)).toBeTruthy();
+    expect(document.activeElement).toBe(within(colunaDoQuadro(concluida.name)).getByRole("button", { name: /^Mostrar \d+ Tarefas? em/ }));
+  });
+});
+
+describe("Página da Lista — terceira passada · P3-4 (r2-fin-2-06): a Prioridade da tabela alinha com as vizinhas", () => {
+  it("a peça da Prioridade é bloco (`flex`), não `inline-flex`: em linha ela assumia a base do ícone e subia uns 3 px", async () => {
+    const tarefa = umaTarefa();
+    tarefa.priority = "alta";
+    await montar();
+    const linha = screen.getAllByRole("button", { name: tarefa.title })[0]!.closest("tr") as HTMLElement;
+    const peca = linha.querySelector<HTMLElement>('span[title="Alta"]')!;
+    expect(peca).not.toBeNull();
+    expect(peca.classList.contains("inline-flex")).toBe(false);
+    expect(peca.classList.contains("flex")).toBe(true);
+  });
+});
+
+/*
+ * Revisão do P3-4 (U-175): o foco que os avisos da criação incerta mandam ao campo de criar (Frente A) cai na primária do
+ * cabeçalho quando o campo não está na tela. Só com a Lista ativa: fora dela a primária é a volta ("Desarquivar",
+ * "Restaurar"), e um Enter a mais desarquivaria a Lista que outra aba acabou de arquivar.
+ */
+describe("Página da Lista — revisão do P3-4 (U-175): o foco dos avisos da criação incerta não vai à volta da Lista", () => {
+  it("a Lista arquivada por outra aba com o aviso na tela: o aviso sai e o foco não cai em «Desarquivar» (antes desta passada, não ia a lugar nenhum)", async () => {
+    resposta = { tipo: "incerta", erro: "O servidor demorou demais para responder." };
+    await montar(LISTA, <EspiaoDaSincronia />);
+    fireEvent.change(screen.getByLabelText("Título da nova Tarefa"), { target: { value: "Tarefa da outra aba" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+    });
+    const conferir = await screen.findByRole("button", { name: "Conferir agora se “Tarefa da outra aba” entrou na Lista" });
+    conferir.focus();
+    expect(document.activeElement).toBe(conferir);
+
+    // A releitura acha a Tarefa (o aviso sai) e traz a Lista arquivada por outra aba.
+    resposta = { tipo: "aceita" };
+    leitura = () => {
+      const estado = structuredClone(state);
+      syncIdSequence(estado);
+      const criada = createTask(estado, dono, { listId: LISTA, title: "Tarefa da outra aba" });
+      if (!criada.ok) throw new Error(criada.error);
+      const arquivada = archiveContainer(estado, dono, "list", LISTA);
+      if (!arquivada.ok) throw new Error(arquivada.error);
+      return { data: estado, revisao: 2, ordens: {}, memberId: dono };
+    };
+    await act(async () => {
+      await sincronia?.tentarDeNovo();
+    });
+
+    await waitFor(() => expect(screen.queryByText(/Não deu para confirmar/)).toBeNull());
+    const cabecalho = screen.getByRole("heading", { level: 1 }).closest(".cabecalho-de-tela") as HTMLElement;
+    const desarquivar = within(cabecalho).getByRole("button", { name: "Desarquivar" });
+    expect(document.activeElement).not.toBe(desarquivar);
+    expect(cabecalho.contains(document.activeElement)).toBe(false);
   });
 });

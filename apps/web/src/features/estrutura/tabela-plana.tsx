@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, CircleAlert } from "lucide-react";
 import { useRun, useSession } from "@/dados/store";
 import {
   effectiveLifecycleOfTask,
@@ -30,6 +30,7 @@ import {
 } from "@/features/estrutura/financeiro/lens";
 import { fatiaDaPagina, naOrdemDaLente, primeiraDaProxima } from "@/features/estrutura/financeiro/pagina-de-contas";
 import { useContasAVista } from "@/features/estrutura/financeiro/use-contas-a-vista";
+import { NO_TETO, type ColunasDaTabela } from "@/features/estrutura/tabela-de-tarefas";
 import type { DataState } from "@n1/dominio/state";
 import type { Priority, StatusCategory, Task } from "@n1/dominio/types";
 
@@ -57,6 +58,12 @@ import type { Priority, StatusCategory, Task } from "@n1/dominio/types";
  *   gravar, como o ⋯ e o arraste do Quadro: o Status de uma conta põe o
  *   Financeiro para andar. O diálogo mora fora do `@container` (Lei 2), e o foco
  *   volta à célula do Status, confirmando ou não.
+ *
+ * Terceira passada (P3-4, r2-trabalho-2-1-02): nas Listas financeiras a Tabela
+ * segue o contrato da tabela das Listas (`tabela-de-tarefas.tsx`): o título no
+ * teto, as outras colunas com a largura mínima da escala do tema e o degrau de
+ * cada uma pela conta (`COLUNAS_DA_TABELA_DA_CONTA`). Em 1366 as colunas da conta
+ * somavam 1.147 px num contêiner de 1.078, e a Empresa cortava a seco na borda.
  */
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
@@ -107,6 +114,32 @@ function EmEdicao({ children, abrirLista, aoSair }: { readonly children: ReactNo
 function Vazio({ texto }: { readonly texto: string }) {
   return <span className="sr-only">{texto}</span>;
 }
+
+/**
+ * Terceira passada · P3-4 (r2-trabalho-2-1-02): as colunas da conta na Tabela, no contrato da tabela das Listas. O
+ * layout é AUTOMÁTICO, a largura do cabeçalho é o MÍNIMO da coluna, o título não tem largura e o conteúdo dele fica fora
+ * da medida (`NO_TETO`), e o degrau de cada coluna sai da conta: no menor contêiner de cada degrau, e em 42rem, o título
+ * fica com 16rem ou mais (`tabela-plana-larguras.test.ts`).
+ *
+ * - O Status tem teto de 9rem abaixo de `@4xl` (o nome longo corta, com o inteiro na dica) e, dali em diante, 12rem e
+ *   cresce com o nome. Revisão do P3-4: o teto ia até `@5xl`, e em 1280 com o menu aberto (contêiner de uns 60 a 62rem)
+ *   "em autorização bancária", "em lançamento omie" e "lançado omie" cortavam em toda linha; o Status é o que o
+ *   Financeiro lê primeiro na linha, e a conta tem folga para ele inteiro desde `@4xl` (o título fica com 16rem). O
+ *   Vencimento cabe a data e a marca de vencida, que é o ícone (como na tabela das Listas: a pílula "Vencida" ao lado
+ *   da data alargava a coluna).
+ * - O Fornecedor (ou o Cliente) entra em `@4xl` (era `@3xl`), com o nome no teto e o documento inteiro embaixo; a
+ *   Empresa, no teto, continua em `@5xl`; a Prioridade continua em `@6xl`, e os Responsáveis, que estavam em `@6xl`
+ *   com ela, entram em 82rem: juntos em `@6xl`, o título ficava com 7rem.
+ */
+export const COLUNAS_DA_TABELA_DA_CONTA = {
+  status: { desde: 0, larguras: [[0, 9], [56, 12]], visivel: "", largura: "w-36 @4xl:w-48" },
+  vencimento: { desde: 0, larguras: [[0, 8]], visivel: "", largura: "w-32" },
+  valor: { desde: 0, larguras: [[0, 8]], visivel: "", largura: "w-32" },
+  contraparte: { desde: 56, larguras: [[0, 12]], visivel: "hidden @4xl:table-cell", largura: "w-48" },
+  empresa: { desde: 64, larguras: [[0, 8]], visivel: "hidden @5xl:table-cell", largura: "w-32" },
+  prioridade: { desde: 72, larguras: [[0, 6]], visivel: "hidden @6xl:table-cell", largura: "w-24" },
+  responsaveis: { desde: 82, larguras: [[0, 11]], visivel: "hidden @min-[82rem]:table-cell", largura: "w-44" },
+} as const satisfies ColunasDaTabela;
 
 export function TabelaPlana({
   state,
@@ -239,16 +272,21 @@ export function TabelaPlana({
     setLimite(limite + PAGINA_DE_CONTAS);
   };
 
-  const colunas: ReadonlyArray<{ readonly coluna: Coluna; readonly rotulo: string; readonly classe?: string }> = financeiro
+  // `classe` vale no cabeçalho e nas células (a visibilidade por degrau); `largura`, só no cabeçalho (o mínimo da coluna).
+  const daConta = (chave: keyof typeof COLUNAS_DA_TABELA_DA_CONTA, extra = "") => ({
+    classe: `${extra} ${COLUNAS_DA_TABELA_DA_CONTA[chave].visivel}`.trim(),
+    largura: COLUNAS_DA_TABELA_DA_CONTA[chave].largura,
+  });
+  const colunas: ReadonlyArray<{ readonly coluna: Coluna; readonly rotulo: string; readonly classe?: string; readonly largura?: string }> = financeiro
     ? [
         { coluna: "titulo", rotulo: "Conta" },
-        { coluna: "status", rotulo: "Status" },
-        { coluna: "vencimento", rotulo: "Vencimento" },
-        { coluna: "valor", rotulo: "Valor", classe: "text-right" },
-        { coluna: "contraparte", rotulo: financeiro.labels.contraparte, classe: "hidden @3xl:table-cell" },
-        { coluna: "empresa", rotulo: "Empresa", classe: "hidden @5xl:table-cell" },
-        { coluna: "prioridade", rotulo: "Prioridade", classe: "hidden @6xl:table-cell" },
-        { coluna: "responsaveis", rotulo: "Responsáveis", classe: "hidden @6xl:table-cell" },
+        { coluna: "status", rotulo: "Status", ...daConta("status") },
+        { coluna: "vencimento", rotulo: "Vencimento", ...daConta("vencimento") },
+        { coluna: "valor", rotulo: "Valor", ...daConta("valor", "text-right") },
+        { coluna: "contraparte", rotulo: financeiro.labels.contraparte, ...daConta("contraparte") },
+        { coluna: "empresa", rotulo: "Empresa", ...daConta("empresa") },
+        { coluna: "prioridade", rotulo: "Prioridade", ...daConta("prioridade") },
+        { coluna: "responsaveis", rotulo: "Responsáveis", ...daConta("responsaveis") },
       ]
     : [
         { coluna: "titulo", rotulo: "Título" },
@@ -307,12 +345,12 @@ export function TabelaPlana({
       <table className="tabela">
         <thead>
           <tr>
-            {colunas.map(({ coluna, rotulo, classe }) => {
+            {colunas.map(({ coluna, rotulo, classe, largura }) => {
               const ativa = ordem?.coluna === coluna ? ordem : undefined;
               return (
                 <th
                   key={coluna}
-                  className={`app-coluna ${classe ?? ""}`}
+                  className={`app-coluna ${classe ?? ""} ${largura ?? ""}`}
                   aria-sort={ativa ? (ativa.direcao === "asc" ? "ascending" : "descending") : undefined}
                 >
                   <button
@@ -350,6 +388,19 @@ export function TabelaPlana({
             const empresa = financeiro ? textoDoCampo(task, CP.fields.empresa) : "";
             const documento = financeiro?.kind === "pagar" ? fornecedorDaConta(state, task) : undefined;
 
+            // r2-trabalho-2-1-02: na conta, a pílula do Status encolhe e o nome corta no teto da coluna (abaixo de `@4xl`).
+            const pilulaDoStatus = definition ? (
+              financeiro ? (
+                <Pilula cor={definition.color} className="min-w-0 max-w-full">
+                  <TextoTruncado style={{ lineHeight: "var(--app-xs-lh)" }}>{definition.name}</TextoTruncado>
+                </Pilula>
+              ) : (
+                <Pilula cor={definition.color} className="whitespace-nowrap">
+                  {definition.name}
+                </Pilula>
+              )
+            ) : null;
+            const noTetoDoStatus = (conteudo: ReactNode) => (financeiro ? <span className="block w-0 min-w-full @4xl:w-auto">{conteudo}</span> : conteudo);
             const celulaDoStatus =
               configDaTarefa && definition ? (
                 editando === "status" ? (
@@ -366,20 +417,13 @@ export function TabelaPlana({
                     />
                   </EmEdicao>
                 ) : motivo ? (
-                  <span title={motivo}>
-                    <Pilula cor={definition.color} className="whitespace-nowrap">
-                      {definition.name}
-                    </Pilula>
-                  </span>
-                ) : (
-                  celulaQueEdita(
-                    task,
-                    "status",
-                    `Status de ${task.title}: ${definition.name}`,
-                    <Pilula cor={definition.color} className="whitespace-nowrap">
-                      {definition.name}
-                    </Pilula>,
+                  noTetoDoStatus(
+                    <span title={motivo} {...(financeiro ? { className: "inline-flex max-w-full" } : {})}>
+                      {pilulaDoStatus}
+                    </span>,
                   )
+                ) : (
+                  noTetoDoStatus(celulaQueEdita(task, "status", `Status de ${task.title}: ${definition.name}`, pilulaDoStatus))
                 )
               ) : (
                 <Vazio texto="Sem Status" />
@@ -402,7 +446,21 @@ export function TabelaPlana({
             const textoDoVencimento = (
               <>
                 {data ?? <Vazio texto="Sem vencimento" />}
-                {vencida ? <ConditionMarker tone="danger">Vencida</ConditionMarker> : null}
+                {vencida ? (
+                  financeiro ? (
+                    // r2-trabalho-2-1-02: na conta, a marca de vencida é o ícone, como na tabela das Listas (U-246): a
+                    // pílula "Vencida" ao lado da data passava da largura da coluna. A data já vem em vermelho; o ícone é
+                    // o sinal que não depende da cor, e "Vencida" vai à dica. O leitor de tela a ouve pelo NOME da célula:
+                    // na conta que se edita, a célula é o botão de `celulaQueEdita`, e o `aria-label` dele substitui o
+                    // conteúdo (por isso o nome leva ", vencida", abaixo); na só leitura, pelo texto escondido daqui.
+                    <span className="ml-1 inline-flex align-middle" title="Vencida">
+                      <Icone de={CircleAlert} tamanho="xs" />
+                      <span className="sr-only">Vencida</span>
+                    </span>
+                  ) : (
+                    <ConditionMarker tone="danger">Vencida</ConditionMarker>
+                  )
+                ) : null}
               </>
             );
             const celulaDoVencimento =
@@ -417,24 +475,30 @@ export function TabelaPlana({
                   {textoDoVencimento}
                 </span>
               ) : (
-                celulaQueEdita(task, "vencimento", `Vencimento de ${task.title}: ${data ?? "sem vencimento"}`, textoDoVencimento)
+                // Revisão do P3-4: o nome diz que a data passou (o `aria-label` do botão substitui o "Vencida" de dentro).
+                celulaQueEdita(task, "vencimento", `Vencimento de ${task.title}: ${data ?? "sem vencimento"}${vencida ? ", vencida" : ""}`, textoDoVencimento)
               );
 
+            // r2-trabalho-2-1-02: na conta, o texto que não segura a largura da coluna mora no teto dela (corta ali, com o
+            // inteiro na dica), em vez do `max-w-[Nch]`, que deixava a coluna crescer até ele.
+            const noTeto = (conteudo: ReactNode) => (financeiro ? <span className={NO_TETO}>{conteudo}</span> : conteudo);
+            const botaoDoTitulo = (
+              <button
+                ref={(no) => {
+                  if (no) celulas.current.set(`${task.id}:titulo`, no);
+                  else celulas.current.delete(`${task.id}:titulo`);
+                }}
+                type="button"
+                onClick={() => openTask(task.id)}
+                className={`app-md block ${financeiro ? "max-w-full" : "max-w-[32ch]"} text-left hover:underline`}
+                style={{ color: "var(--texto)" }}
+              >
+                <TextoTruncado>{task.title}</TextoTruncado>
+              </button>
+            );
             const porColuna: Record<Coluna, ReactNode> = {
-              titulo: (
-                <button
-                  ref={(no) => {
-                    if (no) celulas.current.set(`${task.id}:titulo`, no);
-                    else celulas.current.delete(`${task.id}:titulo`);
-                  }}
-                  type="button"
-                  onClick={() => openTask(task.id)}
-                  className="app-md block max-w-[32ch] text-left hover:underline"
-                  style={{ color: "var(--texto)" }}
-                >
-                  <TextoTruncado>{task.title}</TextoTruncado>
-                </button>
-              ),
+              // Na conta, o título fica com o que as outras colunas deixam (o teto, `NO_TETO`).
+              titulo: noTeto(botaoDoTitulo),
               status: celulaDoStatus,
               categoria: category ? STATUS_CATEGORY_LABEL[category] : <Vazio texto="Sem categoria" />,
               prioridade: celulaDaPrioridade,
@@ -443,18 +507,27 @@ export function TabelaPlana({
               contraparte:
                 documento && (documento.nome || documento.documento) ? (
                   <span className="block min-w-0">
-                    {documento.nome ? <TextoTruncado className="max-w-[24ch]">{documento.nome}</TextoTruncado> : null}
+                    {/* O nome no teto; o documento fica inteiro (número de conferência, U-173) e segura a largura. */}
+                    {documento.nome ? noTeto(<TextoTruncado>{documento.nome}</TextoTruncado>) : null}
                     {documento.documento ? (
                       <span className={documento.nome ? "app-meta app-numero block whitespace-nowrap" : "app-numero block whitespace-nowrap"}>{documento.documento}</span>
                     ) : null}
                   </span>
                 ) : contraparte ? (
-                  <TextoTruncado className="max-w-[24ch]">{contraparte}</TextoTruncado>
+                  noTeto(<TextoTruncado>{contraparte}</TextoTruncado>)
                 ) : (
                   <Vazio texto={financeiro?.kind === "receber" ? "Sem cliente" : "Sem fornecedor"} />
                 ),
-              empresa: empresa ? <TextoTruncado className="max-w-[16ch]">{empresa}</TextoTruncado> : <Vazio texto="Sem Empresa" />,
-              responsaveis: responsaveis ? <TextoTruncado className="max-w-[20ch]">{responsaveis}</TextoTruncado> : <Vazio texto="Sem Responsável" />,
+              empresa: empresa ? noTeto(<TextoTruncado>{empresa}</TextoTruncado>) : <Vazio texto="Sem Empresa" />,
+              responsaveis: responsaveis ? (
+                financeiro ? (
+                  noTeto(<TextoTruncado>{responsaveis}</TextoTruncado>)
+                ) : (
+                  <TextoTruncado className="max-w-[20ch]">{responsaveis}</TextoTruncado>
+                )
+              ) : (
+                <Vazio texto="Sem Responsável" />
+              ),
             };
             return (
               <tr key={task.id} data-recente={task.id === recente ? "true" : undefined}>

@@ -279,3 +279,9 @@ export { LADO_VAZIO, ladoSemValor, textoDoLado } from "@/design/lado-do-registro
 // Início, o robô e Minhas Tarefas, renovado na virada do minuto, na volta à aba e no foco da janela. O módulo só
 // importa o React (este barril chega às páginas públicas).
 export { useAgoraDaTela } from "./agora-da-tela";
+
+// ── Terceira passada · P3-4 ─────────────────────────────────────────────────
+// U-166: a consulta de mídia como estado do React (`useSyncExternalStore` sobre `matchMedia`). A lente financeira
+// monta só a peça que a largura pede (a tabela ou a pilha do celular), em vez de montar as duas e esconder uma pelo
+// CSS. Sem `matchMedia` (o servidor, o jsdom) a tela é larga.
+export { CONSULTA_DA_TELA_LARGA, useConsultaDeMidia } from "@/design/consulta-de-midia";

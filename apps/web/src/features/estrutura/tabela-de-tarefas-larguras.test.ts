@@ -10,6 +10,8 @@
  * `apps/web/CONTEXT.md`, na seção da segunda passada do G2.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   COLUNAS_DA_TABELA,
@@ -25,6 +27,41 @@ const VARIANTES: readonly VarianteDaTabela[] = ["comum", "conversacional", "soli
 
 /** Os degraus de contêiner do Tailwind, em rem. */
 const DEGRAU_DO_TAILWIND: Record<string, number> = { "3xl": 48, "4xl": 56, "5xl": 64, "6xl": 72, "7xl": 80 };
+
+/**
+ * Terceira passada · P3-4 (r2-fin-3-01): a largura que é um token (`w-[var(--coluna-status-w)]`) vale, na conta, o valor
+ * de BASE dele em `estilos/tokens.css` (o que fica fora dos `@media`: a conta é a do degrau de base da letra).
+ */
+const TOKENS = readFileSync(join(import.meta.dirname, "..", "..", "estilos", "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+function semMedia(css: string): string {
+  let saida = "";
+  let i = 0;
+  while (i < css.length) {
+    const inicio = css.indexOf("@media", i);
+    if (inicio < 0) return saida + css.slice(i);
+    saida += css.slice(i, inicio);
+    let profundidade = 0;
+    let j = css.indexOf("{", inicio);
+    for (; j < css.length; j++) {
+      if (css[j] === "{") profundidade += 1;
+      else if (css[j] === "}" && --profundidade === 0) break;
+    }
+    i = j + 1;
+  }
+  return saida;
+}
+function baseDoToken(nome: string): number {
+  const valores = [...semMedia(TOKENS).matchAll(new RegExp(`${nome}:\\s*([\\d.]+)rem;`, "g"))].map((m) => Number(m[1]));
+  if (valores.length === 0) throw new Error(`o token ${nome} não tem valor de base em rem`);
+  // Vale a última declaração, como no navegador.
+  return valores.at(-1)!;
+}
+
+/** A largura em rem de uma classe de largura: `w-44`, ou a do token (`w-[var(--coluna-status-w)]`), pela base dele. */
+function larguraDaClasse(valor: string): number {
+  const token = /^\[var\((--[\w-]+)\)\]$/.exec(valor);
+  return token ? baseDoToken(token[1]!) : Number(valor) * PASSO_DA_ESCALA_EM_REM;
+}
 
 /** O degrau (rem) de um prefixo de contêiner: `@5xl` ou `@min-[96rem]`. */
 function degrauDoPrefixo(prefixo: string): number {
@@ -58,14 +95,15 @@ describe("Tabela das Listas: a conta das larguras (U-246)", () => {
     for (const variante of VARIANTES) {
       for (const [chave, coluna] of Object.entries(COLUNAS_DA_TABELA[variante])) {
         const onde = `${variante}.${chave}`;
-        // A largura: `w-44` (desde sempre) e `@5xl:w-26` (a partir do degrau).
+        // A largura: `w-44` (desde sempre), `@5xl:w-26` (a partir do degrau) e, desde a terceira passada, a do token
+        // (`w-[var(--coluna-status-w)]`), que vale a base dele.
         const pelaClasse = coluna.largura
           .split(/\s+/)
           .filter(Boolean)
           .map((classe): readonly [number, number] => {
-            const m = /^(?:(@[^:]+):)?w-(\d+(?:\.\d+)?)$/.exec(classe);
+            const m = /^(?:(@[^:]+):)?w-(\d+(?:\.\d+)?|\[var\(--[\w-]+\)\])$/.exec(classe);
             if (!m) throw new Error(`${onde}: classe de largura inesperada "${classe}"`);
-            return [m[1] ? degrauDoPrefixo(m[1]) : 0, Number(m[2]) * PASSO_DA_ESCALA_EM_REM];
+            return [m[1] ? degrauDoPrefixo(m[1]) : 0, larguraDaClasse(m[2]!)];
           });
         expect(pelaClasse, onde).toEqual(coluna.larguras.map(([degrau, rem]) => [degrau, rem]));
         // A visibilidade: nada (sempre) ou `hidden @Xxl:table-cell`.
@@ -85,5 +123,15 @@ describe("Tabela das Listas: a conta das larguras (U-246)", () => {
     expect(Object.keys(COLUNAS_DA_TABELA.comum).sort()).toEqual([...comuns].sort());
     expect(Object.keys(COLUNAS_DA_TABELA.conversacional).sort()).toEqual([...comuns, "contato", "canal"].sort());
     expect(Object.keys(COLUNAS_DA_TABELA.solicitacoes).sort()).toEqual([...comuns, "valor", "quemRecebe"].sort());
+  });
+
+  it("terceira passada · P3-4 (r2-fin-3-01): o Status das três variantes tem a largura do token, que vale na base os 9rem da conta", () => {
+    for (const variante of VARIANTES) {
+      const status = COLUNAS_DA_TABELA[variante].status!;
+      // O `w-36` fixo cortava "não aprovado" a partir de 1760: a letra crescia e a coluna não.
+      expect(status.largura, variante).toBe("w-[var(--coluna-status-w)]");
+      expect(status.larguras, variante).toEqual([[0, baseDoToken("--coluna-status-w")]]);
+    }
+    expect(baseDoToken("--coluna-status-w")).toBe(9);
   });
 });

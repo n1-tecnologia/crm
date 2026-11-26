@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
 import { CP, CR, changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
+import { isOverdue } from "@n1/dominio/derive";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import {
@@ -45,6 +46,20 @@ describe("financeGroupOf", () => {
     expect(financeGroupOf(state, conta("tsk_cp_recarga"), now)).toBe("pagas");
     // Vencida em Status não terminal, mesmo fora de "para pagar".
     expect(financeGroupOf(state, conta("tsk_cp_negada"), now)).toBe("vencidas");
+  });
+
+  it("terceira passada · P3-4 (r2-fin-2-03): a conta em autorização bancária vencida fica em “autorizacao”, não em Vencidas", () => {
+    const t = conta("tsk_cp_konq");
+    expect(t.statusId).toBe(CP.status.emAutorizacao);
+    t.dueDate = { form: "civilDay", value: dia(-10) };
+    // Vencida de verdade (a data da linha fica vermelha, e "Só vencidas", que é `isOverdue`, continua a pegando)...
+    expect(isOverdue(state, t, new Date())).toBe(true);
+    // ...mas o grupo é o dela: o cartão "Aguardando autorização" a conta, e o cartão Vencidas não.
+    expect(financeGroupOf(state, t, new Date())).toBe("autorizacao");
+    expect(applyFinanceFilters(state, [t], { ...FILTROS_INICIAIS, grupo: "vencidas" }, new Date())).toEqual([]);
+    expect(applyFinanceFilters(state, [t], { ...FILTROS_INICIAIS, grupo: "autorizacao" }, new Date())).toEqual([t]);
+    // A outra conta vencida, fora da autorização, continua em Vencidas.
+    expect(financeGroupOf(state, conta("tsk_cp_negada"), new Date())).toBe("vencidas");
   });
 
   it("negado é grupo próprio; vencida em Status terminal (aprovado) não é “vencida”", () => {

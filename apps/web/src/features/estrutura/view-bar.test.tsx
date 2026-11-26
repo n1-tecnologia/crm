@@ -14,7 +14,7 @@ import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import type { View } from "@n1/dominio/types";
-import { FILTRO_VAZIO, ViewBar } from "./view-bar";
+import { FILTRO_VAZIO, useBarraDeVisualizacoes, ViewBar } from "./view-bar";
 import type { TipoDeAba } from "./tipo-de-visualizacao";
 
 afterEach(() => cleanup());
@@ -228,6 +228,112 @@ describe("ViewBar — segunda passada (U-193, U-246, U-263)", () => {
     expect(screen.getByRole("button", { name: "Ocultar filtros" }).getAttribute("aria-controls")).toBe(screen.getByRole("group", { name: "Filtros" }).id);
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+  });
+});
+
+/* ── Terceira passada · P3-4 ─────────────────────────────────────────────────────────────────────────────── */
+
+describe("ViewBar — terceira passada · P3-4 (U-033): a busca da Lista fica à vista na barra", () => {
+  it("sem o painel aberto, «Buscar nesta Lista» está nos controles, e digitar nele filtra pelo texto (o mesmo `filters.text`)", () => {
+    const { estado } = comTresSalvas();
+    const { props, arvore } = barra(estado, TODAS);
+    render(arvore(TODAS));
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    const busca = screen.getByRole("searchbox", { name: "Buscar nesta Lista" });
+    // Revisão do P3-4 (WCAG 2.5.3): o texto à vista está no nome, e quem usa comando de voz acha o campo pelo que vê.
+    expect(busca.getAttribute("placeholder")).toBe("Buscar nesta Lista");
+    fireEvent.change(busca, { target: { value: "aluguel" } });
+    expect(props.onFilters).toHaveBeenCalledWith({ text: "aluguel" });
+  });
+
+  it("o painel aberto não repete a busca, e o «Filtros (N)» não conta o texto; «Limpar» e «Salvar Visualização» continuam valendo", () => {
+    const { estado } = comTresSalvas();
+    const comTexto = barra(estado, TODAS, { filters: { text: "aluguel" } });
+    const { rerender } = render(comTexto.arvore(TODAS));
+    expect(screen.getByRole("button", { name: /^Filtros/ }).textContent).toBe("Filtros");
+    expect(screen.getByRole("button", { name: "Limpar" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Salvar Visualização" })).toBeTruthy();
+    const busca = screen.getByRole("searchbox", { name: "Buscar nesta Lista" }) as HTMLInputElement;
+    expect(busca.value).toBe("aluguel");
+    // Apagar devolve o filtro ao vazio (sem `text: ""`, que contaria como filtro ligado).
+    fireEvent.change(busca, { target: { value: "" } });
+    expect(comTexto.props.onFilters).toHaveBeenLastCalledWith({ text: undefined });
+    // Com um filtro do painel a mais, o número conta só ele.
+    rerender(barra(estado, TODAS, { filters: { text: "aluguel", priority: "alta" } }).arvore(TODAS));
+    expect(screen.getByRole("button", { name: /^Filtros/ }).textContent).toBe("Filtros (1)");
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    const painel = screen.getByRole("group", { name: "Filtros" });
+    expect(within(painel).queryByLabelText("Buscar")).toBeNull();
+    expect(within(painel).queryByRole("searchbox")).toBeNull();
+  });
+
+  it("na lente (painel controlado por fora), a busca não vai à barra: a da lente é a dela", () => {
+    const { estado } = comTresSalvas();
+    render(barra(estado, TODAS, { panelOpen: false }).arvore(TODAS));
+    expect(screen.queryByRole("searchbox", { name: "Buscar nesta Lista" })).toBeNull();
+  });
+});
+
+/** As peças do gancho, cada uma no seu lugar: a barra de quem chama, o painel e os diálogos. */
+function PecasDaBarra(props: Parameters<typeof ViewBar>[0]) {
+  const pecas = useBarraDeVisualizacoes(props);
+  return (
+    <>
+      {pecas.dialogos}
+      <div data-testid="barra-de-quem-chama">{pecas.controles}</div>
+      {pecas.painel}
+      <output data-testid="tem-controles">{String(pecas.temControles)}</output>
+    </>
+  );
+}
+
+describe("ViewBar — terceira passada · P3-4 (r2-fin-2-01): `controlesNoPainel` (a lente) põe as Visualizações dentro do painel", () => {
+  function montarPecas(estado: DataState, extras: Partial<Parameters<typeof ViewBar>[0]>) {
+    const props = {
+      listId: LISTA,
+      filters: FILTRO_VAZIO,
+      sortBy: undefined,
+      kind: "lista" as const,
+      abas: TODAS,
+      onFilters: vi.fn(),
+      onSort: vi.fn(),
+      activeViewId: null,
+      onOpenView: vi.fn(),
+      report: vi.fn(),
+      ...extras,
+    };
+    render(
+      <StoreProvider sessao={{ memberId: estado.workspace.ownerMemberId }} estadoInicial={{ data: estado, revisao: 1, ordens: {} }} transporte={TRANSPORTE}>
+        <PecasDaBarra {...props} />
+      </StoreProvider>,
+    );
+    return props;
+  }
+
+  it("os chips ficam no topo do grupo «Filtros», os controles da barra são nulos, e «Salvar Visualização» e «Limpar» moram no fim do painel", () => {
+    const { estado } = comTresSalvas();
+    const props = montarPecas(estado, { panelOpen: true, controlesNoPainel: true, filters: { priority: "alta" } });
+    expect(screen.getByTestId("barra-de-quem-chama").childElementCount).toBe(0);
+    expect(screen.getByTestId("tem-controles").textContent).toBe("false");
+    const painel = screen.getByRole("group", { name: "Filtros" });
+    const chip = within(painel).getByRole("button", { name: /^Minha lista/ });
+    const categoria = within(painel).getByLabelText("Categoria");
+    const salvar = within(painel).getByRole("button", { name: "Salvar Visualização" });
+    const limpar = within(painel).getByRole("button", { name: "Limpar" });
+    const depois = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(depois(chip, categoria) && depois(categoria, salvar) && depois(salvar, limpar)).toBe(true);
+    // Abrir uma Visualização pelo chip do painel é o gesto de sempre.
+    fireEvent.click(chip);
+    expect(props.onOpenView).toHaveBeenCalledWith(expect.objectContaining({ name: "Minha lista" }));
+  });
+
+  it("fechado, nada das Visualizações aparece fora do painel; sem a prop, a lente continua como era (os chips na barra)", () => {
+    const { estado } = comTresSalvas();
+    montarPecas(estado, { panelOpen: false, controlesNoPainel: true });
+    expect(screen.queryByRole("button", { name: /^Minha lista/ })).toBeNull();
+    cleanup();
+    montarPecas(estado, { panelOpen: false });
+    expect(within(screen.getByTestId("barra-de-quem-chama")).getByRole("button", { name: /^Minha lista/ })).toBeTruthy();
   });
 });
 

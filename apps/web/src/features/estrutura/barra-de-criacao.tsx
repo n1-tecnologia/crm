@@ -22,6 +22,14 @@
  * nada), e, fechado pelo Esc ou pelo «Cancelar», o foco volta a quem o abriu (o
  * «+ Nova conta», o «+» da árvore) em vez de cair no <body>. Na lente, o motivo
  * do «Criar» desligado é o da conta, o mesmo do compositor de grupo.
+ *
+ * Terceira passada (P3-4, U-175): a barra comum fala no que a Lista guarda
+ * (`substantivo`: nas Solicitações de pagamento, «Título da nova solicitação»,
+ * «Nova solicitação» e «Escreva o título da solicitação.») e, com
+ * `campo.sobDemanda`, o campo só existe aberto, como na lente: abre pela
+ * primária do cabeçalho («+ Nova solicitação») ou pelo «+» da árvore, tem
+ * «Cancelar» e o Esc, e o fim da barra (as Visualizações e a seleção) fica à
+ * vista com o campo fechado.
  */
 
 import { useEffect, useRef, type ReactNode } from "react";
@@ -41,10 +49,33 @@ export type LenteDaBarra = "comum" | "conversacional" | "financeira";
 /** O motivo do «Criar» desligado na lente financeira: o mesmo do compositor de cada grupo (U-191). */
 export const MOTIVO_SEM_NOME_DA_CONTA = "Escreva o nome da conta.";
 
+/**
+ * Fechamento · Frente A (U-226): o foco que estava no aviso de uma criação não confirmada, quando ele sai sem deixar
+ * botão (descartada, confirmada, mandada de novo), volta ao campo de criar (o `#nova-tarefa` desta barra, quando ele
+ * está à vista): é onde a pessoa retoma.
+ *
+ * Terceira passada · P3-4 (U-175): onde o campo só existe aberto (a lente financeira e, agora, as Solicitações de
+ * pagamento), fechado ele não está na tela; o foco vai então à primária do cabeçalho da tela, que o abre ("+ Nova
+ * conta", "+ Nova solicitação"), em vez de cair no `<body>`. Morava na página da Lista; veio para cá com o campo.
+ */
+export function focarCampoDeCriacao(): void {
+  const campo = document.getElementById("nova-tarefa");
+  if (campo) {
+    campo.focus();
+    return;
+  }
+  document.querySelector<HTMLElement>(".cabecalho-de-tela .btn-solido")?.focus();
+}
+
 /** O campo de título («Nova Tarefa» / «Nome da nova conta») e o que ele dispara. */
 export interface CampoDeCriacao {
-  /** Financeira: o campo só existe sob demanda («Nova conta» ou `?nova-tarefa=1`). */
+  /** Financeira (e a comum com `sobDemanda`): o campo só existe sob demanda («Nova conta» ou `?nova-tarefa=1`). */
   readonly aberto: boolean;
+  /**
+   * Na barra comum, o campo também só existe aberto, como na lente (U-175, as Solicitações de pagamento): ele abre pela
+   * primária do cabeçalho e ganha «Cancelar». Sem isto (a Lista de Tarefas), o campo fica sempre à vista, como sempre.
+   */
+  readonly sobDemanda?: boolean;
   readonly titulo: string;
   readonly aoMudarTitulo: (titulo: string) => void;
   readonly tipo: string | undefined;
@@ -77,6 +108,7 @@ export function BarraDeCriacao({
   aoNovaConversacional,
   campo,
   financeiro,
+  substantivo,
 }: {
   readonly lente: LenteDaBarra;
   readonly listId: string;
@@ -87,10 +119,17 @@ export function BarraDeCriacao({
   readonly campo: CampoDeCriacao;
   /** Obrigatório na lente financeira. */
   readonly financeiro?: BarraFinanceira;
+  /**
+   * U-175: o que a Lista guarda, na barra comum, quando não é «Tarefa» (o substantivo da página, feminino como os de
+   * lá: «solicitação»). O rótulo, o placeholder e o motivo do «Criar» vazio falam nele.
+   */
+  readonly substantivo?: { readonly um: string; readonly varios: string };
 }) {
   const state = useData((data) => data);
   const desligada = criacaoRecusada !== undefined;
   const financeira = lente === "financeira";
+  // U-175: a barra comum com o campo sob demanda (as Solicitações) se comporta como a da lente: some ao fechar.
+  const sobDemanda = financeira || campo.sobDemanda === true;
   const entrada = useRef<HTMLInputElement>(null);
   /** Quem tinha o foco quando o campo abriu: ele o recebe de volta quando o campo fecha sem levá-lo a outro lugar. */
   const origem = useRef<HTMLElement | null>(null);
@@ -108,13 +147,14 @@ export function BarraDeCriacao({
       return;
     }
     if (!aberto && antes) {
-      // Só na lente: lá o campo SOME ao fechar. O foco perdido (no <body>) volta ao botão que o abriu, se ele ainda está na tela.
+      // Só onde o campo SOME ao fechar (a lente, as Solicitações). O foco perdido (no <body>) volta ao botão que o abriu,
+      // se ele ainda está na tela.
       const ativo = document.activeElement;
       const perdido = ativo === null || ativo === document.body;
-      if (financeira && perdido && origem.current?.isConnected) origem.current.focus();
+      if (sobDemanda && perdido && origem.current?.isConnected) origem.current.focus();
       origem.current = null;
     }
-  }, [aberto, financeira]);
+  }, [aberto, sobDemanda]);
 
   if (lente === "conversacional") {
     // C35 — sem campo de título: a Tarefa nasce do Contato, no diálogo.
@@ -136,55 +176,71 @@ export function BarraDeCriacao({
     );
   }
 
+  // U-175: as palavras do campo pelo que a Lista guarda («Tarefa», a conta da lente, a solicitação).
+  const rotuloDoCampo = financeira ? "Nome da nova conta" : substantivo ? `Título da nova ${substantivo.um}` : "Título da nova Tarefa";
+  const placeholderDoCampo = financeiro
+    ? financeiro.perfil.labels.novaPlaceholder
+    : substantivo
+      ? `Nova ${substantivo.um}`
+      : "Nova Tarefa";
+  const motivoSemTitulo = financeira ? MOTIVO_SEM_NOME_DA_CONTA : substantivo ? `Escreva o título da ${substantivo.um}.` : MOTIVO_SEM_TITULO;
+  const campoDeTitulo = (
+    <>
+      <label className="sr-only" htmlFor="nova-tarefa">
+        {rotuloDoCampo}
+      </label>
+      <SeletorDeTipoDeTarefa state={state} listId={listId} value={campo.tipo} onChange={campo.aoMudarTipo} />
+      <input
+        ref={entrada}
+        id="nova-tarefa"
+        value={campo.titulo}
+        onChange={(event) => campo.aoMudarTitulo(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") campo.aoCriar();
+          if (event.key === "Escape" && sobDemanda) campo.aoCancelar();
+        }}
+        placeholder={placeholderDoCampo}
+        // O "+" da árvore chega aqui com `?nova-tarefa=1` e o "+ Nova conta" abre o campo: nos dois o foco
+        // vem para cá (o efeito acima), senão o atalho para no meio do caminho.
+        className="campo min-w-48 flex-1"
+        style={{ height: "var(--controle-h-sm)", maxWidth: "28rem" }}
+      />
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={campo.aoCriar}
+        disabled={!campo.titulo.trim() || desligada}
+        disabledReason={criacaoRecusada ?? motivoSemTitulo}
+      >
+        Criar
+      </Button>
+      {campo.aoCriarDeModelo ? (
+        <Button size="sm" onClick={campo.aoCriarDeModelo} disabled={desligada} disabledReason={criacaoRecusada ?? ""}>
+          De modelo
+        </Button>
+      ) : null}
+      {sobDemanda ? (
+        <Button size="sm" variant="ghost" onClick={campo.aoCancelar}>
+          Cancelar
+        </Button>
+      ) : null}
+    </>
+  );
+
+  if (!financeira) {
+    // A barra comum: o campo (sempre à vista, ou só aberto, com `sobDemanda`) e, no fim, as Visualizações e a seleção.
+    return (
+      <BarraDeFiltros>
+        {!sobDemanda || campo.aberto ? campoDeTitulo : null}
+        <span className="flex-1" />
+        {fim}
+      </BarraDeFiltros>
+    );
+  }
+
   return (
     <>
-      {!financeira || campo.aberto ? (
-        <BarraDeFiltros>
-          <label className="sr-only" htmlFor="nova-tarefa">
-            {financeira ? "Nome da nova conta" : "Título da nova Tarefa"}
-          </label>
-          <SeletorDeTipoDeTarefa state={state} listId={listId} value={campo.tipo} onChange={campo.aoMudarTipo} />
-          <input
-            ref={entrada}
-            id="nova-tarefa"
-            value={campo.titulo}
-            onChange={(event) => campo.aoMudarTitulo(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") campo.aoCriar();
-              if (event.key === "Escape" && financeira) campo.aoCancelar();
-            }}
-            placeholder={financeiro ? financeiro.perfil.labels.novaPlaceholder : "Nova Tarefa"}
-            // O "+" da árvore chega aqui com `?nova-tarefa=1` e o "+ Nova conta" abre o campo: nos dois o foco
-            // vem para cá (o efeito acima), senão o atalho para no meio do caminho.
-            className="campo min-w-48 flex-1"
-            style={{ height: "var(--controle-h-sm)", maxWidth: "28rem" }}
-          />
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={campo.aoCriar}
-            disabled={!campo.titulo.trim() || desligada}
-            disabledReason={criacaoRecusada ?? (financeira ? MOTIVO_SEM_NOME_DA_CONTA : MOTIVO_SEM_TITULO)}
-          >
-            Criar
-          </Button>
-          {campo.aoCriarDeModelo ? (
-            <Button size="sm" onClick={campo.aoCriarDeModelo} disabled={desligada} disabledReason={criacaoRecusada ?? ""}>
-              De modelo
-            </Button>
-          ) : null}
-          {financeira ? (
-            <Button size="sm" variant="ghost" onClick={campo.aoCancelar}>
-              Cancelar
-            </Button>
-          ) : (
-            <>
-              <span className="flex-1" />
-              {fim}
-            </>
-          )}
-        </BarraDeFiltros>
-      ) : null}
+      {campo.aberto ? <BarraDeFiltros>{campoDeTitulo}</BarraDeFiltros> : null}
 
       {financeira && financeiro ? (
         <BarraDeFiltros>
