@@ -1014,5 +1014,15 @@ Plans:
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 17-16-PLAN.md — produção com o leitor desligado, documentos das camadas, gate e a prova com caixas reais (checkpoint do dono)
 
+### Phase 18: Lentidão do CRM: abrir rápido e trocar de Lista sem travar
+
+**Goal:** A Mary abre o CRM em até 2 a 3 s e troca de Lista em menos de 1 s, mesmo com as 6.504 Tarefas ativas do espelho do ClickUp (hoje: abertura de 31 s, HTML de 32,5 MB, clique de 1,8 s a 8 s com a página travada). Relato do time de 2026-11-23, medido no Chrome com a conta de administrador. A causa está no código: o layout do shell espera `GET /estado` inteiro (sem cache) antes de mostrar qualquer coisa e embute o `DataState` na página; as Tarefas não têm rota por recurso; arquivados e lixeira não saem de `hidratar()`. Entram o passo 2 da Fase 13 (cache que pula a releitura quando a revisão não mudou), tirar arquivados e lixeira da carga e carregar só a Lista aberta; o passo 3 da Fase 13 (API perto do banco) segue decisão de infra do dono. A busca que perde letras (`buscar/page.tsx`) e a barra lateral ficam fora, em tarefas rápidas próprias.
+**Requirements**: TBD
+**Depends on:** Phase 17
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 18 to break down)
+
 ---
 *Roadmap created: 2026-09-15 a partir de `.planning/intel/` (ingest de 9 documentos, 0 blockers) e `.planning/codebase/`*

@@ -537,6 +537,8 @@ Progress: [██████░░░░] 63%
 - Phases 14, 15 e 16 added (2026-11-04): Sessão 3 do cronograma (Base da mensageria e unificação do CRM, 52 subtarefas) dividida em três fases por decisão do dono: Phase 14 modelo novo ganha o que falta e Tarefa conversacional (3.1 a 3.3, 20 subtarefas, 5 decisões), Phase 15 telas no modelo novo e remoção do antigo (3.4 e 3.5, 14), Phase 16 base da mensageria (3.6 a 3.9, 18, 1 decisão).
 - Phase 17 added (2026-11-19): E-mail — Sessão 9 do cronograma (`docs/09-planejamento/TAREFAS-POR-SESSAO.md`, 9.1 a 9.4): conectar a caixa por senha ou senha de app e por login do Google e da Microsoft (decidido pelo dono em 19/11), receber por IMAP e enviar por SMTP no mesmo fio. As Sessões 4, 5 e 7 não passaram pelo roadmap do GSD; a Fase 17 é a primeira fase nova desde a 16.
 
+- Phase 18 added (2026-11-26): Lentidão do CRM — relato do time de 2026-11-23 (abertura de 31 s, clique de 1,8 s a 8 s, HTML de 32,5 MB com 6.504 Tarefas ativas). Cache da hidratação (passo 2 da Fase 13), arquivados e lixeira fora da carga e só a Lista aberta; a busca que perde letras e a barra lateral viram tarefas rápidas fora da fase; Documento nos Espaços, Marcos Paulo sem login e "Esqueci a senha" seguem em trilhas próprias (spec-phase e passos do dono)
+
 ### Decisions
 
 Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candidatas (CAND-01..07) e questões abertas (D6–D12, OQ-*) nas tabelas logo abaixo dele. As que pesam agora:
