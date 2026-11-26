@@ -401,11 +401,8 @@
      capa do Entrar); `--duracao-aviso` na régua do Toast estende o prazo. */
   --cascata-inicio: 0ms;
   --duracao-aviso: var(--dur-aviso);
-  /* O carregador de ícones: cada ícone fica --dur-icone; o ciclo tem
-     --carregador-n ícones (os keyframes de `ciclo-icone` assumem 8). */
-  --dur-icone: 600ms;
-  --carregador-n: 8;
-  --carregador-tam: 5rem;
+  /* O carregador: o tamanho do monograma no centro da tela. */
+  --carregador-tam: 2rem;
   /* O Chat: a coluna da conversa (estreita ou larga, a pessoa escolhe) e a
      altura máxima do campo do compositor antes de ele rolar por dentro. */
   --chat-coluna: 46rem;

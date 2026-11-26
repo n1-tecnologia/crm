@@ -4715,3 +4715,24 @@ Os seis arquivos do grupo somam 149 casos, 39 novos: `automacao-spec.test.ts` (5
 correções da revisão (do U-237, o invólucro sem a marca, o CSS sem a regra e a regra noutro degrau; do r2-escritor-b-1-02, a
 recusa do servidor com o campo do Nome que ganha o "Não foi possível criar o Flow:", a que perde o campo do Nome e a do Canal
 que perde o campo). O teste caiu nas 33, e os arquivos voltaram idênticos (sha1).
+
+## Ajuste pedido pelo dono · a tela de carregamento
+
+O dono não gostou do carregador de ícones (aro brilhante girando, os ícones do produto se revezando dentro
+dele e "Carregando…" à vista) e escolheu o **monograma N1 discreto**. O `CarregadorDeIcones` virou `Carregador`
+(`design/carregador.tsx`), com a mesma API (`rotulo`, `tardio`, `className`) e os mesmos três lugares de uso
+(carregamento duro, espera da hidratação em `design/esqueletos.tsx` e a navegação tardia em `app-shell.tsx`):
+
+- só o monograma da marca, 32 px (`--carregador-tam: 2rem`), no `--acento`, com o `pulso` do esqueleto em
+  `calc(2 * var(--dur-pulso))`; sem aro, sem brilho, sem ícones e sem texto à vista;
+- o rótulo continua no `role=status`, num `sr-only` (o leitor de tela segue ouvindo "Carregando…");
+- movimento reduzido e `data-movimento="minimo"`: a marca fica parada em 0,6 de opacidade;
+- a forma do monograma (`MONOGRAMA`) mudou para `design/marca.ts`, porque o design não importa de features/;
+  `features/shell/brand.tsx` a reexporta para quem já a lia de lá (o selo do robô no Início);
+- saíram os tokens `--dur-icone` e `--carregador-n` e os keyframes `ciclo-icone`; `scripts/capturar-movimento.mjs`
+  troca `.carregador-icone` e `.carregador-aro` por `.carregador-marca` na lista do repouso permitido;
+- teste novo: `design/carregador.test.tsx`.
+
+Desatualizado em docs/ (só leitura aqui): `docs/05-design-system/COMPONENTES.md` ("`.carregador` /
+`CarregadorDeIcones`") e `docs/05-design-system/DIRECAO-VISUAL.md` ("carregador de ícones (aro e ciclo)" nos laços
+infinitos permitidos).

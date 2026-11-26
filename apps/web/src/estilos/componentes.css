@@ -546,21 +546,18 @@
     border-radius: var(--r-pilula);
   }
 
-  /* ── Carregador de ícones ─────────────────────────────────────────────────
-     A espera no centro da tela (design/carregador.tsx). Sobreposto ao que
-     está por baixo, sem escurecer e sem tomar o ponteiro. O aro é o mesmo
-     estêncil da lanterna (padding 1px + mask), girando no acento; os ícones
-     ficam empilhados e cada um vive 1/N do ciclo, entrando por baixo e saindo
-     por cima. `tardio`: espera a carência de --dur-1 (navegação curta nunca
-     o mostra). Em movimento reduzido o aro para e o primeiro ícone fica.   */
+  /* ── Carregador ───────────────────────────────────────────────────────────
+     A espera no centro da tela (design/carregador.tsx): só o monograma da
+     marca, pequeno, no acento, com o pulso lento do esqueleto. Sobreposto ao
+     que está por baixo, sem escurecer e sem tomar o ponteiro. `tardio`: espera
+     a carência de --dur-1 (navegação curta nunca o mostra). Em movimento
+     reduzido a marca fica parada, na opacidade do meio do pulso.            */
   .carregador {
     position: absolute;
     inset: 0;
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--e-3);
     pointer-events: none;
     z-index: var(--z-conteudo);
   }
@@ -568,80 +565,21 @@
     animation: aparecer var(--dur-2) var(--easing) backwards;
     animation-delay: var(--dur-1);
   }
-  .carregador-aro {
-    position: relative;
-    display: grid;
-    place-items: center;
+  .carregador-marca {
     width: var(--carregador-tam);
     height: var(--carregador-tam);
-    border-radius: var(--r-pilula);
-    border: 1px solid var(--linha);
-    background: var(--card);
-    box-shadow: var(--sombra-suspensa), var(--brilho-fio);
-  }
-  .carregador-aro::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: conic-gradient(from 0deg, var(--acento), transparent 100deg, transparent 240deg, var(--acento));
-    -webkit-mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    mask-composite: exclude;
-    animation: girar calc(2 * var(--dur-giro)) linear infinite;
-  }
-  .carregador-icones {
-    position: relative;
-    width: var(--icone-md);
-    height: var(--icone-md);
-  }
-  .carregador-icone {
-    position: absolute;
-    inset: 0;
     color: var(--acento);
-    opacity: 0;
-    animation: ciclo-icone calc(var(--carregador-n) * var(--dur-icone)) var(--easing) infinite;
-    animation-delay: calc(var(--i, 0) * var(--dur-icone));
+    animation: pulso calc(2 * var(--dur-pulso)) ease-in-out infinite;
   }
-  /* 8 ícones: cada um ocupa 12,5% do ciclo — entra por baixo, para, sai por cima. */
-  @keyframes ciclo-icone {
-    0% {
-      opacity: 0;
-      transform: translateY(var(--surgir-y)) scale(0.85);
-    }
-    3% {
-      opacity: 1;
-      transform: none;
-    }
-    10% {
-      opacity: 1;
-      transform: none;
-    }
-    12.5%,
-    100% {
-      opacity: 0;
-      transform: translateY(calc(-1 * var(--surgir-y))) scale(0.85);
-    }
-  }
-  .carregador-rotulo {
-    color: var(--texto-3);
-  }
-  /* Movimento reduzido: um ícone fixo (o laço zerado terminaria em opacidade 0). */
   @media (prefers-reduced-motion: reduce) {
-    .carregador-icone:first-child {
-      opacity: 1;
+    .carregador-marca {
       animation: none;
+      opacity: 0.6;
     }
   }
-  :root[data-movimento="minimo"] .carregador-icone:first-child {
-    opacity: 1;
+  :root[data-movimento="minimo"] .carregador-marca {
     animation: none;
+    opacity: 0.6;
   }
 
   /* ── Marca-d'água e a marca do Login ─────────────────────────────────────

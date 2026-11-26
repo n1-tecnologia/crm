@@ -69,7 +69,7 @@ import {
 } from "lucide-react";
 import { Toast } from "@/design/components";
 import { Icone } from "@/design/icone";
-import { CarregadorDeIcones } from "@/design/carregador";
+import { Carregador } from "@/design/carregador";
 import { EsqueletoDeTela } from "@/design/esqueletos";
 import { ASSUNTO_FINANCEIRO, vePastaFinanceiro } from "@/features/financeiro/navegacao-financeiro";
 import { moraNasConfiguracoes, RAIZ_DAS_CONFIGURACOES, SECOES_DAS_CONFIGURACOES } from "@/features/configuracoes/secoes-das-configuracoes";
@@ -414,7 +414,7 @@ function ConteudoDaTela({ children }: { readonly children: React.ReactNode }) {
         {children}
       </main>
       {/* Navegação que passa da carência: os ícones no centro, sobre a tela velha (que continua inteira e responsiva). Irmã de <main>: não rola. */}
-      {navegando ? <CarregadorDeIcones tardio /> : null}
+      {navegando ? <Carregador tardio /> : null}
     </>
   );
 }

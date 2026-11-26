@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { CarregadorDeIcones } from "./carregador";
+import { Carregador } from "./carregador";
 import { cn } from "./cn";
 
 /**
@@ -241,7 +241,7 @@ export function EsqueletoDeTela({ forma = "tabela" }: { readonly forma?: Forma }
       <div aria-hidden="true" className="flex h-full flex-col">
         {FORMAS[forma]}
       </div>
-      <CarregadorDeIcones rotulo="Carregando a tela…" />
+      <Carregador rotulo="Carregando a tela…" />
     </div>
   );
 }
@@ -310,7 +310,7 @@ export function EsqueletoDaCasca() {
           <div aria-hidden="true" className="flex h-full flex-col">
             {FORMAS.tabela}
           </div>
-          <CarregadorDeIcones rotulo="Carregando a tela…" />
+          <Carregador rotulo="Carregando a tela…" />
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { MONOGRAMA } from "@/design/marca";
 
 /**
  * Marca N1 Digital.
@@ -25,17 +26,11 @@ import { useId } from "react";
  */
 
 /**
- * O monograma (viewBox 0 0 100 100), a fonte única da forma da marca: o
- * `BrandMark` desenha a partir daqui, e quem precisar da mesma forma fora de um
- * SVG (uma máscara de canvas, por exemplo) lê daqui também.
- *
- * A arte é mais larga que alta (291 × 255), e a caixa aqui é quadrada porque é
- * assim que `size` é usado no app: a marca ocupa a largura inteira e fica
- * centrada na vertical, com 6,19 de folga em cima e embaixo.
+ * O monograma (viewBox 0 0 100 100) mora em design/marca.ts, a fonte única da
+ * forma da marca (o carregador do design também a desenha). Reexportado aqui
+ * para quem já o lia da casca.
  */
-export const MONOGRAMA = [
-  "M0 6.19L12.37 6.19Q25.09 6.19 35.74 17.18L77.32 60.14L77.32 27.15L54.3 27.15L71.48 6.19L100 6.19L100 93.81Q78.69 93.81 70.79 85.91L24.05 38.49L24.05 93.81L0 93.81Z",
-] as const;
+export { MONOGRAMA };
 
 export function BrandMark({
   size = 28,
