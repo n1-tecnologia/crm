@@ -96,7 +96,9 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
       setErro(result.error ?? "Não foi possível concluir a operação.");
     }
   };
-  const ciclo = useCicloDeVidaDoConteiner({ kind: "folder", container: record, report });
+  // Terceira passada · P3-7 (U-223): o gesto do ciclo de vida que tira o botão da tela (Desarquivar, Restaurar, o Arquivar
+  // do ⋯ que some com o menu) leva o foco que caiu ao título da Pasta, como na Lista.
+  const ciclo = useCicloDeVidaDoConteiner({ kind: "folder", container: record, report, aoCairOFoco: "titulo" });
 
   /*
     escritor-B-09 — o gesto que tira da tela o botão que tinha o foco (Desabilitar sprints some com o
@@ -141,9 +143,13 @@ function PaginaDaPasta({ pastaId }: { readonly pastaId: string }) {
   const tipo = ehPasta ? "Pasta" : "Subpasta";
   // trabalho-37 — o subtítulo é a contagem; o "nível 1" era jargão.
   // U-064: o número em pt-BR e a palavra que concorda com ele ("1 Lista · 0 Subpastas").
+  // Terceira passada · P3-7 (r2-escritor-a-2-06): com sprints, a contagem é de TODAS as Listas da Pasta, as sprints e as
+  // sem período (`dasSprints`, as alcançáveis fora da lixeira, o mesmo recorte de sem sprints); contava só a régua
+  // "Sprints" e dizia "0 Listas" com a Lista sem período na tela.
+  const totalDeListas = (record.sprint ? dasSprints : listas).length;
   const contagem = ehPasta
-    ? `${fmt.contagem(listas.length, "Lista", "Listas")} · ${fmt.contagem(subpastas.length, "Subpasta", "Subpastas")}`
-    : fmt.contagem(listas.length, "Lista", "Listas");
+    ? `${fmt.contagem(totalDeListas, "Lista", "Listas")} · ${fmt.contagem(subpastas.length, "Subpasta", "Subpastas")}`
+    : fmt.contagem(totalDeListas, "Lista", "Listas");
   const recusaDasSprints = recusaDeSprints(state, memberId, record);
 
   /*

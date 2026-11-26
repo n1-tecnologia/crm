@@ -34,10 +34,26 @@ import { FeaturesEditor, FieldDefinitionsEditor, StatusSetEditor, TaskTypesEdito
 import { EditorDeVisualizacoesPadrao } from "@/features/estrutura/editor-de-visualizacoes-padrao";
 import { FormsEditor } from "@/features/estrutura/forms-editor";
 import { CicloDeVidaDoConteiner, IdentidadeDoConteiner } from "@/features/estrutura/identidade-e-ciclo-de-vida";
+import { palavraDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
 import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { CaixaDeConfiguracoes } from "@/features/ferramentas/caixa-de-configuracoes";
+import { CONFIRMAR_DESCARTE, CONTINUAR_EDITANDO, TITULO_DO_DESCARTE } from "@/features/crm/descarte-confirmado";
 import { effectiveContainerConfig, memberReachesContainer } from "@n1/dominio/derive";
-import { Abas, CorpoDeTela, EmptyState, PageHeader, StateSeal, Toast, idDaAba, idDoPainel, type Aba } from "@/features/shell/ui";
+import {
+  Abas,
+  AvisosFlutuantes,
+  Button,
+  ConfirmDialog,
+  CorpoDeTela,
+  EmptyState,
+  PageHeader,
+  StateSeal,
+  Toast,
+  idDaAba,
+  idDoPainel,
+  useGuardaDeSaida,
+  type Aba,
+} from "@/features/shell/ui";
 
 /**
  * 2.1.8, D-17 — as Configurações em abas, com a aba na URL (`?aba=`). A tabela
@@ -79,8 +95,17 @@ export function ContainerSettings({
   const state = useData((data) => data);
   const { memberId } = useSession();
   const run = useRun();
-  const [notice, setNotice] = useState<string | null>(null);
+  // Terceira passada · P3-7 (U-223): o aviso pode trazer "Desfazer" (o de Arquivar, no Ciclo de vida).
+  const [notice, setNotice] = useState<{ readonly texto: string; readonly desfazer?: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /*
+    Terceira passada · P3-7 (U-225): o Nome, a Descrição, a cor ou a privacidade mudados e não salvos (a aba Geral fica
+    montada nas outras abas) seguram a saída da página: um link da árvore ou da trilha, o trilho e o atalho "/" perguntam
+    antes de descartar, e o `beforeunload` também. Trocar de aba (`?aba=`) não pergunta: a edição continua lá.
+  */
+  const [pendente, setPendente] = useState(false);
+  const [saindoPara, setSaindoPara] = useState<string | null>(null);
+  useGuardaDeSaida(pendente, setSaindoPara);
   // C36 — o tipo cujo popup de "adicionar conta" está no ar.
   const [adicionando, setAdicionando] = useState<TipoDeAtendimento | null>(null);
   const recente = useRecente();
@@ -95,10 +120,10 @@ export function ContainerSettings({
   const router = useRouter();
   const pathname = usePathname();
   const query = useSearchParams();
-  const report = (result: { ok: boolean; error?: string }, message: string) => {
+  const report = (result: { ok: boolean; error?: string }, message: string, desfazer?: () => void) => {
     if (result.ok) {
       setError(null);
-      setNotice(message);
+      setNotice({ texto: message, ...(desfazer ? { desfazer } : {}) });
     } else {
       setNotice(null);
       setError(result.error ?? "Não foi possível concluir a operação.");
@@ -151,6 +176,8 @@ export function ContainerSettings({
     router.replace(`${pathname}?${proxima}`, { scroll: false });
   };
   const criador = state.members.find((m) => m.id === container.createdBy.id)?.displayName ?? "Sistema";
+  // A palavra do nível na pergunta de descartar ("nesta Subpasta", "neste Espaço").
+  const palavra = palavraDoConteiner(kind, container);
 
   // C35 — o modelo de Tarefa é atributo nativo da Lista (irmão de `isPrivate`),
   // não aspecto herdável: muda só enquanto ela está vazia, contando a lixeira.
@@ -188,23 +215,42 @@ export function ContainerSettings({
       <Abas abas={abasVisiveis} ativa={aba} aoTrocar={trocarDeAba} rotulo="Configurações" idBase={ID_BASE} />
 
       <CorpoDeTela>
-        {notice ? (
-          <Toast tone="success" onDismiss={() => setNotice(null)}>
-            {notice}
-          </Toast>
-        ) : null}
-        {error ? (
-          <Toast tone="error" onDismiss={() => setError(null)}>
-            {error}
-          </Toast>
-        ) : null}
+        {/* Terceira passada · P3-7 (U-223, U-274, r2-escritor-a-1-02): os avisos flutuam no pé do que se vê
+            (`AvisosFlutuantes`, filho direto do corpo, como na Lista, na Pasta e na Lixeira). No fluxo, o aviso grudava
+            sob o cabeçalho com a aba rolada até o Ciclo de vida, ou empurrava o cartão; o de Arquivar traz "Desfazer".
+            Os editores das abas relatam por aqui (`report`), o das Visualizações também. */}
+        <AvisosFlutuantes>
+          {notice ? (
+            <Toast
+              key={notice.texto}
+              tone="success"
+              onDismiss={() => setNotice(null)}
+              {...(notice.desfazer
+                ? {
+                    acao: (
+                      <Button size="sm" variant="ghost" onClick={notice.desfazer}>
+                        Desfazer
+                      </Button>
+                    ),
+                  }
+                : {})}
+            >
+              {notice.texto}
+            </Toast>
+          ) : null}
+          {error ? (
+            <Toast tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
 
         <div className="max-w-3xl" role="tabpanel" id={idDoPainel(ID_BASE, aba)} aria-labelledby={idDaAba(ID_BASE, aba)}>
           {/* POSC-09 — nome, descrição, cor, privacidade; e o estado próprio. A aba Geral fica
               MONTADA (escondida) nas outras abas: trocar de aba não perde a edição a meio
               (WP4, escritor-A-12). O formulário segue o registro sozinho enquanto ninguém mexe. */}
           <div className="grid gap-3" hidden={aba !== "geral"}>
-            <IdentidadeDoConteiner key={container.id} kind={kind} container={container} report={report} />
+            <IdentidadeDoConteiner key={container.id} kind={kind} container={container} report={report} aoMudarPendencia={setPendente} />
             {/* 2.1.9 — quem criou: o Membro, ou "Sistema" quando o registro veio do próprio sistema. */}
             <p className="app-meta">Criado por {criador}</p>
             <CicloDeVidaDoConteiner kind={kind} container={container} report={report} />
@@ -268,7 +314,8 @@ export function ContainerSettings({
             ) : (
               <>
                 <CabecalhoDoAspecto tipo={kind} id={id} aspecto="defaultViews" />
-                <EditorDeVisualizacoesPadrao tipo={kind} id={id} conversacional={lista?.modeloDeTarefa === "conversacional"} />
+                {/* Revisão do P3-7 (U-223): o aviso das Visualizações também mora na camada flutuante (o `report` daqui). */}
+                <EditorDeVisualizacoesPadrao tipo={kind} id={id} conversacional={lista?.modeloDeTarefa === "conversacional"} report={report} />
               </>
             )
           ) : null}
@@ -342,6 +389,25 @@ export function ContainerSettings({
           ) : null}
         </div>
       </CorpoDeTela>
+
+      {/* U-225: a pergunta mora na raiz, fora do painel da aba (a Geral escondida tem `display: none` e esconderia o
+          diálogo) e depois do corpo: é o último `aria-modal` e recebe o Esc e o Tab. O mesmo gesto e os mesmos nomes do
+          descarte dos formulários do CRM; confirmar navega para onde a pessoa ia. */}
+      <ConfirmDialog
+        open={saindoPara !== null}
+        title={TITULO_DO_DESCARTE}
+        description={`O que você mudou ${palavra.feminino ? "nesta" : "neste"} ${palavra.nome} ainda não foi salvo e se perde ao sair.`}
+        confirmLabel={CONFIRMAR_DESCARTE}
+        cancelLabel={CONTINUAR_EDITANDO}
+        destructive
+        onConfirm={() => {
+          const destino = saindoPara;
+          setSaindoPara(null);
+          // `router.push` não passa pelo clique nem por `navegar`: a guarda não pergunta de novo no caminho.
+          if (destino) router.push(destino);
+        }}
+        onCancel={() => setSaindoPara(null)}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown, CircleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, CircleAlert, Plus } from "lucide-react";
 import { useRun, useSession } from "@/dados/store";
 import {
   effectiveLifecycleOfTask,
@@ -64,6 +64,13 @@ import type { Priority, StatusCategory, Task } from "@n1/dominio/types";
  * teto, as outras colunas com a largura mínima da escala do tema e o degrau de
  * cada uma pela conta (`COLUNAS_DA_TABELA_DA_CONTA`). Em 1366 as colunas da conta
  * somavam 1.147 px num contêiner de 1.078, e a Empresa cortava a seco na borda.
+ *
+ * Terceira passada (P3-7): a célula que edita ocupa a célula inteira, com o "+" no
+ * hover e no foco quando está vazia (r2-escritor-a-2-03); o editor aberto mora no
+ * teto da coluna e as colunas que editam pedem a largura do editor, então abrir um
+ * editor não move as colunas (U-246, `EmEdicao`, `LARGURA_DAS_COLUNAS_QUE_EDITAM`).
+ * Onde a coluna fica mais estreita que o editor, ele passa por cima de uma vizinha,
+ * nunca para fora da tabela: na Tabela das contas, a Prioridade abre para a esquerda.
  */
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
@@ -80,8 +87,44 @@ const ORDEM_DA_CATEGORIA: Record<StatusCategory, number> = { naoIniciado: 0, emA
 const valorDoCampo = (task: Task, campo: CampoEditavel): string =>
   campo === "status" ? task.statusId : campo === "prioridade" ? task.priority : JSON.stringify(task.dueDate ?? null);
 
-/** O editor aberto numa célula: foca o controle (e abre a lista, num seletor) e sai pelo Esc, pelo Enter do campo ou ao perder o foco. */
-function EmEdicao({ children, abrirLista, aoSair }: { readonly children: ReactNode; readonly abrirLista: boolean; readonly aoSair: (devolverFoco: boolean) => void }) {
+/**
+ * Revisão do P3-7 (U-246): o teto da coluna (`NO_TETO`, a mesma largura e fora da medida) com o editor encostado no FIM
+ * dela. O filho com o mínimo do editor, mais largo que a coluna, transborda para o lado do começo (`justify-end`), por
+ * cima da vizinha da esquerda, e não para fora da tabela.
+ */
+const NO_TETO_ABRINDO_PARA_A_ESQUERDA = "flex w-0 min-w-full justify-end";
+
+/**
+ * O editor aberto numa célula: foca o controle (e abre a lista, num seletor) e sai pelo Esc, pelo Enter do campo ou ao perder o foco.
+ *
+ * Terceira passada · P3-7 (U-246): o editor mora NO TETO da coluna (`NO_TETO`, o molde da tabela das Listas): fica
+ * com a largura que a coluna já tem e não entra na medida da tabela. Antes o campo de data num `w-44`, a Prioridade num
+ * `w-40` e o seletor de Status no lugar da pílula alargavam a coluna, o título encolhia e tudo andava (7 a 68 px na
+ * r2). O conteúdo da célula em repouso continua lá, invisível e fora da leitura (`repouso`), segurando a largura: a
+ * coluna também não encolhe quando a célula aberta era a mais larga dela. Na coluna mais estreita que o editor (a
+ * Tabela das contas; e as outras Listas quando a tabela aperta), o editor passa por cima de uma vizinha (`relative`,
+ * desenhado por cima dela), sem mover nada: a da direita, em geral.
+ *
+ * Revisão do P3-7 (U-246): `abreParaEsquerda` encosta o editor no FIM da coluna (`NO_TETO_ABRINDO_PARA_A_ESQUERDA`), e o
+ * mínimo dele transborda para o lado do começo, por cima da vizinha da esquerda. É a Prioridade da Tabela das contas,
+ * a última coluna à vista entre 72rem e 82rem (os Responsáveis só entram em 82rem): abrindo para a direita, o seletor
+ * saía da tabela (50 px cortados em 1366 com o menu recolhido, 57 px em 1536 com o menu aberto) e o corpo passava a
+ * rolar de lado enquanto ele estava aberto.
+ */
+function EmEdicao({
+  children,
+  repouso,
+  abrirLista,
+  aoSair,
+  abreParaEsquerda = false,
+}: {
+  readonly children: ReactNode;
+  readonly repouso: ReactNode;
+  readonly abrirLista: boolean;
+  readonly aoSair: (devolverFoco: boolean) => void;
+  /** O editor encosta no fim da coluna e transborda por cima da vizinha da ESQUERDA (a coluna que pode ser a última). */
+  readonly abreParaEsquerda?: boolean;
+}) {
   const caixa = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const alvo = caixa.current?.querySelector<HTMLElement>("button[role=combobox], input, select");
@@ -91,21 +134,27 @@ function EmEdicao({ children, abrirLista, aoSair }: { readonly children: ReactNo
     // Só ao abrir: o editor é montado para um gesto.
   }, [abrirLista]);
   return (
-    <span
-      ref={caixa}
-      className="block"
-      onBlur={(evento) => {
-        // A lista do seletor mora dentro do controle (camada do topo, mas na árvore): o foco nela não é sair.
-        if (!evento.currentTarget.contains(evento.relatedTarget as Node | null)) aoSair(false);
-      }}
-      onKeyDown={(evento) => {
-        if (evento.key === "Escape" || (evento.key === "Enter" && evento.target instanceof HTMLInputElement)) {
-          evento.preventDefault();
-          aoSair(true);
-        }
-      }}
-    >
-      {children}
+    <span className="grid">
+      <span aria-hidden="true" className="invisible col-start-1 row-start-1" data-repouso-da-celula="">
+        {repouso}
+      </span>
+      <span
+        ref={caixa}
+        className={`relative col-start-1 row-start-1 self-center ${abreParaEsquerda ? NO_TETO_ABRINDO_PARA_A_ESQUERDA : NO_TETO}`}
+        data-editor-da-celula=""
+        onBlur={(evento) => {
+          // A lista do seletor mora dentro do controle (camada do topo, mas na árvore): o foco nela não é sair.
+          if (!evento.currentTarget.contains(evento.relatedTarget as Node | null)) aoSair(false);
+        }}
+        onKeyDown={(evento) => {
+          if (evento.key === "Escape" || (evento.key === "Enter" && evento.target instanceof HTMLInputElement)) {
+            evento.preventDefault();
+            aoSair(true);
+          }
+        }}
+      >
+        {children}
+      </span>
     </span>
   );
 }
@@ -114,6 +163,59 @@ function EmEdicao({ children, abrirLista, aoSair }: { readonly children: ReactNo
 function Vazio({ texto }: { readonly texto: string }) {
   return <span className="sr-only">{texto}</span>;
 }
+
+/**
+ * Terceira passada · P3-7 (r2-escritor-a-2-03): a célula que vira editor ocupa a célula inteira, com o alvo de 24 px da
+ * escala do tema (`min-h-6`): sem Prioridade ou sem Vencimento, o botão media 8 por 4 px e o hover acendia só um risco.
+ * Em repouso a célula vazia continua sem marca (a política do vazio da Frente D, e nada de travessão); o "+" aparece no
+ * hover e no foco da célula (e sempre onde o ponteiro não paira, o toque), no molde do `ACOES_DO_ITEM`.
+ */
+const CELULA_QUE_EDITA =
+  "group/celula flex w-full min-h-6 items-center gap-1.5 rounded-[var(--r-controle)] px-1 py-0.5 text-left transition-colors hover:bg-[var(--superficie-hover)]";
+
+/** O "+" da célula vazia que edita: só no hover e no foco (e no toque); o nome da célula já diz o que falta. */
+function MaisDaCelulaVazia() {
+  return (
+    <Icone
+      de={Plus}
+      tamanho="xs"
+      data-mais-da-celula=""
+      className="opacity-0 group-hover/celula:opacity-100 group-focus-visible/celula:opacity-100 [@media(hover:none)]:opacity-100"
+      style={{ color: "var(--texto-4)" }}
+    />
+  );
+}
+
+/**
+ * Terceira passada · P3-7 (U-246): nas outras Listas (não as do Financeiro), as colunas que viram editor pedem a largura
+ * do editor, em todo degrau da letra (os tokens no fim de `estilos/tokens.css`): o Status com a do seletor de Status da
+ * tabela das Listas, a Prioridade com o seletor de "Sem prioridade" e o Vencimento com o campo de data. É a largura
+ * PREFERIDA do `th`, não um mínimo: com a tabela apertada, o navegador encolhe a coluna (em 1280 com o menu aberto, a
+ * Prioridade e o Vencimento ficaram com 148 e 157 px, contra 169,5 e 174,5 px dos tokens), e o editor, com o mínimo
+ * dele (`MINIMO_DO_EDITOR`), passa por cima da vizinha da direita, que ali sempre existe (os Responsáveis são a última
+ * coluna). A Tabela das contas segue a conta de `COLUNAS_DA_TABELA_DA_CONTA` (P3-4): onde a coluna é mais estreita que
+ * o editor, ele passa por cima de uma vizinha enquanto está aberto (`EmEdicao`; a Prioridade, pela esquerda).
+ */
+export const LARGURA_DAS_COLUNAS_QUE_EDITAM = {
+  status: "w-[var(--coluna-status-w)]",
+  prioridade: "w-[var(--coluna-prioridade-w)]",
+  vencimento: "w-[var(--coluna-data-w)]",
+} as const;
+
+/**
+ * O mínimo do editor dentro da célula, para ele nunca cortar o texto (a data, "Sem prioridade") numa coluna estreita.
+ *
+ * Revisão do P3-7 (U-246): é este filho que transborda e passa por cima da vizinha, e o fundo do `.campo`
+ * (`--superficie-2`) é translúcido: o texto dela aparecia através do editor ("Tria Compa" sob "Sem prioridade"). O
+ * fundo opaco é o dos flutuantes (`--card`, quase a cor da linha: a página com `--superficie-1`), com o raio do campo;
+ * a caixa deste filho é a do campo (medida no Chrome, nos três editores), então nada sobra em volta dele.
+ */
+const OPACO_POR_CIMA_DA_VIZINHA = "rounded-[var(--r-controle)] bg-[var(--card)]";
+const MINIMO_DO_EDITOR = {
+  prioridade: `block min-w-[var(--editor-de-prioridade-w)] ${OPACO_POR_CIMA_DA_VIZINHA}`,
+  data: `block min-w-[var(--editor-de-data-w)] ${OPACO_POR_CIMA_DA_VIZINHA}`,
+  dataEHora: `block min-w-[var(--editor-de-data-e-hora-w)] ${OPACO_POR_CIMA_DA_VIZINHA}`,
+} as const;
 
 /**
  * Terceira passada · P3-4 (r2-trabalho-2-1-02): as colunas da conta na Tabela, no contrato da tabela das Listas. O
@@ -290,10 +392,10 @@ export function TabelaPlana({
       ]
     : [
         { coluna: "titulo", rotulo: "Título" },
-        { coluna: "status", rotulo: "Status" },
+        { coluna: "status", rotulo: "Status", largura: LARGURA_DAS_COLUNAS_QUE_EDITAM.status },
         { coluna: "categoria", rotulo: "Categoria" },
-        { coluna: "prioridade", rotulo: "Prioridade" },
-        { coluna: "vencimento", rotulo: "Vencimento" },
+        { coluna: "prioridade", rotulo: "Prioridade", largura: LARGURA_DAS_COLUNAS_QUE_EDITAM.prioridade },
+        { coluna: "vencimento", rotulo: "Vencimento", largura: LARGURA_DAS_COLUNAS_QUE_EDITAM.vencimento },
         { coluna: "responsaveis", rotulo: "Responsáveis" },
       ];
   const ordenarPor = (coluna: Coluna) =>
@@ -309,11 +411,13 @@ export function TabelaPlana({
       type="button"
       onClick={() => editar(task, campo)}
       aria-label={nome}
-      className="inline-flex max-w-full items-center gap-1.5 rounded-[var(--r-controle)] px-1 py-0.5 text-left transition-colors hover:bg-[var(--superficie-hover)]"
+      className={CELULA_QUE_EDITA}
     >
       {conteudo}
     </button>
   );
+  /** O lugar da célula enquanto o editor está aberto: o mesmo desenho do botão, para a coluna não mudar de largura. */
+  const lugarDaCelula = (conteudo: ReactNode) => <span className={CELULA_QUE_EDITA}>{conteudo}</span>;
 
   const contaAConfirmar = statusAConfirmar ? tasks.find((t) => t.id === statusAConfirmar.taskId) : undefined;
   const statusDeDestino = statusAConfirmar && contaAConfirmar
@@ -404,7 +508,7 @@ export function TabelaPlana({
             const celulaDoStatus =
               configDaTarefa && definition ? (
                 editando === "status" ? (
-                  <EmEdicao abrirLista aoSair={sair}>
+                  <EmEdicao abrirLista aoSair={sair} repouso={noTetoDoStatus(lugarDaCelula(pilulaDoStatus))}>
                     <StatusPicker
                       options={configDaTarefa.statusSet.definitions}
                       value={task.statusId}
@@ -430,17 +534,26 @@ export function TabelaPlana({
               );
 
             const textoDaPrioridade = prioridade ?? <Vazio texto="Sem prioridade" />;
+            // r2-escritor-a-2-03: sem Prioridade, o "+" no hover e no foco diz onde clicar (em repouso, nada à vista).
+            const prioridadeQueEdita = prioridade ?? (
+              <>
+                <Vazio texto="Sem prioridade" />
+                <MaisDaCelulaVazia />
+              </>
+            );
+            // Revisão do P3-7 (U-246): na conta, a Prioridade é a última coluna à vista entre 72rem e 82rem, e o editor
+            // abre para a esquerda, por cima da Empresa (que está à vista desde 64rem); para a direita, saía da tabela.
             const celulaDaPrioridade =
               editando === "prioridade" ? (
-                <EmEdicao abrirLista aoSair={sair}>
-                  <span className="block w-40">
+                <EmEdicao abrirLista aoSair={sair} repouso={lugarDaCelula(prioridadeQueEdita)} abreParaEsquerda={financeiro !== undefined}>
+                  <span className={MINIMO_DO_EDITOR.prioridade}>
                     <TaskAttributeEditors task={task} report={report} features={{ prioridade: true, estimativa: false }} apenas="prioridade" rotulo={`Prioridade de ${task.title}`} />
                   </span>
                 </EmEdicao>
               ) : motivoDoAtributo ? (
                 <span title={motivoDoAtributo}>{textoDaPrioridade}</span>
               ) : (
-                celulaQueEdita(task, "prioridade", `Prioridade de ${task.title}: ${prioridade ?? "sem prioridade"}`, textoDaPrioridade)
+                celulaQueEdita(task, "prioridade", `Prioridade de ${task.title}: ${prioridade ?? "sem prioridade"}`, prioridadeQueEdita)
               );
 
             const textoDoVencimento = (
@@ -463,10 +576,19 @@ export function TabelaPlana({
                 ) : null}
               </>
             );
+            // r2-escritor-a-2-03: sem Vencimento, o "+" no hover e no foco, como na Prioridade.
+            const vencimentoQueEdita = data ? (
+              textoDoVencimento
+            ) : (
+              <>
+                {textoDoVencimento}
+                <MaisDaCelulaVazia />
+              </>
+            );
             const celulaDoVencimento =
               editando === "vencimento" ? (
-                <EmEdicao abrirLista={false} aoSair={sair}>
-                  <span className="block w-44">
+                <EmEdicao abrirLista={false} aoSair={sair} repouso={lugarDaCelula(vencimentoQueEdita)}>
+                  <span className={task.dueDate?.form === "instant" ? MINIMO_DO_EDITOR.dataEHora : MINIMO_DO_EDITOR.data}>
                     <TaskAttributeEditors task={task} report={report} features={{ prioridade: true, estimativa: false }} apenas="vencimento" rotulo={`Vencimento de ${task.title}`} />
                   </span>
                 </EmEdicao>
@@ -476,7 +598,7 @@ export function TabelaPlana({
                 </span>
               ) : (
                 // Revisão do P3-4: o nome diz que a data passou (o `aria-label` do botão substitui o "Vencida" de dentro).
-                celulaQueEdita(task, "vencimento", `Vencimento de ${task.title}: ${data ?? "sem vencimento"}${vencida ? ", vencida" : ""}`, textoDoVencimento)
+                celulaQueEdita(task, "vencimento", `Vencimento de ${task.title}: ${data ?? "sem vencimento"}${vencida ? ", vencida" : ""}`, vencimentoQueEdita)
               );
 
             // r2-trabalho-2-1-02: na conta, o texto que não segura a largura da coluna mora no teto dela (corta ali, com o

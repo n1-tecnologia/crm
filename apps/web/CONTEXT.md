@@ -4077,3 +4077,286 @@ quatro de novo: `typecheck`, `lint` e `verificar:tokens` limpos e a suíte intei
 depois das 09:00 UTC. Numa rodada com a máquina carregada por outros processos (321 s em vez de uns 110 s), dois casos de
 outros grupos estouraram os 5 s (`mover-conteiner-dialog.test.tsx` e `casca-wp2.test.tsx`); passaram sozinhos e na rodada
 seguinte, a verde.
+
+<!-- Terceira passada · P3-7 (Estrutura na área: campo de data, Tabela, Configurações da Lista e do Espaço, guarda de saída, Formulários da Lista, Pasta com sprints, ficha da Tarefa e o rodapé do construtor do Agente). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-7: campo de data, Tabela, Configurações, guarda de saída, Formulários, Pasta com sprints, ficha da Tarefa e o construtor do Agente
+
+**O que é.** Os 13 itens do grupo P3-7 do plano da terceira passada (parte 2), só em `apps/web`, por cima da parte 1 já
+fundida. As causas do diagnóstico foram conferidas no código de agora antes de mudar: todas batiam (as linhas andaram com a
+parte 1, a causa não). Nenhum item já estava resolvido pela parte 1; o U-239 tinha uma parte (3) resolvida antes dela (abaixo).
+Depois, uma revisão confirmou três achados, corrigidos aqui e marcados "Revisão": o editor da Prioridade que saía da Tabela das
+contas (U-246), a guarda que ficava ligada sem o diálogo que a responde (U-225) e o aviso das Visualizações ainda no fluxo (a
+causa do U-223 (a)).
+
+**O campo de data (r2-escritor-a-2-02).** `CampoDeData`, peça local de `features/estrutura/task-editors.tsx`, é o Início e o
+Vencimento (`TaskAttributeEditors`: a célula da Tabela, a linha Datas da ficha e o formulário inteiro) e o Campo de data e de
+data e hora (`TaskFieldValueEditor`), com o mesmo `input className="campo"`, o mesmo `id` e o mesmo rótulo escondido. Antes o
+`input` controlado gravava em todo `onChange`: o Backspace no dia deixava o valor vazio e gravava a Tarefa sem vencimento (com o
+aviso "Vencimento alterado."), e cada ano intermediário (0002, 0020, 0202) também gravava. Agora:
+- com o foco, o campo mostra o rascunho (só depois que a pessoa mexe; antes disso, o gravado, também o que outro Membro gravou);
+  sem o foco, o gravado;
+- mudar só mexe no rascunho e reinicia a espera de `--dur-pausa-da-data` (800 ms, token novo no fim de `tokens.css`, lido com
+  `lerDuracao(..., { medidor: true })`: é tempo de leitura, o movimento reduzido não o zera); grava ao fim da espera, no blur e no
+  Enter, só se a pessoa mexeu e só a data inteira com o ano de quatro algarismos a partir de 1000 (`dataCompleta`, exportada);
+- o vazio com um pedaço incompleto (`validity.badInput`) nunca grava, e no blur o campo volta ao gravado; o vazio de verdade (os
+  três pedaços limpos, o "limpar" do navegador) tira a data só no blur ou no Enter, nunca pela espera, com "Vencimento removido." e
+  "Início removido." (o Campo segue "Campo “X” gravado.");
+- o Esc descarta o rascunho e a espera; desmontar também, sem gravar (o Esc da `LinhaDeProp` fecha a linha na captura, e o campo
+  desmontado não recebe blur).
+A espera é necessária, não só o blur: a jornada do Financeiro (`scripts/jornada-financeiro.mjs`, `vencimento`) espera a gravação
+só com o `fill`, e o `fill` foca o campo, muda o valor e grava ao fim da pausa. O "Pronto" depois dela não grava de novo.
+
+**As células da Tabela (r2-escritor-a-2-03 e U-246), em `tabela-plana.tsx`.**
+- A célula que vira editor (`CELULA_QUE_EDITA`) é `flex w-full min-h-6`, com `group/celula`: ocupa a célula inteira, com o alvo de
+  24 px; sem Prioridade ou sem Vencimento, o botão media 8 por 4 px. Vazia, continua sem nada à vista em repouso (a política do
+  vazio da Frente D, sem travessão) e mostra o "+" (`MaisDaCelulaVazia`, `--texto-4`) só no hover e no foco da célula, e sempre
+  onde o ponteiro não paira, no molde do `ACOES_DO_ITEM`. O nome da célula e o texto escondido não mudaram.
+- O editor aberto (`EmEdicao`) mora no teto da coluna (`NO_TETO`, `w-0 min-w-full`): fica com a largura que a coluna já tem e não
+  entra na medida da tabela. O conteúdo de repouso fica na mesma área de grade, invisível e fora da leitura
+  (`data-repouso-da-celula`), segurando a largura: a coluna também não encolhe quando a célula aberta era a mais larga dela. O
+  editor é `relative`: numa coluna mais estreita que ele, passa por cima de uma vizinha, desenhado por cima dela, sem mover nada
+  (a da direita; a da esquerda só na Prioridade das contas, abaixo), e o filho que transborda é opaco (abaixo).
+- Nas Listas que não são do Financeiro, as colunas que editam pedem a largura do editor
+  (`LARGURA_DAS_COLUNAS_QUE_EDITAM`): o Status com `--coluna-status-w` (do P3-4), a Prioridade com `--coluna-prioridade-w` e o
+  Vencimento com `--coluna-data-w`. Os tokens novos ficam no fim de `tokens.css` e crescem com a letra pela conta (o `--app-base`, o
+  `--e-3` do campo e o `--celula-x`), sem `@media` próprio: `--editor-de-data-w`, `--editor-de-data-e-hora-w` e
+  `--editor-de-prioridade-w`, com o mínimo do editor dentro da célula (`MINIMO_DO_EDITOR`; o de data e hora na Tarefa com hora). A
+  conta foi medida no Chrome 158 com a Inter (o `.campo` com largura automática, o `globals.css` do worktree compilado pelo
+  Tailwind do projeto, numa página fora do repositório): o campo de data pede 144, 153, 161 e 169 px com a letra de 13, 14, 15 e
+  16 px; o de data e hora, 188, 199, 211 e 222; o seletor com "Sem prioridade", 139, 147, 154 e 161. Os tokens dão de 4 a 7 px a
+  mais (`tabela-plana-celulas.test.tsx` confere a conta contra as medidas). Era o `w-44` (176 px) no campo, o `w-40` na Prioridade e
+  o seletor de Status no lugar da pílula: a coluna alargava e tudo andava (7 a 68 px na r2). Revisão: é a largura PREFERIDA do `th`,
+  não um mínimo. Com a tabela apertada, o Chrome encolhe a coluna: em 1280 com o menu aberto, a Prioridade e o Vencimento ficaram
+  com 148 e 157 px, contra 169,5 e 174,5 px dos tokens. Aí o editor, com o mínimo dele (`MINIMO_DO_EDITOR`), também passa por cima
+  da vizinha da direita; não corta, porque nas Listas comuns sempre há uma vizinha à direita (os Responsáveis são a última coluna).
+- A Tabela das contas (as Listas do Financeiro) continua com a conta de `COLUNAS_DA_TABELA_DA_CONTA` do P3-4 (o título com 16rem
+  ou mais em todo degrau): o Vencimento com 8rem e a Prioridade com 6rem não cabem o editor, e ele passa por cima de uma vizinha
+  enquanto está aberto, sem mover as colunas (antes, a coluna crescia). Dar ao editor a largura dele ali pede refazer os degraus do
+  P3-4 (em 42rem, o Status, o Vencimento com o editor e o Valor já deixam menos de 16rem ao título): é decisão para o dono, abaixo.
+- Revisão: a Prioridade das contas é a ÚLTIMA coluna à vista entre 72rem e 82rem de contêiner (entra em `@6xl`; os Responsáveis,
+  só em 82rem), e o editor dela, aberto para a direita, saía da tabela. Medido no Chrome com o CSS compilado e a Inter, numa
+  página fora do repositório: 50 px cortados (a seta junto) em 1366 com o menu recolhido e 57 px em 1536 e em 1600 com o menu
+  aberto, e o `.corpo-de-tela` passava a rolar de lado enquanto o editor estava aberto. `EmEdicao` ganhou `abreParaEsquerda`: o
+  invólucro vira `flex w-0 min-w-full justify-end` (`NO_TETO_ABRINDO_PARA_A_ESQUERDA`, o teto com o editor encostado no fim, sem
+  o `block`, que brigaria pelo `display`), e o filho com o mínimo transborda para o lado do começo, por cima da Empresa (à vista
+  desde 64rem). Medido: o seletor fica dentro da tabela (de 1141 a 1286 px em 1366, com a coluna indo até 1298) e o corpo não
+  rola. Só a Prioridade das contas abre para a esquerda: o Status e o Vencimento sempre têm o Vencimento e o Valor à direita, e
+  nas Listas comuns todo editor abre para a direita.
+- Revisão: o filho que transborda (`MINIMO_DO_EDITOR`) ganhou fundo opaco, o `--card` dos flutuantes com o raio do campo
+  (`OPACO_POR_CIMA_DA_VIZINHA`). O fundo do `.campo` (`--superficie-2`) é translúcido no tema do app, e o texto da vizinha aparecia
+  através do editor ("Tria Compa" sob "Sem prioridade", no recorte da medida). O `--card` (#161617) é quase a cor da linha (a
+  página com `--superficie-1`), então o tom do campo não muda; a caixa do filho é a do campo nos três editores e nos três degraus
+  da letra (medida), e nada sobra em volta dele. O seletor de Status não tem mínimo, ocupa a coluna e não passa por cima de nada.
+
+**A Pasta com sprints (r2-escritor-a-2-06).** O cabeçalho conta todas as Listas da Pasta: `(record.sprint ? dasSprints :
+listas).length` (as sprints e as sem período, alcançáveis e fora da lixeira, o mesmo recorte de sem sprints). Dizia "0 Listas"
+com a Lista sem período na tela. As réguas "Sprints" e "Listas sem período" não mudaram.
+
+**O Ciclo de vida do contêiner (U-223).**
+- Arquivar continua no clique com o contêiner vazio (WP4) e o aviso traz "Desfazer", que desarquiva ("Lista desarquivada."): o
+  `Report` do gancho `useCicloDeVidaDoConteiner` ganhou o terceiro argumento, opcional (`desfazer`); quem relata com dois (a árvore,
+  as páginas) continua valendo. O "Desfazer" vale também depois da confirmação do contêiner com algo dentro (a volta é exata: arquivar
+  só muda o estado próprio; só o cronômetro que corria numa Tarefa de dentro continua fechado).
+- Os avisos das Configurações (o `notice` virou `{ texto, desfazer? }`) moram em `AvisosFlutuantes`, filho direto do
+  `CorpoDeTela`, como na Lista, na Pasta e na Lixeira: com a aba rolada até o Ciclo de vida, o aviso grudava sob o cabeçalho; sem
+  rolar, empurrava o cartão. O mesmo lugar serve aos avisos dos Formulários (r2-escritor-a-1-02 e U-274, abaixo).
+- Revisão: e aos da aba Visualizações. O `EditorDeVisualizacoesPadrao` recebe o `report` das Configurações (como os editores de
+  `configuration-editors.tsx`) e não tem mais Toasts próprios no fluxo, acima da tabela: no gesto do U-265 (desmarcar e remarcar
+  o Calendário), "Visualizações padrão alteradas." aparecia entre os dois cliques e empurrava a lista uns 60 px, e o segundo
+  clique caía em outra linha; o erro, que não expira, empurrava a tabela até ser dispensado. O sucesso leva junto a frase das
+  Visualizações salvas guardadas, como antes, e a recusa vai com a frase do domínio.
+- O gancho ganhou `aoCairOFoco?: "titulo" | (() => HTMLElement | null | undefined)`: depois de um gesto que deu certo (arquivar,
+  desarquivar, restaurar, enviar à lixeira e o "Desfazer"), um efeito que roda depois de o diálogo e o menu devolverem o foco o leva
+  ao destino SÓ se ele caiu (`focoCaiu`, no fim do barril: no `<body>`, num nó que saiu ou ficou inerte, e sem diálogo por cima do
+  destino). O cartão "Ciclo de vida" leva ao primeiro botão da fileira (Desarquivar depois de Arquivar, Arquivar depois de
+  Desarquivar e do "Desfazer", Restaurar depois de Enviar à lixeira); a página da Lista e a da Pasta, ao título (`"titulo"`: o `h1`
+  do `#conteudo`, com `tabindex="-1"` e sem rolar, a regra de `focarTituloDaTela`, que não sai pelo barril porque `app-shell.tsx`
+  o importa). Sem a prop, nada muda (a árvore, que já foca a linha vizinha). A Pasta entrou junto da Lista pela mesma regra (o
+  diagnóstico citava só a Lista); o Espaço, cuja página não é deste grupo, fica como estava.
+
+**A guarda de saída das Configurações (U-225).** `features/shell/guarda-de-saida.ts` (novo, no fim do barril): `outraPagina` e
+`destinoDoClique`, que moraram no Construtor de Agentes, e `useGuardaDeSaida(ativa, aoSegurar)`, que liga as três portas: o
+`beforeunload`, o clique num `a[href]` de outra página do app ouvido na captura do `document` (a mesma página com outra busca,
+como `?aba=`, não conta, nem o link de outra aba, de download ou com tecla modificadora) e todo `navegar` da casca
+(`registrarGuardaDeSaida`). O Construtor passou a usar o gancho, com a mesma condição (`dirty && !publishing`): o comportamento
+dele é o mesmo, e os testes dele passam sem mudança nessa parte. `IdentidadeDoConteiner` ganhou `aoMudarPendencia`, chamado num
+efeito quando muda a pendência (a mesma do "Alterações não salvas.": mudou e dá para salvar). `ContainerSettings` guarda a
+pendência, liga a guarda e desenha a pergunta na raiz, depois do `CorpoDeTela` e fora do painel da aba (a Geral escondida tem
+`display: none` e esconderia o diálogo; e o último `aria-modal` recebe o Esc e o Tab): "Descartar as alterações?", "O que você
+mudou nesta Lista (neste Espaço, nesta Pasta, nesta Subpasta) ainda não foi salvo e se perde ao sair.", "Descartar alterações" em
+vermelho e "Continuar editando", as constantes de `features/crm/descarte-confirmado.tsx`; descartar faz `router.push` para onde a
+pessoa ia. Trocar de aba não pergunta. O Voltar do navegador (`popstate`) não se segura, como no Construtor; e só a aba Geral
+entra (os editores em linha de Status, Campo e Tipo ficam como estão). Revisão: ao desmontar, o formulário avisa o fim da
+pendência (`aoMudarPendencia(false)`, num efeito só de limpeza). O contêiner que deixa de ser alcançável com a edição a meio
+(outro Membro tornou a Lista privada sem incluir quem edita, e a releitura do estado chega sem ela) leva as Configurações ao
+"não encontrado", que não tem o diálogo que responde à guarda: sem o aviso, `pendente` ficava `true`, todo link do app e todo
+`navegar` eram segurados, e a pessoa só saía pela barra de endereço ou pelo Voltar.
+
+**As Visualizações padrão (U-265).** Com o valor próprio igual ao que o nível herdaria (a mesma inicial e o mesmo conjunto de
+disponíveis, sem olhar a ordem; `visualizacoesHerdadas` e `mesmasVisualizacoes`, exportadas de
+`editor-de-visualizacoes-padrao.tsx`: o primeiro nível acima que define, ou o padrão da plataforma), uma linha `app-meta` ao lado
+do "Voltar a herdar", que ela descreve: "Iguais às herdadas de Pasta X: voltar a herdar não muda o que as Listas abaixo mostram
+agora." ("do padrão da plataforma" quando ninguém acima define; "o que esta Lista mostra" na Lista). Nada grava sozinho. O selo
+do topo (`cabecalho-do-aspecto.tsx`, do P3-6) continua dizendo "Definidas nesta Lista".
+
+**A aba Status (U-266).** O título da confirmação é "Voltar a herdar os Status de cima?" (a frase do aviso). O foco não cai: um
+pedido num estado, atendido num efeito que roda depois de o diálogo devolver o dele, com a raiz dos dois ramos na mesma ref: depois
+de Sobrescrever, o ⋯ do primeiro Status; depois de Remover, o ⋯ do vizinho, calculado antes de remover (o seguinte, ou o anterior
+se era o último); depois de Voltar a herdar, o "Sobrescrever aqui". Só depois de um gesto que deu certo.
+
+**Os Formulários da Lista (r2-escritor-a-1-02).** O cartão ganhou `data-formulario`. Arquivar leva o foco ao ⋯ do vizinho (o
+seguinte, ou o anterior), calculado antes de gravar, ou a "Novo Formulário" quando não sobra nenhum; Desarquivar, ao ⋯ do
+Formulário que voltou à lista ativa. O aviso "Formulário arquivado." aparece no pé do que se vê (U-223). Sem "Desfazer": os
+Arquivados, com o Desarquivar, ficam logo abaixo. O vídeo do Financeiro (`ferramentas/video-do-financeiro/gravar.mjs`) passa
+por esta aba e acha os mesmos nomes ("Novo Formulário", "Copiar link", "Ações de …", "Editar"); o destaque "Salvo" dele aponta
+para o texto "Formulário salvo.", que continua na tela, agora no aviso do pé (o quadro do destaque muda de lugar na regravação).
+
+**A ficha da Tarefa (`tarefa-completa.tsx`).**
+- r2-escritor-a-2-04: restaurar pela faixa da lixeira, ou pelo "Desfazer" do aviso de lixeira, tira da tela o botão clicado; quando
+  a Tarefa sai da lixeira depois de um "restaurar" da ficha, e só se o foco caiu, ele vai ao título (o botão do `h1`; sem edição, o
+  próprio `h1`, com `tabindex="-1"`). Restaurar pelo ⋯ deixa o foco no ⋯, que fica. `TaskRecurrence` e `TaskDependencies`
+  (`collaboration-editors.tsx`) ganharam `focarAoMontar`: aberta pelo "+" da régua, a seção leva o foco ao "Repetir" (ou "Alterar")
+  e ao seletor "Esta Tarefa" do formulário da Dependência, só se ele caiu (a Recorrência mudada por outra pessoa, que remonta a
+  seção pela `key`, não rouba o foco de quem está em outro lugar). O "+" das Dependências dentro de "Mais seções" (P3-5) segue
+  achando o formulário.
+- U-274: o item do ⋯ é "Link público" antes e depois de gerar. No `ShareTaskDialog`, o título é "Link público" nos dois estados, e
+  revogar (confirmado) volta ao estado de gerar com `role="status"` no topo do corpo: "Link revogado: quem tiver o link antigo não
+  abre mais a Tarefa." (some ao gerar outro e ao fechar). O aviso de criar o Formulário ("Formulário “X” criado. Copie o link para
+  divulgar.") já existia e agora se vê, no pé do que se vê (U-223).
+- U-239: os dois avisos da ficha (o de sucesso, com "Desfazer" e "Abrir", e o erro) moram em `AvisosFlutuantes`, primeiro filho
+  direto do `CorpoDeTela`, na página e no popup: o aviso não empurra mais a linha Datas e o X ganha os 24 px da camada. Texto,
+  expiração e ações não mudaram. A parte da ficha conversacional empilhada (o invólucro que rola abaixo de `@4xl`) fica para a r3
+  conferir no popup a 1366.
+
+**O quadro do Funil (U-239, `features/crm/quadro-do-funil.tsx`).** Mover avisa quando o servidor aceita, "“X” foi para Proposta.",
+a mesma frase do Quadro de Tarefas, pelo arrasto e pelo "Mover para" do ⋯; o aviso anterior sai quando o gesto começa, e a recusa
+não diz que foi. O comentário do topo dizia que mover não avisava ("o cartão mudar de coluna já é o feedback"). A parte (3) do
+diagnóstico, o arrasto no Quadro de uma Lista comum, já avisava no código antes desta passada: faltava o teste
+(`quadro-comum-avisa.test.tsx`).
+
+**O rodapé do construtor do Agente (r2-escritor-b-1-03).** Em `agent-builder.tsx`, `emRascunho` (o Agente aberto existe e está em
+`rascunho`): sem mudança, o motivo é "Nada alterado desde o rascunho salvo." (no ativo ou pausado, "Nada alterado desde a última
+publicação."); criar em rascunho, e a ativação que falha depois de criar, dizem `RASCUNHO_SALVO` ("Rascunho salvo: o Agente ainda
+não está ativo."); salvar a Versão seguinte de um Agente em rascunho diz "Rascunho salvo na Versão N: o Agente ainda não está
+ativo."; "Publicado: X · Versão N" ficou para o Agente ativo. `agenteEmRascunho` desce por `agent-config-panel.tsx` até a
+`PublishBar`: o botão é "Salvar Versão N" (era "Publicar Versão N"), o texto parado diz "Nada alterado desde o rascunho salvo", e o
+link é "Ativar na ficha" ("Abrir a ficha" no ativo), com a seta do barril (`<Icone de={ArrowRight}>`, no lugar do ícone de link
+externo de um link que abre na mesma aba) e descrito pela frase do que acabou de ser gravado (`aria-describedby`). Quando o gesto
+tira da barra o botão clicado ("Salvar rascunho" só existe no modo novo) e o foco cai, um efeito o leva ao link. O rodapé continua
+com a ilha visual dele (`--ab-*`).
+
+**Testes.** Novos: `features/estrutura/campo-de-data.test.tsx` (o pedaço incompleto com o `validity` dublado, a gravação uma vez
+ao fim da pausa com o relógio falso e a pausa lida do token, o ano 0020, o Enter, o Esc, os três pedaços limpos no blur com
+"Vencimento removido.", a desmontagem e o Campo de data), `features/estrutura/tabela-plana-celulas.test.tsx` (a célula vazia como
+alvo e o "+", o editor no teto com o repouso invisível, o mínimo do editor, a classe dos cabeçalhos e a conta dos tokens contra as
+medidas do Chrome), `features/shell/guarda-de-saida.test.tsx`, `features/estrutura/configuracoes-guarda-de-saida.test.tsx`,
+`features/estrutura/ciclo-de-vida-foco-e-desfazer.test.tsx` (o "Desfazer", a camada, o foco no cartão, na Lista pelo cabeçalho e
+pela faixa, na Pasta, o gancho sem destino e o foco que não caiu), `features/estrutura/status-foco-e-titulo.test.tsx`,
+`features/estrutura/tarefa-foco-ao-restaurar.test.tsx` (a faixa, o popup, o "Desfazer", o ⋯ e os dois "+"),
+`features/estrutura/tarefa-link-publico-no-menu.test.tsx`, `features/estrutura/tarefa-avisos-flutuantes.test.tsx` (página e
+popup, o aviso da linha Datas e o erro do início depois do vencimento) e `features/estrutura/quadro-comum-avisa.test.tsx`. Casos
+novos no fim de `pagina-da-pasta-wp4.test.tsx` (a contagem com sprints, na Subpasta e desligadas),
+`editor-de-visualizacoes-padrao.test.tsx` (a frase, de quem e do padrão, e sem a frase com um tipo a menos e com outra inicial),
+`forms-editor.test.tsx` (o foco depois de arquivar o primeiro, o último e o único, e de desarquivar) e `link-publico.test.tsx` (o
+título sem link e o "Link revogado"). Mudaram de propósito: em `quadro-do-funil.test.tsx`, o arrasto que "não dá Toast de
+sucesso" passou a esperar o aviso na camada flutuante, e a recusa e o "Mover para" conferem o aviso; em `agent-builder.test.tsx`, as
+duas esperas da frase de rascunho trocaram de texto, o caso de "Publicar e ativar" confere "Abrir a ficha" e "Publicar Versão 2", e
+dois casos novos (o rodapé depois de salvar o rascunho, com o foco no link, e a Versão seguinte salva em rascunho).
+Revisão: em `tabela-plana-celulas.test.tsx`, dois casos na Tabela das contas (o editor da Prioridade com `flex` e `justify-end`,
+sem `block`, e o filho do mínimo como item direto dele e opaco; o Vencimento e o Status sem `justify-end`) e, nos casos de antes,
+nenhum editor das Listas comuns com `justify-end` e o filho do mínimo opaco; em `configuracoes-guarda-de-saida.test.tsx`, a Lista
+que some da releitura (o `hidratar` do transporte devolve o estado sem ela, pedido por `useRehidratar`) com a Descrição mudada: no
+"não encontrado", o link e o trilho voltam a navegar; em `editor-de-visualizacoes-padrao.test.tsx`, dois casos nas Configurações
+(o aviso de alternar um tipo e o erro moram em `.avisos-flutuantes`, filho do corpo, fora do editor). Mudaram de propósito, no
+mesmo arquivo: o editor montado sozinho recebe um `report` dublado, e os casos que liam o Toast dele (o "alteradas", o "voltaram a
+ser herdadas", as frases das salvas guardadas e a recusa literal) leem o que ele mandou ao `report`.
+
+**Checagem de mutação.** 54 trocas na primeira rodada, ao menos uma por correção (seis no campo de data, sete no U-223, seis no
+U-225, duas na célula vazia, uma na contagem da Pasta, cinco no U-246, três no U-265, cinco no U-266, três nos Formulários, quatro
+no foco da ficha, quatro no U-274, duas no U-239 e seis no construtor do Agente), cada uma desfazendo a correção no texto do arquivo e rodando os testes dela: 52 derrubaram o teste. As
+duas que sobreviveram eram uma troca mal montada (o diálogo da guarda posto dentro do corpo, mas fora da aba escondida: não é o
+defeito) e um caso que faltava (o status "Link revogado" que não sai ao gerar outro link só aparece quando o link novo é revogado
+por outro caminho). Na segunda rodada, com a troca refeita (o diálogo dentro da aba Geral escondida) e os casos novos de
+`link-publico.test.tsx` (o link revogado por fora e o fechar e reabrir), as três trocas derrubaram o teste delas. Os arquivos
+voltaram idênticos (sha1) depois de cada troca. Na revisão, 8 trocas: três na abertura para a esquerda (a prop tirada da
+Prioridade, o invólucro que a ignora e o `flex` sem `justify-end`), uma no fundo opaco, uma no aviso ao desmontar e três no aviso
+das Visualizações (o editor que não grava pelo `report`, as Configurações que não o passam e o código de antes inteiro, com os
+Toasts no fluxo). As 8 derrubaram o teste, e os arquivos voltaram idênticos (sha1).
+
+**Arquivos compartilhados.** `estilos/tokens.css`: um bloco "Terceira passada · P3-7" no fim, um `:root` só, fora de camada, sem
+`transform` e sem `@media` (o fim não repete o de outro grupo). `features/shell/ui.tsx`: um bloco no fim, com a guarda de saída
+e o `focoCaiu`. Nada em `controles.css` nem em `componentes.css`. Deste arquivo, só este bloco.
+
+**Decisões para o dono vetar.** As do plano, aplicadas:
+1. U-223: Arquivar o contêiner vazio continua no clique, agora com "Desfazer" no aviso. A outra saída é a confirmação curta também
+   no vazio (um clique a mais em todo arquivamento).
+2. r2-escritor-a-2-03: em repouso a célula vazia segue sem marca e o "+" aparece só no hover e no foco. Um "Definir" ou um sinal
+   sempre à vista contrariaria a Frente D.
+3. U-265: nada volta a herdar sozinho quando o valor fica igual: só a frase ao lado do botão.
+4. U-266: a ordem do Status novo é do domínio (recomendado: `addStatus` inserir no fim do grupo da categoria, antes dos concluídos
+   e fechados); o paliativo de tela (`addStatus` e depois `reorderStatuses`) gravaria duas vezes e deixaria um Registro a cada Status
+   criado. Arrastar para reordenar fica fora (Subir e Descer no ⋯ cobrem).
+5. U-274: um nome só, "Link público", no menu e no título (o WP4 tinha escolhido dois).
+6. U-239: sem "Desfazer" no aviso dos arrastos (o Status da Tarefa e a Etapa do Negócio): a volta não é exata (o Status dispara
+   regras, Automações e a próxima ocorrência de uma recorrente; mover o Negócio zera a probabilidade própria, RN-NEG-04), e o quadro
+   desfaz pelo arrasto de volta ou pelo ⋯.
+7. r2-escritor-b-1-03: "Salvar Versão N" no Agente que existe em rascunho (a outra saída é manter "Publicar Versão N" e corrigir só
+   as frases).
+Deste grupo:
+8. U-246 (corrigida na revisão): na Tabela das contas, o editor maior que a coluna passa por cima de uma vizinha enquanto está
+   aberto, em vez de refazer os degraus do P3-4: a da direita, e a da esquerda (a Empresa) na Prioridade, que entre 72rem e 82rem
+   é a última coluna à vista; por cima dela, o editor é opaco (`--card`). Nas outras Listas, a largura das colunas que editam é a
+   do editor, em tokens que crescem pela conta da letra (sem `@media`); é a largura preferida do `th`, não um mínimo: com a tabela
+   apertada (1280 com o menu aberto) a coluna fica menor e o editor também passa por cima da vizinha da direita, como o campo de
+   data e hora na Tarefa com hora (a coluna é a do campo de data).
+9. U-223: a página da Pasta também leva o foco ao título (o diagnóstico citava a Lista); o "Desfazer" vale também depois da
+   confirmação do contêiner com algo dentro.
+10. r2-escritor-a-2-02: a pausa de 800 ms; o Enter grava na hora; o rascunho só aparece depois que a pessoa mexe (até lá, o campo
+    com o foco acompanha o que outro Membro gravar).
+11. U-225: a pergunta diz o nível pela palavra do contêiner ("nesta Subpasta" também).
+
+**Fica para o backend ou para outro grupo.**
+- U-274 (4): levar "N envios" do cartão do Formulário às Tarefas que ele criou pede o filtro por origem nas Visualizações
+  (`applyView` do domínio não filtra por origem): backend e domínio.
+- U-266: a ordem do Status novo (`addStatus`, em `packages/dominio/src/operations/configuration.ts`): domínio.
+- Da revisão: o interruptor "Bloquear para os níveis abaixo" do `CabecalhoDoAspecto` (`cabecalho-do-aspecto.tsx`, fora dos
+  arquivos deste grupo) ainda desenha os Toasts dele no fluxo, no topo da aba: a mesma causa do U-223 (a), para o grupo dele.
+
+**O portão neste worktree.** Antes de qualquer edição, a suíte inteira passou (269 arquivos, 3.353 casos). Por volta das 07:04
+de 2026-11-26, com o trabalho em andamento, a junção `scratchpad/node_modules` (a que liga o `node_modules` do repositório aos
+worktrees) sumiu, e não foi este grupo que a tirou; pela regra, ela não foi recriada nem movida, e esperou-se meia hora por ela.
+Sem ela, `npm run typecheck`, `npm run lint` e `npx vitest run` não acham as dependências. `npm run verificar:tokens -w @n1/web`
+roda como sempre (só usa o Node): 0 falhas. Os outros três rodaram por uma reserva, fora do worktree (na pasta de apoio do
+scratchpad), lendo o MESMO `node_modules` para o qual a junção apontava, sem criar junção nenhuma: o `tsc` do repositório com um
+`tsconfig` que estende o do `apps/web` e mapeia as dependências por `paths` (sem erro); o ESLint do repositório com a mesma
+configuração do `eslint.config.mjs`, importada por caminho absoluto (786 arquivos, 0 erros, 0 avisos); e o Vitest do repositório
+com a mesma configuração do `vitest.config.mts` e um resolvedor que lê os especificadores nus a partir do repositório (279
+arquivos, 3.420 casos, todos verdes). Quem fundir roda o portão de sempre com a junção de volta. Na revisão (por volta das 08:50
+de 2026-11-26), a junção continuava fora e não foi recriada: `verificar:tokens` pelo comando de sempre (0 falhas; sem ela,
+`npm run typecheck -w @n1/web` nem acha o `tsc`) e os outros três pela mesma reserva, numa pasta de apoio própria do scratchpad:
+o `tsc` do repositório com o `tsconfig.json` do `apps/web` e os pacotes resolvidos como se o arquivo estivesse no repositório
+(780 arquivos, 0 diagnósticos), o ESLint com a configuração do `eslint.config.mjs` (786 arquivos, 0 erros, 0 avisos) e o
+Vitest (279 arquivos, 3.425 casos, todos verdes; os 5 a mais são os da revisão). O `packages/dominio` que a reserva lê (o do
+repositório, o mesmo da junção) é idêntico ao do worktree.
+
+**Para a fusão.** Os dois arquivos compartilhados recebem um bloco só no fim (`tokens.css` com um `:root` sem `@media`, para o fim
+não repetir o de outro grupo; `ui.tsx` com dois `export`). `tabela-plana.tsx` é do P3-4 na parte 1 e `tarefa-completa.tsx` do
+P3-5: as mudanças daqui ficam por cima das deles, sem desfazer nada (as larguras da Tabela das contas são as do P3-4; o "Mais
+seções" do P3-5 segue com o "+" das Dependências achando o formulário). `container-settings.test.tsx` (do P3-6) e
+`pagina-da-lista-wp4.test.tsx` (do P3-4) passam sem edição; os casos novos moram em arquivos próprios. Na revisão,
+`editor-de-visualizacoes-padrao.test.tsx` mudou também casos de antes do P3-7 (o `montar` passa o `report` dublado e as esperas
+do aviso o leem) e ganhou no topo os dublês de `next/navigation` e de `@/dados/crm/canais`; em `tabela-plana.tsx`, a revisão só
+mexeu no que é do P3-7 (o `EmEdicao`, o mínimo do editor e a célula da Prioridade), nada nas larguras do P3-4.
+
+**Fica para a r3, no navegador.** A digitação real no campo de data (os pedaços, o `badInput` do Chrome e do Firefox, o calendário
+do navegador) e a jornada do Financeiro rodando; a posição dos cabeçalhos da Tabela com e sem editor (o roteiro da r2: a Tarefa 04, a
+data e o Status), em 1366 e 1920, e o editor que passa por cima da vizinha na Tabela das contas; o aviso no pé do que se vê nas
+Configurações rolada até o Ciclo de vida, na ficha da Tarefa (página e popup, também a conversacional empilhada) e no quadro do
+Funil nos 6 s depois de soltar; o foco depois de cada gesto, com leitor de tela; e a guarda de saída com a árvore, a trilha, o
+trilho e o atalho "/". Nada disto foi aberto num navegador com o app; a única medida em navegador é a do campo e do seletor, numa
+página com o CSS compilado. Da revisão: a Prioridade da Tabela das contas abrindo para a esquerda em 1366 com o menu recolhido e
+em 1536 e 1600 com o menu aberto (o corpo sem rolar de lado e a Empresa coberta pelo editor opaco), o editor que passa por cima
+da vizinha da direita nas Listas comuns em 1280 com o menu aberto, e, com a edição a meio nas Configurações, a Lista que outro
+Membro torna privada (o "não encontrado" e os links do app voltando a navegar). As medidas da revisão também foram numa página
+fora do repositório, com o CSS compilado antes do P3-7 (os tokens do bloco e as classes que ele não tinha em linha), não no app.

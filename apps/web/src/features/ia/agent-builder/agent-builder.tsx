@@ -13,8 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useData, useRunConfirmado } from "@/dados/store";
 import { ativarAgente, createAgent, publishAgentVersion } from "@n1/dominio/operations";
-import { registrarGuardaDeSaida } from "@/features/shell/navegacao";
-import { Button, ConfirmDialog } from "@/features/shell/ui";
+import { Button, ConfirmDialog, useGuardaDeSaida } from "@/features/shell/ui";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { AgentConfigPanel } from "./agent-config-panel";
 import { AgentPreview, SegmentedControl, type PreviewMessage, type PreviewTab } from "./agent-preview";
@@ -23,6 +22,9 @@ import { EMPTY_DRAFT, type BuilderDraft, type KnowledgeEntry } from "./state";
 
 let sequencia = 0;
 const novoId = () => `pv_${(sequencia += 1)}`;
+
+/** Terceira passada · P3-7 (r2-escritor-b-1-03): o Agente nasceu (ou ficou) em rascunho, e nada foi ao ar. */
+export const RASCUNHO_SALVO = "Rascunho salvo: o Agente ainda não está ativo.";
 
 /** O que a publicação leva — o avatar fica de fora, é prévia local. */
 const publishable = (draft: BuilderDraft) => JSON.stringify({ ...draft, avatarUrl: null });
@@ -38,26 +40,15 @@ export function fraseDaRecusa(erro: string): string {
     : semCodigoDeRegra(erro);
 }
 
-/** O destino, se ele leva a OUTRA página do app (a mesma página, com outra busca, não descarta o rascunho). */
-function outraPagina(href: string): string | null {
-  const url = new URL(href, window.location.href);
-  if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return null;
-  return `${url.pathname}${url.search}${url.hash}`;
-}
-
-/**
- * WP6a (U-229) — sair pelo menu descartava o rascunho em silêncio. Com alteração não
- * salva, pede confirmação quem leva a OUTRA página: um clique num link do app (ouvido
- * aqui, na captura) e todo `navegar` da casca (o trilho, o atalho "/", "Minha conta":
- * `registrarGuardaDeSaida`). O `beforeunload` cuida de recarregar e fechar a aba, e o
- * Voltar do navegador, que não se cancela, encontra o rascunho guardado na aba.
- */
-function destinoDoClique(event: MouseEvent): string | null {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
-  const alvo = event.target instanceof Element ? event.target.closest("a[href]") : null;
-  if (!(alvo instanceof HTMLAnchorElement) || alvo.target === "_blank" || alvo.hasAttribute("download")) return null;
-  return outraPagina(alvo.href);
-}
+/*
+  WP6a (U-229) — sair pelo menu descartava o rascunho em silêncio. Com alteração não
+  salva, pede confirmação quem leva a OUTRA página: um clique num link do app (ouvido
+  na captura) e todo `navegar` da casca (o trilho, o atalho "/", "Minha conta"). O
+  `beforeunload` cuida de recarregar e fechar a aba, e o Voltar do navegador, que não
+  se cancela, encontra o rascunho guardado na aba. Terceira passada · P3-7 (U-225): as
+  três portas moram na casca (`useGuardaDeSaida`, `features/shell/guarda-de-saida.ts`),
+  que as Configurações de Espaço, Pasta e Lista também usam; o comportamento é o mesmo.
+*/
 
 /*
   WP6a (U-229) — o Voltar do navegador é um `popstate` do App Router: não dispara
@@ -194,33 +185,14 @@ export function AgentBuilder() {
   // Recarregar ou fechar a aba com rascunho pendente pede confirmação do
   // navegador; um link do app (a trilha, a ficha) e todo `navegar` da casca (o
   // trilho, o atalho "/", "Minha conta") pedem a do próprio app.
-  useEffect(() => {
-    if (!dirty || publishing) return;
-    const guarda = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    const aoClicar = (event: MouseEvent) => {
-      const destino = destinoDoClique(event);
-      if (!destino) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setSaindoPara(destino);
-    };
-    window.addEventListener("beforeunload", guarda);
-    document.addEventListener("click", aoClicar, true);
-    const soltar = registrarGuardaDeSaida((href) => {
-      const destino = outraPagina(href);
-      if (!destino) return false;
-      setSaindoPara(destino);
-      return true;
-    });
-    return () => {
-      window.removeEventListener("beforeunload", guarda);
-      document.removeEventListener("click", aoClicar, true);
-      soltar();
-    };
-  }, [dirty, publishing]);
+  useGuardaDeSaida(dirty && !publishing, setSaindoPara);
 
+  /*
+    Terceira passada · P3-7 (r2-escritor-b-1-03): o Agente que já existe e continua em rascunho (o "Salvar rascunho"
+    acabou de criá-lo, ou ele foi aberto da ficha sem nunca ter sido ativado) não tem "última publicação" nem algo
+    "publicado": o rodapé fala do rascunho salvo, o botão salva a Versão seguinte e o link leva à ficha para ativar.
+  */
+  const emRascunho = agents.find((a) => a.id === agentId)?.lifecycle === "rascunho";
   const motivoDeBloqueio =
     draft.name.trim() === ""
       ? "Dê um nome ao Agente."
@@ -229,7 +201,9 @@ export function AgentBuilder() {
         : draft.accessPoints.length === 0
           ? "Escolha ao menos um ponto de acesso."
           : !dirty
-            ? "Nada alterado desde a última publicação."
+            ? emRascunho
+              ? "Nada alterado desde o rascunho salvo."
+              : "Nada alterado desde a última publicação."
             : undefined;
 
   // A Versão que a próxima publicação recebe: o rótulo do botão no modo existente.
@@ -260,6 +234,8 @@ export function AgentBuilder() {
       accessPoints: draft.accessPoints,
     };
     const gravado = publishable(draft);
+    // O estado de agora: publicar uma Versão não muda o estado do Agente (ele muda na ficha).
+    const eraRascunho = emRascunho;
     const { local, confirmado } = runConfirmado((data, id) =>
       agentId ? publishAgentVersion(data, id, agentId, entrada) : createAgent(data, id, entrada),
     );
@@ -281,12 +257,12 @@ export function AgentBuilder() {
       setPublicado(gravado);
       if (agentId) {
         setPublishing(false);
-        setPublished(`Publicado: ${result.value.name} · Versão ${numero}`);
+        setPublished(eraRascunho ? `Rascunho salvo na Versão ${numero}: o Agente ainda não está ativo.` : `Publicado: ${result.value.name} · Versão ${numero}`);
         return;
       }
       if (!ativar) {
         setPublishing(false);
-        setPublished("Agente criado em rascunho · abra a ficha para ativar");
+        setPublished(RASCUNHO_SALVO);
         return;
       }
       const novo = result.value.id;
@@ -297,7 +273,7 @@ export function AgentBuilder() {
         setPublished(`Agente ativado · Versão ${numero}`);
       } else {
         // O Agente já existe: o que falhou foi só a ativação, e a ficha a refaz.
-        setPublished("Agente criado em rascunho · abra a ficha para ativar");
+        setPublished(RASCUNHO_SALVO);
         setError(`O Agente foi criado, mas não foi ativado: ${fraseDaRecusa(ativado.error)}`);
       }
     });
@@ -394,6 +370,7 @@ export function AgentBuilder() {
             onPublish={() => publicar(true)}
             onSaveDraft={() => publicar(false)}
             modo={agentId ? "existente" : "novo"}
+            agenteEmRascunho={emRascunho}
             proximaVersao={proximaVersao}
             {...(motivoDeBloqueio ? { publishDisabledReason: motivoDeBloqueio } : {})}
             error={error}

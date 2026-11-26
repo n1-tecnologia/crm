@@ -12,11 +12,20 @@
  * Dois modos (D1): um Agente NOVO nasce em rascunho — [Salvar rascunho] — ou
  * já ativo — [Publicar e ativar]; um Agente EXISTENTE só ganha a Versão
  * seguinte — [Publicar versão N] — e o estado muda na ficha, não aqui.
+ *
+ * Terceira passada · P3-7 (r2-escritor-b-1-03): o Agente que existe e continua em
+ * rascunho (`agenteEmRascunho`) não "publica" nada: o botão é [Salvar Versão N], o
+ * texto parado fala do rascunho salvo e o link é "Ativar na ficha" (no ativo,
+ * "Abrir a ficha"), com a seta comum (abre na mesma aba; o ícone de link externo
+ * prometia outra) e descrito pela frase do que acabou de ser gravado. Quando o gesto
+ * tira da barra o botão clicado ("Salvar rascunho" só existe no modo novo), o foco
+ * que caía no `<body>` vai ao link.
  */
 
-import { Check, ExternalLink, Info, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Info, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
+import { focoCaiu, Icone } from "@/features/shell/ui";
 
 export function PublishBar({
   dirty,
@@ -26,6 +35,7 @@ export function PublishBar({
   onPublish,
   onSaveDraft,
   modo,
+  agenteEmRascunho = false,
   proximaVersao = 1,
   disabledReason,
   error,
@@ -41,6 +51,8 @@ export function PublishBar({
   /** Só no modo novo: gravar o Agente em rascunho, para ativar na ficha. */
   readonly onSaveDraft: () => void;
   readonly modo: "novo" | "existente";
+  /** O Agente existe e continua em rascunho: o botão salva a Versão seguinte e o link leva à ficha para ativar. */
+  readonly agenteEmRascunho?: boolean;
   /** O número que a próxima publicação recebe (modo existente). */
   readonly proximaVersao?: number;
   readonly disabledReason?: string;
@@ -50,8 +62,16 @@ export function PublishBar({
 }) {
   const disabled = publishing || disabledReason !== undefined;
   const motivoId = useId();
-  const rotuloPrimario = modo === "novo" ? "Publicar e ativar" : `Publicar Versão ${proximaVersao}`;
+  const publicadoId = useId();
+  const rotuloPrimario = modo === "novo" ? "Publicar e ativar" : agenteEmRascunho ? `Salvar Versão ${proximaVersao}` : `Publicar Versão ${proximaVersao}`;
   const classeDesligado = "cursor-not-allowed opacity-60";
+  // O botão clicado saiu com o gesto (o "Salvar rascunho"): o foco que caiu vai ao link da ficha.
+  const linkDaFicha = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!published) return;
+    const alvo = linkDaFicha.current;
+    if (alvo && focoCaiu(alvo)) alvo.focus();
+  }, [published]);
   return (
     <div
       className="sticky bottom-0 z-10 -mx-5 mt-2 grid gap-2 border-t border-[var(--ab-borda)] bg-[var(--ab-painel)] px-5 py-3"
@@ -78,20 +98,26 @@ export function PublishBar({
           ) : published ? (
             <>
               <Check className="size-4 shrink-0 text-[var(--ab-roxo)]" aria-hidden="true" />
-              {/* Quebra em vez de cortar: "abra a ficha para ativar" precisa ser lido inteiro. */}
-              <span className="min-w-0 text-[var(--ab-texto-2)]">{published}</span>
+              {/* Quebra em vez de cortar: "o Agente ainda não está ativo" precisa ser lido inteiro. */}
+              <span id={publicadoId} className="min-w-0 text-[var(--ab-texto-2)]">
+                {published}
+              </span>
               {publishedAgentId ? (
                 <Link
+                  ref={linkDaFicha}
                   href={`/ia/agentes/${publishedAgentId}`}
+                  aria-describedby={publicadoId}
                   className="inline-flex shrink-0 items-center gap-1 text-[var(--ab-roxo)] hover:underline"
                 >
-                  Abrir a ficha
-                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  {agenteEmRascunho ? "Ativar na ficha" : "Abrir a ficha"}
+                  <Icone de={ArrowRight} tamanho="xs" />
                 </Link>
               ) : null}
             </>
           ) : modo === "existente" ? (
-            <span className="text-[var(--ab-texto-3)]">Nada alterado desde a última publicação</span>
+            <span className="text-[var(--ab-texto-3)]">
+              {agenteEmRascunho ? "Nada alterado desde o rascunho salvo" : "Nada alterado desde a última publicação"}
+            </span>
           ) : null}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2">

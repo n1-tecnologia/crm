@@ -14,8 +14,12 @@
  * (`invalidarCrm("/negocios")`), e uma recusa (409 `NEGOCIO_ENCERRADO`,
  * `FUNIL_INATIVO`, 403…) revalida a chave — o cartão VOLTA — e mostra a frase
  * por `MensagemDeRecusa`. A posição otimista é só de tela; o servidor é a
- * fonte da verdade (T-07-32). Mover não dá Toast de sucesso: o cartão mudar de
- * coluna já é o feedback.
+ * fonte da verdade (T-07-32). Terceira passada · P3-7 (U-239): mover avisa
+ * quando o servidor aceita ("“X” foi para Proposta.", a mesma frase do Quadro de
+ * Tarefas), pelo arrasto e pelo "Mover para" do ⋯; antes o mesmo gesto avisava
+ * no Quadro de Tarefas e ficava calado aqui. Sem "Desfazer": a volta não é exata
+ * (mover zera a probabilidade própria, RN-NEG-04), e o próprio quadro desfaz pelo
+ * arrasto de volta ou pelo ⋯.
  *
  * O menu do cartão traz Abrir, Ganhar, um "Mover para {Etapa}" por Etapa de
  * destino (a alternativa a arrastar para teclado e toque, WCAG 2.5.7, pelo
@@ -202,6 +206,8 @@ export function QuadroDoFunil({
     const destino = etapas.find((etapa) => etapa.id === etapaId);
     if (!destino) return;
     setRecusa(null);
+    // U-239: o aviso do gesto anterior não fica dizendo outra coisa enquanto este grava.
+    setAviso(null);
     const atual = lista.data;
     if (atual) {
       const otimista = {
@@ -215,6 +221,7 @@ export function QuadroDoFunil({
     setRecente(negocio.id);
     try {
       await moverNegocio(negocio.id, { etapaId });
+      setAviso(`“${negocio.titulo}” foi para ${destino.nome}.`);
     } catch (falha) {
       setRecusa(comoErroDeApi(falha, "Não foi possível mover o Negócio. Tente de novo."));
       setRecente(null);

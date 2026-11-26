@@ -50,6 +50,7 @@ export function AgentConfigPanel({
   onPublish,
   onSaveDraft,
   modo,
+  agenteEmRascunho = false,
   proximaVersao,
   publishDisabledReason,
   error,
@@ -64,6 +65,8 @@ export function AgentConfigPanel({
   /** Modo novo: grava o Agente em rascunho, para ativar na ficha (D1). */
   readonly onSaveDraft: () => void;
   readonly modo: "novo" | "existente";
+  /** Terceira passada · P3-7 (r2-escritor-b-1-03): o Agente existe e continua em rascunho (o rodapé fala do rascunho). */
+  readonly agenteEmRascunho?: boolean;
   readonly proximaVersao: number;
   readonly publishDisabledReason?: string;
   readonly error: string | null;
@@ -458,6 +461,7 @@ export function AgentConfigPanel({
           onPublish={onPublish}
           onSaveDraft={onSaveDraft}
           modo={modo}
+          agenteEmRascunho={agenteEmRascunho}
           proximaVersao={proximaVersao}
           error={error}
           sombra={maisAbaixo}

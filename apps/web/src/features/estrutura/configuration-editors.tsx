@@ -110,6 +110,23 @@ export function StatusSetEditor({
   const [requisitosDe, setRequisitosDe] = useState<string | null>(null);
   // Segunda passada (U-267): o "Renomear" em linha abre com o foco no Nome e, fechado, devolve o foco ao ⋯ do Status.
   useFocoDoEditorEmLinha(editando);
+  /*
+    Terceira passada · P3-7 (U-266): Sobrescrever troca o ramo herdado pelo próprio (o "Sobrescrever aqui" sai), Remover
+    tira o Status cujo ⋯ abriu o diálogo e Voltar a herdar tira o ramo próprio com o botão: nos três o diálogo devolvia o
+    foco a um nó que saiu e ele caía no `<body>`. O pedido é atendido num efeito, que roda depois de o diálogo devolver o
+    dele (o molde da página da Pasta): o ⋯ do primeiro Status, o ⋯ do vizinho do que saiu (o seguinte, ou o anterior se
+    era o último) ou o "Sobrescrever aqui". Só depois de um gesto que deu certo.
+  */
+  const raiz = useRef<HTMLDivElement>(null);
+  const sobrescreverAqui = useRef<HTMLButtonElement>(null);
+  const [pedidoDeFoco, setPedidoDeFoco] = useState<{ readonly alvo: "primeiro" | "sobrescrever" | { readonly statusId: string } } | null>(null);
+  useEffect(() => {
+    if (!pedidoDeFoco) return;
+    const { alvo } = pedidoDeFoco;
+    const menuDe = (seletor: string) => raiz.current?.querySelector<HTMLElement>(`${seletor} button[aria-haspopup="menu"]`);
+    const no = alvo === "sobrescrever" ? sobrescreverAqui.current : alvo === "primeiro" ? menuDe("[data-menu-do-item]") : menuDe(`[data-menu-do-item="${alvo.statusId}"]`);
+    no?.focus();
+  }, [pedidoDeFoco]);
 
   const definicoes = [...set.definitions].sort((a, b) => a.order - b.order);
   const membros = state.members.filter((m) => m.state !== "removido");
@@ -162,7 +179,9 @@ export function StatusSetEditor({
         confirmLabel="Sobrescrever"
         onConfirm={() => {
           if (containerType !== "space") {
-            report(run((data, me) => overrideStatusSet(data, me, containerType, containerId)), "Agora este nível tem Status próprios.");
+            const resultado = run((data, me) => overrideStatusSet(data, me, containerType, containerId));
+            report(resultado, "Agora este nível tem Status próprios.");
+            if (resultado.ok) setPedidoDeFoco({ alvo: "primeiro" });
           }
           setConfirmando(null);
         }}
@@ -171,13 +190,16 @@ export function StatusSetEditor({
     ) : confirmando === "herdar" ? (
       <ConfirmDialog
         open
-        title="Voltar a herdar o Conjunto de Status?"
+        // Terceira passada · P3-7 (U-266): a pergunta fala como o aviso ("Voltou a herdar os Status de cima."), sem "Conjunto".
+        title="Voltar a herdar os Status de cima?"
         description={`Os Status definidos aqui deixam de existir e ${nivel.este.toLocaleLowerCase("pt-BR")} volta a seguir os de cima. Só é possível enquanto toda Tarefa abaixo estiver num Status que também existe nos de cima.`}
         confirmLabel="Voltar a herdar"
         destructive
         onConfirm={() => {
           if (containerType !== "space") {
-            report(run((data, me) => inheritStatusSet(data, me, containerType, containerId)), "Voltou a herdar os Status de cima.");
+            const resultado = run((data, me) => inheritStatusSet(data, me, containerType, containerId));
+            report(resultado, "Voltou a herdar os Status de cima.");
+            if (resultado.ok) setPedidoDeFoco({ alvo: "sobrescrever" });
           }
           setConfirmando(null);
         }}
@@ -189,7 +211,7 @@ export function StatusSetEditor({
     // A aba mostra QUAIS Status valem aqui, só leitura (WP4, escritor-A-14): sem isso, era preciso
     // abrir o nível de cima para saber.
     return (
-      <div className="grid gap-3">
+      <div ref={raiz} className="grid gap-3">
         {dialogoDeModo}
         <p className="app-base" style={{ color: "var(--texto-3)" }}>
           {nivel.este} usa os Status de {definedAtName}. Para ter Status próprios, sobrescreva aqui: começa como cópia destes, e as Tarefas
@@ -197,7 +219,12 @@ export function StatusSetEditor({
         </p>
         {containerType !== "space" ? (
           <span>
-            <Button onClick={() => setConfirmando("sobrescrever")} disabled={(bloqueio ?? bloqueadoAcima) !== undefined} disabledReason={bloqueio ?? bloqueadoAcima ?? ""}>
+            <Button
+              ref={sobrescreverAqui}
+              onClick={() => setConfirmando("sobrescrever")}
+              disabled={(bloqueio ?? bloqueadoAcima) !== undefined}
+              disabledReason={bloqueio ?? bloqueadoAcima ?? ""}
+            >
               Sobrescrever aqui
             </Button>
           </span>
@@ -225,7 +252,7 @@ export function StatusSetEditor({
   const foraDoEspaco = (emRegra?.entryAllowedMemberIds ?? []).filter((id) => !membros.some((m) => m.id === id));
 
   return (
-    <div className="grid gap-3">
+    <div ref={raiz} className="grid gap-3">
       {dialogoDeModo}
       <ReadOnlyNote reason={bloqueio} />
       {/* Terceira passada · P3-6 (U-021, decisão do plano, para o dono vetar): criar mora no topo da aba, depois da nota de
@@ -291,10 +318,12 @@ export function StatusSetEditor({
         {...(emUso > 0 && destino === "" ? { confirmDisabledReason: "Escolha o Status de destino." } : {})}
         onConfirm={() => {
           if (aRemover) {
-            report(
-              run((data, me) => removeStatus(data, me, containerType, containerId, aRemover.id, destino || undefined)),
-              "Status removido.",
-            );
+            // U-266: o vizinho é calculado ANTES de remover (o seguinte, ou o anterior se era o último).
+            const indice = definicoes.findIndex((d) => d.id === aRemover.id);
+            const vizinho = definicoes[indice + 1] ?? definicoes[indice - 1];
+            const resultado = run((data, me) => removeStatus(data, me, containerType, containerId, aRemover.id, destino || undefined));
+            report(resultado, "Status removido.");
+            if (resultado.ok && vizinho) setPedidoDeFoco({ alvo: { statusId: vizinho.id } });
           }
           setRemovendo(null);
           setDestino("");

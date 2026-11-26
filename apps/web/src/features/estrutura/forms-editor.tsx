@@ -74,6 +74,21 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
   const [arquivando, setArquivando] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  /*
+    Terceira passada · P3-7 (r2-escritor-a-1-02): Arquivar tira o cartão da lista junto com o ⋯ que abriu o diálogo, e
+    Desarquivar tira a linha dos Arquivados com o botão: o foco caía no `<body>`. O pedido é atendido num efeito, que
+    roda depois de o diálogo devolver o dele: o ⋯ do Formulário vizinho (o seguinte, ou o anterior), "Novo Formulário"
+    quando não sobra nenhum, ou o ⋯ do Formulário que voltou à lista ativa. O aviso sai pelas Configurações, flutuando
+    no pé do que se vê (sem Desfazer: os Arquivados, com o Desarquivar, ficam logo abaixo).
+  */
+  const novoFormulario = useRef<HTMLButtonElement>(null);
+  const [pedidoDeFoco, setPedidoDeFoco] = useState<{ readonly formId: string | null } | null>(null);
+  useEffect(() => {
+    if (!pedidoDeFoco) return;
+    const { formId } = pedidoDeFoco;
+    const no = formId ? document.querySelector<HTMLElement>(`[data-formulario="${formId}"] button[aria-haspopup="menu"]`) : novoFormulario.current;
+    no?.focus();
+  }, [pedidoDeFoco]);
 
   const forms = state.forms.filter((f) => f.listId === listId && f.lifecycle === "ativo");
   // POSC-10 — os arquivados ficam à mão: desarquivar devolve o mesmo link, pausado.
@@ -340,7 +355,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
-          if (arquivando) report(run((data, me) => archiveForm(data, me, arquivando)), "Formulário arquivado.");
+          if (arquivando) {
+            // O vizinho é calculado ANTES de gravar: o cartão seguinte, ou o anterior se era o último.
+            const indice = forms.findIndex((f) => f.id === arquivando);
+            const vizinho = forms[indice + 1] ?? forms[indice - 1];
+            const resultado = run((data, me) => archiveForm(data, me, arquivando));
+            report(resultado, "Formulário arquivado.");
+            if (resultado.ok) setPedidoDeFoco({ formId: vizinho?.id ?? null });
+          }
           setArquivando(null);
         }}
         onCancel={() => setArquivando(null)}
@@ -351,7 +373,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
         <ul className="pilha-solta">
           {forms.map((form) => (
             // Peça de bloco: nome e contadores, o aviso de desatualizado e o link empilhados. Não clica por inteiro.
-            <li key={form.id} className="item-solto app-base grid gap-1" data-bloco="true" data-estatico="true">
+            <li key={form.id} className="item-solto app-base grid gap-1" data-bloco="true" data-estatico="true" data-formulario={form.id}>
               <div className="flex flex-wrap items-center gap-2">
                 <TextoTruncado className="app-md min-w-0 flex-1" style={{ color: "var(--texto)" }}>{form.name}</TextoTruncado>
                 <span className="app-meta app-numero">
@@ -405,7 +427,13 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
         </ul>
       )}
       <span>
-        <Button onClick={() => abrir("novo")} icon={<Icone de={Plus} tamanho="sm" />} disabled={bloqueioDeEdicao !== undefined} disabledReason={bloqueioDeEdicao ?? ""}>
+        <Button
+          ref={novoFormulario}
+          onClick={() => abrir("novo")}
+          icon={<Icone de={Plus} tamanho="sm" />}
+          disabled={bloqueioDeEdicao !== undefined}
+          disabledReason={bloqueioDeEdicao ?? ""}
+        >
           Novo Formulário
         </Button>
       </span>
@@ -421,7 +449,12 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                 <span className="app-meta app-numero">{contagem(form.submissions, "envio", "envios")}</span>
                 <Button
                   size="sm"
-                  onClick={() => report(run((data, me) => unarchiveForm(data, me, form.id)), "Formulário desarquivado: volta pausado, com o mesmo link.")}
+                  onClick={() => {
+                    const resultado = run((data, me) => unarchiveForm(data, me, form.id));
+                    report(resultado, "Formulário desarquivado: volta pausado, com o mesmo link.");
+                    // A linha sai dos Arquivados com o botão: o foco vai ao ⋯ do Formulário na lista ativa.
+                    if (resultado.ok) setPedidoDeFoco({ formId: form.id });
+                  }}
                   disabled={bloqueio !== undefined}
                   disabledReason={bloqueio ?? ""}
                 >

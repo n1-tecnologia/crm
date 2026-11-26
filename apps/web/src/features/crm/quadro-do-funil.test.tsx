@@ -274,12 +274,17 @@ describe("QuadroDoFunil — arrastar é mover (D-05, T-07-32)", () => {
     await waitFor(() => expect(within(coluna("Proposta")).getByText("Contrato Ana")).toBeTruthy());
     expect(within(coluna("Prospecção")).queryByText("Contrato Ana")).toBeNull();
     expect(corpoDa("POST /negocios/n1/mover")).toEqual({ etapaId: "e2" });
+    // Terceira passada · P3-7 (U-239): o aviso só vem quando o servidor aceita.
+    expect(screen.queryByText(/foi para/)).toBeNull();
 
     concluir();
     await waitFor(() => expect(invalidarCrm).toHaveBeenCalledWith("/negocios"));
     expect(within(coluna("Proposta")).getByText("Contrato Ana")).toBeTruthy();
-    // mover não dá Toast de sucesso: o cartão mudar de coluna já é o feedback
-    expect(screen.queryByRole("status")).toBeNull();
+    // U-239: mover avisa, como o Quadro de Tarefas (antes calava: "o cartão mudar de coluna já é o feedback"), e o aviso
+    // flutua sobre o quadro, sem empurrá-lo.
+    const aviso = await screen.findByText("“Contrato Ana” foi para Proposta.");
+    expect(aviso.closest(".avisos-flutuantes")).not.toBeNull();
+    expect(aviso.closest("[role=status]")).not.toBeNull();
   });
 
   it("(b) a recusa 409 devolve o cartão à coluna de origem e mostra a frase", async () => {
@@ -293,6 +298,8 @@ describe("QuadroDoFunil — arrastar é mover (D-05, T-07-32)", () => {
     expect(await screen.findByText(semCodigoDeRegra(frase))).toBeTruthy();
     await waitFor(() => expect(within(coluna("Prospecção")).getByText("Contrato Ana")).toBeTruthy());
     expect(within(coluna("Proposta")).queryByText("Contrato Ana")).toBeNull();
+    // Terceira passada · P3-7 (U-239): a recusa não diz que foi.
+    expect(screen.queryByText(/foi para/)).toBeNull();
   });
 
   it("(b) soltar na própria coluna não chama a api", async () => {
@@ -314,6 +321,8 @@ describe("QuadroDoFunil — arrastar é mover (D-05, T-07-32)", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Mover para Fechamento" }));
     await waitFor(() => expect(gravacoes()).toEqual(["POST /negocios/n1/mover"]));
     expect(corpoDa("POST /negocios/n1/mover")).toEqual({ etapaId: "e3" });
+    // Terceira passada · P3-7 (U-239): o "Mover para" do ⋯ avisa como o arrasto.
+    expect((await screen.findByText("“Contrato Ana” foi para Fechamento.")).closest(".avisos-flutuantes")).not.toBeNull();
   });
 
   it("(b) Abrir leva à ficha do Negócio", async () => {

@@ -46,6 +46,7 @@ import {
   cn,
   contagem,
   dentroDaModalDoTopo,
+  lerDuracao,
 } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { ActorRef, FieldDefinition, FieldValue, Task, TaskDate } from "@n1/dominio/types";
@@ -251,6 +252,120 @@ const localDateTime = (iso: string): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+/**
+ * Terceira passada · P3-7 (r2-escritor-a-2-02): a data que o campo pode gravar. O navegador dispara `input` a cada
+ * pedaço da data, e cada valor intermediário que já forma data também chega aqui: digitando o ano, 0002, 0020 e 0202
+ * antes de 2026. Só vale a data inteira, com o ano de quatro algarismos a partir de 1000 (o `datetime-local` também
+ * com a hora).
+ */
+export function dataCompleta(valor: string, tipo: "date" | "datetime-local"): boolean {
+  const forma = tipo === "date" ? /^(\d{4})-\d{2}-\d{2}$/ : /^(\d{4})-\d{2}-\d{2}T\d{2}:\d{2}/;
+  const ano = forma.exec(valor)?.[1];
+  return ano !== undefined && Number(ano) >= 1000;
+}
+
+/**
+ * Terceira passada · P3-7 (r2-escritor-a-2-02) — O CAMPO DE DATA que não grava a data pela metade. Era um `input`
+ * controlado que gravava em todo `onChange`: o Backspace no dia deixava o valor vazio, e o vazio gravava a Tarefa sem
+ * data ("Vencimento alterado.", sem nenhum aviso de que o prazo tinha saído); cada ano intermediário (0002, 0020, 0202)
+ * também gravava. Agora:
+ *  - com o foco, o campo mostra um RASCUNHO; sem o foco, o valor gravado;
+ *  - mudar só mexe no rascunho e reinicia uma espera de `--dur-pausa-da-data`; grava ao fim da espera, no blur e no
+ *    Enter, só se a pessoa mudou o valor e só a data inteira (`dataCompleta`). A espera é necessária, não só o blur:
+ *    a jornada do Financeiro (`scripts/jornada-financeiro.mjs`, `vencimento`) espera a gravação só com o `fill`;
+ *  - o vazio com um pedaço incompleto (`validity.badInput`: o Backspace no dia) nunca grava, e no blur o campo volta ao
+ *    gravado; o vazio de verdade (os três pedaços limpos, o "limpar" do navegador) tira a data só no blur ou no Enter,
+ *    nunca pela espera (`aoTirar`, com o aviso "Vencimento removido.");
+ *  - o Esc descarta o rascunho e a espera; desmontar também, sem gravar (o Esc da `LinhaDeProp` fecha a linha na
+ *    captura, e o campo desmontado não recebe blur).
+ */
+function CampoDeData({
+  id,
+  tipo,
+  gravado,
+  aoGravar,
+  aoTirar,
+}: {
+  readonly id: string;
+  readonly tipo: "date" | "datetime-local";
+  /** O valor gravado no formato do campo ("2026-12-04" ou "2026-12-04T14:30"), ou "" sem data. */
+  readonly gravado: string;
+  /** Grava a data inteira, no formato do campo. */
+  readonly aoGravar: (valor: string) => void;
+  /** Tira a data. */
+  readonly aoTirar: () => void;
+}) {
+  const campo = useRef<HTMLInputElement>(null);
+  // `null` é "a pessoa não mexeu": o campo mostra o gravado (também o que outro Membro gravou enquanto ele tinha o foco).
+  const [rascunho, setRascunho] = useState<string | null>(null);
+  // O que a espera e o blur leem: o rascunho de agora, se a pessoa mexeu e o que está gravado.
+  const atual = useRef({ rascunho: gravado, mexeu: false, gravado, aoGravar, aoTirar });
+  useEffect(() => {
+    atual.current.gravado = gravado;
+    atual.current.aoGravar = aoGravar;
+    atual.current.aoTirar = aoTirar;
+  });
+  const espera = useRef<number | null>(null);
+  const pararEspera = () => {
+    if (espera.current !== null) window.clearTimeout(espera.current);
+    espera.current = null;
+  };
+  // Desmontar (a linha que fecha pelo Esc, a célula que sai) não grava o que esperava.
+  useEffect(() => pararEspera, []);
+
+  /** Grava o rascunho se a pessoa mexeu e ele é uma data inteira diferente da gravada; o vazio de verdade tira a data. */
+  const gravarSeMudou = (podeTirar: boolean) => {
+    pararEspera();
+    const { rascunho: valor, mexeu, gravado: antes } = atual.current;
+    if (!mexeu) return;
+    if (dataCompleta(valor, tipo)) {
+      atual.current.mexeu = false;
+      if (valor !== antes) atual.current.aoGravar(valor);
+      return;
+    }
+    // O vazio com um pedaço incompleto (o Backspace no dia) não é "sem data": nunca grava.
+    if (!podeTirar || valor !== "" || campo.current?.validity.badInput === true) return;
+    atual.current.mexeu = false;
+    if (antes !== "") atual.current.aoTirar();
+  };
+
+  return (
+    <input
+      ref={campo}
+      id={id}
+      type={tipo}
+      value={rascunho ?? gravado}
+      onFocus={() => {
+        atual.current.rascunho = atual.current.gravado;
+        atual.current.mexeu = false;
+        setRascunho(null);
+      }}
+      onChange={(event) => {
+        const valor = event.target.value;
+        atual.current.rascunho = valor;
+        atual.current.mexeu = true;
+        setRascunho(valor);
+        pararEspera();
+        espera.current = window.setTimeout(() => gravarSeMudou(false), lerDuracao("--dur-pausa-da-data", { medidor: true }));
+      }}
+      onBlur={() => {
+        gravarSeMudou(true);
+        atual.current.mexeu = false;
+        setRascunho(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") gravarSeMudou(true);
+        else if (event.key === "Escape") {
+          pararEspera();
+          atual.current.mexeu = false;
+          setRascunho(null);
+        }
+      }}
+      className="campo"
+    />
+  );
+}
+
 export type AtributoEditavel = "prioridade" | "inicio" | "vencimento" | "estimativa";
 
 export function TaskAttributeEditors({
@@ -286,28 +401,29 @@ export function TaskAttributeEditors({
     com hora — reescrevê-la como dia civil apagaria a hora e a tiraria da
     agenda. Data nova, sem forma anterior, nasce como dia civil.
   */
+  // Terceira passada · P3-7 (r2-escritor-a-2-02): o `CampoDeData` grava só a data inteira, depois da pausa, no blur ou
+  // no Enter; tirar a data é o vazio de verdade, e diz que tirou ("Vencimento removido.", não "alterado").
   const controleDeData = (
     id: string,
     atual: TaskDate | undefined,
-    salvar: (date: TaskDate | null) => void,
+    salvar: (date: TaskDate) => void,
+    tirar: () => void,
   ) =>
     atual?.form === "instant" ? (
-      <input
+      <CampoDeData
         id={id}
-        type="datetime-local"
-        value={localDateTime(atual.value)}
-        onChange={(event) =>
-          salvar(event.target.value ? { form: "instant", value: new Date(event.target.value).toISOString() } : null)
-        }
-        className="campo"
+        tipo="datetime-local"
+        gravado={localDateTime(atual.value)}
+        aoGravar={(valor) => salvar({ form: "instant", value: new Date(valor).toISOString() })}
+        aoTirar={tirar}
       />
     ) : (
-      <input
+      <CampoDeData
         id={id}
-        type="date"
-        value={civil(atual)}
-        onChange={(event) => salvar(event.target.value ? { form: "civilDay", value: event.target.value } : null)}
-        className="campo"
+        tipo="date"
+        gravado={civil(atual)}
+        aoGravar={(valor) => salvar({ form: "civilDay", value: valor })}
+        aoTirar={tirar}
       />
     );
 
@@ -325,8 +441,18 @@ export function TaskAttributeEditors({
             ]}
           />
   );
-  const controleInicio = controleDeData(`${ids}-inicio`, task.startDate, (date) => gravar({ startDate: date }, "Início alterado."));
-  const controleVencimento = controleDeData(`${ids}-vencimento`, task.dueDate, (date) => gravar({ dueDate: date }, "Vencimento alterado."));
+  const controleInicio = controleDeData(
+    `${ids}-inicio`,
+    task.startDate,
+    (date) => gravar({ startDate: date }, "Início alterado."),
+    () => gravar({ startDate: null }, "Início removido."),
+  );
+  const controleVencimento = controleDeData(
+    `${ids}-vencimento`,
+    task.dueDate,
+    (date) => gravar({ dueDate: date }, "Vencimento alterado."),
+    () => gravar({ dueDate: null }, "Vencimento removido."),
+  );
   const controleEstimativa = (
           <input
             id={`${ids}-estimativa`}
@@ -531,27 +657,21 @@ export function TaskFieldValueEditor({
       break;
     case "date":
     case "dateTime":
+      // Terceira passada · P3-7 (r2-escritor-a-2-02): as mesmas regras do Início e do Vencimento; o aviso continua
+      // "Campo “X” gravado.", também quando tira a data.
       controle = (
-        <input
+        <CampoDeData
           id={id}
-          type={definition.type === "date" ? "date" : "datetime-local"}
-          value={
+          tipo={definition.type === "date" ? "date" : "datetime-local"}
+          gravado={
             typeof atual === "string"
               ? definition.type === "date"
                 ? atual.slice(0, 10)
                 : localDateTime(atual)
               : ""
           }
-          onChange={(event) =>
-            gravar(
-              event.target.value
-                ? definition.type === "date"
-                  ? event.target.value
-                  : new Date(event.target.value).toISOString()
-                : null,
-            )
-          }
-          className="campo"
+          aoGravar={(valor) => gravar(definition.type === "date" ? valor : new Date(valor).toISOString())}
+          aoTirar={() => gravar(null)}
         />
       );
       break;

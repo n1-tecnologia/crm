@@ -111,7 +111,7 @@ describe("Construtor de Agentes — criar pela tela (U-229)", () => {
     expect(criar).toHaveLength(1);
     expect(criar[0]?.args).toHaveLength(1);
     expect(chamadas().some((c) => c.nome === "ativarAgente")).toBe(false);
-    expect(await screen.findByText("Agente criado em rascunho · abra a ficha para ativar")).toBeTruthy();
+    expect(await screen.findByText("Rascunho salvo: o Agente ainda não está ativo.")).toBeTruthy();
   });
 
   it("Publicar e ativar cria em rascunho e ativa DEPOIS, pela operação própria, com o id confirmado", async () => {
@@ -121,6 +121,11 @@ describe("Construtor de Agentes — criar pela tela (U-229)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Publicar e ativar" }));
     });
     expect(await screen.findByText(/Agente ativado · Versão 1/)).toBeTruthy();
+    // Terceira passada · P3-7 (r2-escritor-b-1-03): o Agente ativo é "publicado": o link é "Abrir a ficha", e a Versão
+    // seguinte se publica.
+    expect(screen.getByRole("link", { name: "Abrir a ficha" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Publicar Versão 2" })).toBeTruthy();
+    expect(screen.getByText("Nada alterado desde a última publicação.")).toBeTruthy();
     const nomes = chamadas().map((c) => c.nome);
     expect(nomes.indexOf("createAgent")).toBeGreaterThanOrEqual(0);
     expect(nomes.indexOf("ativarAgente")).toBeGreaterThan(nomes.indexOf("createAgent"));
@@ -256,7 +261,7 @@ describe("Construtor de Agentes — o Voltar do navegador não perde o rascunho 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
     });
-    expect(await screen.findByText("Agente criado em rascunho · abra a ficha para ativar")).toBeTruthy();
+    expect(await screen.findByText("Rascunho salvo: o Agente ainda não está ativo.")).toBeTruthy();
     expect(window.sessionStorage.getItem(CHAVE)).toBeNull();
   });
 });
@@ -308,5 +313,48 @@ describe("Construtor de Agentes — a sombra da barra acompanha o conteúdo (U-1
       for (const o of doPainel()) o.avisar();
     });
     expect(barra()).toBeNull();
+  });
+});
+
+describe("Construtor de Agentes — o rodapé depois de salvar o rascunho (terceira passada · P3-7, r2-escritor-b-1-03)", () => {
+  it("o Agente em rascunho não «publica»: «Salvar Versão 2», «Nada alterado desde o rascunho salvo.» e o foco no «Ativar na ficha»", async () => {
+    await montar();
+    preencher("Agente em rascunho P3-7");
+    const salvar = screen.getByRole("button", { name: "Salvar rascunho" });
+    act(() => salvar.focus());
+    await act(async () => {
+      fireEvent.click(salvar);
+    });
+    const frase = await screen.findByText("Rascunho salvo: o Agente ainda não está ativo.");
+
+    // O botão salva a Versão seguinte (o Agente continua em rascunho até ser ativado na ficha), desligado com o motivo.
+    const botao = screen.getByRole("button", { name: "Salvar Versão 2" });
+    expect(botao.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Nada alterado desde o rascunho salvo.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Publicar Versão 2" })).toBeNull();
+    expect(document.body.textContent).not.toContain("última publicação");
+
+    // O "Salvar rascunho" saiu com o gesto: o foco vai ao link, que abre na mesma aba e é descrito pela frase.
+    const link = screen.getByRole("link", { name: "Ativar na ficha" });
+    expect(document.activeElement).toBe(link);
+    expect(link.getAttribute("target")).toBeNull();
+    expect(link.getAttribute("aria-describedby")).toBe(frase.id);
+    expect(screen.queryByRole("link", { name: "Abrir a ficha" })).toBeNull();
+  });
+
+  it("salvar de novo o Agente em rascunho diz a Versão e continua sem «publicar»", async () => {
+    await montar();
+    preencher("Agente em rascunho P3-7 bis");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+    await screen.findByText("Rascunho salvo: o Agente ainda não está ativo.");
+    fireEvent.change(screen.getByLabelText("Instruções"), { target: { value: "Responda dúvidas de vendas com educação e calma." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar Versão 2" }));
+    });
+    expect(await screen.findByText("Rascunho salvo na Versão 2: o Agente ainda não está ativo.")).toBeTruthy();
+    expect(chamadas().filter((c) => c.nome === "publishAgentVersion")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Salvar Versão 3" })).toBeTruthy();
   });
 });

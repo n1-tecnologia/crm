@@ -22,7 +22,7 @@
  * retorno de "não encontrada", como todo gancho): aí nada é oferecido.
  */
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, ArchiveRestore, Trash2, Undo2 } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { containerAdminRefusal, effectiveLifecycleOfContainer, memberReachesContainer, memberSeesTask } from "@n1/dominio/derive";
@@ -30,9 +30,24 @@ import { archiveContainer, restoreContainer, trashContainer, unarchiveContainer 
 import { containerTrashRefusal, type TipoDeConteiner } from "@n1/dominio/operations/structure";
 import type { DataState } from "@n1/dominio/state";
 import type { Folder, Lifecycle, List, Space } from "@n1/dominio/types";
-import { ConfirmDialog, contagem, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, focoCaiu, type AcaoDoCabecalho, type ItemDeMenu } from "@/features/shell/ui";
 
-type Report = (result: { ok: boolean; error?: string }, message: string) => void;
+/**
+ * O aviso do gesto. Terceira passada · P3-7 (U-223): o terceiro argumento, opcional, é o "Desfazer" do aviso (hoje só o
+ * de Arquivar); quem relata com dois argumentos (a árvore, as páginas) continua valendo.
+ */
+type Report = (result: { ok: boolean; error?: string }, message: string, desfazer?: () => void) => void;
+
+/**
+ * Terceira passada · P3-7 (U-223) — para onde o foco vai quando o gesto tira da tela o botão que o tinha (Arquivar vira
+ * Desarquivar, a faixa da Lista arquivada sai): "titulo", o `h1` da tela; ou uma função que devolve o nó a focar.
+ */
+export type FocoQueCaiu = "titulo" | (() => HTMLElement | null | undefined);
+
+/** O `h1` da tela: o do `<main>` da casca (`#conteudo`) e, fora dela, o primeiro da página. */
+function tituloDaTela(): HTMLElement | null {
+  return document.getElementById("conteudo")?.querySelector<HTMLElement>("h1") ?? document.querySelector<HTMLElement>("h1");
+}
 
 type Conteiner = Space | Folder | List;
 
@@ -189,15 +204,43 @@ export function useCicloDeVidaDoConteiner({
   kind,
   container,
   report,
+  aoCairOFoco,
 }: {
   readonly kind: TipoDeConteiner;
   readonly container: Conteiner | undefined;
   readonly report: Report;
+  /**
+   * Terceira passada · P3-7 (U-223): para onde o foco vai depois de um gesto que deu certo (arquivar, desarquivar,
+   * restaurar, enviar à lixeira e o Desfazer do aviso), SÓ se ele caiu (`focoCaiu`: no `<body>`, num nó que saiu, sem
+   * diálogo por cima). O efeito roda depois de o diálogo e o menu devolverem o foco, então nunca briga com eles (o ⋯ que
+   * fica na tela continua com o foco). Sem a prop, nada muda (a árvore, que já foca a linha vizinha).
+   */
+  readonly aoCairOFoco?: FocoQueCaiu;
 }): CicloDeVidaDoConteiner {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const run = useRun();
   const [confirmando, setConfirmando] = useState<"arquivar" | "lixeira" | null>(null);
+  // Um objeto novo a cada pedido: dois gestos seguidos também focam. O destino é lido no efeito (o mais recente).
+  const [pedidoDeFoco, setPedidoDeFoco] = useState<object | null>(null);
+  const destinoDoFoco = useRef(aoCairOFoco);
+  useEffect(() => {
+    destinoDoFoco.current = aoCairOFoco;
+  });
+  useEffect(() => {
+    const destino = destinoDoFoco.current;
+    if (!pedidoDeFoco || !destino) return;
+    const alvo = destino === "titulo" ? tituloDaTela() : destino();
+    if (!alvo || !focoCaiu(alvo)) return;
+    if (destino === "titulo" && !alvo.hasAttribute("tabindex")) alvo.setAttribute("tabindex", "-1");
+    alvo.focus({ preventScroll: destino === "titulo" });
+  }, [pedidoDeFoco]);
+  /** Grava, avisa e, se deu certo, pede o foco (só age se ele cair). */
+  const gesto = (resultado: { ok: boolean; error?: string }, frase: string, desfazer?: () => void) => {
+    if (desfazer && resultado.ok) report(resultado, frase, desfazer);
+    else report(resultado, frase);
+    if (resultado.ok) setPedidoDeFoco({});
+  };
 
   const palavra = palavraDoConteiner(kind, container);
   const { nome, feminino } = palavra;
@@ -215,25 +258,27 @@ export function useCicloDeVidaDoConteiner({
   const textoNaOperacao = contagemDoQueHaDentro(naOperacao);
   const textoForaDaLixeira = contagemDoQueHaDentro(foraDaLixeira);
 
+  const desarquivar = () => {
+    if (!container) return;
+    gesto(run((data, me) => unarchiveContainer(data, me, kind, container.id)), `${nome} ${flexao("desarquivado", "desarquivada")}.`);
+  };
   // §13 — o aviso quantifica a cascata, com o número contado ANTES do gesto (o que estava na operação).
+  // Terceira passada · P3-7 (U-223): o aviso traz "Desfazer", que desarquiva (a volta é exata: arquivar só muda o estado
+  // próprio, e o de baixo volta junto; só o cronômetro que corria numa Tarefa de dentro continua fechado).
   const arquivarAgora = () => {
     if (!container) return;
     const junto = textoNaOperacao === "" ? "" : ` ${textoNaOperacao} ${noPlural(naOperacao) ? "ficaram arquivadas" : "ficou arquivada"}.`;
-    report(run((data, me) => archiveContainer(data, me, kind, container.id)), `${nome} ${flexao("arquivado", "arquivada")}.${junto}`);
+    gesto(run((data, me) => archiveContainer(data, me, kind, container.id)), `${nome} ${flexao("arquivado", "arquivada")}.${junto}`, desarquivar);
   };
   const arquivar = () => {
     if (!container || motivoDeAdmin) return;
-    // Vazio, arquiva no clique: não há nada que saia da operação junto.
+    // Vazio, arquiva no clique: não há nada que saia da operação junto (WP4; o Desfazer do aviso cobre o engano).
     if (textoNaOperacao === "") arquivarAgora();
     else setConfirmando("arquivar");
   };
-  const desarquivar = () => {
-    if (!container) return;
-    report(run((data, me) => unarchiveContainer(data, me, kind, container.id)), `${nome} ${flexao("desarquivado", "desarquivada")}.`);
-  };
   const restaurar = () => {
     if (!container) return;
-    report(run((data, me) => restoreContainer(data, me, kind, container.id)), `${nome} ${flexao("restaurado", "restaurada")}.`);
+    gesto(run((data, me) => restoreContainer(data, me, kind, container.id)), `${nome} ${flexao("restaurado", "restaurada")}.`);
   };
   const pedirLixeira = () => {
     if (container && !motivoDeLixeira) setConfirmando("lixeira");
@@ -241,7 +286,7 @@ export function useCicloDeVidaDoConteiner({
   const enviarALixeira = () => {
     if (!container) return;
     const junto = textoForaDaLixeira === "" ? "" : ` ${textoForaDaLixeira} ${noPlural(foraDaLixeira) ? "foram" : "foi"} junto.`;
-    report(run((data, me) => trashContainer(data, me, kind, container.id)), `${nome} ${flexao("enviado", "enviada")} à lixeira.${junto}`);
+    gesto(run((data, me) => trashContainer(data, me, kind, container.id)), `${nome} ${flexao("enviado", "enviada")} à lixeira.${junto}`);
   };
 
   const primaria: AcaoDoCabecalho | undefined = !container
