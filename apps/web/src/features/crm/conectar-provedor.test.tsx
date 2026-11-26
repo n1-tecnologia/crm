@@ -19,8 +19,10 @@ import { SWRConfig, useSWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
+import ProvedorNaoSuportado from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/canais/conectar/[provedor]/not-found";
 import ConectarProvedorPage from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/canais/conectar/[provedor]/page";
 import ConfiguracoesDaCaixaPage from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/page";
+import { PROVEDORES, PROVEDORES_DE_CANAL } from "@n1/dominio/provedores-de-canal";
 
 const { obterSessao, router, revalidador } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
@@ -192,6 +194,28 @@ describe("08-01 traçador — web", () => {
 
   it("(q) um slug que não é provedor vira notFound()", async () => {
     await expect(ConectarProvedorPage({ params: Promise.resolve({ provedor: "telegram" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("Terceira passada · P3-1 (U-142): o não encontrado do segmento diz que o provedor não existe, lista os quatro e volta aos provedores", () => {
+    render(<ProvedorNaoSuportado />);
+    expect(screen.getByRole("heading", { level: 1, name: "Provedor não suportado" })).toBeTruthy();
+    expect(screen.getByText("Não há como conectar um Canal por este provedor.")).toBeTruthy();
+    // Os quatro, na ordem dos cartões da conexão, pela tabela do domínio.
+    const rotulos = PROVEDORES_DE_CANAL.map((p) => PROVEDORES[p].rotulo);
+    expect(rotulos).toHaveLength(4);
+    expect(screen.getByText("Os provedores disponíveis são WhatsApp oficial, WhatsApp não oficial, Instagram e E-mail.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ver os provedores" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes/canais/conectar");
+    // A trilha da página de conectar (`conectar-provedor.tsx`).
+    for (const [nome, href] of [
+      ["Caixa de Entrada", "/crm/caixa-de-entrada"],
+      ["Configurações", "/crm/caixa-de-entrada/configuracoes"],
+      ["Conectar Canal", "/crm/caixa-de-entrada/configuracoes/canais/conectar"],
+    ] as const) {
+      expect(screen.getByRole("link", { name: nome }).getAttribute("href")).toBe(href);
+    }
+    // Nada do não encontrado genérico da casca.
+    expect(screen.queryByText("Esta página não existe.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ir para o Início" })).toBeNull();
   });
 
   it("o botão fica desabilitado com o motivo até o nome e o número estarem certos", async () => {

@@ -363,7 +363,8 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
               <div className="grid gap-3 p-3">
                 <p className="app-meta">As Coleções que o Agente consulta. Quando ele age em nome de alguém, só vê o que essa pessoa também vê.</p>
                 {acessos.length === 0 && declaradasSemConcessao.length === 0 ? (
-                  <EmptyState compact title="Nenhuma Coleção acessível." hint="Sem Concessão, o Agente não consulta Documento algum." />
+                  // Terceira passada · P3-1 (U-138): a ajuda diz o que fazer; "Concessão" fica nos títulos e nos itens do ⋯.
+                  <EmptyState compact title="Nenhuma Coleção acessível." hint="Dê acesso a uma Coleção para o Agente consultar os Documentos dela." />
                 ) : (
                   <ul className="pilha-solta cascata">
                     {acessos.map((grant) => (
@@ -516,6 +517,13 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                   </dd>
                 </div>
               </dl>
+              {/* Terceira passada · P3-1 (U-138): a linha Papel dizia "Convidado" sem dizer o que isso faz com o Agente. A
+                  regra é a do domínio (B76): o Agente nasce com o Papel Convidado e nunca herda o do Proprietário. O molde
+                  é o das notas da Execução ("A Versão e o Modelo são fixados…"). Quem recebe acesso recebe acesso A algo:
+                  "aquilo a que receber acesso", não "o que receber acesso" (que faria da coisa quem recebe). */}
+              <p className="app-meta mt-2">
+                O Papel limita o que o Agente alcança. Todo Agente nasce Convidado: só vê aquilo a que receber acesso e nunca herda o acesso do Proprietário.
+              </p>
             </RecordPanel>
 
             <RecordPanel title="Versões" count={versoes.length} defaultOpen={false}>

@@ -17,8 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { TarefaPublica } from "@n1/dominio/tarefa-publica";
 import { transportePublico } from "@/dados/transporte-publico";
-import FormularioPublicoPage from "./f/[segredo]/page";
-import TarefaPublicaPage from "./p/[segredo]/page";
+import FormularioPublicoPage, { generateMetadata as metadataDoFormulario } from "./f/[segredo]/page";
+import TarefaPublicaPage, { generateMetadata as metadataDaTarefa } from "./p/[segredo]/page";
 
 vi.mock("@/dados/transporte-publico", () => ({
   transportePublico: {
@@ -164,5 +164,47 @@ describe("/f/<segredo>: os três estados sem Formulário (U-012)", () => {
     const arvore = await montar(FormularioPublicoPage(params("bom")));
     expect(screen.getByRole("heading", { level: 1, name: "Inscrição no evento" })).toBeTruthy();
     expect(funcoesEntregues(arvore)).toEqual([]);
+  });
+});
+
+describe("Terceira passada · P3-1 (r2-trabalho-1-2-01): o estado é o h1 da página, e a aba diz o mesmo", () => {
+  it("/f: indisponível, em revisão e falha têm um h1 só, o do estado; a aba diz o estado com a marca", async () => {
+    const casos = [
+      [{ tipo: "indisponivel" }, "Formulário indisponível", "Formulário indisponível · N1 Digital"],
+      [{ tipo: "desatualizado", erro: "Este Formulário está desatualizado: peça a quem o enviou para revisá-lo." }, "Formulário em revisão", "Formulário em revisão · N1 Digital"],
+      [{ tipo: "falha", erro: "O servidor não respondeu." }, "Não foi possível carregar o Formulário.", "Formulário · N1 Digital"],
+    ] as const;
+    for (const [resultado, titulo, aba] of casos) {
+      obterFormulario.mockResolvedValue(resultado);
+      const arvore = await montar(FormularioPublicoPage(params("segredo")));
+      expect(screen.getByRole("heading", { level: 1, name: titulo })).toBeTruthy();
+      expect(document.querySelectorAll("h1")).toHaveLength(1);
+      expect(await metadataDoFormulario(params("segredo"))).toEqual({ title: aba });
+      // O nível do título vai DENTRO do componente cliente: a página do servidor continua sem entregar função.
+      expect(funcoesEntregues(arvore)).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("/p: indisponível e falha têm o h1 do estado; a aba diz «Link indisponível · N1 Digital» e, na falha, «Tarefa · N1 Digital»", async () => {
+    const casos = [
+      [{ tipo: "indisponivel" }, "Link indisponível", "Link indisponível · N1 Digital"],
+      [{ tipo: "falha", erro: "Sem conexão com o servidor." }, "Não foi possível carregar a Tarefa.", "Tarefa · N1 Digital"],
+    ] as const;
+    for (const [resultado, titulo, aba] of casos) {
+      obterTarefa.mockResolvedValue(resultado);
+      await montar(TarefaPublicaPage(params("segredo")));
+      expect(screen.getByRole("heading", { level: 1, name: titulo })).toBeTruthy();
+      expect(document.querySelectorAll("h1")).toHaveLength(1);
+      expect(await metadataDaTarefa(params("segredo"))).toEqual({ title: aba });
+      cleanup();
+    }
+  });
+
+  it("o caso bom continua com o nome do registro na aba, sem a marca", async () => {
+    obterFormulario.mockResolvedValue({ tipo: "ok", formulario: { formId: "frm_1", title: "Inscrição no evento", questions: [] } });
+    expect(await metadataDoFormulario(params("bom"))).toEqual({ title: "Inscrição no evento" });
+    obterTarefa.mockResolvedValue({ tipo: "ok", tarefa: tarefa() });
+    expect(await metadataDaTarefa(params("bom"))).toEqual({ title: "Revisar o contrato" });
   });
 });

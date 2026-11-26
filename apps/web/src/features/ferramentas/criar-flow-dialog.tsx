@@ -103,14 +103,15 @@ function Formulario({ onClose, onCreated, aoCriarDepoisDeFechar }: { readonly on
         <Field label="Descrição" hint="Uso interno.">
           {(id) => <TextArea id={id} value={descricao} onChange={setDescricao} rows={2} placeholder="Para que serve este Flow" />}
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Categoria" required hint="Exigida pelo provedor na publicação.">
-            {(id) => <Select id={id} value={categoria} onChange={(v) => setCategoria(v as CategoriaDeFlow)} options={(Object.keys(CATEGORIA_DE_FLOW_LABEL) as CategoriaDeFlow[]).map((c) => ({ value: c, label: CATEGORIA_DE_FLOW_LABEL[c] }))} />}
-          </Field>
-          <Field label="Canal publicador" hint="Pode ficar para depois; publicar exige um Canal conectado.">
-            {(id) => <Select id={id} value={canalId} onChange={setCanalId} placeholder="Escolher depois" options={[{ value: "", label: "Escolher depois" }, ...canais.map((c) => ({ value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao) }))]} />}
-          </Field>
-        </div>
+        {/* Terceira passada · P3-1 (U-159): Categoria e Canal publicador, cada um na sua linha. Lado a lado, num diálogo
+            estreito, cada gatilho ficava com uns 163 px e "Formulário de cadastro" cortava no gatilho e na lista aberta
+            (que tem a largura dele). */}
+        <Field label="Categoria" required hint="Exigida pelo provedor na publicação.">
+          {(id) => <Select id={id} value={categoria} onChange={(v) => setCategoria(v as CategoriaDeFlow)} options={(Object.keys(CATEGORIA_DE_FLOW_LABEL) as CategoriaDeFlow[]).map((c) => ({ value: c, label: CATEGORIA_DE_FLOW_LABEL[c] }))} />}
+        </Field>
+        <Field label="Canal publicador" hint="Pode ficar para depois; publicar exige um Canal conectado.">
+          {(id) => <Select id={id} value={canalId} onChange={setCanalId} placeholder="Escolher depois" options={[{ value: "", label: "Escolher depois" }, ...canais.map((c) => ({ value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao) }))]} />}
+        </Field>
         {erro ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
             {erro}

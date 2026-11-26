@@ -63,6 +63,14 @@
  *   recolhidos; o selo "cadastrado" saiu, e os selos saíram de dentro do título (moram na faixa de baixo);
  * - o modelo aprovado que o CRM não envia leva o selo "Não enviável pelo CRM", os enviáveis vêm primeiro e o topo diz quantos são;
  * - saíram a frase de arquitetura ("rastreabilidade, não governança") e o código "(D-02)".
+ *
+ * TERCEIRA PASSADA · P3-1 (r2-crm-1-01, U-080, U-019):
+ * - a faixa de baixo do cabeçalho só existe quando há o que pedir atenção (o Canal fora de ativo, a conexão simulada,
+ *   com erro ou desconectada): o selo do provedor saiu dela e mora só na linha Provedor, e lá só quando acrescenta ao
+ *   rótulo ("IMAP/SMTP" no E-mail, "oficial" no Instagram; "WhatsApp oficial" e "WhatsApp não oficial" já o dizem);
+ * - Setor (Fila padrão) e Origem padrão se chamam pelo rótulo da linha (`Select.nomeAcessivel`), não pelo valor;
+ * - sem a ficha (carregando, não encontrado, falha), o cabeçalho tem a mesma trilha, e o não encontrado leva de volta
+ *   às Configurações da Caixa.
  */
 
 import Link from "next/link";
@@ -99,6 +107,7 @@ import { useFormat } from "@/features/shell/use-format";
 import {
   AcoesDoCabecalho,
   AvisosFlutuantes,
+  BotaoLink,
   Button,
   ConditionMarker,
   ConfirmDialog,
@@ -135,6 +144,27 @@ const FORA_DA_JANELA: Readonly<Record<ForaDaJanela, { readonly linha: string; re
 const AVISO_DA_SIMULACAO =
   "Conexão simulada: o Canal aparece conectado para testar as Conversas, mas nenhuma Mensagem sai da plataforma.";
 
+/** As Configurações da Caixa de Entrada: o fim da trilha e a volta do Canal não encontrado. */
+const CONFIGURACOES_DA_CAIXA = "/crm/caixa-de-entrada/configuracoes";
+
+/**
+ * A trilha do cabeçalho: Caixa de Entrada › Configurações. A mesma na ficha e, desde a Terceira passada · P3-1 (U-019),
+ * nos estados sem ficha (carregando, não encontrado, falha): o Canal que não abre não deixa a pessoa sem caminho.
+ */
+function TrilhaDoCanal() {
+  return (
+    <>
+      <Link href="/crm/caixa-de-entrada" className="hover:underline">
+        Caixa de Entrada
+      </Link>
+      {" › "}
+      <Link href={CONFIGURACOES_DA_CAIXA} className="hover:underline">
+        Configurações
+      </Link>
+    </>
+  );
+}
+
 export default function CanalPage({ params }: { params: Promise<{ canal: string }> }) {
   const { canal: id } = use(params);
   const canal = useCanal(id);
@@ -144,7 +174,7 @@ export default function CanalPage({ params }: { params: Promise<{ canal: string 
     if (canal.error === undefined) {
       return (
         <div className="flex h-full flex-col">
-          <PageHeader title="Canal" />
+          <PageHeader path={<TrilhaDoCanal />} title="Canal" />
           <CorpoDeTela>
             <p role="status" className="app-base px-1" style={{ color: "var(--texto-3)" }}>
               Carregando o Canal…
@@ -156,11 +186,21 @@ export default function CanalPage({ params }: { params: Promise<{ canal: string 
     const naoEncontrado = canal.error instanceof ErroDeApi && canal.error.status === 404;
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title={naoEncontrado ? "Canal não encontrado" : "Canal"} />
+        <PageHeader path={<TrilhaDoCanal />} title={naoEncontrado ? "Canal não encontrado" : "Canal"} />
         <CorpoDeTela>
           <EmptyState
             title={naoEncontrado ? "Canal não encontrado." : "Não foi possível abrir o Canal."}
             hint={naoEncontrado ? "Ele pode ter sido removido do Espaço de Trabalho." : canal.error.message}
+            // Terceira passada · P3-1 (U-019): com saída, como o Negócio e o Funil não encontrados.
+            {...(naoEncontrado
+              ? {
+                  action: (
+                    <BotaoLink href={CONFIGURACOES_DA_CAIXA} size="sm">
+                      Voltar para Configurações
+                    </BotaoLink>
+                  ),
+                }
+              : {})}
           />
         </CorpoDeTela>
       </div>
@@ -365,6 +405,16 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
       : [];
   const destrutivas = ativo && recusaDeArquivar === undefined ? [{ label: "Arquivar", onSelect: () => setArquivando(true), ...emEspera }] : [];
 
+  /*
+   * Terceira passada · P3-1 (r2-crm-1-01): a faixa de baixo do cabeçalho é para o que pede atenção, e só existe com
+   * ele: o Canal fora de ativo, a conexão simulada, com erro ou desconectada. O Canal ativo e conectado de verdade fica
+   * sem faixa (era uma linha de uns 40 px só para o selo do provedor, que a linha Provedor já mostra).
+   */
+  const pedeAtencao = !ativo || channel.conexaoSimulada || channel.conexao !== "conectada";
+  // O selo do provedor, só quando acrescenta ao rótulo: "WhatsApp oficial" e "WhatsApp não oficial" já o dizem.
+  const seloDoProvedor = PROVEDORES[provedor]?.selo;
+  const seloAcrescenta = seloDoProvedor !== undefined && !rotuloDoProvedor.includes(seloDoProvedor);
+
   return (
     <div className="flex h-full flex-col">
       {/* `useSearchParams` fora de um `Suspense` tira a página inteira da pré-renderização: só este pedaço espera o endereço. */}
@@ -372,32 +422,25 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
         <AbrirPeloEndereco pode={conectaPorQr || conectaPorToken} onAbrir={ehWhatsAppOficial ? abrirToken : abrirQrCode} />
       </Suspense>
       <PageHeader
-        path={
-          <>
-            <Link href="/crm/caixa-de-entrada" className="hover:underline">
-              Caixa de Entrada
-            </Link>
-            {" › "}
-            <Link href="/crm/caixa-de-entrada/configuracoes" className="hover:underline">
-              Configurações
-            </Link>
-          </>
-        }
+        path={<TrilhaDoCanal />}
         title={channel.nome}
         meta={`${rotuloDoProvedor}${channel.conexao === "conectada" ? " · conectada" : ""}${totalDeConversasNoTexto ? ` · ${totalDeConversasNoTexto}` : ""}`}
         // U-128: os selos moram na faixa de baixo, fora do título: o leitor de tela ouvia "oficial cadastrado com erro" como nome do Canal.
-        details={
-          <>
-            <StateSeal state={channel.estado} genero="masculino" />
-            <SeloDoProvedor canal={channel} />
-            <MarcaDeConexaoSimulada canal={channel} />
-            {channel.conexao === "conectada" ? null : (
-              <ConditionMarker tone={channel.conexao === "com_erro" ? "danger" : "warning"}>
-                {channel.conexao === "com_erro" ? "com erro" : "desconectada"}
-              </ConditionMarker>
-            )}
-          </>
-        }
+        {...(pedeAtencao
+          ? {
+              details: (
+                <>
+                  <StateSeal state={channel.estado} genero="masculino" />
+                  <MarcaDeConexaoSimulada canal={channel} />
+                  {channel.conexao === "conectada" ? null : (
+                    <ConditionMarker tone={channel.conexao === "com_erro" ? "danger" : "warning"}>
+                      {channel.conexao === "com_erro" ? "com erro" : "desconectada"}
+                    </ConditionMarker>
+                  )}
+                </>
+              ),
+            }
+          : {})}
         actions={<AcoesDoCabecalho menu={itensDoMenu} destrutivas={destrutivas} rotuloDoMenu={`Ações de ${channel.nome}`} />}
       />
 
@@ -438,7 +481,7 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
                 <RecordRow label="Provedor">
                   <span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                     <span>{rotuloDoProvedor}</span>
-                    <SeloDoProvedor canal={channel} />
+                    {seloAcrescenta ? <SeloDoProvedor canal={channel} /> : null}
                   </span>
                 </RecordRow>
                 {ehEmail ? (
@@ -455,6 +498,8 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
                     <span className="block w-44">
                       <Select
                         size="sm"
+                        // Terceira passada · P3-1 (U-080): o `<dt>` da linha não nomeia o controle; sem isto o nome era o valor ("Nenhum").
+                        nomeAcessivel="Setor (Fila padrão)"
                         value={channel.filaPadraoId ?? ""}
                         onChange={(v) => void configurar({ fila: v || null }, v ? "Setor do Canal alterado." : "O Canal ficou sem setor.")}
                         placeholder="Nenhum"
@@ -477,6 +522,7 @@ function FichaDoCanal({ channel }: { readonly channel: CanalNaFicha }) {
                   <span className="inline-block w-44">
                     <Select
                       size="sm"
+                      nomeAcessivel="Origem padrão"
                       value={channel.origemPadraoId ?? ""}
                       onChange={(v) => void configurar({ origem: v || null }, v ? "Origem do Canal alterada." : "O Canal ficou sem Origem.")}
                       placeholder={origin?.name ?? "Nenhuma"}

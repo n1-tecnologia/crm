@@ -237,21 +237,27 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
           </Field>
         ) : null}
         {tipo ? (
-          <Field label="Registro">
-            {(id) => (
-              <Select
-                id={id}
-                value={registro}
-                onChange={(valor) => {
-                  setRegistro(valor);
-                  setNomeEscolhido(opcoes.find((o) => o.value === valor)?.label);
-                }}
-                placeholder={carregando ? "Carregando…" : "Escolher"}
-                semOpcoes={carregando ? "Carregando…" : busca.trim() ? `Nada encontrado para “${busca.trim()}”.` : "Nenhum registro deste tipo."}
-                options={opcoes}
-              />
-            )}
-          </Field>
+          // Terceira passada · P3-1 (U-135): o Registro ocupa a linha inteira do diálogo. Na grade de duas colunas ele
+          // caía sozinho na primeira coluna da segunda fileira (uns 164 px, com a da direita vazia), e a lista, que tem
+          // a largura do gatilho, cortava os nomes; o código e a Lista da Tarefa descem para baixo do nome quando não
+          // cabem ao lado (a `TextoDaOpcao` do `Select`).
+          <div className="sm:col-span-2">
+            <Field label="Registro">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={registro}
+                  onChange={(valor) => {
+                    setRegistro(valor);
+                    setNomeEscolhido(opcoes.find((o) => o.value === valor)?.label);
+                  }}
+                  placeholder={carregando ? "Carregando…" : "Escolher"}
+                  semOpcoes={carregando ? "Carregando…" : busca.trim() ? `Nada encontrado para “${busca.trim()}”.` : "Nenhum registro deste tipo."}
+                  options={opcoes}
+                />
+              )}
+            </Field>
+          </div>
         ) : null}
       </div>
     </ConfirmDialog>
