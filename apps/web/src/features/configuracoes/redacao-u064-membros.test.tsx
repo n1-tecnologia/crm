@@ -186,6 +186,66 @@ describe("a ficha do Membro (U-064)", () => {
     expect(document.body.textContent).not.toMatch(/RN-AGE-20/);
   });
 
+  it("Terceira passada · P3-6 (r2-fin-1-01): a linha da Atividade recente que corta leva o texto inteiro no title; a que cabe, não", () => {
+    const quem = "mem_walter";
+    const nome = "Conciliação bancária de novembro de 2026 da conta corrente principal da Tria Company, com os extratos de Marcos Paulo";
+    state.activity = [
+      {
+        id: "act_p36_longa",
+        workspaceId: state.workspace.id,
+        actor: { kind: "member", id: quem },
+        action: "Status alterado (RN-TAR-03)",
+        objectType: "task",
+        objectId: "tsk",
+        objectName: nome,
+        at: "2026-11-20T10:00:00.000Z",
+        result: "ok",
+      },
+    ];
+    // Sem corte (o jsdom não mede: tudo em 0), a linha é a peça do sistema, sem title.
+    comLoja(<MembroPage params={paramsDe(quem)} />);
+    const semCorte = screen.getByText(`Status alterado · ${nome}`);
+    expect(semCorte.classList.contains("texto-truncado")).toBe(true);
+    expect(semCorte.hasAttribute("title")).toBe(false);
+    cleanup();
+
+    // Cortando (o texto pede mais largura que a trilha dá), o title traz a ação e o nome inteiros, numa string só.
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => 900 });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 240 });
+    try {
+      comLoja(<MembroPage params={paramsDe(quem)} />);
+      const linha = screen.getByText(`Status alterado · ${nome}`);
+      expect(linha.classList.contains("texto-truncado")).toBe(true);
+      expect(linha.getAttribute("title")).toBe(`Status alterado · ${nome}`);
+    } finally {
+      delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+  });
+
+  it("Terceira passada · P3-6 (junto do r2-fin-1-01): as Equipes e as Filas elegíveis da coluna estreita também levam o nome inteiro no title quando cortam", () => {
+    const quem = "mem_walter";
+    const equipe = "Equipe de conciliação bancária e fechamento mensal das contas da Tria Company";
+    const fila = "Fila de atendimento do Financeiro para dúvidas de pagamento de fornecedores";
+    expect(state.teams.length).toBeGreaterThan(0);
+    expect(state.queues.length).toBeGreaterThan(0);
+    state.teams[0] = { ...state.teams[0]!, name: equipe, memberIds: [...state.teams[0]!.memberIds, quem] };
+    state.queues[0] = { ...state.queues[0]!, name: fila, eligibleMemberIds: [...state.queues[0]!.eligibleMemberIds, quem] };
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => 900 });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 240 });
+    try {
+      comLoja(<MembroPage params={paramsDe(quem)} />);
+      for (const nome of [equipe, fila]) {
+        const linha = screen.getByText(nome);
+        expect(linha.classList.contains("texto-truncado"), nome).toBe(true);
+        expect(linha.getAttribute("title"), nome).toBe(nome);
+      }
+    } finally {
+      delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+  });
+
   it("Fechamento · Frente D (portão): «Convidado por» com um id que o estado não conhece fica e diz «Membro não encontrado»", () => {
     const quem = "mem_walter";
     state.members = state.members.map((m) => (m.id === quem ? { ...m, invitedBy: "mem_que_nao_existe" } : m));

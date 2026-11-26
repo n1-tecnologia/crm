@@ -1,11 +1,18 @@
 "use client";
 
-/** 12.3.5 — "Esqueci a senha": pede o e-mail e manda o link de redefinição. */
+/**
+ * 12.3.5 — "Esqueci a senha": pede o e-mail e manda o link de redefinição.
+ *
+ * Terceira passada · P3-6 (U-063): o rodapé legal do `/entrar` (Política de Privacidade · Termos e Condições) também
+ * aqui, pela mesma peça (`../rodape-legal.tsx`); a aba diz "Esqueci a senha · N1 Digital" (`layout.tsx`). O link de
+ * saída fica onde estava.
+ */
 
 import Link from "next/link";
 import { useActionState } from "react";
 import { Button, Field } from "@/design/components";
 import { Painel } from "@/features/shell/ui";
+import { ALVO_DE_LINK, RodapeLegal } from "../rodape-legal";
 import { pedirLinkDeSenha, type EstadoDoPedido } from "./actions";
 
 /** A mesma frase exista ou não o e-mail: ver `actions.ts`. */
@@ -61,10 +68,11 @@ export default function EsqueciPage() {
 
         <p className="app-sm mt-4 text-center">
           {/* Segunda passada · G5 (U-066): o link solto com 24 px de alvo, sem mudar o desenho do texto. */}
-          <Link href="/entrar" className="inline-flex min-h-6 items-center hover:underline">
+          <Link href="/entrar" className={`${ALVO_DE_LINK} hover:underline`}>
             Voltar para entrar
           </Link>
         </p>
+        <RodapeLegal />
       </div>
     </main>
   );

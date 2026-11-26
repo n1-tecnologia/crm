@@ -2875,3 +2875,191 @@ mesma Lista, sem navegar, e ler depois de 2 s, a 1366 e a 1920 px.
 **O ambiente do portão.** O `node_modules` da raiz dos worktrees sumiu durante as frentes. O portão rodou com uma junção
 temporária fora do worktree, no rascunho da sessão, apontando para o `node_modules` do repositório principal, cujo
 `packages/dominio` é igual ao do worktree (só o `tsconfig.tsbuildinfo` difere), e a apagou no fim.
+
+<!-- Terceira passada · P3-6 (Configurações do Espaço de Trabalho e dos contêineres, Plano de contas, Extratos e telas de entrada): acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-6: Configurações, Plano de contas, Extratos e telas de entrada
+
+**Os diálogos por URL das Configurações leem o caminho na hora do gesto (r2-fin-1-02).** `useDeleteRoleDialog`
+(`?excluir-papel=`), `useTransferOwnershipDialog` (`?transferir-propriedade=`) e `useGovernanceAccessDialog`
+(`?acesso-governanca=`) liam `window.location.pathname` no render e o guardavam no fechamento. Logo depois de uma navegação
+suave a página rende antes de o App Router gravar o endereço novo, e Papéis, Membros e a Auditoria, sem leitura assíncrona,
+não rendem de novo: o "Excluir…" de um Papel aberto vindo de Tags levava a `/configuracoes/tags?excluir-papel=…`, onde
+ninguém monta o diálogo, e nada abria (na carga direta funcionava). Agora cada um tem o `caminhoAgora()` do WP4 e do
+N-crm-01, chamado no abrir e no fechar; o diálogo continua abrindo pelo parâmetro do endereço (D14), sem estado novo. A
+causa do diagnóstico conferiu no código. Um quarto gancho com o mesmo defeito ficou de fora, porque não é de nenhum grupo
+desta passada: `useMoverConteinerDialog` (`features/estrutura/mover-conteiner-dialog.tsx:46`, o "Mover para…" da Pasta e da
+Lista).
+
+**A ficha do Membro (r2-fin-1-01).** A linha da Atividade recente é o `TextoTruncado` do barril, com a ação limpa
+(`limparTextoDoDominio`) e o nome do objeto numa string só: corta dentro da trilha (U-176) e põe o texto inteiro no `title`
+só quando corta, como as linhas de Minha conta. A mais, no mesmo molde e no mesmo arquivo (o diagnóstico as deixava como
+melhoria): os nomes das Equipes e das Filas elegíveis da coluna de 22rem, que também cortavam sem `title`.
+
+**Plano de contas: o motivo do "Importar CSV" desligado está na dica (U-179).** O motivo ("Escolha a Empresa e o Tipo
+antes de importar.") vai como `detalhe` da `Dica`, a segunda linha apagada do balão, só com o botão desligado; o
+`disabledReason` saiu do `Button` (o `disabled` fica: o botão segue focável e o clique é engolido). Antes o balão do hover
+mostrava só a nota do .csv e o motivo morava no `title` nativo. O leitor de tela ouve a nota e o motivo uma vez cada, numa
+frase só (`juntarFrases`), como o `desligadoPor` do `BotaoDeIcone`; sem a camada do topo, a dica põe as duas linhas no
+`title`. Isto desfaz, de propósito, a escolha do WP6b ("o motivo de desligado é do Button, a dica não o repete").
+
+**Papéis (U-182).** O nome de cada Papel é um `h2` (era `h3` logo depois do `h1`, e o axe acusava a ordem), com as mesmas
+classes, como o `CabecalhoDePainel` dos cartões de Equipe. A descrição do cartão ficou só no Papel de sistema: no
+personalizado, "Nunca pode mais do que o Papel Membro, que é a base dele." repetia o selo "teto Membro" ao lado do nome, e a
+regra virou uma linha única antes da lista dos personalizados ("Cada um tem como base um Papel de sistema e nunca pode mais
+do que ele: o teto, no selo ao lado do nome."), no molde da linha dos Papéis de sistema. No Excluir, a dica do destino dos
+Agentes diz "Proprietário e Administrador não aparecem: um Agente nunca tem esses Papéis." (sem o "titular" que o resto do
+diálogo já tinha perdido).
+
+**Auditoria (U-197).** Tudo na tela, só na hora de mostrar: `CICLO_DE_VIDA` ganhou `rascunho` e `pausado` (a Automação e o
+Agente os têm, `AiLifecycle`), e a Mudança diz "rascunho → na lixeira" e "na lixeira → pausado"; o "ok → nok" de um Campo
+continua como foi escrito. `acaoNaTela`: o verbo cru "criar", que a importação de 18/11 e os evolvers do domínio (Contas a
+receber, Solicitação de pagamento, configuração por Empresa, Processo de Projetos) gravam, vira o particípio que concorda
+com o tipo, como a operação escreve ("Definição de Campo criada", "Status criado", "Concessão criada"), pelo conjunto local
+`TIPO_FEMININO` (um tipo novo sem entrada cai no masculino); qualquer outra ação sai como antes, sem o código de regra.
+`detalheNaTela`: no Registro de um Campo, o código do tipo que a importação grava como detalhe ("longText") vira "Tipo: texto
+longo" (`FIELD_TYPE_LABEL`, só leitura). `ROTULO_DO_TIPO` ganhou `grant: "Concessão"`, e a busca procura também no texto que
+a tela mostra (achar "criada" na linha que veio com "criar").
+
+**Campos (U-199).** O `td` do Tipo e o número do Preenchido levam `whitespace-nowrap` (o utilitário da coluna Quando da
+Auditoria): "seleção única" e "3.802 registros" quebravam em duas linhas em toda linha, também em 1920. A linha dos valores
+arquivados continua podendo quebrar, e a largura que falta sai da coluna Campo.
+
+**Membros: encerrar mora no ⋯ da linha (U-201).** O `BotaoDeIcone` vermelho à vista virou o `ActionMenu` "Ações de {nome}",
+com um item, "Encerrar a participação…" (ícone `UserMinus`, `destructive`), e os mesmos três motivos de desligado no
+`disabledReason` (a Proprietária, a própria pessoa, quem não governa). Escolher faz o mesmo de antes: `?remover-membro=`, e o
+diálogo de sucessão não mudou. Foi usada a API de hoje do `ActionMenu` (`items` em array), que o P3-4 muda por dentro.
+
+**Extratos de Marcos Paulo (U-189).** `EXTRATOS_DO_FINANCEIRO` (`navegacao-financeiro.ts`, no molde do `RESUMO_DO_FINANCEIRO`)
+é o item do menu, o nome da aba (a casca o lê por `TELAS_DO_TITULO`) e o título da tela (`extratos/page.tsx`): os três dizem
+"Extratos de Marcos Paulo" e não divergem mais. A linha que diz o que a tela faz continua embaixo do título. O vídeo e a
+jornada do Financeiro não procuram esse nome.
+
+**Nova senha: o convite que já foi aceito (U-044).** `situacaoDoConvite()` (`autenticacao/api-do-servidor.ts`, no molde do
+`postarNaApi`, sem lançar erro e com o token só no cabeçalho) pergunta `GET /estado/revisao`, a rota mais leve que a api já
+tem: 200 é `aceito` (o Membro já é ativo); 403 com `codigo: CONVITE_PENDENTE` é `pendente` (o gancho de autenticação da api
+só o dá ao Membro pendente); o resto é `desconhecida` (sem sessão, sem o endereço da api, a rede que cai, a api que não
+responde no prazo, o 401, o 403 de suspenso, encerrado ou sem Membro, o 5xx, o mesmo código fora do 403). A pergunta tem
+prazo curto e próprio, `PRAZO_DA_SITUACAO_DO_CONVITE_MS` (3 s, um `AbortSignal.timeout` que vale também para o corpo do
+403), porque a página espera por ela antes de desenhar: sem ele (achado da revisão), a api que aceita a conexão e não
+responde (o pool do Postgres esgotado, um proxy segurando) deixava o link de convite carregando até o prazo do undici (uns
+300 s) ou o da hospedagem, e terminava na tela de erro. `nova-senha/page.tsx` só pergunta com `?tipo=invite`
+(junto com o `getUser`, em paralelo) e, com `aceito`, entrega a troca de senha com `conviteJaAceito`: "Crie uma senha nova",
+"O convite desta conta já foi aceito. Aqui você só troca a senha." no lugar do subtítulo, sem "Seu nome" nem "Boas-vindas", e
+"Gravar a senha". O `tipo` que vai ao servidor passa a ser o da troca (`tipoEnviado`), então o aceite nem é pedido: antes o
+envio trocava a senha e depois falhava no aceite, que a api recusa a quem não está pendente. Com `pendente` ou
+`desconhecida`, o convite de sempre. A api não mudou.
+
+**As telas de entrada se nomeiam (U-063, só a parte 3; as partes 1 e 2 são do P3-2).** `app/entrar/layout.tsx` e
+`app/entrar/esqueci/layout.tsx` (Server Components só com `metadata`) dão à aba "Entrar · N1 Digital" e "Esqueci a senha · N1
+Digital", e `nova-senha/page.tsx` exporta "Nova senha · N1 Digital", todos com a `MARCA` de `features/shell/titulo-da-aba.ts`
+(só leitura). O h1 do `/entrar` diz "Entrar", com "N1 Digital" no `ed-eyebrow` acima dele, no desenho do cabeçalho do
+Formulário público (era o h1 só com a marca). O rodapé Política de Privacidade · Termos e Condições virou
+`app/entrar/rodape-legal.tsx` (`RodapeLegal`, com o `ALVO_DE_LINK` de 24 px, que o "Voltar para entrar" também usa) e está no
+`/entrar` e no `/entrar/esqueci`, que não o tinha. O lugar do link de saída ficou como estava.
+
+**Configurações dos contêineres (U-020, U-021, U-031).**
+
+- U-020: a frase do bloqueio impedido mora junto do interruptor: o bloco da direita do `InterruptorDeBloqueio` é uma coluna
+  com o rótulo e o `Toggle` e, embaixo, o `p.app-meta` com id próprio, "Volte a herdar no nível abaixo para poder bloquear."
+  ou "Volte a herdar nos 14 níveis abaixo para poder bloquear." (o número dos níveis listados, em pt-BR). A lista fica com
+  "Já definido em:", os nomes e o "Ver mais", e o interruptor é descrito pelos dois ids, a frase e a lista. Antes a frase era a
+  última linha da lista, uns 230 px abaixo e 700 px ao lado do interruptor. Enquanto a frase existe, a linha de origem alinha
+  pelo topo (`has-[[data-impedimento]]:items-start`, conferido no Tailwind 4.3.3 do worktree), para o selo da origem ficar na
+  altura do interruptor e não no meio das duas linhas; o selo "1 de 12 definida nesta Pasta" e a frase ao lado ficaram num
+  grupo só, centrados entre si nos dois alinhamentos.
+- U-021: "Novo Campo neste nível" (e o formulário que ele abre), "Novo Status" e "Novo Tipo de Tarefa neste nível" moram no
+  topo da aba, logo depois da nota de somente leitura; o formulário e o bloqueio não mudaram, e o que se cria entra na lista,
+  embaixo. Com 21 Campos o botão ficava a uns 1.650 px do topo.
+- U-031: na escolha do Membro do "Dar acesso", quem já vê (os mesmos do "Quem vê" acima: Membro ativo que
+  `memberReachesContainer` alcança) ganha "já vê" no detalhe ("Administrador · já vê") e vai para o fim da lista, numa ordem
+  estável. Ninguém some, nem a pessoa da sessão, que fica no fim com "você · já vê" ("Proprietário do Espaço de Trabalho ·
+  você · já vê"). No privado, o Administrador sem acesso direto não vê, aparece sem "já vê", e é a ele que se dá o acesso
+  antes de fechar o nível. A primeira versão tirava a pessoa da sessão que já vê, e a revisão desfez: quem pode conceder
+  sempre já vê (`containerAdminRefusal` exige alcançar o contêiner), então ela sumia sempre, e se dar o acesso direto
+  antes de tornar o nível privado é o jeito direto de continuar nele (o privado corta o Papel e `updateContainer` não
+  concede nada a quem fecha). Sem isso, o Proprietário que fechava a Lista perdia o acesso sem ter como desfazer, ou
+  abria o nível para mais gente dando o acesso à Equipe ou ao Papel dele.
+- `container-settings.test.tsx` procura o selo do título no cabeçalho da tela (`closest("header")`), não dentro do h1, por
+  causa do U-063 do P3-2 (o selo sai do h1): vale antes e depois da fusão.
+
+**Testes.** Novos: `features/configuracoes/caminho-do-gesto.test.tsx` (os três ganchos, o render no endereço de antes e o
+clique depois do `replaceState`, no abrir e no fechar) e `features/financeiro/componentes/plano-de-contas-importar.test.tsx`
+(reserva e camada do topo, com os dublês de `design/dica.test.tsx`). Casos novos em `redacao-u064-membros.test.tsx` (a linha
+que corta e a que cabe; Equipes e Filas), `configuracoes-pente-fino.test.tsx` (o teto uma vez, o h2 e nenhum h3, a dica dos
+Agentes no Excluir, o Tipo e o Preenchido sem quebra, e o caso das linhas de Membros reescrito para o ⋯), `auditoria-do-crm.test.tsx`
+(o "criar" que concorda, "Tipo: texto longo", "Concessão criada", rascunho e pausado, a busca), `navegacao-financeiro.test.ts`
+(o item é a constante, e o h1 da página, desenhada no servidor com o formulário dublado, diz o mesmo nome),
+`api-do-servidor.test.ts` (as três respostas de `situacaoDoConvite`; da revisão, o sinal do prazo em toda pergunta, a api
+que não responde, com o `AbortSignal.timeout` dublado por um `AbortController` do teste, e o `TimeoutError` e o
+`AbortError` no envio e no corpo do 403), `telas-de-entrada.test.tsx` (a página de nova senha chamada como o Next a chama,
+com a conta e a api dubladas; o formulário com `conviteJaAceito`; o h1 "Entrar"; o rodapé do esqueci; os títulos), `cabecalho-do-aspecto.test.tsx` (a frase no grupo do rótulo, o plural, os dois ids e o alinhamento;
+os casos antigos que liam um id só foram ajustados), `container-settings.test.tsx` (os três "Novo …" antes do primeiro item) e
+`acessos-do-conteiner-dialog.test.tsx` (o privado sem "já vê", quem passa a ver vai para o fim; fora do privado, quem vê pelo
+Papel depois de quem não vê; da revisão, a pessoa da sessão no fim com "você · já vê" nos dois casos, e um caso novo: o
+Proprietário que se dá "Ver" pela tela e torna a Lista privada pelo `updateContainer` do store continua nela e a
+administrando, contra a cópia sem o acesso direto, que fica de fora). O comentário do topo de
+`formulario-de-extrato.test.tsx` acompanha o nome novo. Fora do `src`, a fumaça do Playwright (`e2e/fumaca.spec.ts`, que o
+diagnóstico não listou) esperava o h1 "N1 Digital" do `/entrar`: agora
+espera "Entrar" e o título da aba "Entrar · N1 Digital"; não rodou aqui (pede o build de produção e o `next start`).
+Checagem de mutação em cada correção: desfeita (ou com a versão do HEAD do arquivo), cada uma derrubou o teste dela, e os
+arquivos voltaram ao que estão. As duas da revisão também: o filtro antigo (sem a pessoa da sessão) derruba os três casos
+do U-031, e o `fetch` sem o `signal` derruba o do 200 e o da api que não responde.
+
+**O texto citado acima que mudou.** Valem as frases deste bloco onde os anteriores citam as antigas: no bloco do WP6b, "a ação
+da linha é o ícone «Encerrar a participação de {nome}»" (agora é o ⋯ "Ações de {nome}") e "a nota do .csv foi para a dica do
+botão (U-209; o motivo de desligado é do `Button`, a dica não o repete)" (agora o motivo é o detalhe da dica); nas decisões do
+WP2, "Extratos do Marcos" com o nome do sistema de antes (agora "Extratos de Marcos Paulo"); no bloco do WP4, "Já definido em"
+continua com 5 e um "Ver mais", mas a frase de voltar a herdar saiu do fim da lista.
+
+**Decisões para o dono vetar.** As do plano, aplicadas por serem só interface:
+1. U-201: o ⋯ "Ações de {nome}" com "Encerrar a participação…" em vermelho, no padrão de Papéis, Equipes, Lixeira e Acessos;
+   desfaz o ícone à vista do WP6b. Vetar devolve o `BotaoDeIcone` e fecha o U-201 como parcial.
+2. U-189: "Extratos de Marcos Paulo" no menu, na aba e no título, com a linha de descrição. As alternativas eram "Extratos
+   bancários" (com o nome só na linha) ou manter "Extratos do Marcos"; trocar é mudar uma constante.
+3. U-044: quem já é Membro ativo e abre o link de convite vê a troca de senha com "O convite desta conta já foi aceito.". Daqui:
+   a frase no lugar do subtítulo (e não numa linha a mais), e a api sem resposta caindo no convite de sempre, também a que
+   não responde em 3 s (o prazo da revisão; mudar é uma constante).
+4. U-021: os três "Novo …" no topo das abas, para as três ficarem iguais (o mínimo do achado era só o de Campos).
+5. U-031: marcar "já vê" e mandar para o fim, sem esconder Proprietário e Administradores (o pedido da r2 era esconder). Daqui:
+   "já vê" é o mesmo conjunto do "Quem vê" (só Membro ativo: o pendente e o suspenso não veem agora e ficam sem a marca), e a
+   pessoa da sessão fica na lista, no fim, com "você · já vê" (a revisão desfez a saída dela: quem concede sempre já vê,
+   então ela sumia sempre, e era o jeito direto de o Proprietário ou o Administrador se dar o acesso direto antes de tornar
+   o nível privado). O "você" no detalhe é escolha desta revisão; tirá-lo é apagar um item da lista do detalhe.
+
+Deste pacote: o motivo do "Importar CSV" só na dica, fora da convenção do `disabledReason` no `Button` (§11), como já faz o
+`BotaoDeIcone`; a linha única do teto nos Papéis personalizados, com o selo "teto …" como o único lugar que diz a base de cada
+um; só o verbo "criar" traduzido na Auditoria, com o gênero por uma lista local; a frase do impedimento "no nível abaixo" e
+"nos N níveis abaixo", e a linha de origem alinhando pelo topo só enquanto ela existe; o rodapé legal só no `/entrar` e no
+`/entrar/esqueci` (a nova senha e o aceite do convite seguem sem ele); "Entrar" no h1 com "N1 Digital" no sobre-título.
+
+**Fora deste pacote, do domínio ou do backend.**
+- A marca do Membro de serviço (o ícone na escolha do Membro do U-031): `Member` não tem marca de serviço no domínio
+  (`packages/dominio/src/types/workspace.ts`), e o pipeline é um Membro comum para a tela; o Membro só com e-mail é dado (o
+  perfil sem nome).
+- O texto cru da Auditoria nasce no dado: o certo é a importação e os evolvers gravarem a frase pronta ("Definição de Campo
+  criada"), como a operação normal. A tela só traduz o "criar"; se a importação gravou outros verbos crus, eles continuam crus
+  (conferir na base). O mesmo "criar" aparece cru na Atividade recente da ficha de quem fez a importação.
+- `useMoverConteinerDialog` (`features/estrutura/mover-conteiner-dialog.tsx:46`) ainda lê o caminho no render, o mesmo defeito
+  do r2-fin-1-02, num arquivo que não é de nenhum grupo desta passada.
+- As partes 1 e 2 do U-063 (o título da aba da casca e o selo fora do h1) são do P3-2.
+
+**Sem prova no navegador.** Tudo foi provado no jsdom (e o título da página dos Extratos, no `renderToStaticMarkup` do
+Node): o "Excluir…", o "Transferir propriedade…" e o "Continuar" do Ato de governança depois de navegar pela barra lateral; o
+balão do "Importar CSV" na camada do topo; a altura da tabela de Campos em 1366 (CNPJ numa linha); o alinhamento da linha de
+origem com a frase do impedimento e a coluna da direita a 1366 px; o foco que volta ao ⋯ da linha de Membros ao fechar a
+sucessão; as telas de entrada sem sessão (`/entrar`, `/entrar/esqueci`) e a nova senha de um Membro ativo com a api de
+verdade; o axe de Papéis (heading-order) de novo. Da revisão: o prazo de 3 s contra uma api parada de verdade (o undici no
+servidor do Next, e se a hospedagem corta antes) e a opção da pessoa da sessão numa tela estreita, onde o detalhe do Papel
+do Proprietário ("Proprietário do Espaço de Trabalho · você · já vê") pode passar dos 45% da linha que a opção dá ao
+detalhe e cortar no fim, com o texto inteiro no `title`.
+
+**O portão.** `typecheck`, `lint` e `verificar:tokens` limpos; a suíte do `apps/web` passa inteira menos um caso que já caía
+no worktree intocado, antes de qualquer mudança: "sem novidade, a aba diz isso e leva às vencidas", em
+`app/(shell)/notificacoes/notificacoes.test.tsx` (de outro grupo, não editado). Ele depende da hora: o `BASE` do seed é o dia
+de hoje em UTC, e três Tarefas do Thiago vencem nele às 09:00, 10:00 e 12:00 UTC (`at(0, 9)` e vizinhas, `seed.ts`); antes das
+09:00 UTC ele só tem 1 vencida, contra o `toBeGreaterThan(1)` do teste, e depois desse horário passa. Depois da revisão, os
+quatro de novo: `typecheck`, `lint` e `verificar:tokens` limpos e a suíte inteira verde (251 arquivos, 3.091 casos), rodada
+depois das 09:00 UTC. Numa rodada com a máquina carregada por outros processos (321 s em vez de uns 110 s), dois casos de
+outros grupos estouraram os 5 s (`mover-conteiner-dialog.test.tsx` e `casca-wp2.test.tsx`); passaram sozinhos e na rodada
+seguinte, a verde.

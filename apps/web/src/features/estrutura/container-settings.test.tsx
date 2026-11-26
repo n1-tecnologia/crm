@@ -597,6 +597,37 @@ describe("Segunda passada · Funcionalidades, Campos e Tipos (U-048, U-265, U-26
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Defeito" }));
   });
 
+  it("Terceira passada · P3-6 (U-021): «Novo Campo neste nível», «Novo Status» e «Novo Tipo de Tarefa neste nível» moram no topo da aba, antes do primeiro item", () => {
+    const antes = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const { estado, dono, espacoId, pastaId } = cadeia();
+    for (const nome of ["Solicitante", "Valor"]) {
+      const r = createFieldDefinition(estado, dono, { name: nome, type: "text", definedAtType: "folder", definedAtId: pastaId });
+      if (!r.ok) throw new Error(r.error);
+    }
+    const tipo = createTaskType(estado, dono, { name: "Bug", icon: "circle", definedAtType: "folder", definedAtId: pastaId });
+    if (!tipo.ok) throw new Error(tipo.error);
+
+    navegacao.params = new URLSearchParams({ aba: "campos" });
+    montar("folder", pastaId, estado);
+    const novoCampo = screen.getByRole("button", { name: "Novo Campo neste nível" });
+    expect(antes(novoCampo, screen.getByText("Solicitante"))).toBe(true);
+    // Aberto, o formulário também fica no topo, e a lista continua embaixo dele.
+    fireEvent.click(novoCampo);
+    expect(antes(screen.getByRole("button", { name: "Criar Campo" }), screen.getByText("Solicitante"))).toBe(true);
+    cleanup();
+
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    montar("folder", pastaId, estado);
+    expect(antes(screen.getByLabelText("Novo Tipo de Tarefa neste nível"), screen.getByText("Bug"))).toBe(true);
+    cleanup();
+
+    // O Espaço define o próprio Conjunto de Status: é onde o "Novo Status" aparece.
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montar("space", espacoId, estado);
+    const primeiroStatus = screen.getAllByRole("button", { name: /^Ações de / })[0]!;
+    expect(antes(screen.getByLabelText("Novo Status"), primeiroStatus)).toBe(true);
+  });
+
   it("U-267: «Renomear» do Status segue o mesmo editor: foco no Nome, com rótulo, Cancelar antes de Salvar, e o foco volta ao ⋯", async () => {
     const { estado, espacoId } = cadeia();
     navegacao.params = new URLSearchParams({ aba: "status" });
@@ -621,8 +652,11 @@ describe("Segunda passada · Funcionalidades, Campos e Tipos (U-048, U-265, U-26
 /* ── Fechamento · Frente B (U-272): o selo do cabeçalho concorda com o contêiner ─────────────────────────────────── */
 
 describe("ContainerSettings — o selo concorda com o contêiner (U-272)", () => {
-  /** O selo do h1 ("Configurações de X" e o selo ao lado). */
-  const seloDoTitulo = () => screen.getByRole("heading", { level: 1 }).querySelector(".selo")?.textContent;
+  /**
+   * O selo ao lado do título ("Configurações de X" e o selo). Terceira passada · P3-6: procurado no cabeçalho da tela
+   * (`closest("header")`), e não dentro do h1, porque o U-063 do P3-2 tira o selo do h1; vale antes e depois da fusão.
+   */
+  const seloDoTitulo = () => screen.getByRole("heading", { level: 1 }).closest("header")?.querySelector(".selo")?.textContent;
 
   it("a Lista e a Pasta arquivadas dizem «arquivada»; o Espaço arquivado, «arquivado» (era «Lista B arquivado»)", () => {
     const estado = buildSeed();

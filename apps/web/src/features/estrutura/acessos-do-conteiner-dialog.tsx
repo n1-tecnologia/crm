@@ -103,15 +103,32 @@ export function AcessosDoConteinerDialog({
     .filter((m) => m.state === "ativo" && memberReachesContainer(state, m.id, type, id))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, "pt-BR"));
   const temAcessoDireto = (membroId: string) => concessoes.some((g) => g.subjectKind === "member" && g.subjectId === membroId);
+  /*
+   * Terceira passada · P3-6 (U-031, decisão do plano, para o dono vetar): na escolha do Membro, quem já vê (os mesmos do
+   * "Quem vê" acima, pela `memberReachesContainer`) ganha "já vê" no detalhe e vai para o fim da lista. Ninguém some:
+   * no privado, o Proprietário e os Administradores sem acesso direto NÃO veem e aparecem sem "já vê"; fora dele, o
+   * acesso direto dado aqui é o que sobrevive se o nível virar privado. O Membro de serviço segue sem marca: o domínio
+   * ainda não o distingue.
+   *
+   * Revisão do P3-6: a pessoa da sessão também fica, no fim, com "você · já vê". Quem pode conceder sempre já vê
+   * (`containerAdminRefusal` exige alcançar o contêiner), e dar a si mesma o acesso direto ANTES de tornar o nível
+   * privado é o jeito direto de continuar nele: o privado corta o Papel (`memberReachesContainer`) e `updateContainer`
+   * não concede nada a quem o fecha. Tirá-la da lista deixava o Proprietário e o Administrador só com os desvios que
+   * abrem o nível para mais gente (dar o acesso à Equipe ou ao Papel deles).
+   */
+  const jaVe = new Set(quemVe.map((m) => m.id));
 
   const opcoes =
     sujeito === "member"
       ? state.members
           .filter((m) => m.state !== "removido")
+          // Estável: dentro de cada grupo, a ordem de sempre.
+          .sort((a, b) => Number(jaVe.has(a.id)) - Number(jaVe.has(b.id)))
           .map((m) => {
             const papel = papelDe(m.roleId);
             // O Papel ao lado do nome: dois Membros de nome parecido (ou só o e-mail) se distinguem.
-            return { value: m.id, label: m.displayName, ...(papel ? { detail: papel } : {}) };
+            const detalhe = [papel, m.id === memberId ? "você" : undefined, jaVe.has(m.id) ? "já vê" : undefined].filter(Boolean).join(" · ");
+            return { value: m.id, label: m.displayName, ...(detalhe ? { detail: detalhe } : {}) };
           })
       : sujeito === "team"
         ? state.teams.map((t) => ({ value: t.id, label: t.name }))

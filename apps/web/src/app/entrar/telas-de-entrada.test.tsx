@@ -9,13 +9,25 @@
  *    nome que a conta tem, a regra dos 8 caracteres é sempre a ajuda do campo e
  *    há saída.
  *
+ * Terceira passada · P3-6:
+ *  - U-044: quem abre o link de convite já sendo Membro ativo vê a troca de
+ *    senha, com a frase do convite já aceito (a página, um Server Component,
+ *    chamada com os `searchParams` e com a conta e a api dubladas);
+ *  - U-063: o h1 do /entrar é "Entrar", o /entrar/esqueci tem o rodapé legal, e
+ *    as três telas dão o título da aba.
+ *
  * As ações de servidor são dublês: o que se prova aqui é a tela.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 
-const { parametros, obterSessao } = vi.hoisted(() => ({ parametros: { atual: new URLSearchParams() }, obterSessao: vi.fn() }));
+const { parametros, obterSessao, contaDoServidor, situacao } = vi.hoisted(() => ({
+  parametros: { atual: new URLSearchParams() },
+  obterSessao: vi.fn(),
+  contaDoServidor: { atual: null as { readonly email?: string; readonly user_metadata?: Record<string, unknown> } | null },
+  situacao: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => parametros.atual,
@@ -23,11 +35,21 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/entrar",
 }));
 vi.mock("./actions", () => ({ entrar: vi.fn(async () => ({})) }));
+vi.mock("./esqueci/actions", () => ({ pedirLinkDeSenha: vi.fn(async () => ({})) }));
 vi.mock("./nova-senha/actions", () => ({ definirSenha: vi.fn(async () => ({})) }));
 vi.mock("@/features/convite/acoes", () => ({ aceitarOConvite: vi.fn(async () => ({})) }));
 vi.mock("@/autenticacao/cliente-navegador", () => ({ clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }) }));
+// A página de nova senha lê a conta no servidor e pergunta à api pelo convite: os dois são dublês aqui.
+vi.mock("@/autenticacao/cliente-servidor", () => ({
+  clienteDoServidor: async () => ({ auth: { getUser: async () => ({ data: { user: contaDoServidor.atual } }) } }),
+}));
+vi.mock("@/autenticacao/api-do-servidor", () => ({ situacaoDoConvite: situacao }));
 
 import EntrarPage from "./page";
+import { metadata as metadataDoEntrar } from "./layout";
+import EsqueciPage from "./esqueci/page";
+import { metadata as metadataDoEsqueci } from "./esqueci/layout";
+import NovaSenhaPage, { metadata as metadataDaNovaSenha } from "./nova-senha/page";
 import { FormularioDeNovaSenha } from "./nova-senha/formulario-de-nova-senha";
 import { AceiteDoConvite } from "@/features/convite/aceite-do-convite";
 
@@ -35,6 +57,9 @@ beforeEach(() => {
   parametros.atual = new URLSearchParams();
   obterSessao.mockReset();
   obterSessao.mockResolvedValue({ data: { session: null } });
+  contaDoServidor.atual = { email: "maryane@n1.teste", user_metadata: {} };
+  situacao.mockReset();
+  situacao.mockResolvedValue("desconhecida");
 });
 
 afterEach(() => cleanup());
@@ -92,6 +117,88 @@ describe("/entrar/nova-senha (U-044)", () => {
   it("sem e-mail (a sessão não veio), a linha da conta não aparece vazia", () => {
     render(<FormularioDeNovaSenha tipo="recovery" />);
     expect(screen.queryByText("Conta:")).toBeNull();
+  });
+
+  it("Terceira passada · P3-6 (U-044): com o convite já aceito, o formulário é a troca de senha e diz isso", () => {
+    render(<FormularioDeNovaSenha tipo="recovery" conviteJaAceito email="maryane@n1.teste" />);
+    expect(screen.getByRole("heading", { level: 1, name: "Crie uma senha nova" })).toBeTruthy();
+    expect(screen.getByText("O convite desta conta já foi aceito. Aqui você só troca a senha.")).toBeTruthy();
+    expect(screen.queryByLabelText("Seu nome")).toBeNull();
+    expect(screen.getByRole("button", { name: "Gravar a senha" })).toBeTruthy();
+    // Mesmo que alguém mande o tipo do convite, o servidor recebe o da troca: não há aceite a pedir.
+    cleanup();
+    render(<FormularioDeNovaSenha tipo="invite" conviteJaAceito />);
+    expect((document.querySelector('input[name="tipo"]') as HTMLInputElement).value).toBe("recovery");
+    expect(screen.queryByText(/Boas-vindas/)).toBeNull();
+  });
+});
+
+describe("/entrar/nova-senha, a página (Terceira passada · P3-6, U-044)", () => {
+  /** O Server Component chamado como o Next o chama, com os `searchParams` numa Promise. */
+  async function montarAPagina(tipo?: string) {
+    const arvore = await NovaSenhaPage({ searchParams: Promise.resolve(tipo === undefined ? {} : { tipo }) });
+    return render(arvore);
+  }
+
+  it("o link de convite de quem já é Membro ativo: a troca de senha, com a frase do convite aceito, sem «Seu nome» nem «Boas-vindas»", async () => {
+    situacao.mockResolvedValue("aceito");
+    await montarAPagina("invite");
+    expect(situacao).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Crie uma senha nova" })).toBeTruthy();
+    expect(screen.getByText("O convite desta conta já foi aceito. Aqui você só troca a senha.")).toBeTruthy();
+    expect(screen.getByText("Conta:").textContent).toContain("maryane@n1.teste");
+    expect(screen.queryByLabelText("Seu nome")).toBeNull();
+    expect(screen.queryByText(/Boas-vindas/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Gravar a senha" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Aceitar o convite" })).toBeNull();
+    expect((document.querySelector('input[name="tipo"]') as HTMLInputElement).value).toBe("recovery");
+  });
+
+  it("o convite pendente, e a api sem resposta, ficam no convite de sempre: «Boas-vindas» e «Seu nome»", async () => {
+    situacao.mockResolvedValue("pendente");
+    await montarAPagina("invite");
+    expect(screen.getByRole("heading", { level: 1, name: "Boas-vindas à N1 Digital" })).toBeTruthy();
+    expect(screen.getByLabelText("Seu nome")).toBeTruthy();
+    expect(screen.queryByText(/O convite desta conta já foi aceito/)).toBeNull();
+    expect((document.querySelector('input[name="tipo"]') as HTMLInputElement).value).toBe("invite");
+    cleanup();
+
+    situacao.mockResolvedValue("desconhecida");
+    await montarAPagina("invite");
+    expect(screen.getByRole("button", { name: "Aceitar o convite" })).toBeTruthy();
+  });
+
+  it("a troca de senha comum nem pergunta à api", async () => {
+    await montarAPagina("recovery");
+    expect(situacao).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { level: 1, name: "Crie uma senha nova" })).toBeTruthy();
+    expect(screen.getByText("Escolha a senha que esta conta vai usar para entrar.")).toBeTruthy();
+  });
+});
+
+describe("Terceira passada · P3-6 (U-063): as telas de entrada se nomeiam", () => {
+  it("o h1 do /entrar é «Entrar», com o produto no sobre-título acima dele", () => {
+    render(<EntrarPage />);
+    const titulo = screen.getByRole("heading", { level: 1, name: "Entrar" });
+    const sobre = screen.getByText("N1 Digital");
+    expect(sobre.classList.contains("ed-eyebrow")).toBe(true);
+    expect(sobre.closest("header")).toBe(titulo.closest("header"));
+    expect(sobre.compareDocumentPosition(titulo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("o /entrar/esqueci tem o rodapé legal do /entrar, com os dois links de 24 px de alvo", () => {
+    render(<EsqueciPage />);
+    expect(screen.getByRole("link", { name: "Política de Privacidade" }).getAttribute("href")).toBe("/privacidade");
+    expect(screen.getByRole("link", { name: "Termos e Condições" }).getAttribute("href")).toBe("/termos");
+    for (const nome of ["Política de Privacidade", "Termos e Condições", "Voltar para entrar"]) {
+      expect(temAlvoDe24px(screen.getByRole("link", { name: nome })), nome).toBe(true);
+    }
+  });
+
+  it("a aba diz a tela: «Entrar», «Esqueci a senha» e «Nova senha», com a marca no fim", () => {
+    expect(metadataDoEntrar.title).toBe("Entrar · N1 Digital");
+    expect(metadataDoEsqueci.title).toBe("Esqueci a senha · N1 Digital");
+    expect(metadataDaNovaSenha.title).toBe("Nova senha · N1 Digital");
   });
 });
 

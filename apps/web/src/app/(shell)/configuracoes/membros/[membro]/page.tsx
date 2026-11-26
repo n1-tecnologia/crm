@@ -35,6 +35,7 @@ import {
   Select,
   StateSeal,
   TextInput,
+  TextoTruncado,
   Toast,
 } from "@/features/shell/ui";
 import { tetoDoPapel } from "@/features/configuracoes/nome-da-base";
@@ -359,11 +360,13 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                     {activity.slice(0, 15).map((record) => (
                       <li key={record.id} className="item-solto" data-estatico="true">
                         <span className="app-meta app-numero shrink-0">{fmt.instant(record.at)}</span>
-                        <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto-1)" }}>
-                          {/* A ação vem pronta do domínio, às vezes com o código da regra: sai limpa, como na Auditoria (U-064). */}
-                          {limparTextoDoDominio(record.action)}
-                          {record.objectName ? ` · ${record.objectName}` : ""}
-                        </span>
+                        {/* A ação vem pronta do domínio, às vezes com o código da regra: sai limpa, como na Auditoria (U-064).
+                            Terceira passada · P3-6 (r2-fin-1-01): a linha corta dentro da trilha (U-176), e o texto inteiro
+                            vai ao title só quando corta (`TextoTruncado`, como as linhas de Minha conta). Uma string só: a
+                            peça só aceita texto. */}
+                        <TextoTruncado className="app-base min-w-0 flex-1" style={{ color: "var(--texto-1)" }}>
+                          {`${limparTextoDoDominio(record.action)}${record.objectName ? ` · ${record.objectName}` : ""}`}
+                        </TextoTruncado>
                       </li>
                     ))}
                   </ul>
@@ -451,9 +454,11 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                 <ul className="pilha-solta">
                   {teams.map((team) => (
                     <li key={team.id} className="item-solto" data-estatico="true">
-                      <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+                      {/* Terceira passada · P3-6 (junto do r2-fin-1-01): na coluna de 22rem o nome longo cortava sem title;
+                          agora o texto inteiro vai ao title quando corta, como nas Equipes e Filas de Minha conta (G4). */}
+                      <TextoTruncado className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
                         {team.name}
-                      </span>
+                      </TextoTruncado>
                     </li>
                   ))}
                 </ul>
@@ -468,9 +473,9 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                   {queues.map((queue) => (
                     <li key={queue.id}>
                       <Link href={`/crm/caixa-de-entrada/configuracoes/filas/${queue.id}`} className="item-solto">
-                        <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+                        <TextoTruncado className="app-base min-w-0 flex-1" style={{ color: "var(--texto)" }}>
                           {queue.name}
-                        </span>
+                        </TextoTruncado>
                       </Link>
                     </li>
                   ))}

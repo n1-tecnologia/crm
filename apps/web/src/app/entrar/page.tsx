@@ -19,19 +19,23 @@
  * têm 24 px de alvo (U-066); e o link de nova senha vencido ou já usado chega
  * aqui com o aviso e o "Pedir novo link" (U-062, o `proxy.ts` manda
  * `?aviso=link-usado`).
+ *
+ * Terceira passada · P3-6 (U-063): o h1 diz a tela, "Entrar", com o produto no
+ * sobre-título, no desenho do cabeçalho do Formulário público (era o h1 só com a
+ * marca); a aba diz "Entrar · N1 Digital" (`layout.tsx`); e o rodapé legal é o
+ * mesmo do "Esqueci a senha" (`rodape-legal.tsx`).
  */
 
 import Link from "next/link";
 import { Suspense, useActionState } from "react";
 import { useSearchParams } from "next/navigation";
 import { entrar, type EstadoDoLogin } from "./actions";
+import { ALVO_DE_LINK, RodapeLegal } from "./rodape-legal";
 import { Button, Field } from "@/design/components";
 import { Painel } from "@/features/shell/ui";
+import { MARCA } from "@/features/shell/titulo-da-aba";
 
 const inicial: EstadoDoLogin = {};
-
-/** O link solto (fora de uma frase) com 24 px de alvo, sem mudar o desenho do texto. */
-const ALVO_DE_LINK = "inline-flex min-h-6 items-center";
 
 /**
  * 12.3.4 — `/entrar/confirmar` volta para cá com `?aviso=` quando o link do e-mail não serve mais, e o `proxy.ts`
@@ -69,7 +73,10 @@ function FormularioDeEntrada() {
     <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <Painel solido className="p-6">
-          <h1 className="ed-titulo">N1 Digital</h1>
+          <header className="grid gap-1">
+            <p className="ed-eyebrow">{MARCA}</p>
+            <h1 className="ed-titulo">Entrar</h1>
+          </header>
           <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>
             Entre com o e-mail e a senha da sua conta.
           </p>
@@ -138,15 +145,7 @@ function FormularioDeEntrada() {
         <p className="app-sm mt-4 text-center" style={{ color: "var(--texto-3)" }}>
           Problemas para entrar? Fale com o administrador da sua empresa.
         </p>
-        <p className="app-meta mt-2 text-center">
-          <Link href="/privacidade" className={`hover:underline ${ALVO_DE_LINK}`}>
-            Política de Privacidade
-          </Link>
-          {" · "}
-          <Link href="/termos" className={`hover:underline ${ALVO_DE_LINK}`}>
-            Termos e Condições
-          </Link>
-        </p>
+        <RodapeLegal />
       </div>
     </main>
   );

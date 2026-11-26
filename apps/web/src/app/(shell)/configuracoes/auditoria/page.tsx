@@ -22,7 +22,7 @@ import { useAtividadesDoCrm } from "@/dados/crm/atividades";
 import { useData } from "@/dados/store";
 import { actorLabel, newestFirst } from "@n1/dominio/derive";
 import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
-import { OBJECT_TYPE_LABEL } from "@/features/shell/format";
+import { FIELD_TYPE_LABEL, OBJECT_TYPE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
   BarraDeFiltros,
@@ -81,12 +81,79 @@ const ROTULO_DO_TIPO: Readonly<Record<string, string>> = {
   tool: "Ferramenta",
   source: "Fonte de Conhecimento",
   sprint: "Sprint",
+  // Terceira passada · P3-6 (U-197): o evolver de Contas a receber grava "criar" sobre a Concessão que ele cria.
+  grant: "Concessão",
 };
 
 const rotuloDoTipo = (tipo: string): string => ROTULO_DO_TIPO[tipo] ?? tipo;
 
-/** Os estados do ciclo de vida que um Registro grava como antes e depois (`ativo`, `arquivado`, `naLixeira`). */
-const CICLO_DE_VIDA: ReadonlySet<string> = new Set(["ativo", "arquivado", "naLixeira"]);
+/**
+ * Os estados do ciclo de vida que um Registro grava como antes e depois (`ativo`, `arquivado`, `naLixeira`). Terceira
+ * passada · P3-6 (U-197): a Automação e o Agente também têm `rascunho` e `pausado` (`AiLifecycle`), e a Automação
+ * enviada à lixeira grava "rascunho" antes: sem eles aqui, a Mudança saía "rascunho → naLixeira", com o código.
+ */
+const CICLO_DE_VIDA: ReadonlySet<string> = new Set(["ativo", "arquivado", "naLixeira", "rascunho", "pausado"]);
+
+/**
+ * Terceira passada · P3-6 (U-197): os tipos cujo nome é feminino ("Definição de Campo criada", "Lista criada"). Os
+ * outros ficam no masculino ("Status criado", "Espaço criado"); um tipo novo sem entrada aqui cai no masculino.
+ */
+const TIPO_FEMININO: ReadonlySet<string> = new Set([
+  "folder",
+  "subfolder",
+  "list",
+  "queue",
+  "inbox",
+  "task",
+  "company",
+  "conversation",
+  "message",
+  "collection",
+  "skill",
+  "automation",
+  "team",
+  "comunidade",
+  "agentExecution",
+  "automationExecution",
+  "approval",
+  "approvalRequest",
+  "stage",
+  "participacao",
+  "chatFolder",
+  "chatSession",
+  "fieldDefinition",
+  "fieldDefinitionOption",
+  "integration",
+  "tag",
+  "view",
+  "tool",
+  "source",
+  "sprint",
+  "grant",
+]);
+
+/**
+ * Terceira passada · P3-6 (U-197): a ação como a tela a mostra. A importação de 18/11 e os evolvers do domínio
+ * (Contas a receber, Solicitação de pagamento, a configuração por Empresa e o Processo de Projetos) gravam o verbo cru
+ * "criar"; a operação normal grava a frase pronta ("Definição de Campo criada"). Só o "criar" vira o particípio que
+ * concorda com o tipo; qualquer outra ação sai como foi gravada, sem o código de regra. O certo, mais tarde, é o
+ * domínio gravar a frase pronta: aqui a tela só corrige na hora de mostrar.
+ */
+function acaoNaTela(record: ActivityRecord): string {
+  if (record.action.trim() === "criar") return `${rotuloDoTipo(record.objectType)} ${TIPO_FEMININO.has(record.objectType) ? "criada" : "criado"}`;
+  return semCodigoDeRegra(record.action);
+}
+
+/**
+ * Terceira passada · P3-6 (U-197): o detalhe como a tela o mostra. A importação grava no Registro de um Campo o código
+ * do tipo dele ("longText", "singleSelect"), que sai pelo rótulo da casca ("Tipo: texto longo"); o resto, sem o código de
+ * regra, como antes.
+ */
+function detalheNaTela(record: ActivityRecord): string | undefined {
+  if (!record.detail) return undefined;
+  if (record.objectType === "fieldDefinition" && Object.hasOwn(FIELD_TYPE_LABEL, record.detail)) return `Tipo: ${FIELD_TYPE_LABEL[record.detail]}`;
+  return semCodigoDeRegra(record.detail);
+}
 
 /**
  * Os CÓDIGOS que aparecem como antes e depois de uma mudança, em palavras (U-197:
@@ -154,6 +221,8 @@ export default function AuditoriaPage() {
       (record) =>
         term === "" ||
         record.action.toLowerCase().includes(term) ||
+        // Terceira passada · P3-6 (U-197): a busca acha também o texto que a tela mostra ("criada", do "criar" cru).
+        acaoNaTela(record).toLowerCase().includes(term) ||
         record.objectName.toLowerCase().includes(term),
     );
 
@@ -405,9 +474,10 @@ export default function AuditoriaPage() {
                     <td style={{ color: "var(--texto)" }}>
                       {/* O domínio grava o código da regra no Registro ("… não muda (RN-GRP-04).", "(B87)"): a ficha da IA
                           o tira na hora de mostrar (`atividadesSemCodigo`), e a Auditoria tira igual, para o mesmo
-                          Registro não aparecer com o código só aqui. */}
-                      {semCodigoDeRegra(record.action)}
-                      {record.detail ? <span className="app-meta block">{semCodigoDeRegra(record.detail)}</span> : null}
+                          Registro não aparecer com o código só aqui. Terceira passada · P3-6 (U-197): o verbo cru
+                          "criar" e o código do tipo de Campo saem em palavras (`acaoNaTela`, `detalheNaTela`). */}
+                      {acaoNaTela(record)}
+                      {record.detail ? <span className="app-meta block">{detalheNaTela(record)}</span> : null}
                     </td>
                     <td style={{ color: "var(--texto)" }}>
                       {record.objectName}

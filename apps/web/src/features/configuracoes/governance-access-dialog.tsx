@@ -41,18 +41,21 @@ export function useGovernanceAccessDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  // Terceira passada · P3-6 (r2-fin-1-02): o caminho lido NA HORA do gesto (WP4, N-crm-01), como no Excluir Papel. Lido no
+  // render, logo depois de uma navegação suave para a Auditoria, o "Continuar" do Ato de governança ia à tela anterior.
+  const caminhoAgora = () => (typeof window === "undefined" ? "" : window.location.pathname);
 
   return {
     governedResourceId: query.get(GOVERNANCE_ACCESS_PARAM),
     openGovernance: (resourceId) => {
       const next = new URLSearchParams(query.toString());
       next.set(GOVERNANCE_ACCESS_PARAM, resourceId);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeGovernance: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(GOVERNANCE_ACCESS_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
