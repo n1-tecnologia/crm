@@ -8,15 +8,18 @@
 
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
+import { mesclarContatoNoEspaco } from "@n1/dominio/operations";
+import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import ContatosPage from "@/app/(shell)/crm/contatos/page";
 import EmpresasPage from "@/app/(shell)/crm/empresas/page";
 import FunisPage from "@/app/(shell)/crm/funis/page";
 import { FRASE_DA_LIXEIRA_DO_CRM } from "./ciclo-de-vida";
+import { FRASE_DO_CONTATO_QUE_ABSORVEU } from "./conferencia-de-exclusao";
 
 const { obterSessao, navegacao } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
@@ -94,14 +97,14 @@ afterEach(() => {
   cleanup();
 });
 
-function provedores(filhos: ReactNode) {
+function provedores(filhos: ReactNode, estado: DataState = buildSeed()) {
   const transporte: Transporte = {
     gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
     hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
   };
   return (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <StoreProvider sessao={{ memberId: "mem_julia" }} estadoInicial={{ data: buildSeed(), revisao: 1, ordens: {} }} transporte={transporte}>
+      <StoreProvider sessao={{ memberId: "mem_julia" }} estadoInicial={{ data: estado, revisao: 1, ordens: {} }} transporte={transporte}>
         {filhos}
       </StoreProvider>
     </SWRConfig>
@@ -202,6 +205,34 @@ describe("Contatos (U-122, U-123)", () => {
     expect(textoDaAba(/^Arquivados/)).toBe("Arquivados1");
     expect(screen.getByText(FRASE_DA_LIXEIRA_DO_CRM)).toBeTruthy();
     expect(screen.queryByLabelText("Buscar Contato")).toBeNull();
+  });
+
+  it("Terceira passada · P3-8 (U-235 d): na Lixeira, o Contato que absorveu outro tem o «Excluir permanentemente» desligado com a frase; o vizinho, não", async () => {
+    navegacao.caminho = "/crm/contatos";
+    navegacao.busca = "estado=na_lixeira";
+    const ana = { ...CONTATO, estado: "na_lixeira" };
+    const bia = { ...CONTATO, id: "c2", nomeDeExibicao: "Bia Lima", estado: "na_lixeira" };
+    servir("contatos", { ativo: 0, arquivado: 0, na_lixeira: 2 }, ana);
+    rotas["/contatos?estado=na_lixeira&limite=50&deslocamento=0"] = () => resposta(200, { ok: true, itens: [ana, bia], total: 2 });
+    // A Ana absorveu o Bruno pela mesclagem do domínio: o Registro do sobrevivente é o que a lista lê.
+    const estado = buildSeed();
+    expect(mesclarContatoNoEspaco(estado, "mem_julia", { sobrevivente: { id: "c1", nome: "Ana Souza" }, absorvido: { id: "c9", nome: "Bruno Dias" } }).ok).toBe(true);
+    render(provedores(<ContatosPage />, estado));
+
+    const linhaDa = async (nome: string) => (await screen.findByText(nome, undefined, { timeout: 3000 })).closest("tr") as HTMLElement;
+    fireEvent.click(within(await linhaDa("Ana Souza")).getByRole("button", { name: "Ações de Ana Souza" }));
+    const daAna = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(daAna.getAttribute("aria-disabled")).toBe("true");
+    expect(daAna.getAttribute("title")).toBe(FRASE_DO_CONTATO_QUE_ABSORVEU);
+    fireEvent.click(daAna);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // O Restaurar da linha continua ligado: o sobrevivente sai da Lixeira restaurado.
+    expect(within(await linhaDa("Ana Souza")).getByRole("button", { name: "Restaurar" }).getAttribute("aria-disabled")).not.toBe("true");
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(within(await linhaDa("Bia Lima")).getByRole("button", { name: "Ações de Bia Lima" }));
+    const daBia = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(daBia.getAttribute("aria-disabled")).not.toBe("true");
   });
 });
 

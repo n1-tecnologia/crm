@@ -13,7 +13,11 @@
  * fim, separado e em vermelho, "Excluir" (`useCicloDeVidaDoRegistro`). Os
  * diálogos moram FORA do `PageHeader`. Excluir confere antes do clique o que
  * impediria a exclusão (`ConferenciaDoContato`, escritor-C-13) e a recusa da
- * api fica dentro do diálogo, com os links.
+ * api fica dentro do diálogo, com os links. Terceira passada · P3-8 (U-235): o
+ * único admin de uma Empresa troca o admin ali mesmo ("Trocar o admin de
+ * {Empresa}", o diálogo da ficha da Empresa; com ela fora do `ativo`, o diálogo
+ * manda restaurá-la antes, com o link da ficha dela), e quem absorveu outro numa
+ * mesclagem tem o "Excluir permanentemente" desligado com a frase.
  *
  * A LINHA DO IDENTIFICADOR: os pills e um ⋯ "Ações de {valor}" com Tornar
  * principal, Marcar como verificado, Transferir… e, no fim, Remover, que pede
@@ -64,7 +68,7 @@ import {
   type IdentificadorDeContato,
   type TipoIdentificadorContato,
 } from "@n1/dominio/crm/contatos";
-import { validarRetiradaDeAdmin } from "@n1/dominio/crm/empresas";
+import { nomeDeExibicaoDaEmpresa, validarRetiradaDeAdmin } from "@n1/dominio/crm/empresas";
 import { validarMesclagem } from "@n1/dominio/crm/mesclagem";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import {
@@ -82,7 +86,7 @@ import { encerrarVinculo, useEmpresa, vincularContatoAEmpresa } from "@/dados/cr
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
 import { ConfirmacaoComRecusa, fraseUmaVezNoMenu, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
-import { ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
+import { ConferenciaDoContato, FRASE_DO_CONTATO_QUE_ABSORVEU, useAbsorveuNaMesclagem } from "@/features/crm/conferencia-de-exclusao";
 import { civilParaDataDigitada } from "@/features/crm/data-digitada";
 import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
 import { EditorDeCamposAdicionais } from "@/features/crm/editor-de-campos-adicionais";
@@ -105,7 +109,7 @@ import { NegociosDoRegistro } from "@/features/crm/negocios-do-registro";
 import { NotasDoContato } from "@/features/crm/notas-do-contato";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
 import { TransferirIdentificadorDialog } from "@/features/crm/transferir-identificador-dialog";
-import { DialogoDeCargo } from "@/features/crm/vinculos-da-empresa";
+import { DialogoDeCargo, DialogoTrocarAdmin } from "@/features/crm/vinculos-da-empresa";
 import { marcarChegada } from "@/features/shell/recente";
 import {
   AcoesDoCabecalho,
@@ -795,6 +799,82 @@ function SecaoDeEmpresas({
   );
 }
 
+/** O alvo do "Trocar o admin de {Empresa}" que a recusa da exclusão oferece (Terceira passada · P3-8, U-235 b). */
+interface AlvoDaTrocaDeAdmin {
+  readonly empresaId: string;
+  /** O vínculo de admin DESTE Contato na Empresa: é ele que sai. */
+  readonly vinculoId: string;
+  readonly nome: string;
+}
+
+/**
+ * P3-8 (revisão do U-235 b): o confirmar da troca quando a Empresa não está ativa. A api só troca o admin de Empresa
+ * `ativo` (a `edicao` recusa com `EMPRESA_INATIVA`, "Restaure a Empresa antes de editar.").
+ */
+const RESTAURE_A_EMPRESA_ANTES_DA_TROCA = "Restaure a Empresa antes de trocar o admin.";
+
+/**
+ * U-235 (b): o "Trocar admin" aberto da ficha do Contato, pela saída da recusa da exclusão. Lê a Empresa (o diálogo
+ * precisa dos admins dela) e desenha o MESMO `DialogoTrocarAdmin` da ficha da Empresa; enquanto lê, o diálogo de espera
+ * no molde da restauração da Lixeira das Empresas. O sucesso vai ao aviso da ficha, e o gravar das Empresas já revalida
+ * `/contatos`: o vínculo deste Contato deixa de ser admin, e o Excluir aberto de novo confere sem o bloqueio.
+ *
+ * A Empresa fora do `ativo` (revisão da P3-8): a arquivada também bloqueia a exclusão (a conferência e a api só deixam
+ * de fora a da lixeira), mas a api não troca o admin dela. Então não há formulário para preencher e só depois ser
+ * recusado: o diálogo diz o estado, leva à ficha da Empresa (onde ela se restaura) e o confirmar fica desligado com a
+ * frase. A própria ficha da Empresa já não oferece "Trocar admin…" fora do `ativo` (`VinculosDaEmpresa podeEditar`). A
+ * `key` troca o diálogo de espera por este, em vez de só mudar a descrição dele: o foco entra de novo e o leitor de
+ * tela ouve o diálogo com a frase nova, como na troca da espera pelo formulário.
+ */
+function TrocaDeAdminDaFicha({
+  alvo,
+  onFechar,
+  avisar,
+}: {
+  readonly alvo: AlvoDaTrocaDeAdmin;
+  readonly onFechar: () => void;
+  readonly avisar: (texto: string) => void;
+}) {
+  const { data, error } = useEmpresa(alvo.empresaId);
+  if (data && data.empresa.estado === "ativo") {
+    return <DialogoTrocarAdmin detalhado={data} vinculoAtualId={alvo.vinculoId} onFechar={onFechar} avisar={avisar} />;
+  }
+  if (data) {
+    const nomeDaEmpresa = nomeDeExibicaoDaEmpresa(data.empresa);
+    return (
+      <ConfirmDialog
+        key="empresa-fora-do-ativo"
+        modo="formulario"
+        open
+        title={`Trocar o admin de ${nomeDaEmpresa}`}
+        description={`${nomeDaEmpresa} está ${data.empresa.estado === "arquivado" ? "arquivada" : "na lixeira"}. ${RESTAURE_A_EMPRESA_ANTES_DA_TROCA}`}
+        confirmLabel="Trocar admin"
+        confirmDisabledReason={RESTAURE_A_EMPRESA_ANTES_DA_TROCA}
+        onConfirm={() => undefined}
+        onCancel={onFechar}
+      >
+        <p className="app-base">
+          <Link href={`/crm/empresas/${alvo.empresaId}`} className="underline" style={{ color: "var(--texto)" }}>
+            {`Abrir a ficha de ${nomeDaEmpresa}`}
+          </Link>
+        </p>
+      </ConfirmDialog>
+    );
+  }
+  return (
+    <ConfirmDialog
+      modo="formulario"
+      open
+      title={`Trocar o admin de ${alvo.nome}`}
+      description={error ? "Não foi possível abrir a Empresa. Tente de novo." : "Carregando a Empresa…"}
+      confirmLabel="Trocar admin"
+      confirmDisabledReason={error ? "Não foi possível carregar a Empresa." : "Carregando a Empresa…"}
+      onConfirm={() => undefined}
+      onCancel={onFechar}
+    />
+  );
+}
+
 /**
  * O aviso de quem chegou pelo endereço de um Contato absorvido (escritor-C-06):
  * a página o traz com `?mesclado=<absorvido>`, e o aviso diz quem foi mesclado
@@ -832,6 +912,8 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
   const [mesclando, setMesclando] = useState(false);
   const [vinculando, setVinculando] = useState(false);
   const [transferindo, setTransferindo] = useState<IdentificadorDeContato | null>(null);
+  // P3-8 (U-235 b): a Empresa cujo admin se troca daqui, pela saída da recusa da exclusão.
+  const [trocandoAdmin, setTrocandoAdmin] = useState<AlvoDaTrocaDeAdmin | null>(null);
   // O aviso da ficha é um só: o das seções (o "Negócio criado." com "Abrir Negócio", o consentimento) também vem para cá.
   const [aviso, setAviso] = useState<{ readonly texto: string; readonly acao?: ReactNode } | null>(null);
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
@@ -840,6 +922,8 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
   const nome = nomeDeExibicaoDoContato(contato, principal ? (principal.valorExibido ?? principal.valor) : null);
   const ativo = contato.estado === "ativo";
   const mesclagem = useAvisoDeMesclagem(contatoId, nome);
+  // P3-8 (U-235 d, §10): quem absorveu outro numa mesclagem nunca sai de vez; o item fica desligado com a frase.
+  const absorveu = useAbsorveuNaMesclagem(contatoId);
 
   const avisar = (texto: string, acao?: ReactNode) => {
     setRecusa(null);
@@ -859,6 +943,37 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
     }
   };
 
+  /**
+   * P3-8 (U-235 b): a saída da recusa da exclusão quando este Contato é o único admin de uma Empresa (o impedimento da
+   * conferência ou o 409 da api, com `bloqueios.empresas`). Para cada Empresa do bloqueio em que ele tem o vínculo de
+   * admin vigente, "Trocar o admin de {Empresa}" fecha a exclusão e abre aqui o diálogo da ficha da Empresa (o molde do
+   * "Migrar Negócios" do Funil), desligado com a frase do Papel que não edita Empresa.
+   */
+  const saidaDaRecusa = (erro: ErroDeApi, fechar: () => void): ReactNode => {
+    const alvos = (erro.bloqueios?.empresas ?? []).flatMap((empresa) => {
+      const vinculo = vinculos.find((outro) => outro.empresaId === empresa.id && outro.admin && outro.fim === null);
+      return vinculo ? [{ empresaId: empresa.id, vinculoId: vinculo.id, nome: empresa.nome }] : [];
+    });
+    if (alvos.length === 0) return null;
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        {alvos.map((alvo) => (
+          <Button
+            key={alvo.empresaId}
+            size="sm"
+            onClick={() => {
+              fechar();
+              setTrocandoAdmin(alvo);
+            }}
+            {...(motivoDeVincular ? { disabled: true, disabledReason: motivoDeVincular } : {})}
+          >
+            {`Trocar o admin de ${alvo.nome}`}
+          </Button>
+        ))}
+      </span>
+    );
+  };
+
   const ciclo = useCicloDeVidaDoRegistro({
     tipo: "contato",
     // Um Contato `mesclado` nunca chega a ser desenhado (o retorno abaixo); para o ciclo, ele não tem ações.
@@ -875,9 +990,10 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
       marcarChegada("/crm/contatos", `${nome} excluído permanentemente.`);
       router.push("/crm/contatos?estado=na_lixeira");
     },
+    motivoParaNaoExcluirPermanentemente: absorveu ? FRASE_DO_CONTATO_QUE_ABSORVEU : undefined,
     conferirLixeira: (aoConferir) => <ConferenciaDoContato contatoId={contatoId} acao="lixeira" aoConferir={aoConferir} />,
     conferirExclusao: (aoConferir) => <ConferenciaDoContato contatoId={contatoId} acao="permanente" aoConferir={aoConferir} />,
-    notaDaExclusao: NOTA_DA_MESCLAGEM,
+    saidaDaRecusa,
   });
 
   // Um Contato `mesclado` é terminal e somente leitura (RN-CON-14): a página redireciona para o
@@ -921,6 +1037,7 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
       />
       {/* Os diálogos do cabeçalho moram fora dele (sticky com z-index, Lei 2). */}
       {ciclo.dialogos}
+      {trocandoAdmin ? <TrocaDeAdminDaFicha alvo={trocandoAdmin} onFechar={() => setTrocandoAdmin(null)} avisar={avisar} /> : null}
       {mesclando ? <MesclarContatoDialog contatoId={contatoId} nome={nome} onFechar={() => setMesclando(false)} onMesclado={avisar} /> : null}
 
       <CorpoDeTela>

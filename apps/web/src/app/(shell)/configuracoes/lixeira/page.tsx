@@ -24,8 +24,9 @@
  *    recorte à vista e "Ver toda a lixeira" para tirá-lo;
  *  - "Restaurar" é a ação da linha, com o nome do registro no nome acessível, e a frase
  *    de cada família vai na Dica do botão (antes ela se repetia em toda linha);
- *    "Eliminar agora" mora no ⋯ da linha da Tarefa, a única família que elimina antes do
- *    prazo, em vermelho, com confirmação (nas outras, o ⋯ seria um menu de um item morto);
+ *    "Eliminar agora" (desde a P3-8, "Excluir permanentemente") mora no ⋯ da linha da Tarefa, a única
+ *    família que sai de vez antes do prazo, em vermelho, com confirmação (nas outras, o ⋯ seria um
+ *    menu de um item morto);
  *  - a linha restaurada FICA no lugar ("Restaurado", com "Abrir"): a de baixo não sobe
  *    para debaixo do cursor, e um segundo clique não age em outro registro; as contagens
  *    contam só o que segue na lixeira;
@@ -46,9 +47,19 @@
  *    impede). O Restaurar dessas linhas ficou como era (não é o do `AcoesDaLinhaDaLixeira`,
  *    que não diz de qual registro é);
  *  - U-264: "Eliminar agora" confirma com o vermelho CHEIO (`irreversivel`) e "Eliminar para
- *    sempre", a frase diz o que fica e onde, e a linha sem eliminação diz o porquê na Dica;
+ *    sempre" (desde a P3-8, "Excluir permanentemente"), a frase diz o que fica e onde, e a linha sem
+ *    eliminação diz o porquê na Dica;
  *  - o prazo é o do domínio: só a Tarefa sai sozinha depois dele (`purgeExpiredTasks`); as
  *    outras famílias dizem "sem prazo", e não uma contagem que nunca chega a lugar nenhum.
+ *
+ * Terceira passada · P3-8:
+ *  - r2-escritor-a-1-01: um verbo só para apagar sem volta, o do CRM. O "Eliminar agora" da Tarefa
+ *    virou "Excluir permanentemente" (o item, a confirmação e o aviso), como Contato, Empresa e
+ *    Negócio na mesma tabela; o texto do topo, o vazio e a Dica sem exclusão dizem "excluir de vez".
+ *    O gatilho do ⋯ da Tarefa também é o das linhas do CRM, "Ações de {nome}" (era "Mais ações de").
+ *    O Registro do domínio continua "Tarefa eliminada" (Auditoria) até o domínio mudar;
+ *  - U-235 (d): o Contato que absorveu outro numa mesclagem tem o "Excluir permanentemente"
+ *    desligado com a frase (`useSobreviventesDaMesclagem`), e a nota genérica da mesclagem saiu.
  */
 
 import Link from "next/link";
@@ -86,7 +97,12 @@ import { excluirEmpresaPermanentemente, restaurarEmpresa, useEmpresas } from "@/
 import { excluirNegocioPermanentemente, restaurarNegocio, useNegocios } from "@/dados/crm/negocios";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { useExclusaoNaLista, type AlvoDaExclusao } from "@/features/crm/ciclo-de-vida";
-import { ConferenciaDaEmpresa, ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
+import {
+  ConferenciaDaEmpresa,
+  ConferenciaDoContato,
+  FRASE_DO_CONTATO_QUE_ABSORVEU,
+  useSobreviventesDaMesclagem,
+} from "@/features/crm/conferencia-de-exclusao";
 import { normalizar } from "@/features/estrutura/mencoes";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -144,8 +160,11 @@ const POR_PAGINA = 50;
 /** As famílias que voltam ao estado de antes e podem voltar à lixeira num "Desfazer". */
 const DESFAZ_NA_HORA = new Set(["Tarefa", "Espaço", "Pasta", "Lista", FAMILIA_DO_FLOW, "Documento", "Grupo", "Comunidade", "Link de Captação"]);
 
-/** U-264: na linha que não sai de vez daqui, a Dica do Restaurar diz por quê (não há ⋯). */
-const SEM_ELIMINACAO = "Não se elimina daqui: só a Tarefa, o Contato, a Empresa e o Negócio saem de vez pela lixeira.";
+/**
+ * U-264: na linha que não sai de vez daqui, a Dica do Restaurar diz por quê (não há ⋯). Terceira passada · P3-8
+ * (r2-escritor-a-1-01): com o verbo único da Lixeira, "excluir" (era "Não se elimina daqui").
+ */
+const SEM_EXCLUSAO = "Não se exclui daqui: só a Tarefa, o Contato, a Empresa e o Negócio saem de vez pela lixeira.";
 
 const chaveDe = (row: TrashedRow) => `${row.family}-${row.id}`;
 
@@ -185,7 +204,7 @@ export default function LixeiraPage() {
   // Restaurações em andamento: o botão espera a resposta, então um segundo clique não manda outra gravação.
   const emAndamento = useRef(new Set<string>());
   const [restaurando, setRestaurando] = useState<ReadonlySet<string>>(new Set());
-  // PARD-10 — "eliminar agora": só Tarefa, por enquanto; definitivo, por isso confirma.
+  // PARD-10: excluir de vez antes do prazo ("Excluir permanentemente", P3-8): só Tarefa, das famílias do store; definitivo, por isso confirma.
   const [eliminando, setEliminando] = useState<TrashedRow | null>(null);
   // As linhas restauradas nesta visita: ficam no lugar, marcadas, até a pessoa sair da tela.
   const [restaurados, setRestaurados] = useState<ReadonlyMap<string, TrashedRow>>(new Map());
@@ -221,7 +240,6 @@ export default function LixeiraPage() {
     excluir: (id) => excluirContatoPermanentemente(id),
     aoExcluir: aoExcluirDoCrm("m"),
     conferir: (id, aoConferir) => <ConferenciaDoContato contatoId={id} acao="permanente" aoConferir={aoConferir} />,
-    notaDaExclusao: NOTA_DA_MESCLAGEM,
   });
   const exclusaoDeEmpresa = useExclusaoNaLista({
     tipo: "empresa",
@@ -241,6 +259,8 @@ export default function LixeiraPage() {
     empresa: limparMotivoDoDominio(usePodeNoCrm("excluir_permanentemente", "empresa")),
     negocio: limparMotivoDoDominio(usePodeNoCrm("excluir_permanentemente", "negocio")),
   } as const;
+  // P3-8 (U-235 d, §10): o Contato que absorveu outro numa mesclagem não sai de vez; o Papel vem antes.
+  const sobreviventes = useSobreviventesDaMesclagem();
 
   useEffect(() => {
     if (!focarAbrir) return;
@@ -600,9 +620,10 @@ export default function LixeiraPage() {
       {eliminando ? (
         <ConfirmDialog
           open
-          title={`Eliminar “${eliminando.name}” agora?`}
+          // Terceira passada · P3-8 (r2-escritor-a-1-01): o verbo do CRM, o mesmo das linhas de Contato, Empresa e Negócio.
+          title={`Excluir “${eliminando.name}” permanentemente?`}
           description={fraseDaEliminacao(eliminando)}
-          confirmLabel="Eliminar para sempre"
+          confirmLabel="Excluir permanentemente"
           destructive
           irreversivel
           onConfirm={() => {
@@ -611,7 +632,7 @@ export default function LixeiraPage() {
             const result = run((data, memberId) => purgeTask(data, memberId, alvo.id));
             if (result.ok) {
               setError(null);
-              setNotice({ texto: `Tarefa eliminada: ${alvo.name}.` });
+              setNotice({ texto: `Tarefa excluída: ${alvo.name}.` });
             } else {
               setNotice(null);
               setError(result.error);
@@ -729,8 +750,9 @@ export default function LixeiraPage() {
         {/* A regra uma vez só, no alto: antes ela se repetia embaixo do nome de cada linha. */}
         <p className="app-meta mb-3">
           Restaurar devolve o registro ao estado que ele tinha antes de ir à lixeira: o que estava arquivado volta arquivado. Só a Tarefa tem
-          prazo: passados {dias(retentionDays)}, a agenda da Lista a elimina de vez, com as Subtarefas, e “Eliminar agora”, no ⋯ da linha, faz o
-          mesmo sem esperar. Contatos, Empresas e Negócios se excluem de vez pelo ⋯ da linha; o resto fica aqui até alguém restaurar.
+          prazo: passados {dias(retentionDays)}, a agenda da Lista a exclui de vez, com as Subtarefas, e “Excluir permanentemente”, no ⋯ da
+          linha, faz o mesmo sem esperar. Contatos, Empresas e Negócios também se excluem de vez pelo ⋯ da linha; o resto fica aqui até alguém
+          restaurar.
         </p>
 
         <Section title="Na lixeira" count={filtradasNaLixeira}>
@@ -741,7 +763,7 @@ export default function LixeiraPage() {
           ) : rows.length === 0 && restaurados.size === 0 ? (
             <EmptyState
               title="A lixeira está vazia."
-              hint={`O que for enviado à lixeira aparece aqui. A Tarefa é eliminada de vez depois de ${dias(retentionDays)}; o resto espera alguém restaurar.`}
+              hint={`O que for enviado à lixeira aparece aqui. A Tarefa é excluída de vez depois de ${dias(retentionDays)}; o resto espera alguém restaurar.`}
             />
           ) : filtradas.length === 0 ? (
             <EmptyState title="Nada encontrado com estes filtros." hint="A busca olha o nome do registro e o lugar de onde ele veio." />
@@ -764,7 +786,10 @@ export default function LixeiraPage() {
                   const foiRestaurado = restaurados.has(chave) && !naLixeira.has(chave);
                   const remaining = row.prazo ? daysLeft(row.trashedAt) : null;
                   const excluirDeVez = row.excluirNoCrm;
-                  const motivoSemExcluir = excluirDeVez ? semExcluir[excluirDeVez] : undefined;
+                  const motivoSemExcluir = excluirDeVez
+                    ? (semExcluir[excluirDeVez] ??
+                      (excluirDeVez === "contato" && sobreviventes.has(row.id) ? FRASE_DO_CONTATO_QUE_ABSORVEU : undefined))
+                    : undefined;
                   const temEliminacao = row.family === "Tarefa" || excluirDeVez !== undefined;
                   return (
                     <tr key={chave} data-atenuado={foiRestaurado ? "true" : undefined}>
@@ -811,20 +836,23 @@ export default function LixeiraPage() {
                           </span>
                         ) : (
                           <span className="flex items-center justify-end gap-1">
-                            <Dica texto={row.restoreHint} {...(temEliminacao ? {} : { detalhe: SEM_ELIMINACAO })}>
+                            <Dica texto={row.restoreHint} {...(temEliminacao ? {} : { detalhe: SEM_EXCLUSAO })}>
                               <Button size="sm" onClick={() => restore(row)} carregando={restaurando.has(chave)} disabledReason="Restaurando…">
                                 {/* O nome do registro vai no nome acessível: 274 botões chamados só "Restaurar" não diziam de qual. */}
                                 Restaurar{" "}
                                 <span className="sr-only">“{row.name}”</span>
                               </Button>
                             </Dica>
-                            {/* trabalho-38 — só a Tarefa elimina antes do prazo, e só Contato, Empresa e Negócio se excluem de
+                            {/* trabalho-38 — só a Tarefa sai de vez antes do prazo, e só Contato, Empresa e Negócio se excluem de
                                 vez daqui: nas outras famílias o ⋯ seria um menu com um item morto, e a Dica do Restaurar diz por
-                                quê (U-264). O lugar fica reservado, para o Restaurar alinhar em toda linha. */}
+                                quê (U-264). O lugar fica reservado, para o Restaurar alinhar em toda linha. O item tem o MESMO
+                                nome nas quatro famílias (P3-8, r2-escritor-a-1-01): a consequência é a mesma. E o gatilho
+                                também (revisão da P3-8): "Ações de {nome}", como todo ⋯ de linha do app; o "Mais ações de"
+                                da Tarefa fazia o leitor de tela e a Dica sugerirem dois menus diferentes. */}
                             {row.family === "Tarefa" ? (
                               <ActionMenu
-                                label={`Mais ações de ${row.name}`}
-                                items={[{ label: "Eliminar agora", destructive: true, onSelect: () => setEliminando(row) }]}
+                                label={`Ações de ${row.name}`}
+                                items={[{ label: "Excluir permanentemente", destructive: true, onSelect: () => setEliminando(row) }]}
                               />
                             ) : excluirDeVez ? (
                               <ActionMenu

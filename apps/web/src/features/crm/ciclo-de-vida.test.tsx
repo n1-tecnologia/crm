@@ -15,6 +15,8 @@ import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { AcoesDoCabecalho, AvisosFlutuantes, RecordPanel, RecordRow, Toast } from "@/features/shell/ui";
 import {
+  AcoesDaLinhaDaLixeira,
+  descricaoDaExclusao,
   fraseUmaVezNoMenu,
   oQueSeApagaDoFunil,
   useCicloDeVidaDoRegistro,
@@ -263,6 +265,120 @@ describe("useCicloDeVidaDoRegistro — o diálogo de exclusão", () => {
 
     expect(oQueSeApagaDoFunil("Vendas", 1)).toBe("Vendas e a Etapa dele serão apagados de vez.");
     expect(oQueSeApagaDoFunil("Vendas", 3)).toBe("Vendas e as 3 Etapas dele serão apagados de vez.");
+  });
+});
+
+/** A descrição do diálogo: o texto que o `aria-describedby` dele aponta (o que o leitor de tela ouve com o título). */
+function descricaoDo(dialogo: HTMLElement): string | undefined {
+  return document.getElementById(dialogo.getAttribute("aria-describedby") ?? "")?.textContent ?? undefined;
+}
+
+describe("Terceira passada · P3-8 — a exclusão que não promete e a linha da Lixeira (U-235)", () => {
+  it("U-235 (a): com o impedimento da conferência, a descrição diz que não dá; enquanto confere, a frase de sempre", async () => {
+    let responder: ((achou: boolean) => void) | undefined;
+    function Conferencia({ aoConferir }: { readonly aoConferir: Parameters<ConferenciaDaExclusao>[0] }): ReactNode {
+      responder = (achou) =>
+        aoConferir({ conferindo: false, impedimento: achou ? new ErroDeApi(409, "Este Contato não pode ir para a lixeira.", { codigo: "CONFERENCIA_DA_EXCLUSAO" }) : null });
+      return null;
+    }
+    render(<Cabecalho estado="ativo" conferirLixeira={(aoConferir) => <Conferencia aoConferir={aoConferir} />} />);
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    // Conferindo: ainda não se sabe, e a frase é a de sempre.
+    expect(descricaoDo(dialogo)).toBe("Ana vai para a Lixeira. Dá para restaurar depois, e nada que o referencia é apagado.");
+
+    responder?.(true);
+    await waitFor(() => expect(descricaoDo(dialogo)).toBe("Não dá para enviar Ana para a Lixeira."));
+    expect(descricaoDo(dialogo)).not.toContain("vai para a Lixeira");
+    expect(within(dialogo).getByRole("alert").textContent).toContain("Este Contato não pode ir para a lixeira.");
+
+    // O impedimento que some (a pessoa resolveu em outra aba) devolve a frase de sempre.
+    responder?.(false);
+    await waitFor(() => expect(descricaoDo(dialogo)).toBe("Ana vai para a Lixeira. Dá para restaurar depois, e nada que o referencia é apagado."));
+  });
+
+  it("U-235 (a): a recusa 409 da api troca a descrição; a falha de rede (que deixa tentar de novo) não", async () => {
+    const recusa = new ErroDeApi(409, "Este Contato tem 1 Negócio.", { codigo: "CONTATO_COM_NEGOCIOS" });
+    let tentativa = 0;
+    const excluir = vi.fn(async () => {
+      tentativa += 1;
+      throw tentativa === 1 ? new ErroDeApi(0, "Sem conexão com o servidor.") : recusa;
+    });
+    render(<Cabecalho estado="na_lixeira" excluirPermanentemente={excluir} />);
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    const deSempre = "Isto não pode ser desfeito. Ana, os Identificadores, os Endereços e os vínculos com Empresas serão apagados de vez.";
+    expect(descricaoDo(dialogo)).toBe(deSempre);
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Excluir permanentemente" }));
+    expect(await within(dialogo).findByText("Sem conexão com o servidor.")).toBeTruthy();
+    expect(descricaoDo(dialogo)).toBe(deSempre);
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Excluir permanentemente" }));
+    await waitFor(() => expect(descricaoDo(dialogo)).toBe("Não dá para excluir Ana de vez."));
+    expect(within(dialogo).getByRole("alert").textContent).toContain("Este Contato tem 1 Negócio.");
+    expect(descricaoDo(dialogo)).not.toContain("Isto não pode ser desfeito");
+  });
+
+  it("U-235 (a): descricaoDaExclusao diz que não dá nos dois modos, e o aviso da Lixeira só acompanha a frase de sempre", () => {
+    const base = { tipo: "empresa" as const, rotulo: "Alfa", avisoDaLixeira: "Os Vínculos são encerrados." };
+    expect(descricaoDaExclusao({ ...base, modo: "lixeira", travada: false })).toBe(
+      "Alfa vai para a Lixeira. Dá para restaurar depois, e nada que o referencia é apagado. Os Vínculos são encerrados.",
+    );
+    expect(descricaoDaExclusao({ ...base, modo: "lixeira", travada: true })).toBe("Não dá para enviar Alfa para a Lixeira.");
+    expect(descricaoDaExclusao({ ...base, modo: "permanente", travada: true })).toBe("Não dá para excluir Alfa de vez.");
+    expect(descricaoDaExclusao({ ...base, modo: "permanente", travada: false, oQueSeApaga: "Alfa e tudo dela." })).toBe(
+      "Isto não pode ser desfeito. Alfa e tudo dela.",
+    );
+  });
+
+  it("P3-8: o que não tem volta confirma com o vermelho cheio (U-264); enviar à Lixeira segue o contornado", async () => {
+    const { unmount } = render(<Cabecalho estado="na_lixeira" />);
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const deVez = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Excluir permanentemente" });
+    expect(deVez.classList.contains("btn-perigo-forte")).toBe(true);
+    expect(deVez.classList.contains("btn-perigo")).toBe(false);
+    unmount();
+
+    render(<Cabecalho estado="ativo" />);
+    fireEvent.click(within(abrirMenu()).getByRole("menuitem", { name: "Excluir" }));
+    const paraALixeira = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Enviar para a Lixeira" });
+    expect(paraALixeira.classList.contains("btn-perigo")).toBe(true);
+    expect(paraALixeira.classList.contains("btn-perigo-forte")).toBe(false);
+  });
+
+  it("U-235 (d): AcoesDaLinhaDaLixeira com motivoParaNaoExcluir desliga só o «Excluir permanentemente», com a frase; o Papel vem antes", () => {
+    const frase = "Este Contato absorveu outro numa mesclagem e por isso não pode ser excluído de vez.";
+    const onRestaurar = vi.fn();
+    const onExcluir = vi.fn();
+    const { unmount } = render(
+      <AcoesDaLinhaDaLixeira rotulo="Ana" motivoParaNaoExcluir={frase} onRestaurar={onRestaurar} onExcluirPermanentemente={onExcluir} />,
+    );
+    const restaurar = screen.getByRole("button", { name: "Restaurar" });
+    expect(restaurar.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(restaurar);
+    expect(onRestaurar).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Ana" }));
+    const excluir = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(excluir.getAttribute("aria-disabled")).toBe("true");
+    expect(excluir.getAttribute("title")).toBe(frase);
+    fireEvent.click(excluir);
+    expect(onExcluir).not.toHaveBeenCalled();
+    unmount();
+
+    // O Papel que não deixa diz a frase dele nos dois (como antes); sem motivo nenhum, o item liga.
+    const papel = "Peça a quem administra o CRM.";
+    const segundo = render(
+      <AcoesDaLinhaDaLixeira rotulo="Ana" motivoSemPermissao={papel} motivoParaNaoExcluir={frase} onRestaurar={vi.fn()} onExcluirPermanentemente={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Ana" }));
+    expect(screen.getByRole("menuitem", { name: "Excluir permanentemente" }).getAttribute("title")).toBe(papel);
+    segundo.unmount();
+
+    render(<AcoesDaLinhaDaLixeira rotulo="Ana" onRestaurar={vi.fn()} onExcluirPermanentemente={onExcluir} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Ana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    expect(onExcluir).toHaveBeenCalledTimes(1);
   });
 });
 

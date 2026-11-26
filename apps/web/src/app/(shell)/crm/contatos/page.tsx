@@ -51,7 +51,7 @@ import {
   SemValorNaCelula,
   useExclusaoNaLista,
 } from "@/features/crm/ciclo-de-vida";
-import { ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
+import { ConferenciaDoContato, FRASE_DO_CONTATO_QUE_ABSORVEU, useSobreviventesDaMesclagem } from "@/features/crm/conferencia-de-exclusao";
 import { comoErroDeApi, DialogoNovoContato } from "@/features/crm/formulario-de-contato";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { consumirChegada, lerChegada } from "@/features/shell/recente";
@@ -174,8 +174,10 @@ export default function ContatosPage() {
       setAviso({ tom: "success", texto: `${alvo.rotulo} excluído permanentemente.` });
     },
     conferir: (id, aoConferir) => <ConferenciaDoContato contatoId={id} acao="permanente" aoConferir={aoConferir} />,
-    notaDaExclusao: NOTA_DA_MESCLAGEM,
   });
+  // Terceira passada · P3-8 (U-235 d, §10): quem absorveu outro numa mesclagem tem o "Excluir permanentemente" da linha
+  // desligado com a frase, antes do clique (era uma nota genérica no diálogo, igual para todo Contato).
+  const sobreviventes = useSobreviventesDaMesclagem();
 
   const colunaDeAcoes =
     estado === "ativo"
@@ -191,6 +193,7 @@ export default function ContatosPage() {
                 <AcoesDaLinhaDaLixeira
                   rotulo={nome}
                   motivoSemPermissao={semPermissaoParaRestaurar}
+                  motivoParaNaoExcluir={sobreviventes.has(item.id) ? FRASE_DO_CONTATO_QUE_ABSORVEU : undefined}
                   onRestaurar={() => void restaurar()}
                   onExcluirPermanentemente={() => exclusao.pedir({ id: item.id, rotulo: nome })}
                 />

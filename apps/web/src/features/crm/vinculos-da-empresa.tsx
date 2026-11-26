@@ -197,8 +197,14 @@ export function DialogoDeCargo({
   );
 }
 
-/** "Trocar admin" (D-08): o novo admin entra e o atual é rebaixado numa transação só. */
-function DialogoTrocarAdmin({
+/**
+ * "Trocar admin" (D-08): o novo admin entra e o atual é rebaixado numa transação só.
+ *
+ * Terceira passada · P3-8 (U-235 b): exportado, como o `DialogoDeCargo` no U-257. A ficha do Contato o abre pela
+ * saída da recusa da exclusão ("Trocar o admin de {Empresa}"), com a Empresa lida e o vínculo do Contato que sai:
+ * o MESMO diálogo e a mesma rota da ficha da Empresa, nenhuma regra nova.
+ */
+export function DialogoTrocarAdmin({
   detalhado,
   vinculoAtualId,
   onFechar,

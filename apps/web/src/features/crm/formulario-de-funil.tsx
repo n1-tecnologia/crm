@@ -210,76 +210,82 @@ function ListaDeEtapas({
   };
   const proximaChave = etapas.reduce((maior, etapa) => Math.max(maior, etapa.chave), 0) + 1;
   const cheio = etapas.length >= LIMITE_DE_ETAPAS_POR_FUNIL;
+  // Terceira passada · P3-8 (r2-escritor-c-1-01): as três trilhas moram SÓ no invólucro; o cabeçalho, a lista e cada
+  // linha as herdam por subgrid. Com uma grade por linha e outra no cabeçalho, a trilha `auto` do cabeçalho (sem item)
+  // valia 0, o `1fr` crescia e o rótulo da probabilidade caía sobre as setas e o Remover das linhas.
   const colunas = "grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]";
+  const daGrade = "sm:col-span-full sm:grid-cols-subgrid";
 
   return (
     <fieldset className="grid gap-2">
       <legend className="rotulo">Etapas</legend>
-      {/* Os rótulos das colunas uma vez só (escritor-C-22): por linha, o segundo quebrava e desalinhava o primeiro. */}
-      <div aria-hidden="true" className={`app-meta hidden sm:grid ${colunas}`}>
-        <span>Nome</span>
-        <span>Probabilidade padrão (%)</span>
+      <div className={colunas} data-grade-das-etapas="">
+        {/* Os rótulos das colunas uma vez só (escritor-C-22): por linha, o segundo quebrava e desalinhava o primeiro. */}
+        <div aria-hidden="true" className={`app-meta hidden sm:grid ${daGrade}`}>
+          <span>Nome</span>
+          <span>Probabilidade padrão (%)</span>
+        </div>
+        <ol className={`grid gap-2 ${daGrade}`}>
+          {etapas.map((etapa, indice) => {
+            const daLinha = errosDasLinhas[etapa.chave];
+            const idDoNome = idDoNomeDaEtapa(prefixo, etapa.chave);
+            const idDaProbabilidade = idDaProbabilidadeDaEtapa(prefixo, etapa.chave);
+            return (
+              <li key={etapa.chave} className={`grid items-start gap-2 ${daGrade}`}>
+                <div className="min-w-0">
+                  <label htmlFor={idDoNome} className="sr-only">{`Nome da Etapa ${indice + 1}`}</label>
+                  <TextInput id={idDoNome} value={etapa.nome} invalid={daLinha?.nome !== undefined} onChange={(nome) => trocar(etapa.chave, { nome })} />
+                  {daLinha?.nome ? (
+                    <p role="alert" className="ajuda" data-erro="true">
+                      {naEtapa(indice + 1, daLinha.nome)}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor={idDaProbabilidade} className="sr-only">{`Probabilidade padrão da Etapa ${indice + 1} (%)`}</label>
+                  <TextInput
+                    id={idDaProbabilidade}
+                    type="number"
+                    value={etapa.probabilidade}
+                    placeholder="0 a 100"
+                    invalid={daLinha?.probabilidade !== undefined}
+                    onChange={(probabilidade) => trocar(etapa.chave, { probabilidade })}
+                  />
+                  {daLinha?.probabilidade ? (
+                    <p role="alert" className="ajuda" data-erro="true">
+                      {naEtapa(indice + 1, daLinha.probabilidade)}
+                    </p>
+                  ) : null}
+                </div>
+                <span className="flex items-center gap-1">
+                  {/* U-185: as setas e o Remover dizem de qual Etapa são, pela posição (como os campos da linha). */}
+                  <BotaoDeIcone
+                    rotulo={`Subir a Etapa ${indice + 1}`}
+                    icone={ArrowUp}
+                    onClick={() => mover(indice, -1)}
+                    {...(indice === 0 ? { desligadoPor: "Já é a primeira Etapa." } : {})}
+                  />
+                  <BotaoDeIcone
+                    rotulo={`Descer a Etapa ${indice + 1}`}
+                    icone={ArrowDown}
+                    onClick={() => mover(indice, 1)}
+                    {...(indice === etapas.length - 1 ? { desligadoPor: "Já é a última Etapa." } : {})}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onChange(etapas.filter((outra) => outra.chave !== etapa.chave))}
+                    {...(etapas.length <= 1 ? { disabled: true, disabledReason: "Um Funil precisa de ao menos uma Etapa." } : {})}
+                  >
+                    {"Remover "}
+                    <span className="sr-only">{`a Etapa ${indice + 1}`}</span>
+                  </Button>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       </div>
-      <ol className="grid gap-2">
-        {etapas.map((etapa, indice) => {
-          const daLinha = errosDasLinhas[etapa.chave];
-          const idDoNome = idDoNomeDaEtapa(prefixo, etapa.chave);
-          const idDaProbabilidade = idDaProbabilidadeDaEtapa(prefixo, etapa.chave);
-          return (
-            <li key={etapa.chave} className={`${colunas} items-start`}>
-              <div className="min-w-0">
-                <label htmlFor={idDoNome} className="sr-only">{`Nome da Etapa ${indice + 1}`}</label>
-                <TextInput id={idDoNome} value={etapa.nome} invalid={daLinha?.nome !== undefined} onChange={(nome) => trocar(etapa.chave, { nome })} />
-                {daLinha?.nome ? (
-                  <p role="alert" className="ajuda" data-erro="true">
-                    {naEtapa(indice + 1, daLinha.nome)}
-                  </p>
-                ) : null}
-              </div>
-              <div className="min-w-0">
-                <label htmlFor={idDaProbabilidade} className="sr-only">{`Probabilidade padrão da Etapa ${indice + 1} (%)`}</label>
-                <TextInput
-                  id={idDaProbabilidade}
-                  type="number"
-                  value={etapa.probabilidade}
-                  placeholder="0 a 100"
-                  invalid={daLinha?.probabilidade !== undefined}
-                  onChange={(probabilidade) => trocar(etapa.chave, { probabilidade })}
-                />
-                {daLinha?.probabilidade ? (
-                  <p role="alert" className="ajuda" data-erro="true">
-                    {naEtapa(indice + 1, daLinha.probabilidade)}
-                  </p>
-                ) : null}
-              </div>
-              <span className="flex items-center gap-1">
-                {/* U-185: as setas e o Remover dizem de qual Etapa são, pela posição (como os campos da linha). */}
-                <BotaoDeIcone
-                  rotulo={`Subir a Etapa ${indice + 1}`}
-                  icone={ArrowUp}
-                  onClick={() => mover(indice, -1)}
-                  {...(indice === 0 ? { desligadoPor: "Já é a primeira Etapa." } : {})}
-                />
-                <BotaoDeIcone
-                  rotulo={`Descer a Etapa ${indice + 1}`}
-                  icone={ArrowDown}
-                  onClick={() => mover(indice, 1)}
-                  {...(indice === etapas.length - 1 ? { desligadoPor: "Já é a última Etapa." } : {})}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onChange(etapas.filter((outra) => outra.chave !== etapa.chave))}
-                  {...(etapas.length <= 1 ? { disabled: true, disabledReason: "Um Funil precisa de ao menos uma Etapa." } : {})}
-                >
-                  {"Remover "}
-                  <span className="sr-only">{`a Etapa ${indice + 1}`}</span>
-                </Button>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
       {erro ? (
         <p role="alert" className="ajuda" data-erro="true">
           {erro}
