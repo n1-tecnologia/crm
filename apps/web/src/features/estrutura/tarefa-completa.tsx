@@ -63,7 +63,6 @@ import {
   Handshake,
   Hash,
   Hourglass,
-  Inbox,
   LayoutTemplate,
   Link2,
   ListChecks,
@@ -93,8 +92,10 @@ import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { BotaoDeConversao, DialogoDeConversao } from "@/features/estrutura/conversao-de-item";
 import { DescricaoDaTarefa } from "@/features/estrutura/descricao-da-tarefa";
 import { SEM_TEMPO_LANCADO, valorDaLinhaDeTempo } from "@/features/estrutura/tempo";
-import { financeProfileOf, valorDaConta } from "@/features/estrutura/financeiro/lens";
+import { financeProfileOf, MOTIVO_DA_CONTA_ARQUIVADA, valorDaConta, vencimentoDivergente } from "@/features/estrutura/financeiro/lens";
+import { MOTIVO_DA_CONTA_NA_LIXEIRA } from "@/features/estrutura/financeiro/motivos-da-conta";
 import { LISTA_SOLICITACOES_DE_PAGAMENTO_ID } from "@n1/dominio/estruturas-fixas";
+import { CAMPOS_SOLICITACAO_DE_PAGAMENTO } from "@n1/dominio/solicitacao-de-pagamento";
 import { CHANNEL_ICON, ConversationThread } from "@/features/crm/conversation-thread";
 import { SeletorDeModelo, useEscolhaDeModelo } from "@/features/crm/seletor-de-modelo";
 import { SeloDoProvedor } from "@/features/crm/selo-do-provedor";
@@ -206,6 +207,21 @@ import type { PathNode } from "@n1/dominio/derive";
 /** As seções da ficha que, vazias, mostram só a régua e o "+" (WP4). */
 type SecaoQueAbre = "checklist" | "subtarefa" | "dependencia" | "recorrencia";
 
+/** Terceira passada · P3-5 (U-167): as seções que, vazias numa conta, recolhem em "Mais seções", na ordem da ficha. */
+type SecaoRecolhida = "checklist" | "subtarefa" | "dependencia" | "vinculos";
+const NOME_DA_SECAO_RECOLHIDA: Readonly<Record<SecaoRecolhida, string>> = {
+  checklist: "Checklists",
+  subtarefa: "Subtarefas",
+  dependencia: "Dependências",
+  vinculos: "Vínculos",
+};
+const ORDEM_DAS_SECOES_RECOLHIDAS: readonly SecaoRecolhida[] = ["checklist", "subtarefa", "dependencia", "vinculos"];
+
+/** "Checklists", "Dependências e Vínculos", "Checklists, Subtarefas e Vínculos": os nomes na régua de "Mais seções". */
+function emLista(nomes: readonly string[]): string {
+  return nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}`;
+}
+
 /** A faixa de aviso entre o cabeçalho e o corpo: arquivada, na lixeira, somente leitura. */
 const FAIXA_DE_AVISO = {
   background: "var(--aviso-lavado)",
@@ -287,6 +303,7 @@ export function TarefaCompleta({
   modo = "pagina",
   paginaCheiaNoMenu = false,
   acaoDaConta,
+  resumoDaConta,
 }: {
   readonly taskId: string;
   /** Na página, com a barra de 44px; no popup, o mesmo conteúdo sob o título do popup. */
@@ -303,6 +320,14 @@ export function TarefaCompleta({
    * página e só numa Lista do Financeiro (`financeProfileOf`).
    */
   readonly acaoDaConta?: (contexto: ContextoDaAcaoDaConta) => ReactNode;
+  /**
+   * Terceira passada · P3-5 (U-167, U-169) — o RESUMO DA CONTA (Valor, Vencimento, quem recebe, a forma e a Empresa, e
+   * o aviso do vencimento divergente), que o popup da conta tem no alto e a página cheia não tinha: o Valor só aparecia
+   * no segundo quadro de rolagem. No molde da `acaoDaConta`: quem o desenha é a página (`ResumoDaContaDaTarefa`, de
+   * `conta-drawer.tsx`, que importa este arquivo), e a ficha o põe fora do que rola, junto da faixa da conta, só na
+   * página e só numa Lista do Financeiro.
+   */
+  readonly resumoDaConta?: (task: Task) => ReactNode;
 }) {
   const state = useData((data) => data);
   const fmt = useFormat();
@@ -484,6 +509,15 @@ export function TarefaCompleta({
   */
   const rastreiaTempo =
     config.features.registroDeTempo && lenteFinanceira === undefined && task.listId !== LISTA_SOLICITACOES_DE_PAGAMENTO_ID;
+  /*
+    Terceira passada · P3-5 (U-169) — o Campo "Data Vencimento" que diz outro dia (ou um dia numa Tarefa sem vencimento),
+    lido pela mesma regra do Resumo da conta (`vencimentoDivergente`). Na conta o aviso mora no Resumo (o popup e a
+    página cheia); fora da lente (a Solicitação de pagamento, e qualquer Lista com esse Campo), a ficha o diz no bloco de
+    avisos, com o substantivo da Lista.
+  */
+  const divergenteForaDaLente = lenteFinanceira === undefined ? vencimentoDivergente(state, task) : undefined;
+  const ehSolicitacao = task.listId === LISTA_SOLICITACOES_DE_PAGAMENTO_ID;
+  const substantivoDaTarefa = ehSolicitacao ? "solicitação" : "Tarefa";
   const tempo = tempoRegistrado(state, task.id);
   const valorDoTempo = valorDaLinhaDeTempo(tempo);
   const checklist = checklistProgress(task);
@@ -533,8 +567,11 @@ export function TarefaCompleta({
   const fichaConversacional = contatoIdDoFio !== undefined;
 
   const blockReason = terminalStatusBlockReason(state, task);
-  // O que impede sair do Status atual, dito na tela e não só no hover dos chips.
+  // O que impede sair do Status atual, dito na tela e não só no hover dos chips. Terceira passada · P3-5 (U-177): só
+  // numa Tarefa ativa. Arquivada ou na lixeira, o Status não muda por motivo nenhum de Campo, e a frase "Para sair de
+  // “para pagar” falta…" no corpo da conta arquivada contradizia a faixa e o rodapé.
   const motivoDeSaida = (() => {
+    if (effective !== "ativo") return undefined;
     const outra = config.statusSet.definitions.find(
       (d) => d.id !== task.statusId,
     );
@@ -682,6 +719,22 @@ export function TarefaCompleta({
   const vinculos = state.links.filter(
     (l) => l.fromId === task.id || l.toId === task.id,
   );
+  /*
+    Terceira passada · P3-5 (U-091): com o bloco CRM à vista, a seção Vínculos não repete o Contato, a Conversa nem o
+    Negócio dele: o bloco já leva a cada um, e a Conversa chegava por três caminhos e o Contato por dois, com os mesmos
+    endereços. O Contato do bloco é o do resumo (o sobrevivente, se foi mesclado) e o do Vínculo dele; a Conversa, a do
+    Vínculo; o Negócio, o do resumo. Sem o bloco (o resumo sem Contato), nada sai: a Conversa segue alcançável por aqui.
+  */
+  const doBlocoCrm = (link: (typeof vinculos)[number]): boolean => {
+    if (!contatoDoResumo) return false;
+    const outroTipo = link.fromId === task.id ? link.toType : link.fromType;
+    const outroId = link.fromId === task.id ? link.toId : link.fromId;
+    if (outroTipo === "contact") return outroId === contatoDoResumo.id || outroId === vinculosDoCrm?.contatoId;
+    if (outroTipo === "conversation") return conversaId !== undefined && outroId === conversaId;
+    if (outroTipo === "deal") return negocioDoResumo !== undefined && outroId === negocioDoResumo.id;
+    return false;
+  };
+  const vinculosAVista = vinculos.filter((link) => !doBlocoCrm(link));
   const camposArquivados = task.fieldValues.filter(
     (value) => value.state === "arquivado",
   );
@@ -733,17 +786,10 @@ export function TarefaCompleta({
               ? { disabledReason: compartilharRecusado }
               : {}),
         },
-        // C35 — os atos do CRM só existem numa Lista conversacional.
+        // C35 — os atos do CRM só existem numa Lista conversacional. Terceira passada · P3-5 (U-091): sem o "Abrir na
+        // Caixa de Entrada", que repetia o link à vista na linha Conversa do bloco CRM (a Conversa tinha três caminhos).
         ...(conversacional
           ? [
-              {
-                label: "Abrir na Caixa de Entrada",
-                icone: Inbox,
-                onSelect: () => {
-                  if (conversaId) navegar(`/crm/caixa-de-entrada/${conversaId}`);
-                },
-                ...(conversaId ? {} : { disabledReason: "Esta Tarefa ainda não tem Conversa." }),
-              },
               {
                 label: "Criar Negócio a partir desta Tarefa",
                 icone: Handshake,
@@ -798,6 +844,538 @@ export function TarefaCompleta({
             },
       ]}
     />
+  );
+
+  /*
+    Terceira passada · P3-5 (U-167) — numa conta, as seções VAZIAS que ela não usa (Checklists, Subtarefas, Dependências e
+    Vínculos) recolhem numa linha só, "Mais seções", fechada, no fim da ficha: abertas, eram réguas com "0" no fim do popup,
+    entre o que importa. Recorrência e Anexos ficam à vista (a conta recorrente, o boleto e a nota). Aberta a linha, cada
+    seção tem o "+" dela, e a que recebe algo por esse "+" continua lá enquanto a ficha estiver aberta (`abrindo`): mudar
+    de lugar no meio do gesto tiraria o foco do campo. Fora de uma conta nada recolhe. A seção cuja Funcionalidade a Lista
+    desliga não aparece numa conta, nem à vista nem em "Mais seções": Checklists e Subtarefas já sumiam assim, e as
+    Dependências também (Contas a pagar e Contas a receber não as usam), em vez de "Mais seções Dependências e Vínculos"
+    anunciar uma seção que só diria "Esta Lista não usa Dependências.".
+  */
+  const naReserva = new Set<SecaoRecolhida>(
+    lenteFinanceira === undefined
+      ? []
+      : ORDEM_DAS_SECOES_RECOLHIDAS.filter((secao) =>
+          secao === "checklist"
+            ? config.features.checklists && (task.checklists.length === 0 || abrindo.has("checklist"))
+            : secao === "subtarefa"
+              ? config.features.subtarefas && (filhas.length === 0 || abrindo.has("subtarefa"))
+              : secao === "dependencia"
+                ? config.features.dependencias && (task.dependencies.length === 0 || abrindo.has("dependencia"))
+                : vinculosAVista.length === 0,
+        ),
+  );
+
+  const secaoDeChecklists = config.features.checklists ? (
+    <section>
+      <ReguaDeSecao
+        rotulo="Checklists"
+        contagem={task.checklists.length}
+        {...(task.checklists.length === 0 && !abrindo.has("checklist")
+          ? {
+              acao: (
+                <BotaoDeIcone
+                  rotulo="Acrescentar Checklist"
+                  icone={Plus}
+                  tamanho="xs"
+                  onClick={() => abrir("checklist")}
+                  {...(!editavel ? { desligadoPor: escritaRecusada ?? "Esta Tarefa não está ativa." } : {})}
+                />
+              ),
+            }
+          : {})}
+      />
+      {task.checklists.length === 0 && !abrindo.has("checklist") ? null : (
+      <div>
+        {task.checklists.length === 0 ? null : (
+          <div className="grid gap-4">
+            {task.checklists.map((group) => {
+              const countable = group.items.filter(
+                (item) => item.converted === undefined,
+              );
+              const done = countable.filter((item) => item.done).length;
+              return (
+                <section key={group.id}>
+                  {/* U-247 — o "Remover o Checklist" aparece no hover e no foco da régua (e sempre no toque), em vermelho. */}
+                  <div className={ITEM_COM_ACOES}>
+                    <ReguaDeSecao
+                      rotulo={group.name}
+                      acao={
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="app-meta app-numero">
+                            {countable.length === 0
+                              ? "Sem Item contável"
+                              : `${fmt.number(done)} de ${fmt.number(countable.length)}`}
+                          </span>
+                          {editavel ? (
+                            <span className={ACOES_DO_ITEM}>
+                              <BotaoDeIcone
+                                rotulo={`Remover o Checklist ${group.name}`}
+                                icone={Trash2}
+                                tamanho="xs"
+                                perigo
+                                onClick={() => setRemovendo({ checklistId: group.id })}
+                              />
+                            </span>
+                          ) : null}
+                        </span>
+                      }
+                    />
+                  </div>
+                  <ul className="pilha-solta">
+                    {group.items
+                      .map((item) => (
+                        <li
+                          key={item.id}
+                          className={cn("item-solto", ITEM_COM_ACOES)}
+                          data-estatico="true"
+                          data-atenuado={
+                            item.done || item.converted ? "true" : undefined
+                          }
+                        >
+                          {item.converted ? (
+                            <>
+                              <span
+                                className="app-base min-w-0 line-through [overflow-wrap:anywhere]"
+                                style={{ color: "var(--texto-3)" }}
+                              >
+                                {item.text}
+                              </span>
+                              <Pilula tom="neutro">convertido</Pilula>
+                              <Link
+                                href={`/estrutura/tarefas/${item.converted.taskId}`}
+                                className="app-sm underline"
+                                style={{ color: "var(--texto)" }}
+                              >
+                                Abrir Subtarefa
+                              </Link>
+                              {editavel ? (
+                                <span className={cn("ml-auto", ACOES_DO_ITEM)}>
+                                  <BotaoDeIcone
+                                    rotulo={`Remover o Item ${item.text}`}
+                                    icone={Trash2}
+                                    tamanho="xs"
+                                    perigo
+                                    onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
+                                  />
+                                </span>
+                              ) : null}
+                            </>
+                          ) : (
+                            <>
+                              <input
+                                type="checkbox"
+                                disabled={!editavel}
+                                // O desligado diz por quê, no hover (a faixa da ficha diz o mesmo à vista).
+                                title={!editavel ? (somenteLeitura ?? "Esta Tarefa não está ativa.") : undefined}
+                                id={`item-${item.id}`}
+                                checked={item.done}
+                                onChange={(event) =>
+                                  report(
+                                    run((data, memberId) =>
+                                      setChecklistItemDone(
+                                        data,
+                                        memberId,
+                                        task.id,
+                                        group.id,
+                                        item.id,
+                                        event.target.checked,
+                                      ),
+                                    ),
+                                    event.target.checked
+                                      ? "Item concluído."
+                                      : "Item reaberto.",
+                                  )
+                                }
+                                className="size-4 accent-[var(--acento)]"
+                              />
+                              <label
+                                htmlFor={`item-${item.id}`}
+                                className={
+                                  item.done
+                                    ? "app-base min-w-0 line-through [overflow-wrap:anywhere]"
+                                    : "app-base min-w-0 [overflow-wrap:anywhere]"
+                                }
+                                style={{
+                                  color: item.done
+                                    ? "var(--texto-3)"
+                                    : "var(--texto)",
+                                }}
+                              >
+                                {item.text}
+                              </label>
+                              {item.assigneeMemberId ? (
+                                <span className="app-meta">
+                                  {
+                                    state.members.find(
+                                      (m) =>
+                                        m.id === item.assigneeMemberId,
+                                    )?.displayName
+                                  }
+                                </span>
+                              ) : null}
+                              {/* U-247 — Converter e Remover no hover e no foco do Item (sempre no toque); Remover por último, em vermelho. */}
+                              {editavel ? (
+                                <span className={cn("ml-auto", ACOES_DO_ITEM)}>
+                                  <BotaoDeConversao
+                                    task={task}
+                                    item={item.text}
+                                    onConverter={() => openConversion(group.id, item.id)}
+                                  />
+                                  <BotaoDeIcone
+                                    rotulo={`Remover o Item ${item.text}`}
+                                    icone={Trash2}
+                                    tamanho="xs"
+                                    perigo
+                                    onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
+                                  />
+                                </span>
+                              ) : null}
+                            </>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+
+                  <form
+                    className="mt-2 flex gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const text = newItem[group.id] ?? "";
+                      report(
+                        run((data, memberId) =>
+                          addChecklistItem(
+                            data,
+                            memberId,
+                            task.id,
+                            group.id,
+                            text,
+                          ),
+                        ),
+                        "Item acrescentado.",
+                      );
+                      setNewItem((current) => ({
+                        ...current,
+                        [group.id]: "",
+                      }));
+                    }}
+                  >
+                    <label
+                      className="sr-only"
+                      htmlFor={`novo-item-${group.id}`}
+                    >
+                      Novo Item em {group.name}
+                    </label>
+                    <input
+                      id={`novo-item-${group.id}`}
+                      value={newItem[group.id] ?? ""}
+                      onChange={(event) =>
+                        setNewItem((current) => ({
+                          ...current,
+                          [group.id]: event.target.value,
+                        }))
+                      }
+                      placeholder="Acrescentar Item"
+                      className="campo flex-1"
+                    />
+                    <Button
+                      variant="secondary"
+                      type="submit"
+                      disabled={
+                        (newItem[group.id] ?? "").trim() === "" ||
+                        !editavel
+                      }
+                      disabledReason={
+                        !editavel
+                          ? (escritaRecusada ??
+                            "Esta Tarefa não está ativa.")
+                          : "Escreva o Item antes de acrescentar."
+                      }
+                    >
+                      Acrescentar
+                    </Button>
+                  </form>
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        <form
+          className="mt-3 flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            report(
+              run((data, memberId) =>
+                addChecklist(data, memberId, task.id, newChecklist),
+              ),
+              "Checklist acrescentado.",
+            );
+            setNewChecklist("");
+          }}
+        >
+          <label className="sr-only" htmlFor="novo-checklist">
+            Novo Checklist
+          </label>
+          <input
+            id="novo-checklist"
+            value={newChecklist}
+            onChange={(event) => setNewChecklist(event.target.value)}
+            placeholder="Nome do novo Checklist"
+            // Aberto pelo "+" da régua, o campo já recebe o foco.
+            autoFocus={task.checklists.length === 0}
+            className="campo flex-1"
+          />
+          <Button
+            variant="secondary"
+            type="submit"
+            disabled={newChecklist.trim() === "" || !editavel}
+            disabledReason={
+              !editavel
+                ? (escritaRecusada ?? "Esta Tarefa não está ativa.")
+                : "Dê um nome ao Checklist."
+            }
+          >
+            Novo Checklist
+          </Button>
+        </form>
+      </div>
+      )}
+    </section>
+  ) : null;
+
+  const secaoDeSubtarefas = config.features.subtarefas ? (
+    <section>
+      <ReguaDeSecao
+        rotulo="Subtarefas"
+        contagem={filhas.length}
+        {...(filhas.length === 0 && !abrindo.has("subtarefa") && level < state.workspace.maxSubtaskDepth
+          ? {
+              acao: (
+                <BotaoDeIcone
+                  rotulo="Acrescentar Subtarefa"
+                  icone={Plus}
+                  tamanho="xs"
+                  onClick={() => abrir("subtarefa")}
+                  {...(!editavel ? { desligadoPor: escritaRecusada ?? "Esta Tarefa não está ativa." } : {})}
+                />
+              ),
+            }
+          : {})}
+      />
+      {filhas.length === 0 && !abrindo.has("subtarefa") && level < state.workspace.maxSubtaskDepth ? null : (
+      <div>
+        {filhas.length === 0 ? null : (
+          <ul className="pilha-solta">
+            {filhas.map((child) => {
+              const situacao = statusDefinition(
+                state,
+                child.listId,
+                child.statusId,
+              );
+              const pendente = naoConfirmados.has(child.id);
+              const conteudo = (
+                <>
+                  <TextoTruncado
+                    className="app-base min-w-0 flex-1"
+                    style={{ color: pendente ? "var(--texto-4)" : "var(--texto)" }}
+                  >
+                    {child.title}
+                  </TextoTruncado>
+                  {situacao ? (
+                    <Pilula cor={situacao.color} className="shrink-0">
+                      {situacao.name}
+                    </Pilula>
+                  ) : null}
+                </>
+              );
+              return (
+                <li key={child.id}>
+                  {pendente ? (
+                    <span aria-busy="true" title="Salvando…" className="item-solto">
+                      {conteudo}
+                      <span className="sr-only">Salvando…</span>
+                    </span>
+                  ) : (
+                    <Link href={`/estrutura/tarefas/${child.id}`} className="item-solto">
+                      {conteudo}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {level >= state.workspace.maxSubtaskDepth ? (
+          <p className="app-meta mt-2">
+            Limite de {contagem(state.workspace.maxSubtaskDepth, "nível", "níveis")} de
+            Subtarefa, definido no Espaço de Trabalho.
+          </p>
+        ) : (
+          <form
+            className="mt-3 flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const result = run((data, memberId) =>
+                createTask(data, memberId, {
+                  listId: task.listId,
+                  title: newSubtask,
+                  parentTaskId: task.id,
+                  ...(tipoDaSubtarefa ? { taskTypeId: tipoDaSubtarefa } : {}),
+                }),
+              );
+              if (result.ok) {
+                setError(null);
+                setNotice(`Subtarefa criada: ${result.value.title}.`);
+                setNewSubtask("");
+              } else {
+                setNotice(null);
+                setError(result.error);
+              }
+            }}
+          >
+            <label className="sr-only" htmlFor="nova-subtarefa">
+              Nova Subtarefa
+            </label>
+            {/* O Tipo da Subtarefa, quando a Lista enxerga mais de um. */}
+            {/* escritor-A-36 — a nova Subtarefa nasce com o Tipo da mãe, não com o último Tipo criado na Lista. */}
+            <SeletorDeTipoDeTarefa
+              id="tipo-da-nova-subtarefa"
+              state={state}
+              listId={task.listId}
+              value={tipoDaSubtarefa}
+              onChange={setTipoDaSubtarefa}
+              padrao={task.taskTypeId}
+              largura="14rem"
+            />
+            <input
+              id="nova-subtarefa"
+              value={newSubtask}
+              onChange={(event) => setNewSubtask(event.target.value)}
+              placeholder="Título da nova Subtarefa"
+              autoFocus={filhas.length === 0}
+              className="campo flex-1"
+            />
+            <Button
+              variant="secondary"
+              type="submit"
+              disabled={newSubtask.trim() === "" || !editavel}
+              disabledReason={
+                !editavel
+                  ? (escritaRecusada ?? "Esta Tarefa não está ativa.")
+                  : "Escreva o título antes de criar."
+              }
+            >
+              Nova Subtarefa
+            </Button>
+          </form>
+        )}
+      </div>
+      )}
+    </section>
+  ) : null;
+
+  // U-167 — numa conta, a Lista que não usa Dependências não as mostra em lugar nenhum (como Checklists e Subtarefas,
+  // acima); fora da lente a seção segue dizendo "Esta Lista não usa Dependências.".
+  const secaoDeDependencias = lenteFinanceira !== undefined && !config.features.dependencias ? null : (
+    <section>
+      <ReguaDeSecao
+        rotulo="Dependências"
+        contagem={task.dependencies.length}
+        {...(config.features.dependencias && task.dependencies.length === 0 && !abrindo.has("dependencia") && editavel
+          ? { acao: <BotaoDeIcone rotulo="Acrescentar Dependência" icone={Plus} tamanho="xs" onClick={() => abrir("dependencia")} /> }
+          : {})}
+      />
+      {config.features.dependencias ? (
+        task.dependencies.length === 0 && !abrindo.has("dependencia") ? null : (
+          <TaskDependencies
+            task={task}
+            report={report}
+            readOnly={!editavel}
+            semVazio
+          />
+        )
+      ) : (
+        <p className="app-meta px-1">Esta Lista não usa Dependências.</p>
+      )}
+    </section>
+  );
+
+  const secaoDeVinculos = (
+    <section>
+      <ReguaDeSecao rotulo="Vínculos" contagem={vinculosAVista.length} />
+      {/* Sem Vínculo, só a régua com o zero: a seção não tem o que criar aqui. */}
+      {vinculosAVista.length === 0 ? null : (
+        <ul className="pilha-solta">
+          {vinculosAVista.map((link) => {
+            const otherType =
+              link.fromId === task.id ? link.toType : link.fromType;
+            const otherId =
+              link.fromId === task.id ? link.toId : link.fromId;
+            /*
+              O nome vem de `POST /crm/nomes` (15-25). `null` é "Registro
+              indisponível": o registro não existe neste Espaço ou o Papel
+              não o lê, e a tela não diz qual das duas (T-15-61). Outros
+              tipos de Vínculo (Tarefa, Documento…) não têm nome aqui.
+            */
+            const ehDoCrm = otherType === "deal" || otherType === "contact" || otherType === "conversation";
+            const nomeDaApi = ehDoCrm ? nomeDe(nomesDosVinculos, otherType, otherId) : undefined;
+            // Com nome há atalho para o registro; "Carregando…" e "Registro indisponível" não o têm.
+            const label = !ehDoCrm
+              ? undefined
+              : (nomeDaApi ?? (nomeDaApi === undefined && nomesDosVinculos.carregando ? "Carregando…" : NOME_INDISPONIVEL));
+            const href =
+              otherType === "deal"
+                ? `/crm/negocios/${otherId}`
+                : otherType === "contact"
+                  ? `/crm/contatos/${otherId}`
+                  : otherType === "conversation"
+                    ? `/crm/caixa-de-entrada/${otherId}`
+                    : undefined;
+            /*
+              O alvo pode ter sido eliminado: mostrar o identificador
+              interno no lugar do nome não diz nada a ninguém.
+            */
+            const conteudo = (
+              <span
+                className="app-base min-w-0 flex-1 truncate"
+                style={{ color: "var(--texto)" }}
+              >
+                <span style={{ color: "var(--texto-3)" }}>
+                  {OBJECT_TYPE_LABEL[otherType] ?? otherType} ·{" "}
+                </span>
+                {label === undefined ? (
+                  <span style={{ color: "var(--texto-3)" }}>
+                    registro não encontrado
+                  </span>
+                ) : typeof nomeDaApi === "string" ? (
+                  label
+                ) : (
+                  <span style={{ color: "var(--texto-3)" }}>{label}</span>
+                )}
+              </span>
+            );
+            return (
+              <li key={link.id}>
+                {typeof nomeDaApi === "string" && href ? (
+                  <Link href={href} className="item-solto">
+                    {conteudo}
+                  </Link>
+                ) : (
+                  <span className="item-solto" data-estatico="true">
+                    {conteudo}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 
   return (
@@ -891,6 +1469,14 @@ export function TarefaCompleta({
           {acaoDaConta({ task, report })}
         </div>
       ) : null}
+
+      {/*
+        Terceira passada · P3-5 (U-167, U-169) — a página cheia da conta tem o Resumo do popup (o Valor, o Vencimento, quem
+        recebe, a forma e a Empresa, e o aviso do vencimento que diverge do Campo "Data Vencimento"), fora do que rola, logo
+        depois da faixa da ação: antes o Valor só aparecia no segundo quadro de rolagem. Também na lixeira e arquivada: é
+        só leitura.
+      */}
+      {modo === "pagina" && lenteFinanceira && resumoDaConta ? resumoDaConta(task) : null}
 
       {modo === "pagina" ? (
         <MoveTaskDialog
@@ -1406,7 +1992,13 @@ export function TarefaCompleta({
                         readOnly={!editavel}
                         readOnlyReason={
                           effective !== "ativo"
-                            ? `Esta Tarefa está ${effective === "arquivado" ? "arquivada" : "na lixeira"} e é somente leitura.`
+                            ? // Terceira passada · P3-5 (U-177): numa conta, o motivo da conta (o mesmo do rodapé e das
+                              // ações da linha), não o da Tarefa.
+                              lenteFinanceira
+                              ? effective === "arquivado"
+                                ? MOTIVO_DA_CONTA_ARQUIVADA
+                                : MOTIVO_DA_CONTA_NA_LIXEIRA
+                              : `Esta Tarefa está ${effective === "arquivado" ? "arquivada" : "na lixeira"} e é somente leitura.`
                             : (escritaRecusada ?? "")
                         }
                       />
@@ -1422,6 +2014,8 @@ export function TarefaCompleta({
                   key="datas"
                   icone={CalendarDays}
                   rotulo="Datas"
+                  // Terceira passada · P3-5 (U-188): a data que quebra em duas linhas não leva o rótulo para o meio do bloco.
+                  quebra
                   valor={
                     task.startDate || task.dueDate ? (
                       // U-169 — a ponta que falta diz o que falta ("sem início"), apagada como o vazio: "Início" em branco
@@ -1459,7 +2053,8 @@ export function TarefaCompleta({
                   }
                 />,
               ],
-              config.features.estimativa
+              // Terceira passada · P3-5 (U-167): numa conta ninguém estima minutos (como o Rastrear tempo, U-169).
+              config.features.estimativa && lenteFinanceira === undefined
                 ? [
                     "estimativa",
                     <LinhaDeProp
@@ -1627,7 +2222,8 @@ export function TarefaCompleta({
                     />,
                   ]
                 : null,
-              config.features.checklists || config.features.subtarefas
+              // Terceira passada · P3-5 (U-167): numa conta, o Progresso só aparece quando há o que medir (Checklist ou Subtarefa).
+              (config.features.checklists || config.features.subtarefas) && (lenteFinanceira === undefined || checklist !== null || subtasks !== null)
                 ? [
                     "progresso",
                     // U-025 — não se edita aqui: é texto, fora do Tab (antes, um botão desligado sem motivo).
@@ -1723,12 +2319,18 @@ export function TarefaCompleta({
                           ? (() => {
                               const IconeDoCanal = CHANNEL_ICON[canalDoResumo.tipo];
                               return (
-                                <span className="flex min-w-0 items-center gap-2">
+                                /*
+                                  Terceira passada · P3-5 (r2-trabalho-2-2-01): o que não cabe DESCE para a linha de baixo,
+                                  dentro da coluna (como as Datas e as Tags). Sem quebra, em 1920 o nome encolhia até 0 px e o
+                                  selo do provedor passava da caixa e saía cortado a seco ("IMAI"). O nome só corta quando
+                                  fica sozinho numa linha, e aí leva o title; o selo nunca corta.
+                                */
+                                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                   <Pilula tom="neutro" className="shrink-0 gap-1.5">
                                     <IconeDoCanal className="size-[var(--icone-xs)] shrink-0" aria-hidden="true" />
                                     {CHANNEL_TYPE_LABEL[canalDoResumo.tipo]}
                                   </Pilula>
-                                  <TextoTruncado className="min-w-0">{canalDoResumo.nome}</TextoTruncado>
+                                  <TextoTruncado className="min-w-0 max-w-full">{canalDoResumo.nome}</TextoTruncado>
                                   <SeloDoProvedor canal={canalDoResumo} />
                                 </span>
                               );
@@ -1950,6 +2552,13 @@ export function TarefaCompleta({
                     para uma Lista operacional.
                   </p>
                 ) : null}
+                {divergenteForaDaLente ? (
+                  <p role="note" className="app-base mt-2 rounded-[var(--r-controle)] px-3 py-2" style={AVISO_EM_CAIXA}>
+                    {task.dueDate
+                      ? `O Campo “${divergenteForaDaLente.campo}” diz ${fmt.taskDate({ form: "civilDay", value: divergenteForaDaLente.dia })}, mas o vencimento desta ${substantivoDaTarefa} é ${fmt.taskDate(task.dueDate)}: é este que a Lista usa na coluna Vencimento e nos avisos.`
+                      : `O Campo “${divergenteForaDaLente.campo}” diz ${fmt.taskDate({ form: "civilDay", value: divergenteForaDaLente.dia })}, mas esta ${substantivoDaTarefa} não tem vencimento: a Lista usa só o vencimento dela na coluna Vencimento e nos avisos.`}
+                  </p>
+                ) : null}
                 {motivoDeSaida ? (
                   <p className="app-base mt-2" style={{ color: "var(--texto-3)" }}>
                     {motivoDeSaida}
@@ -2054,8 +2663,11 @@ export function TarefaCompleta({
                   // U-204 — numa conta a pagar, os Campos que se preenchem agora ficam à vista e os outros vazios recolhem.
                   // O que quem olha preenche como Convidado (a Pessoa da conta: Anexo e Data de Emissão) nunca recolhe: é
                   // o que a faixa da ficha diz que ele pode preencher, e a única ação dele na conta.
+                  // Terceira passada · P3-5 (U-169): a Solicitação de pagamento divide do mesmo jeito (eram os 25 Campos à
+                  // vista, 12 deles "Vazio"); sem requisito no Conjunto dela, ficam o preenchido, o obrigatório (Centro de
+                  // Custo), a Empresa e a Integração manual, e os outros vazios recolhem.
                   const contaAPagar = lenteFinanceira?.kind === "pagar";
-                  const divisao = contaAPagar ? camposDaContaAPagar(config.statusSet.definitions, task, definicoes, camposDeConvidado) : undefined;
+                  const divisao = contaAPagar || ehSolicitacao ? camposDaContaAPagar(config.statusSet.definitions, task, definicoes, camposDeConvidado) : undefined;
                   const recolhidos = new Set((divisao?.vazios ?? []).map((d) => d.id));
                   const omitidos = new Set((divisao?.naoSeAplicam ?? []).map((d) => d.id));
                   const aMostrar = definicoes.filter((d) => !omitidos.has(d.id) && (mostrarCamposVazios || !recolhidos.has(d.id)));
@@ -2148,435 +2760,10 @@ export function TarefaCompleta({
           </details>
 
           <div className="mt-6 grid gap-6">
-            {config.features.checklists ? (
-              <section>
-                <ReguaDeSecao
-                  rotulo="Checklists"
-                  contagem={task.checklists.length}
-                  {...(task.checklists.length === 0 && !abrindo.has("checklist")
-                    ? {
-                        acao: (
-                          <BotaoDeIcone
-                            rotulo="Acrescentar Checklist"
-                            icone={Plus}
-                            tamanho="xs"
-                            onClick={() => abrir("checklist")}
-                            {...(!editavel ? { desligadoPor: escritaRecusada ?? "Esta Tarefa não está ativa." } : {})}
-                          />
-                        ),
-                      }
-                    : {})}
-                />
-                {task.checklists.length === 0 && !abrindo.has("checklist") ? null : (
-                <div>
-                  {task.checklists.length === 0 ? null : (
-                    <div className="grid gap-4">
-                      {task.checklists.map((group) => {
-                        const countable = group.items.filter(
-                          (item) => item.converted === undefined,
-                        );
-                        const done = countable.filter((item) => item.done).length;
-                        return (
-                          <section key={group.id}>
-                            {/* U-247 — o "Remover o Checklist" aparece no hover e no foco da régua (e sempre no toque), em vermelho. */}
-                            <div className={ITEM_COM_ACOES}>
-                              <ReguaDeSecao
-                                rotulo={group.name}
-                                acao={
-                                  <span className="flex shrink-0 items-center gap-2">
-                                    <span className="app-meta app-numero">
-                                      {countable.length === 0
-                                        ? "Sem Item contável"
-                                        : `${fmt.number(done)} de ${fmt.number(countable.length)}`}
-                                    </span>
-                                    {editavel ? (
-                                      <span className={ACOES_DO_ITEM}>
-                                        <BotaoDeIcone
-                                          rotulo={`Remover o Checklist ${group.name}`}
-                                          icone={Trash2}
-                                          tamanho="xs"
-                                          perigo
-                                          onClick={() => setRemovendo({ checklistId: group.id })}
-                                        />
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                }
-                              />
-                            </div>
-                            <ul className="pilha-solta">
-                              {group.items
-                                .map((item) => (
-                                  <li
-                                    key={item.id}
-                                    className={cn("item-solto", ITEM_COM_ACOES)}
-                                    data-estatico="true"
-                                    data-atenuado={
-                                      item.done || item.converted ? "true" : undefined
-                                    }
-                                  >
-                                    {item.converted ? (
-                                      <>
-                                        <span
-                                          className="app-base min-w-0 line-through [overflow-wrap:anywhere]"
-                                          style={{ color: "var(--texto-3)" }}
-                                        >
-                                          {item.text}
-                                        </span>
-                                        <Pilula tom="neutro">convertido</Pilula>
-                                        <Link
-                                          href={`/estrutura/tarefas/${item.converted.taskId}`}
-                                          className="app-sm underline"
-                                          style={{ color: "var(--texto)" }}
-                                        >
-                                          Abrir Subtarefa
-                                        </Link>
-                                        {editavel ? (
-                                          <span className={cn("ml-auto", ACOES_DO_ITEM)}>
-                                            <BotaoDeIcone
-                                              rotulo={`Remover o Item ${item.text}`}
-                                              icone={Trash2}
-                                              tamanho="xs"
-                                              perigo
-                                              onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
-                                            />
-                                          </span>
-                                        ) : null}
-                                      </>
-                                    ) : (
-                                      <>
-                                        <input
-                                          type="checkbox"
-                                          disabled={!editavel}
-                                          // O desligado diz por quê, no hover (a faixa da ficha diz o mesmo à vista).
-                                          title={!editavel ? (somenteLeitura ?? "Esta Tarefa não está ativa.") : undefined}
-                                          id={`item-${item.id}`}
-                                          checked={item.done}
-                                          onChange={(event) =>
-                                            report(
-                                              run((data, memberId) =>
-                                                setChecklistItemDone(
-                                                  data,
-                                                  memberId,
-                                                  task.id,
-                                                  group.id,
-                                                  item.id,
-                                                  event.target.checked,
-                                                ),
-                                              ),
-                                              event.target.checked
-                                                ? "Item concluído."
-                                                : "Item reaberto.",
-                                            )
-                                          }
-                                          className="size-4 accent-[var(--acento)]"
-                                        />
-                                        <label
-                                          htmlFor={`item-${item.id}`}
-                                          className={
-                                            item.done
-                                              ? "app-base min-w-0 line-through [overflow-wrap:anywhere]"
-                                              : "app-base min-w-0 [overflow-wrap:anywhere]"
-                                          }
-                                          style={{
-                                            color: item.done
-                                              ? "var(--texto-3)"
-                                              : "var(--texto)",
-                                          }}
-                                        >
-                                          {item.text}
-                                        </label>
-                                        {item.assigneeMemberId ? (
-                                          <span className="app-meta">
-                                            {
-                                              state.members.find(
-                                                (m) =>
-                                                  m.id === item.assigneeMemberId,
-                                              )?.displayName
-                                            }
-                                          </span>
-                                        ) : null}
-                                        {/* U-247 — Converter e Remover no hover e no foco do Item (sempre no toque); Remover por último, em vermelho. */}
-                                        {editavel ? (
-                                          <span className={cn("ml-auto", ACOES_DO_ITEM)}>
-                                            <BotaoDeConversao
-                                              task={task}
-                                              item={item.text}
-                                              onConverter={() => openConversion(group.id, item.id)}
-                                            />
-                                            <BotaoDeIcone
-                                              rotulo={`Remover o Item ${item.text}`}
-                                              icone={Trash2}
-                                              tamanho="xs"
-                                              perigo
-                                              onClick={() => setRemovendo({ checklistId: group.id, itemId: item.id })}
-                                            />
-                                          </span>
-                                        ) : null}
-                                      </>
-                                    )}
-                                  </li>
-                                ))}
-                            </ul>
+            {naReserva.has("checklist") ? null : secaoDeChecklists}
+            {naReserva.has("subtarefa") ? null : secaoDeSubtarefas}
 
-                            <form
-                              className="mt-2 flex gap-2"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                const text = newItem[group.id] ?? "";
-                                report(
-                                  run((data, memberId) =>
-                                    addChecklistItem(
-                                      data,
-                                      memberId,
-                                      task.id,
-                                      group.id,
-                                      text,
-                                    ),
-                                  ),
-                                  "Item acrescentado.",
-                                );
-                                setNewItem((current) => ({
-                                  ...current,
-                                  [group.id]: "",
-                                }));
-                              }}
-                            >
-                              <label
-                                className="sr-only"
-                                htmlFor={`novo-item-${group.id}`}
-                              >
-                                Novo Item em {group.name}
-                              </label>
-                              <input
-                                id={`novo-item-${group.id}`}
-                                value={newItem[group.id] ?? ""}
-                                onChange={(event) =>
-                                  setNewItem((current) => ({
-                                    ...current,
-                                    [group.id]: event.target.value,
-                                  }))
-                                }
-                                placeholder="Acrescentar Item"
-                                className="campo flex-1"
-                              />
-                              <Button
-                                variant="secondary"
-                                type="submit"
-                                disabled={
-                                  (newItem[group.id] ?? "").trim() === "" ||
-                                  !editavel
-                                }
-                                disabledReason={
-                                  !editavel
-                                    ? (escritaRecusada ??
-                                      "Esta Tarefa não está ativa.")
-                                    : "Escreva o Item antes de acrescentar."
-                                }
-                              >
-                                Acrescentar
-                              </Button>
-                            </form>
-                          </section>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <form
-                    className="mt-3 flex gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      report(
-                        run((data, memberId) =>
-                          addChecklist(data, memberId, task.id, newChecklist),
-                        ),
-                        "Checklist acrescentado.",
-                      );
-                      setNewChecklist("");
-                    }}
-                  >
-                    <label className="sr-only" htmlFor="novo-checklist">
-                      Novo Checklist
-                    </label>
-                    <input
-                      id="novo-checklist"
-                      value={newChecklist}
-                      onChange={(event) => setNewChecklist(event.target.value)}
-                      placeholder="Nome do novo Checklist"
-                      // Aberto pelo "+" da régua, o campo já recebe o foco.
-                      autoFocus={task.checklists.length === 0}
-                      className="campo flex-1"
-                    />
-                    <Button
-                      variant="secondary"
-                      type="submit"
-                      disabled={newChecklist.trim() === "" || !editavel}
-                      disabledReason={
-                        !editavel
-                          ? (escritaRecusada ?? "Esta Tarefa não está ativa.")
-                          : "Dê um nome ao Checklist."
-                      }
-                    >
-                      Novo Checklist
-                    </Button>
-                  </form>
-                </div>
-                )}
-              </section>
-            ) : null}
-            {config.features.subtarefas ? (
-              <section>
-                <ReguaDeSecao
-                  rotulo="Subtarefas"
-                  contagem={filhas.length}
-                  {...(filhas.length === 0 && !abrindo.has("subtarefa") && level < state.workspace.maxSubtaskDepth
-                    ? {
-                        acao: (
-                          <BotaoDeIcone
-                            rotulo="Acrescentar Subtarefa"
-                            icone={Plus}
-                            tamanho="xs"
-                            onClick={() => abrir("subtarefa")}
-                            {...(!editavel ? { desligadoPor: escritaRecusada ?? "Esta Tarefa não está ativa." } : {})}
-                          />
-                        ),
-                      }
-                    : {})}
-                />
-                {filhas.length === 0 && !abrindo.has("subtarefa") && level < state.workspace.maxSubtaskDepth ? null : (
-                <div>
-                  {filhas.length === 0 ? null : (
-                    <ul className="pilha-solta">
-                      {filhas.map((child) => {
-                        const situacao = statusDefinition(
-                          state,
-                          child.listId,
-                          child.statusId,
-                        );
-                        const pendente = naoConfirmados.has(child.id);
-                        const conteudo = (
-                          <>
-                            <TextoTruncado
-                              className="app-base min-w-0 flex-1"
-                              style={{ color: pendente ? "var(--texto-4)" : "var(--texto)" }}
-                            >
-                              {child.title}
-                            </TextoTruncado>
-                            {situacao ? (
-                              <Pilula cor={situacao.color} className="shrink-0">
-                                {situacao.name}
-                              </Pilula>
-                            ) : null}
-                          </>
-                        );
-                        return (
-                          <li key={child.id}>
-                            {pendente ? (
-                              <span aria-busy="true" title="Salvando…" className="item-solto">
-                                {conteudo}
-                                <span className="sr-only">Salvando…</span>
-                              </span>
-                            ) : (
-                              <Link href={`/estrutura/tarefas/${child.id}`} className="item-solto">
-                                {conteudo}
-                              </Link>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                  {level >= state.workspace.maxSubtaskDepth ? (
-                    <p className="app-meta mt-2">
-                      Limite de {contagem(state.workspace.maxSubtaskDepth, "nível", "níveis")} de
-                      Subtarefa, definido no Espaço de Trabalho.
-                    </p>
-                  ) : (
-                    <form
-                      className="mt-3 flex flex-wrap items-center gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const result = run((data, memberId) =>
-                          createTask(data, memberId, {
-                            listId: task.listId,
-                            title: newSubtask,
-                            parentTaskId: task.id,
-                            ...(tipoDaSubtarefa ? { taskTypeId: tipoDaSubtarefa } : {}),
-                          }),
-                        );
-                        if (result.ok) {
-                          setError(null);
-                          setNotice(`Subtarefa criada: ${result.value.title}.`);
-                          setNewSubtask("");
-                        } else {
-                          setNotice(null);
-                          setError(result.error);
-                        }
-                      }}
-                    >
-                      <label className="sr-only" htmlFor="nova-subtarefa">
-                        Nova Subtarefa
-                      </label>
-                      {/* O Tipo da Subtarefa, quando a Lista enxerga mais de um. */}
-                      {/* escritor-A-36 — a nova Subtarefa nasce com o Tipo da mãe, não com o último Tipo criado na Lista. */}
-                      <SeletorDeTipoDeTarefa
-                        id="tipo-da-nova-subtarefa"
-                        state={state}
-                        listId={task.listId}
-                        value={tipoDaSubtarefa}
-                        onChange={setTipoDaSubtarefa}
-                        padrao={task.taskTypeId}
-                        largura="14rem"
-                      />
-                      <input
-                        id="nova-subtarefa"
-                        value={newSubtask}
-                        onChange={(event) => setNewSubtask(event.target.value)}
-                        placeholder="Título da nova Subtarefa"
-                        autoFocus={filhas.length === 0}
-                        className="campo flex-1"
-                      />
-                      <Button
-                        variant="secondary"
-                        type="submit"
-                        disabled={newSubtask.trim() === "" || !editavel}
-                        disabledReason={
-                          !editavel
-                            ? (escritaRecusada ?? "Esta Tarefa não está ativa.")
-                            : "Escreva o título antes de criar."
-                        }
-                      >
-                        Nova Subtarefa
-                      </Button>
-                    </form>
-                  )}
-                </div>
-                )}
-              </section>
-            ) : null}
-
-            <section>
-              <ReguaDeSecao
-                rotulo="Dependências"
-                contagem={task.dependencies.length}
-                {...(config.features.dependencias && task.dependencies.length === 0 && !abrindo.has("dependencia") && editavel
-                  ? { acao: <BotaoDeIcone rotulo="Acrescentar Dependência" icone={Plus} tamanho="xs" onClick={() => abrir("dependencia")} /> }
-                  : {})}
-              />
-              {config.features.dependencias ? (
-                task.dependencies.length === 0 && !abrindo.has("dependencia") ? null : (
-                  <TaskDependencies
-                    task={task}
-                    report={report}
-                    readOnly={!editavel}
-                    semVazio
-                  />
-                )
-              ) : (
-                <p className="app-meta px-1">Esta Lista não usa Dependências.</p>
-              )}
-            </section>
+            {naReserva.has("dependencia") ? null : secaoDeDependencias}
 
             <section>
               <ReguaDeSecao
@@ -2599,76 +2786,7 @@ export function TarefaCompleta({
               )}
             </section>
 
-            <section>
-              <ReguaDeSecao rotulo="Vínculos" contagem={vinculos.length} />
-              {/* Sem Vínculo, só a régua com o zero: a seção não tem o que criar aqui. */}
-              {vinculos.length === 0 ? null : (
-                <ul className="pilha-solta">
-                  {vinculos.map((link) => {
-                    const otherType =
-                      link.fromId === task.id ? link.toType : link.fromType;
-                    const otherId =
-                      link.fromId === task.id ? link.toId : link.fromId;
-                    /*
-                      O nome vem de `POST /crm/nomes` (15-25). `null` é "Registro
-                      indisponível": o registro não existe neste Espaço ou o Papel
-                      não o lê, e a tela não diz qual das duas (T-15-61). Outros
-                      tipos de Vínculo (Tarefa, Documento…) não têm nome aqui.
-                    */
-                    const ehDoCrm = otherType === "deal" || otherType === "contact" || otherType === "conversation";
-                    const nomeDaApi = ehDoCrm ? nomeDe(nomesDosVinculos, otherType, otherId) : undefined;
-                    // Com nome há atalho para o registro; "Carregando…" e "Registro indisponível" não o têm.
-                    const label = !ehDoCrm
-                      ? undefined
-                      : (nomeDaApi ?? (nomeDaApi === undefined && nomesDosVinculos.carregando ? "Carregando…" : NOME_INDISPONIVEL));
-                    const href =
-                      otherType === "deal"
-                        ? `/crm/negocios/${otherId}`
-                        : otherType === "contact"
-                          ? `/crm/contatos/${otherId}`
-                          : otherType === "conversation"
-                            ? `/crm/caixa-de-entrada/${otherId}`
-                            : undefined;
-                    /*
-                      O alvo pode ter sido eliminado: mostrar o identificador
-                      interno no lugar do nome não diz nada a ninguém.
-                    */
-                    const conteudo = (
-                      <span
-                        className="app-base min-w-0 flex-1 truncate"
-                        style={{ color: "var(--texto)" }}
-                      >
-                        <span style={{ color: "var(--texto-3)" }}>
-                          {OBJECT_TYPE_LABEL[otherType] ?? otherType} ·{" "}
-                        </span>
-                        {label === undefined ? (
-                          <span style={{ color: "var(--texto-3)" }}>
-                            registro não encontrado
-                          </span>
-                        ) : typeof nomeDaApi === "string" ? (
-                          label
-                        ) : (
-                          <span style={{ color: "var(--texto-3)" }}>{label}</span>
-                        )}
-                      </span>
-                    );
-                    return (
-                      <li key={link.id}>
-                        {typeof nomeDaApi === "string" && href ? (
-                          <Link href={href} className="item-solto">
-                            {conteudo}
-                          </Link>
-                        ) : (
-                          <span className="item-solto" data-estatico="true">
-                            {conteudo}
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
+            {naReserva.has("vinculos") ? null : secaoDeVinculos}
 
             <section>
               <ReguaDeSecao rotulo="Anexos" contagem={task.attachments.length} />
@@ -2693,6 +2811,26 @@ export function TarefaCompleta({
                   </p>
                 )}
             </section>
+
+            {naReserva.size > 0 ? (
+              // U-167 — as seções vazias de uma conta, recolhidas numa linha só (ver `naReserva`).
+              <details data-mais-secoes="" className="group/mais-secoes">
+                <summary className="flex cursor-pointer list-none items-center gap-2">
+                  <Icone de={ChevronRight} tamanho="xs" className="rotacao group-open/mais-secoes:rotate-90" style={{ color: "var(--texto-4)" }} />
+                  <span className="app-md" style={{ color: "var(--texto)" }}>
+                    Mais seções
+                  </span>{" "}
+                  {/* O espaço entre os dois é do nome que o leitor de tela ouve ("Mais seções Dependências e Vínculos"). */}
+                  <span className="app-meta">{emLista(ORDEM_DAS_SECOES_RECOLHIDAS.filter((secao) => naReserva.has(secao)).map((secao) => NOME_DA_SECAO_RECOLHIDA[secao]))}</span>
+                </summary>
+                <div className="mt-4 grid gap-6 pl-6">
+                  {naReserva.has("checklist") ? secaoDeChecklists : null}
+                  {naReserva.has("subtarefa") ? secaoDeSubtarefas : null}
+                  {naReserva.has("dependencia") ? secaoDeDependencias : null}
+                  {naReserva.has("vinculos") ? secaoDeVinculos : null}
+                </div>
+              </details>
+            ) : null}
           </div>
         </div>
       </CorpoDeTela>
@@ -2786,7 +2924,9 @@ export function TarefaCompleta({
           style={{ background: "var(--superficie-rebaixada)" }}
         >
           {ehSolicitacaoDePagamento ? (
-            <Timeline task={task} fmt={fmt} readOnly={!comenta} />
+            // Terceira passada · P3-5 (U-184): na página cheia, o robô do canto cobria a hora da última entrada (a coluna
+            // encosta embaixo e, com poucas entradas, não rola). No popup ele já sai da frente pelo `aria-modal`.
+            <Timeline task={task} fmt={fmt} readOnly={!comenta} reservaDoRobo={modo === "pagina"} />
           ) : (
           <>
           <CabecalhoDaAtividade
@@ -2849,12 +2989,29 @@ export function TarefaCompleta({
 }
 
 /**
+ * Terceira passada · P3-5 (U-169) — o id do Campo do catálogo da Solicitação de pagamento com este rótulo, como o
+ * `campoDaSolicitacao` de `financeiro/lens.ts` o acha: um rótulo que sumir do catálogo para a carga do módulo, em vez
+ * de deixar o Campo recolher calado.
+ */
+function campoDoCatalogoDaSolicitacao(rotulo: string): Id {
+  const campo = CAMPOS_SOLICITACAO_DE_PAGAMENTO.find((c) => c.rotulo === rotulo);
+  if (!campo) throw new Error(`O catálogo da Solicitação de pagamento não tem o Campo "${rotulo}".`);
+  return campo.id;
+}
+
+/**
  * U-204 — os Campos da conta a pagar que ficam à vista mesmo vazios, fora de qualquer requisito: a Empresa (o resumo
  * da conta a mostra) e a Integração manual, a chave que diz se o Agente lança a conta no ERP. Recolhida, ela sumia
  * para o Financeiro, e a jornada do Financeiro (`scripts/jornada-financeiro.mjs`), que acha cada Campo pela linha,
- * não a achava vazia (nem para marcar, nem depois de desmarcar).
+ * não a achava vazia (nem para marcar, nem depois de desmarcar). Terceira passada · P3-5 (U-169): os dois da
+ * Solicitação de pagamento também, achados pelo rótulo no catálogo dela (os ids dela são `fld_sp_*`, não os da conta).
  */
-const A_VISTA_NA_CONTA_A_PAGAR: ReadonlySet<Id> = new Set([CP.fields.empresa, CP.fields.integracaoManual]);
+const A_VISTA_NA_CONTA_A_PAGAR: ReadonlySet<Id> = new Set([
+  CP.fields.empresa,
+  CP.fields.integracaoManual,
+  campoDoCatalogoDaSolicitacao("Empresa"),
+  campoDoCatalogoDaSolicitacao("Integração manual"),
+]);
 
 /**
  * U-204 — a seção Campos de uma conta a pagar, dividida em três:

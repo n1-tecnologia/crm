@@ -213,11 +213,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Terceira passada · P3-5 (r2-trabalho-2-1-01): `break-word` só parte a palavra que não cabe SOZINHA na linha, e o
+     `hyphens` (o html tem lang="pt-BR") põe o hífen na sílaba. O `anywhere` partia qualquer palavra em qualquer letra:
+     "Transferênc" e "ia" no título do cartão em 1920. */
   .texto-truncado[data-linhas] {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: var(--linhas);
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
 }

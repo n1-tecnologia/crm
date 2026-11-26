@@ -430,6 +430,35 @@ describe("Timeline — vazio e carregando (j)", () => {
   });
 });
 
+describe("Terceira passada · P3-5 — a reserva do robô no fim da coluna (U-184)", () => {
+  it("com reservaDoRobo, a reserva fixa é o último filho da coluna encostada embaixo; sem, não há reserva", () => {
+    const task = montarTarefa(state);
+    state.activity.unshift(
+      atividade(state, { id: "act_reserva", actor: { kind: "member", id: "mem_maryane" }, action: "Status alterado", before: "para pagar", after: "pago", objectId: task.id, at: "2026-01-01T09:00:00Z" }),
+    );
+    const fmt = makeFormatters(state.workspace.locale);
+    const { container, unmount } = render(
+      <StoreProvider sessao={{ memberId: "mem_maryane" }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporte}>
+        <Timeline task={task} fmt={fmt} readOnly={false} reservaDoRobo />
+      </StoreProvider>,
+    );
+    const reserva = container.querySelector("[data-reserva-fixa]") as HTMLElement;
+    expect(reserva).not.toBeNull();
+    // Dentro do que rola (a coluna que encosta embaixo, como num chat), depois da última entrada.
+    const coluna = reserva.parentElement as HTMLElement;
+    expect(coluna.lastElementChild).toBe(reserva);
+    expect(coluna.className).toContain("justify-end");
+    expect(coluna.querySelector("ol")?.compareDocumentPosition(reserva)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Sem `ResizeObserver` (o jsdom) ela fica ligada, com a altura da reserva do robô.
+    expect(reserva.getAttribute("data-reserva-fixa")).toBe("ligada");
+    expect(reserva.style.height).toBe("var(--robo-flutuante-reserva)");
+    unmount();
+
+    const sem = renderizar(state, ordens, transporte, "mem_maryane", task);
+    expect(sem.container.querySelector("[data-reserva-fixa]")).toBeNull();
+  });
+});
+
 describe("Timeline — nada corta à direita do painel (2026-10-02)", () => {
   it("a coluna da lista encolhe, o cabeçalho do Comentário quebra e o texto quebra palavras longas", () => {
     const task = montarTarefa(state);

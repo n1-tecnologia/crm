@@ -49,6 +49,7 @@ import {
   Icone,
   Painel,
   Pilula,
+  ReservaFixaDoRobo,
   TextoTruncado,
 } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
@@ -576,7 +577,23 @@ function Compositor({
 /** Uma sequência de Atividade maior que isto recolhe o miolo em "Mostrar mais". */
 const ATIVIDADES_SEM_RECOLHER = 4;
 
-export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonly fmt: Formatters; readonly readOnly: boolean }) {
+export function Timeline({
+  task,
+  fmt,
+  readOnly,
+  reservaDoRobo = false,
+}: {
+  readonly task: Task;
+  readonly fmt: Formatters;
+  readonly readOnly: boolean;
+  /**
+   * Terceira passada · P3-5 (U-184) — a reserva do robô no fim da coluna (a `ReservaFixaDoRobo` da casca), na página
+   * cheia: as entradas encostam embaixo, como num chat, e o robô, acima da doca do compositor, ficava sobre a hora da
+   * última. Com poucas entradas a coluna não rola, e o robô não punha a reserva dele; quando ela rola, a fixa desliga e
+   * vale a do robô. No popup, não: lá o robô já sai da frente pelo `aria-modal`, e a reserva só deixaria um vão.
+   */
+  readonly reservaDoRobo?: boolean;
+}) {
   const state = useData((data) => data);
   const [janela, setJanela] = useState(TIMELINE_PAGE_SIZE);
   const [busca, setBusca] = useState("");
@@ -703,6 +720,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
               </ol>
             </>
           )}
+          {reservaDoRobo ? <ReservaFixaDoRobo /> : null}
         </div>
       </div>
       {readOnly ? null : (

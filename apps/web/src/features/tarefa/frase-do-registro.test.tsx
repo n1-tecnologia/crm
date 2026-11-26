@@ -13,7 +13,7 @@ import type { ActivityRecord, ActorRef } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { makeFormatters } from "@/features/shell/format";
-import { FeedDeAtividade, fraseDoRegistro } from "./feed-de-atividade";
+import { DETALHE_DA_LACUNA, detalheDaLacuna, FeedDeAtividade, fraseDoRegistro } from "./feed-de-atividade";
 import { Timeline } from "./timeline";
 
 afterEach(() => cleanup());
@@ -75,6 +75,84 @@ describe("fraseDoRegistro (U-184)", () => {
   it("o Membro que age em nome de outro continua dizendo em nome de quem (só o sistema perde o «em nome de»)", () => {
     expect(fraseDoRegistro(registro({ action: "Comentário resolvido", delegate: QUEM_RODOU }), FUSO).mostraDelegado).toBe(true);
     expect(fraseDoRegistro(registro({ action: "Comentário resolvido", actor: { kind: "agent", id: "agt_1" }, delegate: QUEM_RODOU }), FUSO).mostraDelegado).toBe(true);
+  });
+
+  it("Terceira passada · P3-5 (U-011): «Lacuna de importação» vira «Dados incompletos na importação», com o que faltou em palavras", () => {
+    const frase = fraseDoRegistro(registro({ action: "Lacuna de importação", actor: IMPORTACAO, delegate: QUEM_RODOU, detail: "sem-cliente" }), FUSO);
+    expect(frase.acao).toBe("Dados incompletos na importação");
+    expect(frase.detalhe).toBe("sem cliente");
+    expect(frase.antesDepois).toBe("");
+    // O Ator sistema continua sem o "em nome de" (a conta técnica que rodou a importação).
+    expect(frase.mostraDelegado).toBe(false);
+    // Sem detalhe gravado, nenhum detalhe inventado.
+    expect(fraseDoRegistro(registro({ action: "Lacuna de importação", actor: IMPORTACAO }), FUSO).detalhe).toBeUndefined();
+  });
+
+  it("Terceira passada · P3-5 (U-011): a categoria crua da importação nunca chega à linha; a que tem id legado se lê sem ele", () => {
+    const detalhe = (categoria: string) => fraseDoRegistro(registro({ action: "Lacuna de importação", actor: IMPORTACAO, detail: categoria }), FUSO).detalhe;
+    expect(detalhe("data_de_criacao_ausente")).toBe("sem a data de criação");
+    expect(detalhe("centro_de_custo_ausente")).toBe("sem Centro de Custo");
+    expect(detalhe("anexo_nao_importado")).toBe("anexo não importado");
+    expect(detalhe("campo_sem_destino")).toBe("Campo do ClickUp sem lugar aqui");
+    expect(detalhe("vencimento_l_diverge_do_nativo")).toBe("vencimento do Campo diferente do da conta");
+    expect(detalhe("responsavel_nao_resolvido")).toBe("Responsável sem Membro correspondente");
+    // O id legado depois de ":" não diz nada a ninguém (como o número da Lista de origem do "Importada do ClickUp").
+    expect(detalhe("parcela-duplicada:868cpdawp")).toBe("parcela duplicada no ClickUp");
+    expect(detalhe("subtarefa-desamarrada:868cpdaaa")).toBe("era Subtarefa no ClickUp");
+  });
+
+  it("Terceira passada · P3-5 (U-011): a categoria desconhecida não vai à tela: a linha fica só com a ação", () => {
+    for (const categoria of ["categoria_que_ninguem_grava", "constructor", "toString", "", "   "]) {
+      const frase = fraseDoRegistro(registro({ action: "Lacuna de importação", actor: IMPORTACAO, detail: categoria }), FUSO);
+      expect(frase.acao, categoria).toBe("Dados incompletos na importação");
+      expect(frase.detalhe, categoria).toBeUndefined();
+    }
+    expect(detalheDaLacuna(undefined)).toBeUndefined();
+    // Do Ator de integração, nem a categoria conhecida (T-02-10).
+    expect(fraseDoRegistro(registro({ action: "Lacuna de importação", actor: { kind: "integration", id: "itg_omie" }, detail: "valor_ausente" }), FUSO).detalhe).toBeUndefined();
+  });
+
+  it("Terceira passada · P3-5 (U-011): toda frase do mapa é texto de tela, nunca código: sem sublinhado, travessão nem caixa alta", () => {
+    expect(DETALHE_DA_LACUNA.size).toBeGreaterThan(30);
+    for (const [categoria, frase] of DETALHE_DA_LACUNA) {
+      expect(categoria, categoria).toMatch(/^[a-z]+(?:[_-][a-z]+)*$/);
+      expect(frase, categoria).not.toBe(categoria);
+      expect(frase, categoria).not.toMatch(/[_—]/);
+      expect(frase, categoria).not.toBe(frase.toLocaleUpperCase("pt-BR"));
+      expect(frase.trim(), categoria).toBe(frase);
+    }
+  });
+});
+
+describe("Terceira passada · P3-5 — a lacuna na Timeline e no Feed (U-011)", () => {
+  it("a Timeline da conta diz «Sistema · Dados incompletos na importação · <detalhe>», sem o jargão «Lacuna»", () => {
+    const state = buildSeed();
+    const conta = state.tasks.find((t) => t.listId === CP.listId && t.lifecycle === "ativo")!;
+    state.activity.push(
+      registro({ id: "atv_lacuna", action: "Lacuna de importação", actor: IMPORTACAO, detail: "data_de_criacao_ausente", objectId: conta.id, at: "2020-01-01T10:00:00.000Z" }),
+    );
+    const transporte: Transporte = {
+      gravar: vi.fn(),
+      hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+    };
+    const { container } = render(
+      <StoreProvider sessao={{ memberId: state.workspace.ownerMemberId }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+        <Timeline task={conta} fmt={makeFormatters(state.workspace.locale)} readOnly />
+      </StoreProvider>,
+    );
+    const texto = container.textContent ?? "";
+    expect(texto).toContain("Sistema · Dados incompletos na importação · sem a data de criação");
+    expect(texto).not.toContain("Lacuna de importação");
+    // A categoria crua que a importação grava não chega à tela.
+    expect(texto).not.toContain("data_de_criacao_ausente");
+  });
+
+  it("o Feed da Tarefa diz a frase nova", () => {
+    const nomes = (actor: ActorRef) => (actor.kind === "system" ? "Sistema" : "Thiago");
+    render(<FeedDeAtividade registros={[registro({ id: "atv_l", action: "Lacuna de importação", actor: IMPORTACAO, detail: "sem-cliente" })]} authorLabel={nomes} timeZone={FUSO} busca="" />);
+    const feed = screen.getByRole("list", { name: "Registro de Atividade" });
+    expect(feed.textContent).toContain("Sistema · Dados incompletos na importação");
+    expect(feed.textContent).not.toContain("Lacuna");
   });
 });
 

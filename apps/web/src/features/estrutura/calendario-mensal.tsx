@@ -15,6 +15,14 @@
  * Contas a pagar tem 3.034 contas: sem isso, o dia de um vencimento comum e a
  * faixa sem data montavam centenas de botões. Numa Lista financeira as palavras
  * são da conta, e arrastar uma conta pergunta antes, porque muda o vencimento.
+ *
+ * Terceira passada · P3-5 (U-010): numa Lista financeira o VALOR da conta está à
+ * vista, no chip, numa segunda linha, sob o nome; no `title` e no detalhe de cada
+ * item do "+N", com a hora antes quando há. É o dado que se procura no Calendário
+ * de contas. Na mesma linha do nome, o valor fixo deixava o nome com 25 px em
+ * 1366 ("Di…") e, num dia estreito, passava da célula e escrevia por cima do dia
+ * vizinho: na linha de baixo, o nome fica com a largura do dia e os dois cortam
+ * dentro dela. Sem valor informado, nada se escreve (nunca um R$ 0,00).
  */
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -27,7 +35,7 @@ import type { Task, TaskDate } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
 import { useRecente } from "@/features/shell/recente";
 import { ActionMenu, Button, ConfirmDialog, EmptyState, Icone } from "@/features/shell/ui";
-import type { FinanceProfile } from "@/features/estrutura/financeiro/lens";
+import { valorInformado, type FinanceProfile } from "@/features/estrutura/financeiro/lens";
 import { dataNoDia, diaDaTarefa, gradeDoMes, hojeNoFuso, mesDe, mesVizinho, type Dia } from "./calendario";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
@@ -93,6 +101,15 @@ export function CalendarioMensal({
     else porDia.set(dia, [...(porDia.get(dia) ?? []), task]);
   }
 
+  /** U-010 — o valor da conta, à brasileira; fora de uma Lista financeira, ou sem o Valor informado, nada. */
+  const valorDaConta = (task: Task): string | undefined => {
+    if (!financeiro) return undefined;
+    const valor = valorInformado(task);
+    return valor === undefined ? undefined : fmt.money({ amount: valor, currency: "BRL" });
+  };
+  /** A hora do vencimento com hora ("14:30"), como o chip a escreve antes do nome. */
+  const horaDe = (task: Task): string | undefined => (task.dueDate?.form === "instant" ? fmt.taskDate(task.dueDate).slice(-5) : undefined);
+
   const gravar = (task: Task, nova: TaskDate | null) => {
     report(
       run((data, me) => updateTask(data, me, task.id, { dueDate: nova })),
@@ -128,6 +145,9 @@ export function CalendarioMensal({
   const chip = (task: Task, semData = false) => {
     const definition = statusDefinition(state, task.listId, task.statusId);
     const atrasada = isOverdue(state, task, new Date());
+    const valor = valorDaConta(task);
+    const nome = valor ? `${task.title} · ${valor}` : task.title;
+    const hora = horaDe(task);
     return (
       // trabalho-45 — `min-w-0` na linha e na coluna de uma faixa só: o título corta dentro do dia,
       // com o nome inteiro no title, em vez de atravessar a célula e escrever por cima do dia vizinho.
@@ -146,16 +166,28 @@ export function CalendarioMensal({
             setSobre(null);
           }}
           onClick={() => openTask(task.id)}
-          title={editavel ? `${task.title}. Arraste para outro dia.` : task.title}
+          title={editavel ? `${nome}. Arraste para outro dia.` : nome}
           data-recente={task.id === recente ? "true" : undefined}
-          className="flex w-full min-w-0 items-center gap-1.5 rounded-[var(--r-caixa)] px-1.5 py-1 text-left hover:bg-[var(--superficie-2)]"
+          // U-010 — `flex-wrap`: numa conta, o valor desce para a segunda linha do chip. O vão é só entre colunas
+          // (`gap-x-1.5`): o valor fica colado sob o nome.
+          className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 rounded-[var(--r-caixa)] px-1.5 py-1 text-left hover:bg-[var(--superficie-2)]"
           style={{ cursor: editavel ? "grab" : "pointer", opacity: arrastando === task.id ? 0.5 : 1 }}
         >
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: definition?.color ?? "var(--texto-4)" }} />
           <span className="app-sm min-w-0 flex-1 truncate" style={{ color: atrasada ? "var(--erro)" : "var(--texto)" }}>
-            {task.dueDate?.form === "instant" ? `${fmt.taskDate(task.dueDate).slice(-5)} ` : ""}
+            {hora ? `${hora} ` : ""}
             {task.title}
           </span>
+          {/*
+            U-010 — o valor numa linha só dele (`basis-full`), alinhado sob o nome: o recuo `pl-3.5` é o ponto (`size-2`)
+            mais o vão (`gap-x-1.5`). O nome fica com a largura do dia, e o valor, como o nome, corta dentro da célula
+            (`min-w-0 truncate`, com o valor inteiro no `title` do chip): nunca escreve por cima do dia vizinho.
+          */}
+          {valor ? (
+            <span data-valor-da-conta="" className="app-sm app-numero min-w-0 basis-full truncate pl-3.5" style={{ color: "var(--texto-3)" }}>
+              {valor}
+            </span>
+          ) : null}
         </button>
       </li>
     );
@@ -264,12 +296,16 @@ export function CalendarioMensal({
                   dica={`Ver ${contagem(grupo.length)} deste dia`}
                   alinhar="inicio"
                   menuClassName="w-72"
-                  items={doDia.map((t) => ({
-                    label: t.title,
-                    chave: t.id,
-                    onSelect: () => openTask(t.id),
-                    ...(t.dueDate?.form === "instant" ? { detalhe: fmt.taskDate(t.dueDate).slice(-5) } : {}),
-                  }))}
+                  items={doDia.map((t) => {
+                    // U-010 — o detalhe leva a hora (quando há) e o valor da conta: "14:30 · R$ 8.000,00".
+                    const detalhe = [horaDe(t), valorDaConta(t)].filter(Boolean).join(" · ");
+                    return {
+                      label: t.title,
+                      chave: t.id,
+                      onSelect: () => openTask(t.id),
+                      ...(detalhe ? { detalhe } : {}),
+                    };
+                  })}
                 />
               ) : null}
             </div>

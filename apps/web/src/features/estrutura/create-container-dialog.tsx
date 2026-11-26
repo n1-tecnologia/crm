@@ -17,11 +17,12 @@ import { useCanais } from "@/dados/crm/canais";
 import { useData, useRunConfirmado } from "@/dados/store";
 import { useRecente } from "@/features/shell/recente";
 import { createFolder, createList, createSpace, instantiateListTemplate } from "@n1/dominio/operations";
-import { Check, CircleDot, Lock, MessageSquare, SquareCheck, type LucideIcon } from "lucide-react";
+import { Check, Lock, MessageSquare, SquareCheck, type LucideIcon } from "lucide-react";
 import {
   ConfirmDialog,
   Field,
   Icone,
+  RecordRow,
   Select,
   TextArea,
   TextInput,
@@ -445,26 +446,24 @@ export function CreateContainerDialog({
         )}
 
         {/*
-          As configurações numa caixa só, uma linha por assunto. O contêiner
-          nasce no padrão e o ajuste vem depois, nas configurações dele:
-          decidir herança na criação obriga a escolher antes de existir o que
-          comparar. A linha diz de onde o padrão vem.
+          A caixa das configurações tem SÓ a privacidade, a única escolha que ela oferece. O contêiner nasce no padrão e o
+          ajuste vem depois, nas configurações dele: decidir herança na criação obriga a escolher antes de existir o que
+          comparar.
+
+          Terceira passada · P3-5 (U-030): o Criar Espaço explicava o Conjunto de Status três vezes (o subtítulo, uma linha
+          Status com cara de opção dentro da caixa e a nota do rodapé), e a Pasta e a Lista ganhavam no rodapé "A herança é
+          por aspecto…", jargão que o subtítulo delas já diz em palavras simples. Agora: no Espaço, só o subtítulo; na Pasta
+          e na Lista, o Status é uma linha de leitura (a `RecordRow` do sistema), antes da caixa, dizendo de onde ele vem.
         */}
         <div className="grid gap-1.5">
           <span className="rotulo">Configurações</span>
+          {kind === "espaco" ? null : (
+            <dl data-origem-do-status="">
+              <RecordRow label="Status">{statusOrigin(state, kind, parentType, parentId)}</RecordRow>
+            </dl>
+          )}
           <div className="painel">
             <div className="flex items-center gap-3 px-3 py-2.5">
-              <Selo icone={CircleDot} cor="var(--acento)" lavado="var(--acento-lavado)" />
-              <span className="min-w-0 flex-1">
-                <span className="app-base block" style={{ color: "var(--texto)" }}>
-                  Status
-                </span>
-                <span className="app-sm block" style={{ color: "var(--texto-3)" }}>
-                  {statusOrigin(state, kind, parentType, parentId)}
-                </span>
-              </span>
-            </div>
-            <div className="flex items-center gap-3 px-3 py-2.5" style={{ borderTop: "1px solid var(--linha)" }}>
               <Selo icone={Lock} cor="var(--texto-2)" lavado="var(--superficie-2)" />
               <span className="min-w-0 flex-1">
                 <span id={privacyLabelId} className="app-base block" style={{ color: "var(--texto)" }}>
@@ -483,11 +482,6 @@ export function CreateContainerDialog({
               />
             </div>
           </div>
-          <p className="ajuda">
-            {kind === "espaco"
-              ? "Um Espaço sempre define o próprio Conjunto de Status, porque é dele que todo o resto herda. Ele se ajusta depois, nas Configurações do Espaço."
-              : `A herança é por aspecto e se ajusta depois, nas Configurações da ${label}.`}
-          </p>
         </div>
 
         {error ? (

@@ -26,11 +26,40 @@ import { cn } from "./cn";
  * medido no Chrome 158), justamente o nome que perde uma ou duas letras. Sem
  * tolerância: um `title` a mais num texto que cabe por meio pixel é inofensivo;
  * um a menos esconde o texto.
+ *
+ * Terceira passada · P3-5 (U-006, U-011): em N linhas, a altura sozinha não basta.
+ * O Chrome da auditoria tira da rolagem as linhas que o `-webkit-line-clamp`
+ * corta: `scrollHeight` sai igual a `clientHeight`, e o título do cartão e o
+ * Campo de texto da ficha ficavam com as reticências e sem o `title`. No empate,
+ * `passaDoCorteDeLinhas` mede de novo sem o corte.
  */
 export function estaCortado(no: HTMLElement, linhas: number): boolean {
-  if (linhas > 1) return no.scrollHeight > no.clientHeight;
+  if (linhas > 1) return no.scrollHeight > no.clientHeight || passaDoCorteDeLinhas(no);
   if (no.scrollWidth > no.clientWidth) return true;
   return passaPorUmaFracao(no);
+}
+
+/** A propriedade que corta em N linhas (a regra `.texto-truncado[data-linhas]` de `estilos/tipografia.css`). */
+const CORTE_DE_LINHAS = "-webkit-line-clamp";
+
+/**
+ * A altura do texto SEM o corte passa da caixa com o corte? Guarda a altura da
+ * caixa, solta o corte no `style` do nó (`-webkit-line-clamp: none`), lê a
+ * altura do conteúdo e devolve o `style` como estava (o valor e a prioridade que
+ * ele tinha, ou nada). Uma leitura de layout a mais, só no empate. Sem medida
+ * (o jsdom, tudo em 0) ou sem `style` (um nó de mentira), "cabe".
+ */
+function passaDoCorteDeLinhas(no: HTMLElement): boolean {
+  const comCorte = no.clientHeight;
+  const estilo = no.style as CSSStyleDeclaration | undefined;
+  if (!(comCorte > 0) || typeof estilo?.setProperty !== "function") return false;
+  const antes = estilo.getPropertyValue(CORTE_DE_LINHAS);
+  const prioridade = estilo.getPropertyPriority(CORTE_DE_LINHAS);
+  estilo.setProperty(CORTE_DE_LINHAS, "none");
+  const semCorte = no.scrollHeight;
+  if (antes) estilo.setProperty(CORTE_DE_LINHAS, antes, prioridade);
+  else estilo.removeProperty(CORTE_DE_LINHAS);
+  return semCorte > comCorte;
 }
 
 /**

@@ -171,6 +171,20 @@ describe("A grade de propriedades e o título (U-188)", () => {
     expect(datas.parentElement).toBe(responsaveis.parentElement);
   });
 
+  it("Terceira passada · P3-5: a linha Datas alinha pelo topo, com o rótulo na faixa da 1ª linha da data; a Prioridade vizinha, pelo centro, na mesma altura mínima", async () => {
+    await montar();
+    const datas = screen.getByRole("button", { name: /^Datas / });
+    const linhaDasDatas = screen.getByText("Datas").parentElement as HTMLElement;
+    expect(linhaDasDatas.contains(datas)).toBe(true);
+    expect(linhaDasDatas.className).toContain("items-start");
+    expect(screen.getByText("Datas").className).toContain("leading-[var(--controle-h)]");
+    expect(datas.className).toContain("py-[calc((var(--controle-h)-var(--app-base-lh))/2)]");
+    const linhaDaPrioridade = screen.getByText("Prioridade").parentElement as HTMLElement;
+    expect(linhaDaPrioridade.className).toContain("items-center");
+    // As duas, e toda linha da grade, com o mínimo do token do degrau (não 2,25rem fixos).
+    for (const linha of [linhaDasDatas, linhaDaPrioridade]) expect(linha.className).toContain("min-h-[var(--controle-h)]");
+  });
+
   it("o título não tem fundo de campo no hover: o botão mora dentro do h1 e diz o que faz pela descrição", async () => {
     await montar("popup");
     const titulo = screen.getByRole("heading", { level: 1 });

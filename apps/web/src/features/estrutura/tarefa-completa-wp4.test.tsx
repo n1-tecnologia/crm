@@ -7,7 +7,8 @@
  *  - uma seção vazia mostra só a régua e o "+" (Checklists, Subtarefas);
  *  - a linha de propriedade se chama pelo rótulo e pelo valor (e "obrigatório"), o vazio vai apagado e se
  *    diz "Vazio" (escritor-A-30, trabalho-52), e abrir leva o foco ao seletor, nunca ao "Remover" de um chip;
- *  - o diálogo do popup se chama pelo título da Tarefa, e o topo visível continua "Tarefa" (trabalho-53);
+ *  - o diálogo do popup se chama pelo título da Tarefa, e o topo visível é o Tipo dela (trabalho-53; era "Tarefa" até a
+ *    terceira passada, r2-fin-2-05);
  *  - "Abrir em página cheia" só no ⋯ do popup da Lista (o da Conta já o tem no rodapé);
  *  - quem não escreve na Tarefa vê os dois "Restaurar" desligados, com o motivo (§10, §11);
  *  - a frase do "Enviar à lixeira" desligado nomeia quem está na lixeira (a Tarefa-mãe, a Pasta…).
@@ -290,7 +291,7 @@ describe("Tarefa completa — a linha de propriedade (WP4, escritor-A-30, trabal
 });
 
 describe("O popup da Tarefa (WP4, trabalho-53)", () => {
-  it("o diálogo se chama pelo título da Tarefa, o topo visível é «Tarefa» (o título é o h1 da ficha) e não há rodapé", async () => {
+  it("o diálogo se chama pelo título da Tarefa, o topo visível é o Tipo dela (o título é o h1 da ficha) e não há rodapé", async () => {
     await act(async () => {
       render(
         <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte()}>
@@ -300,7 +301,10 @@ describe("O popup da Tarefa (WP4, trabalho-53)", () => {
     });
     const dialogo = screen.getByRole("dialog", { name: tarefa.title });
     expect(dialogo.querySelector("footer")).toBeNull();
-    expect(dialogo.querySelector(":scope > header h2")?.textContent).toBe("Tarefa");
+    // Terceira passada · P3-5 (r2-fin-2-05): o topo diz o Tipo da Tarefa, o mesmo da pílula da ficha (era sempre
+    // "Tarefa", também em cima do selo "Conta" da Solicitação); sem Tipo, "Tarefa".
+    const tipo = state.taskTypes.find((t) => t.id === tarefa.taskTypeId)?.name ?? "Tarefa";
+    expect(dialogo.querySelector(":scope > header h2")?.textContent).toBe(tipo);
     expect(within(dialogo).getByRole("heading", { level: 1 }).textContent).toBe(tarefa.title);
     // O popup da Lista pede a página cheia no ⋯.
     fireEvent.click(within(dialogo).getAllByRole("button", { name: "Ações" })[0]!);

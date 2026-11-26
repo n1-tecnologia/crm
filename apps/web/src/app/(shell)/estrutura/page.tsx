@@ -7,6 +7,9 @@
  * é só o número, o nome leva a cor do Espaço (a mesma da árvore), o cabeçalho
  * tem "Novo Espaço", e a coluna "Estado" só aparece quando algum Espaço não
  * está ativo: vazia em todas as linhas, ela parecia dado faltando.
+ *
+ * Terceira passada · P3-5 (r2-crm-2-04): o ponto da cor vem em todo Espaço, com o neutro da árvore quando ele não tem
+ * cor, e os nomes ficam alinhados.
  */
 
 import { Plus } from "lucide-react";
@@ -49,8 +52,12 @@ export default function EspacosPage() {
       label: "Nome",
       render: (item) => (
         <span className="inline-flex items-center gap-2">
-          {/* A cor é dado do Espaço (a mesma da árvore), não do sistema. */}
-          {item.color ? <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} /> : null}
+          {/*
+            A cor é dado do Espaço (a mesma da árvore), não do sistema. Terceira passada · P3-5 (r2-crm-2-04): o ponto
+            existe sempre; o Espaço sem cor leva o neutro que a árvore já usa (`--cor-dom-estrutura`). Sem ponto, o nome
+            dele começava 18 px antes dos outros, e a coluna Nome ficava serrilhada.
+          */}
+          <span aria-hidden="true" data-ponto-do-espaco="" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "var(--cor-dom-estrutura)" }} />
           {item.name}
         </span>
       ),
