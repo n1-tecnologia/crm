@@ -13,7 +13,7 @@
  */
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Archive, ArchiveRestore, Check, Trash2, Undo2 } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { containerAdminRefusal, effectiveLifecycleOfContainer } from "@n1/dominio/derive";
@@ -24,7 +24,8 @@ import { SPACE_COLORS } from "@/features/estrutura/create-container-dialog";
 import { useCicloDeVidaDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
 import { Button, CabecalhoDePainel, contagem, Field, Icone, Painel, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 
-type Report = (result: { ok: boolean; error?: string }, message: string) => void;
+/** O aviso do gesto; o terceiro argumento é o "Desfazer" (Terceira passada · P3-7, U-223: o de Arquivar). */
+type Report = (result: { ok: boolean; error?: string }, message: string, desfazer?: () => void) => void;
 
 const ROTULO: Record<TipoDeConteiner, { readonly nome: string; readonly a: "o" | "a" }> = {
   space: { nome: "Espaço", a: "o" },
@@ -77,10 +78,16 @@ export function IdentidadeDoConteiner({
   kind,
   container,
   report,
+  aoMudarPendencia,
 }: {
   readonly kind: TipoDeConteiner;
   readonly container: Space | Folder | List;
   readonly report: Report;
+  /**
+   * Terceira passada · P3-7 (U-225): avisa quando passa a haver (ou deixa de haver) alteração não salva que dá para
+   * salvar, para as Configurações segurarem a saída da página (`useGuardaDeSaida`) e perguntarem antes de descartar.
+   */
+  readonly aoMudarPendencia?: (pendente: boolean) => void;
 }) {
   const state = useData((data) => data);
   const { memberId } = useSession();
@@ -126,6 +133,23 @@ export function IdentidadeDoConteiner({
   const mudou = diferencas.name || diferencas.description || diferencas.color || diferencas.isPrivate;
   if (mudouPorFora && !mudou) setMudouPorFora(false);
   const semNome = name.trim() === "";
+  // U-225: a pendência é a mesma do "Alterações não salvas." ao lado do Salvar (o que não se edita não pende).
+  const pendente = mudou && motivo === undefined;
+  const avisarPendencia = useRef(aoMudarPendencia);
+  useEffect(() => {
+    avisarPendencia.current = aoMudarPendencia;
+  });
+  // Na montagem também (o formulário de outro contêiner, pela `key`, começa sem pendência).
+  useEffect(() => {
+    avisarPendencia.current?.(pendente);
+  }, [pendente]);
+  /*
+    Revisão do P3-7 (U-225): e ao desmontar, a pendência acaba. O contêiner que deixa de ser alcançável com a edição a
+    meio (outro Membro tornou a Lista privada sem incluir quem edita) leva as Configurações ao "não encontrado", que não
+    tem o diálogo que responde à guarda: sem este aviso, ela ficava ligada e segurava todo link e todo `navegar` do app,
+    e a pessoa só saía pela barra de endereço ou pelo Voltar.
+  */
+  useEffect(() => () => avisarPendencia.current?.(false), []);
 
   const salvar = () => {
     // Só o que difere do registro: o campo que ninguém mexeu aqui não regrava o valor de antes.
@@ -241,7 +265,19 @@ export function CicloDeVidaDoConteiner({
   readonly container: Space | Folder | List;
   readonly report: Report;
 }) {
-  const ciclo = useCicloDeVidaDoConteiner({ kind, container, report });
+  /*
+    Terceira passada · P3-7 (U-223): o botão clicado (Arquivar, Desarquivar, Enviar à lixeira) sai no mesmo gesto e o
+    par dele nasce em outro nó; o foco caía no `<body>`. Depois de um gesto que deu certo, e só se o foco caiu, ele vai
+    ao primeiro botão desta fileira: Desarquivar depois de Arquivar, Arquivar depois de Desarquivar e do Desfazer do
+    aviso, Restaurar depois de Enviar à lixeira.
+  */
+  const fileira = useRef<HTMLDivElement>(null);
+  const ciclo = useCicloDeVidaDoConteiner({
+    kind,
+    container,
+    report,
+    aoCairOFoco: () => fileira.current?.querySelector<HTMLElement>("button"),
+  });
   const { proprio, efetivo, palavra, motivoDeAdmin, motivoDeLixeira, retencao } = ciclo;
   const { nome, feminino } = palavra;
 
@@ -264,7 +300,7 @@ export function CicloDeVidaDoConteiner({
           têm prazo: são eliminadas depois de {contagem(retencao, "dia", "dias")} na lixeira. Restaurar devolve o que ainda estiver lá como
           estava, e o que estava arquivado volta arquivado.
         </p>
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={fileira} className="flex flex-wrap items-center gap-2">
           {proprio === "ativo" ? (
             <Button size="sm" icon={<Icone de={Archive} tamanho="xs" />} onClick={ciclo.arquivar} disabled={motivoDeAdmin !== undefined} disabledReason={motivoDeAdmin ?? ""}>
               Arquivar

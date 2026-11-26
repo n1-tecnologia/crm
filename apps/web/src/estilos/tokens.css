@@ -1176,3 +1176,29 @@ svg {
     --coluna-status-w: 11rem;
   }
 }
+
+/* ══ Terceira passada · P3-7 · o campo de data e as colunas que editam na Tabela ═
+   Acrescentado no fim, fora de camada, sem transform e sem @media (o G5-1 de
+   design/estilos-das-pecas.test.ts lê do bloco do G5 até o fim deste arquivo).
+
+   r2-escritor-a-2-02: a pausa do campo de data. O navegador dispara `input` a
+   cada pedaço da data; o campo grava o rascunho só depois desta pausa sem
+   digitar (ou no blur, ou no Enter). É tempo de leitura, não movimento: lido com
+   `medidor`, o movimento reduzido não a zera.
+
+   U-246: a largura mínima das colunas da Tabela que viram editor cabe o editor,
+   para a coluna não andar quando ele abre. As larguras crescem com a letra dos
+   degraus pela conta (o `--app-base`, o `--e-3` do campo e o `--celula-x`), sem
+   @media próprio. Medido no Chrome 158 com a Inter (o campo `.campo` com largura
+   automática): o de data pede 144, 153, 161 e 169 px com a letra de 13, 14, 15 e
+   16 px; o de data e hora, 188, 199, 211 e 222 px; o seletor da Prioridade com
+   "Sem prioridade", 139, 147, 154 e 161 px. As contas abaixo dão de 4 a 7 px a
+   mais em cada degrau. */
+:root {
+  --dur-pausa-da-data: 800ms;
+  --editor-de-data-w: calc(var(--app-base) * 8.5 + 2 * var(--e-3) + 1rem);
+  --editor-de-data-e-hora-w: calc(var(--app-base) * 11.75 + 2 * var(--e-3) + 1rem);
+  --editor-de-prioridade-w: calc(var(--app-base) * 7.5 + 2 * var(--e-3) + 1.5rem);
+  --coluna-data-w: calc(var(--editor-de-data-w) + 2 * var(--celula-x));
+  --coluna-prioridade-w: calc(var(--editor-de-prioridade-w) + 2 * var(--celula-x));
+}

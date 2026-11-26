@@ -8,7 +8,7 @@
  */
 
 import { Play, Square, Trash2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
   addDependency,
@@ -21,7 +21,7 @@ import {
 } from "@n1/dominio/operations";
 import { effectiveLifecycleOfTask, effectiveListConfig, isTerminalCategory, listPath, memberSeesTask, statusCategory, tempoRegistrado } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
-import { BotaoDeIcone, Button, ConfirmDialog, contagem, EmptyState, Field, Icone, Select, TextInput, TextoTruncado, Toggle, cn } from "@/features/shell/ui";
+import { BotaoDeIcone, Button, ConfirmDialog, contagem, EmptyState, Field, focoCaiu, Icone, Select, TextInput, TextoTruncado, Toggle, cn } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { DependencyKind, RecurrenceRule, Task } from "@n1/dominio/types";
 import Link from "next/link";
@@ -43,12 +43,19 @@ export function TaskDependencies({
   report,
   readOnly,
   semVazio = false,
+  focarAoMontar = false,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly readOnly: boolean;
   /** Aberta pelo "+" da régua (a ficha já disse que está vazia): sem o estado vazio, direto no formulário. */
   readonly semVazio?: boolean;
+  /**
+   * Terceira passada · P3-7 (r2-escritor-a-2-04): aberta pelo "+" da régua, que sai da tela no mesmo clique, o foco vai
+   * ao primeiro seletor do formulário ("Esta Tarefa"), só se ele caiu (no `<body>`): o Checklist e a Subtarefa já focam o
+   * compositor deles.
+   */
+  readonly focarAoMontar?: boolean;
 }) {
   const run = useRun();
   const { memberId } = useSession();
@@ -56,6 +63,12 @@ export function TaskDependencies({
   const [kind, setKind] = useState<DependencyKind>("eBloqueadaPor");
   const [outra, setOutra] = useState("");
   const [removendo, setRemovendo] = useState<string | null>(null);
+  const formulario = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!focarAoMontar) return;
+    const alvo = formulario.current?.querySelector<HTMLElement>("[role=combobox]");
+    if (alvo && focoCaiu(alvo)) alvo.focus();
+  }, [focarAoMontar]);
 
   // Candidatas: Tarefas ativas de qualquer Lista do Espaço de Trabalho que use
   // Dependências (tarefa.md, seção 7: Listas e Espaços diferentes são
@@ -139,6 +152,7 @@ export function TaskDependencies({
       )}
       {readOnly ? null : (
         <form
+          ref={formulario}
           className="grid gap-2 sm:grid-cols-[auto_1fr_auto] sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
@@ -360,10 +374,31 @@ const FREQ_LABEL: Record<RecurrenceRule["frequency"], string> = {
 const FREQ_NO_SINGULAR: Record<RecurrenceRule["frequency"], string> = { diaria: "dia", semanal: "semana", mensal: "mês", anual: "ano" };
 const aCada = (n: number, frequencia: RecurrenceRule["frequency"]) => contagem(n, FREQ_NO_SINGULAR[frequencia], FREQ_LABEL[frequencia]);
 
-export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task; readonly report: Report; readonly readOnly: boolean }) {
+export function TaskRecurrence({
+  task,
+  report,
+  readOnly,
+  focarAoMontar = false,
+}: {
+  readonly task: Task;
+  readonly report: Report;
+  readonly readOnly: boolean;
+  /**
+   * Terceira passada · P3-7 (r2-escritor-a-2-04): aberta pelo "+" "Definir Recorrência", que sai da tela no mesmo clique,
+   * o foco vai ao "Repetir" (ou "Alterar"), só se ele caiu: a Recorrência mudada por outra pessoa, que remonta a seção
+   * pela `key`, não rouba o foco de quem está em outro lugar.
+   */
+  readonly focarAoMontar?: boolean;
+}) {
   const run = useRun();
   const atual = task.recurrence;
   const [aberto, setAberto] = useState(false);
+  const repetir = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focarAoMontar) return;
+    const alvo = repetir.current;
+    if (alvo && focoCaiu(alvo)) alvo.focus();
+  }, [focarAoMontar]);
   const [frequency, setFrequency] = useState<RecurrenceRule["frequency"]>(atual?.frequency ?? "semanal");
   const [triggerMode, setTriggerMode] = useState<RecurrenceRule["triggerMode"]>(atual?.triggerMode ?? "aoConcluir");
   // FUND-08 — "" é qualquer conclusão (a ontologia); um id é entrar naquele Status terminal.
@@ -537,7 +572,12 @@ export function TaskRecurrence({ task, report, readOnly }: { readonly task: Task
         </form>
       ) : (
         <span className="flex flex-wrap gap-2">
-          <Button onClick={() => setAberto(true)} disabled={task.dueDate === undefined} disabledReason="Defina o vencimento antes: é dele que a próxima ocorrência é calculada.">
+          <Button
+            ref={repetir}
+            onClick={() => setAberto(true)}
+            disabled={task.dueDate === undefined}
+            disabledReason="Defina o vencimento antes: é dele que a próxima ocorrência é calculada."
+          >
             {atual ? "Alterar" : "Repetir"}
           </Button>
           {atual ? (

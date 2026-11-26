@@ -10,8 +10,13 @@
  * "Gerar link" virar "Fechar" no mesmo lugar (um clique duplo fechava o diálogo).
  * Quem não administra a Lista e abre um link já ativo não vê o link (não há o que
  * copiar): o rodapé tem um botão só, "Fechar" (`semConfirmar`), e não dois que
- * fazem a mesma coisa. O título acompanha o menu: "Compartilhar por link" antes,
- * "Link público" depois.
+ * fazem a mesma coisa.
+ *
+ * Terceira passada · P3-7 (U-274): um nome só, "Link público", no título e no item do
+ * ⋯ da ficha, antes e depois de gerar (eram dois, "Compartilhar por link" antes); a
+ * descrição e o "Gerar link" dizem o que acontece. Revogar (confirmado) volta ao
+ * estado de gerar dizendo o que aconteceu, no topo do corpo: o aviso da ficha ficava
+ * atrás do diálogo, que reabria calado.
  */
 
 import { useState } from "react";
@@ -44,6 +49,8 @@ export function ShareTaskDialog({
   const [comentarios, setComentarios] = useState(false);
   const [anexos, setAnexos] = useState(true);
   const [revogando, setRevogando] = useState(false);
+  // U-274: o link acabou de ser revogado por este diálogo; sai ao gerar outro e ao fechar.
+  const [revogadoAgora, setRevogadoAgora] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const ativo = task.publicShare?.active ? task.publicShare : undefined;
@@ -64,7 +71,7 @@ export function ShareTaskDialog({
       <ConfirmDialog
         modo="formulario"
         open={open && !revogando}
-        title={ativo ? "Link público" : "Compartilhar por link"}
+        title="Link público"
         description={
           ativo
             ? "Quem tiver o link vê a Tarefa só leitura, sem entrar. Revogar o link fecha o acesso na hora."
@@ -84,12 +91,14 @@ export function ShareTaskDialog({
           if (result.ok) {
             report(result, "Link público criado. Copie e envie.");
             setErro(null);
+            setRevogadoAgora(false);
           } else {
             setErro(result.error);
           }
         }}
         onCancel={() => {
           setErro(null);
+          setRevogadoAgora(false);
           onClose();
         }}
         {...(ativo
@@ -124,6 +133,11 @@ export function ShareTaskDialog({
           </div>
         ) : (
           <div className="app-base grid gap-2" style={{ color: "var(--texto)" }}>
+            {revogadoAgora ? (
+              <p role="status" className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--sucesso-lavado)", color: "var(--texto)" }}>
+                Link revogado: quem tiver o link antigo não abre mais a Tarefa.
+              </p>
+            ) : null}
             {erro ? <p role="alert" className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--erro-lavado)", color: "var(--erro)" }}>{erro}</p> : null}
             <span className="flex items-center gap-2">
               <Toggle checked={comentarios} onChange={setComentarios} labelledBy="share-comentarios" />
@@ -143,7 +157,10 @@ export function ShareTaskDialog({
         confirmLabel="Revogar"
         destructive
         onConfirm={() => {
-          report(run((data, me) => revokePublicShare(data, me, task.id)), "Link público revogado.");
+          const result = run((data, me) => revokePublicShare(data, me, task.id));
+          report(result, "Link público revogado.");
+          // U-274: o diálogo volta ao estado de gerar e diz, no topo do corpo, que o link antigo não abre mais.
+          if (result.ok) setRevogadoAgora(true);
           setRevogando(false);
         }}
         onCancel={() => setRevogando(false)}

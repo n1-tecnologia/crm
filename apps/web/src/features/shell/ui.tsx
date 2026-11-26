@@ -285,3 +285,23 @@ export { useAgoraDaTela } from "./agora-da-tela";
 // monta só a peça que a largura pede (a tabela ou a pilha do celular), em vez de montar as duas e esconder uma pelo
 // CSS. Sem `matchMedia` (o servidor, o jsdom) a tela é larga.
 export { CONSULTA_DA_TELA_LARGA, useConsultaDeMidia } from "@/design/consulta-de-midia";
+
+// ── Terceira passada · P3-7 ─────────────────────────────────────────────────
+// U-225: a guarda de saída de uma tela com edição não salva (o Construtor de Agentes e as Configurações de Espaço,
+// Pasta e Lista): o `beforeunload`, o clique num link de outra página do app e todo `navegar` da casca.
+export { destinoDoClique, outraPagina, useGuardaDeSaida } from "./guarda-de-saida";
+
+/**
+ * Terceira passada · P3-7: o foco CAIU (no `<body>`, num nó que saiu da página ou num que ficou inerte, o diálogo que
+ * fecha) e nenhum diálogo está por cima de `perto` (o nó da tela que vai receber o foco). O gesto que tira da tela o
+ * botão clicado (Arquivar, Restaurar, Salvar rascunho) leva o foco ao lugar certo só nesse caso, sem brigar com o menu
+ * ou com o diálogo que já o devolveram a um nó que ficou. É a regra do `focoCaiu` da casca (`app-shell.tsx`, que importa
+ * este barril), com a modal do topo conferida pelo nó da tela: no popup da Tarefa, a modal do topo é o próprio popup.
+ */
+export function focoCaiu(perto: Element | null): boolean {
+  const ativo = document.activeElement;
+  if (ativo && ativo !== document.body && ativo.isConnected && ativo.closest("[inert]") === null) return false;
+  const modais = document.querySelectorAll('[aria-modal="true"]');
+  const topo = modais[modais.length - 1];
+  return !topo || (perto !== null && topo.contains(perto));
+}

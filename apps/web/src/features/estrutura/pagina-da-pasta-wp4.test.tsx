@@ -14,7 +14,7 @@ import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
-import { archiveContainer, createFolder, createList, createNextSprint, createTask, enableSprints, trashContainer } from "@n1/dominio/operations";
+import { archiveContainer, createFolder, createList, createNextSprint, createTask, disableSprints, enableSprints, trashContainer } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
@@ -283,5 +283,42 @@ describe("Pasta — a sprint fechada e a Lista sem período (segunda passada, U-
     // A Tarefa foi para a Sprint 1, e o foco voltou ao nome da Lista fechada (o ⋯ saiu com ela).
     expect(within(sprints).getByRole("link", { name: "Sprint 1" }).closest("li")?.textContent).toContain("1 aberta");
     expect(document.activeElement).toBe(within(secao).getByRole("link", { name: "Backlog antigo" }));
+  });
+});
+
+describe("Pasta — o cabeçalho conta todas as Listas, também com sprints (terceira passada · P3-7, r2-escritor-a-2-06)", () => {
+  /** A Pasta com a Lista "Backlog" (sem período), depois as sprints ligadas e duas sprints datadas. */
+  function pastaComSprintsESemPeriodo(parentType: "space" | "folder" = "space", parentId = "spc_com"): string {
+    const pasta = createFolder(state, dono, { name: "Ciclos contados", parentType, parentId });
+    if (!pasta.ok) throw new Error(pasta.error);
+    const backlog = createList(state, dono, { name: "Backlog", parentType: "folder", parentId: pasta.value.id });
+    if (!backlog.ok) throw new Error(backlog.error);
+    expect(enableSprints(state, dono, pasta.value.id, 14).ok).toBe(true);
+    expect(createNextSprint(state, dono, pasta.value.id).ok).toBe(true);
+    expect(createNextSprint(state, dono, pasta.value.id).ok).toBe(true);
+    return pasta.value.id;
+  }
+
+  it("com sprints, duas sprints datadas e uma Lista sem período, o cabeçalho diz «3 Listas · 0 Subpastas»", async () => {
+    const id = pastaComSprintsESemPeriodo();
+    await montar(id);
+    expect(screen.getByText("Listas sem período")).toBeTruthy();
+    expect(cabecalho().textContent).toContain("3 Listas · 0 Subpastas");
+  });
+
+  it("na Subpasta com sprints, «3 Listas»", async () => {
+    const mae = createFolder(state, dono, { name: "Mãe", parentType: "space", parentId: "spc_com" });
+    if (!mae.ok) throw new Error(mae.error);
+    const id = pastaComSprintsESemPeriodo("folder", mae.value.id);
+    await montar(id);
+    expect(cabecalho().textContent).toContain("3 Listas");
+    expect(cabecalho().textContent).not.toMatch(/\d+ Subpastas?/);
+  });
+
+  it("com as sprints desligadas, continua «3 Listas»", async () => {
+    const id = pastaComSprintsESemPeriodo();
+    expect(disableSprints(state, dono, id).ok).toBe(true);
+    await montar(id);
+    expect(cabecalho().textContent).toContain("3 Listas · 0 Subpastas");
   });
 });

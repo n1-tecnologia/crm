@@ -174,6 +174,7 @@ import {
   ActionMenu,
   ActorAvatar,
   atividadesSemCodigo,
+  AvisosFlutuantes,
   BotaoDeIcone,
   Button,
   CabecalhoDePainel,
@@ -183,6 +184,7 @@ import {
   CorpoDeTela,
   EmptyState,
   Field,
+  focoCaiu,
   formatarNumero,
   Icone,
   limparMotivoDoDominio,
@@ -480,6 +482,24 @@ export function TarefaCompleta({
     (t) => t.id === tarefa && memberSeesTask(state, memberId, t.id),
   );
   const config = task ? effectiveListConfig(state, task.listId) : null;
+  /*
+    Terceira passada · P3-7 (r2-escritor-a-2-04) — restaurar pela faixa (ou pelo "Desfazer" do aviso de lixeira) tira da
+    tela o botão clicado: a faixa sai com ele, e o foco caía no `<body>`. Quando a Tarefa sai da lixeira depois de um
+    "restaurar" desta ficha, e só se o foco caiu (`focoCaiu`: restaurar pelo ⋯ deixa o foco no ⋯, que fica), ele vai ao
+    título: o botão do `h1` ou, sem edição, o próprio `h1`. O molde do `focoNoTituloAoFechar`, antes do retorno de "não
+    encontrada", como todo gancho.
+  */
+  const focoAoRestaurar = useRef(false);
+  const tituloSemEdicao = useRef<HTMLHeadingElement>(null);
+  const cicloDaTarefa = task?.lifecycle;
+  useEffect(() => {
+    if (!focoAoRestaurar.current || cicloDaTarefa === undefined || cicloDaTarefa === "naLixeira") return;
+    focoAoRestaurar.current = false;
+    const alvo = tituloRef.current ?? tituloSemEdicao.current;
+    if (!alvo || !focoCaiu(alvo)) return;
+    if (alvo === tituloSemEdicao.current && !alvo.hasAttribute("tabindex")) alvo.setAttribute("tabindex", "-1");
+    alvo.focus();
+  }, [cicloDaTarefa]);
 
   if (!task || !config) return <NaoEncontrado oQue="Tarefa" popup={modo === "popup"} />;
 
@@ -687,6 +707,8 @@ export function TarefaCompleta({
     if (result.ok) {
       setError(null);
       setNotice("Tarefa restaurada: voltou ao estado que tinha antes de ir à lixeira.");
+      // r2-escritor-a-2-04: o efeito leva o foco ao título quando a Tarefa sai da lixeira (só se ele caiu).
+      focoAoRestaurar.current = true;
     } else {
       setNotice(null);
       setError(result.error);
@@ -775,9 +797,9 @@ export function TarefaCompleta({
           ...(administraLista ? { disabledReason: administraLista } : {}),
         },
         {
-          label: task.publicShare?.active
-            ? "Link público"
-            : "Compartilhar por link",
+          // Terceira passada · P3-7 (U-274): um nome só, "Link público", antes e depois de gerar (o WP4 tinha dois: o
+          // mesmo gesto mudava de nome com o estado). O diálogo diz o que acontece.
+          label: "Link público",
           icone: Share2,
           onSelect: () => setCompartilhando(true),
           ...(task.publicShare?.active
@@ -1297,6 +1319,8 @@ export function TarefaCompleta({
             report={report}
             readOnly={!editavel}
             semVazio
+            // P3-7 (r2-escritor-a-2-04): aberta pelo "+" da régua, o foco vai ao formulário (o "+" sai da tela).
+            focarAoMontar={abrindo.has("dependencia")}
           />
         )
       ) : (
@@ -1820,40 +1844,45 @@ export function TarefaCompleta({
           ? { className: "@max-4xl:min-h-[calc(var(--conversa-empilhada-min)*0.75)]" }
           : {})}
       >
-        {aviso ? (
-          <Toast
-            key={aviso.texto}
-            tone="success"
-            onDismiss={() => setAviso(null)}
-            {...(aviso.desfazer
-              ? {
-                  acao: (
-                    <Button size="sm" variant="ghost" onClick={aviso.desfazer}>
-                      Desfazer
-                    </Button>
-                  ),
-                }
-              : {})}
-          >
-            {aviso.texto}
-            {aviso.abrir ? (
-              <>
-                {" "}
-                <Link
-                  href={`/estrutura/tarefas/${aviso.abrir}`}
-                  className="underline"
-                >
-                  Abrir
-                </Link>
-              </>
-            ) : null}
-          </Toast>
-        ) : null}
-        {error ? (
-          <Toast tone="error" onDismiss={() => setError(null)}>
-            {error}
-          </Toast>
-        ) : null}
+        {/* Terceira passada · P3-7 (U-239): os avisos flutuam no pé do corpo (`AvisosFlutuantes`, filho direto do
+            `CorpoDeTela`, como nas fichas do CRM, na Lista, na Pasta e no Espaço). No fluxo, o aviso grudava no topo da
+            ficha e empurrava a linha Datas uns 58 px enquanto se digitava a data, e o X tinha 14 por 20 px. */}
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast
+              key={aviso.texto}
+              tone="success"
+              onDismiss={() => setAviso(null)}
+              {...(aviso.desfazer
+                ? {
+                    acao: (
+                      <Button size="sm" variant="ghost" onClick={aviso.desfazer}>
+                        Desfazer
+                      </Button>
+                    ),
+                  }
+                : {})}
+            >
+              {aviso.texto}
+              {aviso.abrir ? (
+                <>
+                  {" "}
+                  <Link
+                    href={`/estrutura/tarefas/${aviso.abrir}`}
+                    className="underline"
+                  >
+                    Abrir
+                  </Link>
+                </>
+              ) : null}
+            </Toast>
+          ) : null}
+          {error ? (
+            <Toast tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
 
         <div className="@container mx-auto w-full max-w-4xl">
           {/* ───────────────────────── o tipo, o identificador, os anexos ─── */}
@@ -1921,7 +1950,9 @@ export function TarefaCompleta({
               </span>
             </>
           ) : (
-            <h1 className="ed-display mt-3 px-2 py-1 [overflow-wrap:anywhere]">{task.title}</h1>
+            <h1 ref={tituloSemEdicao} className="ed-display mt-3 px-2 py-1 [overflow-wrap:anywhere]">
+              {task.title}
+            </h1>
           )}
           {task.description ? (
             editavel ? (
@@ -2780,6 +2811,8 @@ export function TarefaCompleta({
                   task={task}
                   report={report}
                   readOnly={!editavel}
+                  // P3-7 (r2-escritor-a-2-04): aberta pelo "+" da régua, o foco vai ao "Repetir" (o "+" sai da tela).
+                  focarAoMontar={abrindo.has("recorrencia")}
                 />
               ) : (
                 <p className="app-meta px-1">Esta Lista não usa Recorrência.</p>

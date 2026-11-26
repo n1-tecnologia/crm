@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
@@ -196,5 +196,72 @@ describe("FormsEditor — segunda passada (U-251, U-274)", () => {
     const aviso = screen.getByRole("alert");
     expect(aviso.textContent).toMatch(/^Desatualizado: o link recusa envios\. /);
     expect(aviso.textContent).not.toContain("—");
+  });
+});
+
+describe("FormsEditor — o foco depois de Arquivar e de Desarquivar (terceira passada · P3-7, r2-escritor-a-1-02)", () => {
+  /** O servidor aceita: a gravação fica (com o transporte de falha do `montar`, ela voltaria atrás). */
+  function montarAceitando(ajustar?: (estado: DataState) => void) {
+    const estado = buildSeed();
+    ajustar?.(estado);
+    const transporte: Transporte = {
+      gravar: async (pedido) => ({ tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } }),
+      hidratar: async () => ({ tipo: "falha", erro: "sem servidor" }),
+    };
+    render(
+      <StoreProvider sessao={{ memberId: estado.workspace.ownerMemberId }} estadoInicial={{ data: estado, revisao: 1, ordens: ordensDeTodasAsColecoes(estado) }} transporte={transporte}>
+        <FormsEditor listId="lst_prospeccao" bloqueio={undefined} report={() => {}} />
+      </StoreProvider>,
+    );
+  }
+  /** Só o Formulário do seed nesta Lista, e mais um, "Segundo formulário", se pedido. */
+  const comFormularios = (segundo: boolean) => (estado: DataState) => {
+    const demo = estado.forms.find((f) => f.id === "frm_demo")!;
+    estado.forms = estado.forms.filter((f) => f.listId !== "lst_prospeccao" || f.id === "frm_demo");
+    if (segundo) estado.forms.push({ ...demo, id: "frm_segundo", name: "Segundo formulário", secret: "segredo-do-segundo" });
+  };
+  async function arquivar(nome: string) {
+    const menu = screen.getByRole("button", { name: `Ações de ${nome}` });
+    act(() => menu.focus());
+    fireEvent.click(menu);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Arquivar este Formulário?" })).getByRole("button", { name: "Arquivar" }));
+    });
+  }
+
+  it("arquivar o primeiro de dois leva o foco ao ⋯ do outro", async () => {
+    montarAceitando(comFormularios(true));
+    await arquivar("Pedido de contato");
+    expect(screen.queryByRole("button", { name: "Ações de Pedido de contato" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Segundo formulário" }));
+  });
+
+  it("arquivar o último da lista leva o foco ao ⋯ do anterior", async () => {
+    montarAceitando(comFormularios(true));
+    await arquivar("Segundo formulário");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
+  });
+
+  it("arquivar o único leva o foco a «Novo Formulário»", async () => {
+    montarAceitando(comFormularios(false));
+    await arquivar("Pedido de contato");
+    expect(screen.getByText("Nenhum Formulário.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Novo Formulário" }));
+  });
+
+  it("desarquivar leva o foco ao ⋯ do Formulário, de volta na lista ativa", async () => {
+    montarAceitando((estado) => {
+      comFormularios(false)(estado);
+      estado.forms = estado.forms.map((f) => (f.id === "frm_demo" ? { ...f, lifecycle: "arquivado" as const, enabled: false } : f));
+    });
+    fireEvent.click(screen.getByText("Arquivados (1)"));
+    const desarquivar = screen.getByRole("button", { name: "Desarquivar" });
+    act(() => desarquivar.focus());
+    await act(async () => {
+      fireEvent.click(desarquivar);
+    });
+    expect(screen.queryByText("Arquivados (1)")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Pedido de contato" }));
   });
 });

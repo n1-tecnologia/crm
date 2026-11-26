@@ -368,7 +368,9 @@ export default function ListaPage({
   const { openMover } = useMoverConteinerDialog();
   // O ciclo de vida da Lista (o mesmo gancho do Espaço e da Pasta): com o estado PRÓPRIO fora de "ativo",
   // a primária do cabeçalho é a volta (Desarquivar ou Restaurar, PADRÕES §1). Antes do retorno, como todo gancho.
-  const ciclo = useCicloDeVidaDoConteiner({ kind: "list", container: list, report: reportar });
+  // Terceira passada · P3-7 (U-223): Desarquivar (e Restaurar) pelo cabeçalho ou pela faixa some com o botão; o foco que
+  // caía no `<body>` vai ao título da Lista.
+  const ciclo = useCicloDeVidaDoConteiner({ kind: "list", container: list, report: reportar, aoCairOFoco: "titulo" });
   /*
     trabalho-40 — nas Listas do Financeiro o "Filtros" mora na barra da lente (a `FinanceToolbar`), não na
     ViewBar: o "Limpar" e o Esc do painel devolvem o foco a ele (ou, sem ele, à busca da mesma barra).
