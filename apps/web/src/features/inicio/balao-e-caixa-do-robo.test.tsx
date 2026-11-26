@@ -204,3 +204,133 @@ describe("a caixa do assistente (U-047, U-057)", () => {
     expect(microfone.getAttribute("title")).toBe("Falar com o robô: o mesmo microfone do botão grande do palco.");
   });
 });
+
+/* ── Terceira passada · P3-2 ─────────────────────────────────────────────────────────────────────────────────── */
+
+describe("o log do balão é uma caixa com a lista dentro (Terceira passada · P3-2, r2-trabalho-1-1-03)", () => {
+  it("o log é o `div` que rola, e as trocas são os itens de uma lista sem papel dentro dele", () => {
+    render(<BalaoDoRobo assistente={assistente({ respostas: [guardada(1, "oi"), guardada(2, "quantas tarefas vencidas eu tenho?")] })} />);
+    abrirOBalao();
+    const log = screen.getByRole("log", { name: "Respostas desta sessão" });
+    // Era um `ol` com `role="log"`: o papel apagava a lista, e cada `li` ficava órfão para o leitor de tela.
+    expect(log.tagName).toBe("DIV");
+    expect(log.getAttribute("aria-live")).toBe("polite");
+    expect(log.tabIndex).toBe(0);
+    const lista = within(log).getByRole("list");
+    expect(lista.tagName).toBe("OL");
+    expect(lista.hasAttribute("role")).toBe(false);
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(2);
+    // O "Recolher" continua apontando a caixa que rola.
+    expect(screen.getByRole("button", { name: "Recolher as respostas do robô" }).getAttribute("aria-controls")).toBe(log.id);
+  });
+});
+
+describe("a resposta nova inteira à vista (Terceira passada · P3-2, r2-trabalho-1-1-02)", () => {
+  /** Os quadros da legenda passados à mão, como no caso da revisão do U-047. */
+  function quadrosAMao(): () => void {
+    const quadros = new Map<number, FrameRequestCallback>();
+    let proximo = 0;
+    vi.stubGlobal("requestAnimationFrame", (passo: FrameRequestCallback) => {
+      proximo += 1;
+      quadros.set(proximo, passo);
+      return proximo;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => quadros.delete(id));
+    return () =>
+      act(() => {
+        const agora = [...quadros.values()];
+        quadros.clear();
+        for (const passo of agora) passo(0);
+      });
+  }
+
+  /**
+   * A caixa que rola, com altura de verdade: 500 px de conteúdo numa caixa de 200, que perde 40 px quando os chips
+   * das sugestões entram embaixo dela (o balão tem altura máxima, e a lista é quem encolhe).
+   */
+  function medirOLog(log: HTMLElement, caixa: () => number = () => (document.querySelector(".balao-do-robo-sugestoes") ? 160 : 200)) {
+    Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => 500 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, get: caixa });
+  }
+
+  /** A fala da última resposta em curso; o balão aberto; a pessoa no ponto da lista que o caso pede. */
+  function falando(rolagem: number) {
+    const passarQuadro = quadrosAMao();
+    const resposta = guardada(1, "qual a capital da França?");
+    expect(resposta.sugestoes?.length ?? 0).toBeGreaterThan(0);
+    let fala: { readonly id: number; readonly fracao: number } | null = { id: 1, fracao: 0.6 };
+    const lerFala = () => fala;
+    const tela = render(<BalaoDoRobo assistente={assistente({ respostas: [resposta], respondendo: true, lerFala })} />);
+    abrirOBalao();
+    passarQuadro();
+    // Durante a fala, nada de chips.
+    expect(screen.queryByRole("group", { name: "Perguntas sugeridas" })).toBeNull();
+    const log = screen.getByRole("log", { name: "Respostas desta sessão" });
+    medirOLog(log);
+    log.scrollTop = rolagem;
+    fireEvent.scroll(log);
+    const acabarAFala = () => {
+      fala = null;
+      tela.rerender(<BalaoDoRobo assistente={assistente({ respostas: [resposta], respondendo: false, lerFala })} />);
+    };
+    return { log, acabarAFala };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("quem estava no fim continua no fim quando a fala acaba e os chips entram (a última linha não fica cortada)", () => {
+    // 300 de 500 numa caixa de 200: no fim. Com os chips a caixa cai a 160 e a última linha ficava 40 px abaixo da borda.
+    const { log, acabarAFala } = falando(300);
+    acabarAFala();
+    expect(screen.getByRole("group", { name: "Perguntas sugeridas" })).toBeTruthy();
+    expect(log.scrollTop).toBe(500);
+  });
+
+  it("quem rolou para reler uma resposta antiga fica onde está quando os chips entram", () => {
+    const { log, acabarAFala } = falando(50);
+    acabarAFala();
+    expect(screen.getByRole("group", { name: "Perguntas sugeridas" })).toBeTruthy();
+    expect(log.scrollTop).toBe(50);
+  });
+
+  it("o balão que encolhe ao seguir a cabeça leva ao fim quem estava lá (ResizeObserver), e não quem rolou para cima", () => {
+    const observadores: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(readonly avisar: () => void) {
+          observadores.push(avisar);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    let caixa = 200;
+    render(<BalaoDoRobo assistente={assistente({ respostas: [guardada(1, "quantas tarefas vencidas eu tenho?")] })} />);
+    abrirOBalao();
+    const log = screen.getByRole("log", { name: "Respostas desta sessão" });
+    medirOLog(log, () => caixa);
+    log.scrollTop = 300;
+    fireEvent.scroll(log);
+    expect(observadores.length).toBeGreaterThan(0);
+
+    // A cabeça subiu: a altura máxima do balão caiu e a caixa que rola encolheu 60 px.
+    caixa = 140;
+    act(() => {
+      for (const avisar of observadores) avisar();
+    });
+    expect(log.scrollTop).toBe(500);
+
+    // Agora a pessoa rola para cima, e a caixa muda de novo: ela fica onde está.
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    caixa = 120;
+    act(() => {
+      for (const avisar of observadores) avisar();
+    });
+    expect(log.scrollTop).toBe(100);
+  });
+});

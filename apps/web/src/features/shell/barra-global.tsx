@@ -48,7 +48,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Bell, ListTodo, Search, type LucideIcon } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import { isOverdue, tarefasAbertasDoMembro } from "@n1/dominio/derive";
@@ -60,6 +60,7 @@ import {
   RECORTE_INICIAL,
   recorteDoEndereco,
 } from "@/features/estrutura/recorte-de-minhas-tarefas";
+import { useAgoraDaTela } from "./agora-da-tela";
 import { detalheDeMinhasTarefas, plural } from "./assuntos-do-trilho";
 import { formatarNumero } from "./contagem";
 import { useHidratado } from "./hidratado";
@@ -142,16 +143,22 @@ function useTelaTemBusca(): boolean {
  * O valor de um parâmetro do endereço como a tela aberta o lê. Em Minhas Tarefas, o `recorte` ausente
  * ou desconhecido é o inicial, "Abertas" (`recorteDoEndereco`, a mesma leitura da página): o endereço
  * sem parâmetro (um link antigo, um endereço salvo ou digitado) mostra a tela do item e acende como ela.
+ *
+ * Terceira passada · P3-2 (r2-trabalho-2-2-02, decisão do dono): todo recorte das MINHAS (Vencidas, Hoje,
+ * Esta semana, Atribuídas a mim) conta como o do item, "Abertas": trocar de aba na mesma tela não apaga
+ * Minhas Tarefas do menu. Só "Todas que eu vejo", que não é das minhas, fica de fora.
  */
 function valorNaTela(pathname: string, chave: string, busca: Pick<URLSearchParams, "get"> | null): string | null {
   const valor = busca?.get(chave) ?? null;
-  return pathname === CAMINHO_DE_MINHAS_TAREFAS && chave === PARAMETRO_DO_RECORTE ? recorteDoEndereco(valor) : valor;
+  if (pathname !== CAMINHO_DE_MINHAS_TAREFAS || chave !== PARAMETRO_DO_RECORTE) return valor;
+  return recorteDoEndereco(valor) === "todas" ? "todas" : RECORTE_INICIAL;
 }
 
 /**
  * Cada parâmetro do endereço de um item (a `consulta` do `href`, sem o "?") tem, na tela aberta, o
  * valor dele? Sem parâmetro, sim. A barra (`ehAPaginaDoItem`) e o painel (`telaAtiva`) acendem por esta
- * conta: Minhas Tarefas acende em "Abertas" (pedido ou não pelo endereço) e não em "Todas que eu vejo".
+ * conta: Minhas Tarefas acende em todo recorte das minhas (pedido ou não pelo endereço) e não em "Todas
+ * que eu vejo".
  */
 export function parametrosDoItemValem(consulta: string | undefined, pathname: string, busca: Pick<URLSearchParams, "get"> | null): boolean {
   return [...new URLSearchParams(consulta)].every(([chave, valor]) => valorNaTela(pathname, chave, busca) === valor);
@@ -170,8 +177,10 @@ export function BarraGlobal() {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const member = state.members.find((m) => m.id === memberId);
-  // "Hoje" é fixado na montagem: as contagens não mudam sozinhas à meia-noite (nem precisam).
-  const [now] = useState(() => new Date());
+  // Terceira passada · P3-2 (r2-trabalho-1-1-01): "hoje" é o relógio da tela, o mesmo do painel, das notificações, do
+  // Início e do robô. Fixado na montagem (a casca nunca remonta), o selo ficava no dia anterior numa aba aberta de um
+  // dia para o outro, com o card Vencidas do Início já no dia novo.
+  const now = useAgoraDaTela();
 
   const abertas = tarefasAbertasDoMembro(state, memberId);
   const vencidas = abertas.filter((task) => isOverdue(state, task, now));

@@ -31,7 +31,12 @@
  * palco, atrás do robô.
  *
  * Os números só existem depois da hidratação — a casca já garante (o miolo
- * da tela só monta hidratado) — e o "agora" é conferido a cada minuto.
+ * da tela só monta hidratado) — e o "agora" é o relógio da tela
+ * (`useAgoraDaTela`, Terceira passada · P3-2): o mesmo instante da barra global,
+ * das notificações e do robô, que vira com o minuto, com a volta à aba e com o
+ * foco da janela. Antes este bloco tinha o relógio próprio, e numa aba aberta de
+ * um dia para o outro o card Vencidas já estava no dia novo com o selo da barra
+ * e o sino ainda no anterior.
  *
  * Segunda passada (U-016, U-077): o que vem da api tem três estados, e só a
  * leitura boa vira número. Antes, a falha de `GET /conversas` virava "0
@@ -45,7 +50,7 @@
  */
 
 import Link from "next/link";
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useSWRConfig } from "swr";
 import {
   ArrowRight,
@@ -88,7 +93,7 @@ import { diaDoVencimento, gruposDeTarefas, recortesDeTarefas, type GruposDeTaref
 import { Colunas } from "@/features/paineis/graficos";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { relogio } from "@n1/dominio/relogio";
-import { Button, ConditionMarker, EmptyState, Icone, Pilula, Segmentos, TextoTruncado, formatarNumero, type Segmento } from "@/features/shell/ui";
+import { Button, ConditionMarker, EmptyState, Icone, Pilula, Segmentos, TextoTruncado, formatarNumero, useAgoraDaTela, type Segmento } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /**
@@ -156,8 +161,6 @@ const ID_DO_TITULO = ID_DO_TITULO_DO_RESUMO;
 const ID_DOS_LEADS = "inicio-leads";
 /** Quantas linhas cada bloco mostra antes de "Mostrando n de m" (PADROES §15). */
 const POR_BLOCO = 5;
-/** De quanto em quanto o "agora" do resumo é conferido (ms). */
-const CONFERIR_A_CADA = 60_000;
 
 /** Rola o corpo do Início até um alvo e leva o foco a ele — sem rolar duas vezes. */
 function irPara(origem: HTMLElement, alvo: HTMLElement | null, topo?: number) {
@@ -191,11 +194,8 @@ export function ResumoDoInicio() {
   const { memberId } = useSession();
   const state = useData((dados) => dados);
   const fmt = useFormat();
-  const [agora, setAgora] = useState(() => new Date());
-  useEffect(() => {
-    const relogioDoResumo = window.setInterval(() => setAgora(new Date()), CONFERIR_A_CADA);
-    return () => window.clearInterval(relogioDoResumo);
-  }, []);
+  // Terceira passada · P3-2 (r2-trabalho-1-1-01): o relógio da tela, o mesmo da barra global e do robô.
+  const agora = useAgoraDaTela();
   const fuso = state.workspace.locale.timezone;
 
   // O armazém muda no lugar e só a revisão avisa: `useData` já re-renderiza a

@@ -21,6 +21,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Painel, Pilula, ReguaDeSecao } from "@/design/basicos";
 import { Icone } from "@/design/icone";
 import { CabecalhoDeTela } from "@/design/tela";
+import { TrilhaDoCabecalho } from "./trilha-do-cabecalho";
 
 export {
   ActionMenu,
@@ -145,11 +146,8 @@ export function PageHeader({
                   {icon}
                 </span>
               ) : null}
-              {path ? (
-                <span className="app-meta hidden max-w-64 truncate md:block" style={{ color: "var(--texto-4)" }}>
-                  {path}
-                </span>
-              ) : null}
+              {/* Terceira passada · P3-2 (r2-crm-1-02, U-180): o teto por token, o texto inteiro no `title` só quando corta e o alvo de 24 px. */}
+              {path ? <TrilhaDoCabecalho>{path}</TrilhaDoCabecalho> : null}
             </span>
           ) : undefined
         }
@@ -275,3 +273,9 @@ export { limparMotivoDoDominio, limparPluralDoDominio, limparTextoDoDominio, rec
 // no lugar do nada dizem "vazio" (`design/lado-do-registro.ts`, sem imports). A Auditoria o usa como o Registro
 // recolhido das fichas e o `ActivityTimeline`.
 export { LADO_VAZIO, ladoSemValor, textoDoLado } from "@/design/lado-do-registro";
+
+// ── Terceira passada · P3-2 ──────────────────────────────────────────────────
+// O relógio da tela (r2-trabalho-1-1-01): o mesmo "agora" para a barra global, o painel, as notificações, o Resumo do
+// Início, o robô e Minhas Tarefas, renovado na virada do minuto, na volta à aba e no foco da janela. O módulo só
+// importa o React (este barril chega às páginas públicas).
+export { useAgoraDaTela } from "./agora-da-tela";

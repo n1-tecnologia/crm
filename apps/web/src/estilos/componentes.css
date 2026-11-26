@@ -2974,3 +2974,88 @@
     white-space: nowrap;
   }
 }
+
+/* ── Terceira passada · P3-2 ─────────────────────────────────────────────────
+   Acrescentado no fim, num bloco só do grupo (os outros grupos da terceira
+   passada também escrevem neste arquivo). As peças novas na camada das irmãs
+   delas; a faixa da RolagemNoTopo fora de camada, como a regra de base dela
+   (controles.css), e com mais especificidade, porque controles.css vem depois
+   deste arquivo no globals.css. Sem transform e sem overflow novo. */
+@layer components {
+  /* r2-trabalho-1-1-03: as trocas do balão do robô são a lista de dentro do
+     `log` (o `div` que rola, `.balao-do-robo-lista`), com o espaço entre elas
+     que antes era o `gap` da lista. */
+  .balao-do-robo-trocas {
+    display: flex;
+    flex-direction: column;
+    gap: var(--e-2);
+  }
+
+  /* r2-crm-1-02: o teto da trilha do cabeçalho de tela (era o `max-w-64`, que
+     cortava a trilha de três níveis com o cabeçalho vazio à direita).
+     U-180 (2): o alvo de 24 px dos links da trilha. A linha da trilha é a do
+     alvo (`--alvo-minimo`), e cada link é um `inline-block` com a linha do
+     `app-meta` e o respiro que a completa até o alvo, preso ao topo da linha:
+     a caixa do link é a linha dele mais o respiro, 24 px em todo degrau, e o
+     cabeçalho continua com 44 px. O respiro sobre um link inline não bastava: a
+     caixa de um inline tem a altura da letra (uns 1,21em no Inter), não a da
+     linha, e o link ficava com 19 a 21 px. O custo: o link que não cabe some
+     inteiro na reticência (o `title` da trilha traz o texto inteiro). */
+  .trilha-do-cabecalho {
+    max-width: var(--trilha-max-w);
+    line-height: var(--alvo-minimo);
+  }
+  .trilha-do-cabecalho a {
+    display: inline-block;
+    vertical-align: top;
+    line-height: var(--app-xs-lh);
+    padding-block: calc((var(--alvo-minimo) - var(--app-xs-lh)) / 2);
+  }
+}
+
+/* U-034: o indicador de rolagem da RolagemNoTopo, à vista sempre que o conteúdo
+   transborda. A "barra 0" da r2 não era a barra do navegador sumindo: o harness
+   lança o Chrome pelo Playwright em headless, que passa `--hide-scrollbars`, e
+   com essa flag o Chrome não cria barra nenhuma, nem a nativa nem a do
+   `::-webkit-scrollbar`. No Chrome do Windows sem a flag, a faixa mostrava a
+   barra nativa fina, de 10 px. Para o indicador não depender da barra do
+   navegador (que também some onde é de sobreposição: o macOS, o Firefox no
+   Windows 11), a RolagemNoTopo desenha o trilho e o polegar num nó próprio,
+   `.rolagem-no-topo-indicador`, que vem ANTES da faixa que rola, sem posição e
+   sem receber o ponteiro, com a margem de baixo negativa que leva a faixa para
+   cima dele. Onde o navegador desenha a barra da faixa, ela pinta por cima do
+   indicador, do mesmo tamanho, com o mesmo polegar e o trilho transparente, e
+   é ela que se arrasta; onde não desenha, o indicador mostra onde se está. O
+   `hidden`, o `aria-hidden` e o `tabIndex` da faixa não mudam. */
+.rolagem-no-topo > .rolagem-no-topo-indicador {
+  height: var(--rolagem-faixa-h);
+  margin-bottom: calc(-1 * var(--rolagem-faixa-h));
+  border-radius: var(--r-pilula);
+  background: var(--rolagem-trilho);
+  pointer-events: none;
+}
+.rolagem-no-topo-indicador > .rolagem-no-topo-polegar {
+  height: 100%;
+  border-radius: var(--r-pilula);
+  background: var(--rolagem-polegar);
+}
+.rolagem-no-topo > .rolagem-no-topo-barra {
+  scrollbar-width: auto;
+  height: var(--rolagem-faixa-h);
+}
+.rolagem-no-topo > .rolagem-no-topo-barra::-webkit-scrollbar {
+  height: var(--rolagem-faixa-h);
+}
+.rolagem-no-topo > .rolagem-no-topo-barra::-webkit-scrollbar-thumb {
+  border-radius: var(--r-pilula);
+  background: var(--rolagem-polegar);
+}
+.rolagem-no-topo > .rolagem-no-topo-barra::-webkit-scrollbar-thumb:hover {
+  background: var(--rolagem-polegar-hover);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .rolagem-no-topo > .rolagem-no-topo-barra {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rolagem-polegar) transparent;
+  }
+}

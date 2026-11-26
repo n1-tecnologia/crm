@@ -9,6 +9,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { buildSeed } from "@n1/dominio/seed";
+import { diaCivilNoFuso } from "@n1/dominio/recortes-de-tarefas";
+import { StoreProvider } from "@/dados/store";
+import type { Transporte } from "@/dados/transporte";
+import { LinhaDoTempo } from "@/features/estrutura/planning-views";
 import { CHEGOU, RoboFlutuante, SAI_DA_FRENTE, controleSob, pontosDoCirculo } from "./robo-flutuante";
 
 vi.mock("next/navigation", () => ({
@@ -54,6 +59,67 @@ describe("controleSob", () => {
     const texto = document.getElementById("texto")!;
     const mais = document.getElementById("mais")!;
     expect(controleSob(robo, [[0, 0], [5, 5]], (x) => (x === 5 ? [rosto, robo, mais] : [rosto, robo, texto]))).toBe(true);
+  });
+
+  // Terceira passada · P3-2 (U-001, decisão do dono): o dado tabular conta como controle.
+  it("U-001: a célula de uma linha de tabela conta (a linha abre o registro e guarda as ações do hover)", () => {
+    const { robo, rosto } = cena(`<table><tbody><tr><td><span id="celula">Konq Intermediações</span></td></tr></tbody></table>`);
+    expect(controleSob(robo, [[0, 0]], () => [rosto, robo, document.getElementById("celula")!])).toBe(true);
+  });
+
+  it("U-001: um nó dentro de uma grade de dados (`data-grade-de-dados`) conta; o cabeçalho da tabela, não", () => {
+    const { robo, rosto } = cena(
+      `<div data-grade-de-dados=""><div id="barra" tabindex="-1">Barra que não se move</div></div><table><thead><tr><th id="coluna">Empresa</th></tr></thead></table>`,
+    );
+    expect(controleSob(robo, [[0, 0]], () => [rosto, robo, document.getElementById("barra")!])).toBe(true);
+    expect(controleSob(robo, [[0, 0]], () => [rosto, robo, document.getElementById("coluna")!])).toBe(false);
+  });
+});
+
+describe("U-001 — a Linha do tempo é uma grade de dados (Terceira passada · P3-2)", () => {
+  const TRANSPORTE: Transporte = {
+    gravar: async () => ({ tipo: "falha", erro: "sem servidor neste teste." }),
+    hidratar: async () => ({ tipo: "falha", erro: "sem servidor neste teste." }),
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("a área das barras declara `data-grade-de-dados`, e a barra que não se move (sem papel nem Tab) tira o robô da frente", async () => {
+    const state = buildSeed();
+    const tarefa = state.tasks.find((t) => t.lifecycle === "ativo" && t.parentTaskId === undefined)!;
+    tarefa.startDate = undefined;
+    tarefa.dueDate = { form: "civilDay", value: diaCivilNoFuso(new Date(), state.workspace.locale.timezone) };
+    await act(async () => {
+      render(
+        <StoreProvider sessao={{ memberId: state.workspace.ownerMemberId }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={TRANSPORTE}>
+          <LinhaDoTempo state={state} tasks={[tarefa]} openTask={() => {}} editavel={false} report={() => {}} />
+        </StoreProvider>,
+      );
+    });
+    const barra = screen.getByTitle(new RegExp(`^${tarefa.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`));
+    // Fora da edição a barra não é controle: sem papel e fora do Tab. Só a grade a faz contar.
+    expect(barra.getAttribute("role")).toBeNull();
+    expect(barra.tabIndex).toBe(-1);
+    expect(barra.closest("[data-grade-de-dados]")).not.toBeNull();
+    const robo = document.createElement("a");
+    robo.href = "/";
+    document.body.appendChild(robo);
+    expect(controleSob(robo, [[0, 0]], () => [robo, barra])).toBe(true);
+    robo.remove();
   });
 });
 
@@ -104,6 +170,28 @@ describe("RoboFlutuante — sai da frente", () => {
       document.dispatchEvent(new Event("scroll"));
     });
     await waitFor(() => expect(robo.hasAttribute(SAI_DA_FRENTE)).toBe(false));
+  });
+
+  it("U-001: com uma linha de tabela por baixo (a lente financeira, a Tabela), sai da frente; rolada a lista até a reserva, volta", async () => {
+    // Terceira passada · P3-2: na r2, em Contas a pagar, ele cobria o ⋯ e as ações rápidas que o hover da linha revela.
+    const main = document.createElement("main");
+    main.innerHTML = `<table><tbody><tr><td><span id="celula">Matheus Andrade Soares Menezes</span></td></tr></tbody></table><div id="reserva"></div>`;
+    document.body.appendChild(main);
+    render(<RoboFlutuante />);
+    const robo = screen.getByRole("link", { name: "Voltar ao Início" });
+    const rosto = robo.querySelector("img")!;
+    pilha = () => [rosto, robo, document.getElementById("celula")!];
+    act(() => {
+      document.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(robo.hasAttribute(SAI_DA_FRENTE)).toBe(true));
+    // No fim da lista, sob ele só a reserva do rolador: volta, e continua sendo o link para o Início.
+    pilha = () => [rosto, robo, document.getElementById("reserva")!];
+    act(() => {
+      document.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(robo.hasAttribute(SAI_DA_FRENTE)).toBe(false));
+    expect(robo.getAttribute("href")).toBe("/");
   });
 
   it("com um diálogo aberto, sai da frente (o véu de um diálogo num contexto mais baixo não o cobria)", async () => {

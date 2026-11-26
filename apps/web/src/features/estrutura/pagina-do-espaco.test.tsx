@@ -74,6 +74,16 @@ function abrirMenuCriar() {
   fireEvent.click(screen.getByRole("button", { name: /Criar neste Espaço/ }));
 }
 
+/**
+ * O cabeçalho do título da tela. Terceira passada · P3-2 (U-063): o selo mora nele, ao lado do h1 e fora do nome do
+ * título; procurar o selo dentro do h1 deixaria a busca vazia.
+ */
+function cabecalhoDoTitulo(): HTMLElement {
+  const cabecalho = screen.getByRole("heading", { level: 1 }).closest("header");
+  if (!cabecalho) throw new Error("o h1 da tela fora do cabeçalho");
+  return cabecalho;
+}
+
 describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
   it("lista as Listas e depois as Pastas, cada grupo em régua, e não tem mais o painel «Atributos»", async () => {
     await montar(COMERCIAL);
@@ -135,7 +145,9 @@ describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
     expect(archiveContainer(state, THIAGO, "space", COMERCIAL).ok).toBe(true);
     await montar(COMERCIAL);
     expect(screen.queryByRole("button", { name: /Criar neste Espaço/ })).toBeNull();
-    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivado")).toBeTruthy();
+    // Terceira passada · P3-2 (U-063): o selo mora no cabeçalho, ao lado do h1 (não dentro dele, no nome do título).
+    expect(within(cabecalhoDoTitulo()).getByText("arquivado")).toBeTruthy();
+    expect(within(screen.getByRole("heading", { level: 1 })).queryByText("arquivado")).toBeNull();
     expect(screen.getByRole("button", { name: "Desarquivar" })).toBeTruthy();
     // A volta é a primária: o ⋯ não a repete.
     fireEvent.click(screen.getByRole("button", { name: "Ações" }));
@@ -145,7 +157,9 @@ describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
   it("um Espaço privado ganha o selo «Privado» ao lado do título, não uma linha de atributos", async () => {
     await montar("spc_mkt");
     const titulo = screen.getByRole("heading", { level: 1 });
-    expect(within(titulo).getByText("Privado")).toBeTruthy();
+    // Terceira passada · P3-2 (U-063): ao lado, fora do h1 (o nome do título é só o nome do Espaço).
+    expect(within(cabecalhoDoTitulo()).getByText("Privado")).toBeTruthy();
+    expect(within(titulo).queryByText("Privado")).toBeNull();
   });
 
   it("Espaço inexistente mostra «Espaço não encontrado.»", async () => {
@@ -211,7 +225,7 @@ describe("Página do Espaço — o cabeçalho com AcoesDoCabecalho e o ciclo de 
     await act(async () => {
       fireEvent.click(within(dialogo).getByRole("button", { name: "Arquivar" }));
     });
-    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivado")).toBeTruthy();
+    expect(within(cabecalhoDoTitulo()).getByText("arquivado")).toBeTruthy();
     // PADRÕES §13 — o aviso quantifica a cascata, e as Subpastas contam à parte das Pastas.
     const aviso = screen.getByText(/^Espaço arquivado\. /);
     expect(aviso.textContent).toMatch(/ficaram arquivadas\.$/);
@@ -233,7 +247,7 @@ describe("Página do Espaço — o cabeçalho com AcoesDoCabecalho e o ciclo de 
       fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
     });
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(within(screen.getByRole("heading", { level: 1 })).getByText("arquivado")).toBeTruthy();
+    expect(within(cabecalhoDoTitulo()).getByText("arquivado")).toBeTruthy();
   });
 
   it("uma Lista na lixeira não aparece entre as Listas nem na contagem, e um link leva à Lixeira (trabalho-30)", async () => {

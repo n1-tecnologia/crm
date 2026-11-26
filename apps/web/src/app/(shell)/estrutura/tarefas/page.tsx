@@ -34,6 +34,13 @@
  *
  * A busca do recorte é a busca DA TELA (`data-atalho-busca`, WP2): o "/" a foca
  * em vez de levar a pessoa para /buscar e largar o recorte aberto.
+ *
+ * Terceira passada · P3-2: "hoje" é o relógio da tela (`useAgoraDaTela`), o mesmo
+ * do selo da barra que traz a pessoa até aqui (antes, fixado na chegada, a tela só
+ * concordava com o selo no momento em que abria). E "Atribuídas a mim" (U-017)
+ * mostra as abertas primeiro e as fechadas depois, da que venceu por último para a
+ * mais antiga: as mesmas Tarefas e a mesma contagem, sem as contas fechadas de
+ * 2024 no topo.
  */
 
 import { useState } from "react";
@@ -41,24 +48,45 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import { isOverdue, statusCategory, statusDefinition } from "@n1/dominio/derive";
-import { recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
-import type { Priority, Task } from "@n1/dominio/types";
+import { recortesDeTarefas, type RecortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
+import type { Id, Priority, Task } from "@n1/dominio/types";
 import { normalizar } from "@/features/estrutura/mencoes";
 import { PARAMETRO_DO_RECORTE, RECORTES, recorteDoEndereco, type Recorte } from "@/features/estrutura/recorte-de-minhas-tarefas";
 import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { PRIORITY_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { Abas, BarraDeFiltros, ConditionMarker, CorpoDeTela, Icone, PageHeader, Select, TextoTruncado } from "@/features/shell/ui";
+import { Abas, BarraDeFiltros, ConditionMarker, CorpoDeTela, Icone, PageHeader, Select, TextoTruncado, useAgoraDaTela } from "@/features/shell/ui";
 
 type Ordem = "vencimento" | "prioridade" | "titulo";
 const PESO_DA_PRIORIDADE: Record<Priority, number> = { urgente: 0, alta: 1, normal: 2, baixa: 3, semPrioridade: 4 };
 
-/** A ordem da tela: o recorte já vem por vencimento; prioridade e título reordenam sem perder o desempate. */
-function ordenar(tasks: readonly Task[], ordem: Ordem): readonly Task[] {
+/**
+ * A ordem da tela: o recorte já vem por vencimento; prioridade e título reordenam sem perder o desempate. Com
+ * `ficaNoFim` (as fechadas de "Atribuídas a mim"), o que ele aponta continua depois do resto em qualquer ordem.
+ */
+function ordenar(tasks: readonly Task[], ordem: Ordem, ficaNoFim?: (task: Task) => boolean): readonly Task[] {
   if (ordem === "vencimento") return tasks;
-  if (ordem === "prioridade") return [...tasks].sort((a, b) => PESO_DA_PRIORIDADE[a.priority] - PESO_DA_PRIORIDADE[b.priority]);
-  return [...tasks].sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
+  const grupo = (task: Task): number => (ficaNoFim?.(task) ? 1 : 0);
+  if (ordem === "prioridade") return [...tasks].sort((a, b) => grupo(a) - grupo(b) || PESO_DA_PRIORIDADE[a.priority] - PESO_DA_PRIORIDADE[b.priority]);
+  return [...tasks].sort((a, b) => grupo(a) - grupo(b) || a.title.localeCompare(b.title, "pt-BR"));
+}
+
+/**
+ * Terceira passada · P3-2 (U-017, decisão do dono): "Atribuídas a mim" continua dizendo tudo o que é da pessoa,
+ * abertas e fechadas, mas as abertas vêm primeiro (`recortes.abertas`, por vencimento) e as fechadas depois, da que
+ * venceu por último para a mais antiga, as sem vencimento no fim. Antes era uma ordem só, por vencimento, e as contas
+ * "recebido · fechado" de 01/01/2024 abriam a aba. O domínio não muda: as mesmas Tarefas, a mesma contagem.
+ */
+function abertasAntesDasFechadas(recortes: RecortesDeTarefas): { readonly tarefas: readonly Task[]; readonly abertas: ReadonlySet<Id> } {
+  const abertas = new Set(recortes.abertas.map((task) => task.id));
+  const fechadas = recortes.minhas
+    .filter((task) => !abertas.has(task.id))
+    .sort((a, b) => {
+      if (!a.dueDate || !b.dueDate) return a.dueDate ? -1 : b.dueDate ? 1 : 0;
+      return String(b.dueDate.value).localeCompare(String(a.dueDate.value));
+    });
+  return { tarefas: [...recortes.abertas, ...fechadas], abertas };
 }
 
 export default function TarefasPage() {
@@ -87,7 +115,8 @@ export default function TarefasPage() {
   };
   const [busca, setBusca] = useState("");
   const [ordem, setOrdem] = useState<Ordem>("vencimento");
-  const [now] = useState(() => new Date());
+  // Terceira passada · P3-2 (r2-trabalho-1-1-01): o relógio da tela, o mesmo do selo da barra global.
+  const now = useAgoraDaTela();
 
   // A conta dos recortes (e a ordem de cada um) mora em `recortesDeTarefas`,
   // para o Início ler os mesmos números que estas abas mostram.
@@ -95,18 +124,24 @@ export default function TarefasPage() {
   // trabalho-28 — "Hoje" é o que vence hoje, com ou sem hora (no fuso do Espaço de Trabalho): a mesma
   // derivação do "Para hoje" do Início, para o número do atalho ser o desta aba.
   const hoje = vencemHoje(recortes, state.workspace.locale.timezone, now);
+  const minhas = abertasAntesDasFechadas(recortes);
   const porRecorte: Record<Recorte, readonly Task[]> = {
     abertas: recortes.abertas,
     vencidas: recortes.vencidas,
     hoje,
     semana: recortes.semana,
-    minhas: recortes.minhas,
+    minhas: minhas.tarefas,
     todas: recortes.todas,
   };
 
   const termo = normalizar(busca.trim());
   const doRecorte = porRecorte[recorte];
-  const ordenadas = ordenar(termo === "" ? doRecorte : doRecorte.filter((task) => normalizar(task.title).includes(termo)), ordem);
+  const ordenadas = ordenar(
+    termo === "" ? doRecorte : doRecorte.filter((task) => normalizar(task.title).includes(termo)),
+    ordem,
+    // Em "Atribuídas a mim", as fechadas seguem depois das abertas também em Prioridade e em Título (U-017).
+    recorte === "minhas" ? (task) => !minhas.abertas.has(task.id) : undefined,
+  );
 
   const vazio: Record<Recorte, { readonly titulo: string; readonly dica: string }> = {
     abertas: { titulo: "Nenhuma Tarefa aberta com você.", dica: "Uma Tarefa fica aqui enquanto está atribuída a você e não foi concluída nem fechada." },

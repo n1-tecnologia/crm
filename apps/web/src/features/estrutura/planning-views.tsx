@@ -337,9 +337,10 @@ export function LinhaDoTempo({
             })}
           </div>
 
-          {/* Barras */}
+          {/* Barras. Terceira passada · P3-2 (U-001): é uma grade de dados, e o robô flutuante sai da frente dela. */}
           <div
             className="relative"
+            data-grade-de-dados=""
             style={{
               height: Math.max(1, rows.length) * ROW_PX,
               backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${dayPx - 1}px, var(--linha) ${dayPx - 1}px, var(--linha) ${dayPx}px)`,

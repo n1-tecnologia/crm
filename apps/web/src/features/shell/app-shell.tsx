@@ -82,7 +82,7 @@ import { relogio } from "@n1/dominio/relogio";
 import { GuiaDoFinanceiro } from "@/features/financeiro/guia/guia-do-financeiro-dialogo";
 import { BarraDeRota } from "./barra-de-rota";
 import { CascataDeNavegacao, Chegada } from "./chegada";
-import { limpar, marcarSeMuda, useAlvo, useNavegando, useNavegar } from "./navegacao";
+import { limpar, marcarSeMuda, useDoAlvo, useNavegando, useNavegar } from "./navegacao";
 import { PendenciaDoLink } from "./pendencia-do-link";
 import { BarraGlobal, MINHAS_TAREFAS_HREF, parametrosDoItemValem } from "./barra-global";
 import { useHidratado } from "./hidratado";
@@ -318,7 +318,9 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
   const { collapsed, toggle } = useSidebarCollapsed();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const navegando = useNavegando();
+  // Terceira passada · P3-2 (U-095): a casca não assina a navegação. Quem mostra a espera (o `aria-busy` do `<main>` e o
+  // carregador) é o `ConteudoDaTela`, e o painel lê só a chave do trilho pendente: o `marcar` do clique não redesenha
+  // mais a casca inteira (trilho, painel, barra, faixa) antes de a barra de rota acender.
   // O endereço mudou: a navegação chegou. Também no voltar/avançar do navegador.
   useEffect(() => {
     limpar();
@@ -364,11 +366,9 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
           pathname alimenta isto). Depois, a tela dentro do invólucro de
           chegada, chaveado por rota: a cascata É a transição.
         */}
-        <main id={ID_DO_CONTEUDO} aria-busy={navegando || undefined} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: "var(--page)" }}>
+        <ConteudoDaTela>
           {hidratado ? <Chegada key={chaveDeChegada(pathname)}>{children}</Chegada> : <EsqueletoDeTela forma={formaDe(pathname)} />}
-        </main>
-        {/* Navegação que passa da carência: os ícones no centro, sobre a tela velha (que continua inteira e responsiva). Irmã de <main>: não rola. */}
-        {navegando ? <CarregadorDeIcones tardio /> : null}
+        </ConteudoDaTela>
       </div>
       {/* Fora do Início, o robô vira um círculo no canto inferior direito que
           volta ao Início. Irmão da coluna: fica montado entre as telas. */}
@@ -382,21 +382,41 @@ export function AppShell({ children }: { readonly children: React.ReactNode }) {
 
 /**
  * WP2 — o título da aba diz a tela ("Contas a pagar · N1 Digital"). Um filho
- * que não desenha nada: é ele que lê o estado (o nome do registro), e não a
- * casca inteira, que assim não redesenha a cada revisão. Ao sair (troca de tela
- * ou da casca), devolve o título de antes, mas só se ninguém o trocou no meio:
- * a página pública que chega com o próprio título fica com ele.
+ * que só desenha o `<title>`: é ele que lê o estado (o nome do registro), e não
+ * a casca inteira, que assim não redesenha a cada revisão.
+ *
+ * Terceira passada · P3-2 (U-063): o `<title>` tem UM dono. Antes a casca
+ * escrevia `document.title` por efeito, e o Next mantinha o "N1 Digital" do
+ * metadata da raiz como outro `<title>`, gerido pelo React e montado de novo a
+ * cada navegação, na frente do primeiro: a aba voltava a "N1 Digital" e sobrava
+ * um título velho no head. Agora o título é um `<title>` do React: ele o leva ao
+ * head, troca o texto no lugar a cada tela e o tira quando a casca sai (a página
+ * pública fica com o título dela). O metadata do grupo `(shell)` não tem título
+ * (`app/(shell)/layout.tsx`), então o Next não põe outro.
  */
 function TituloDaAba({ pathname }: { readonly pathname: string }) {
   const titulo = useData((data) => tituloDaRota(pathname, data, TELAS_DO_TITULO, assuntoDe(pathname).rotulo));
-  useEffect(() => {
-    const antes = document.title;
-    document.title = titulo;
-    return () => {
-      if (document.title === titulo) document.title = antes;
-    };
-  }, [titulo]);
-  return null;
+  return <title>{titulo}</title>;
+}
+
+/**
+ * Terceira passada · P3-2 (U-095): o `<main>` da tela e o carregador de navegação
+ * num componente pequeno, o único da casca que assina a navegação pendente. A tela
+ * chega como `children` (o elemento que a casca já montou): o `aria-busy` e o
+ * carregador acendem no clique sem redesenhar a tela, o trilho, o painel e a barra
+ * global, e a barra de rota não espera essa conta para aparecer.
+ */
+function ConteudoDaTela({ children }: { readonly children: React.ReactNode }) {
+  const navegando = useNavegando();
+  return (
+    <>
+      <main id={ID_DO_CONTEUDO} aria-busy={navegando || undefined} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: "var(--page)" }}>
+        {children}
+      </main>
+      {/* Navegação que passa da carência: os ícones no centro, sobre a tela velha (que continua inteira e responsiva). Irmã de <main>: não rola. */}
+      {navegando ? <CarregadorDeIcones tardio /> : null}
+    </>
+  );
 }
 
 /* ── Segunda passada · G4: o foco que chega à tela (U-004) ─────────────────── */
@@ -473,6 +493,16 @@ function focoCaiu(): boolean {
  * primeiro foco: se o título focado saiu e o foco caiu (`focoCaiu`), ele vai ao
  * `h1` novo. A pessoa que move o foco (um `focusin` em outro nó) ou clica
  * encerra a observação: dali em diante o foco é dela.
+ *
+ * Terceira passada · P3-2 (U-004, a parte a): a r2 mediu o foco no `<body>` 2,5 s
+ * depois de abrir duas fichas de Contato no Chrome, com a mesma troca esqueleto e
+ * ficha que o jsdom já cobria. A recuperação só valia para dois casos (nenhum
+ * título focado ainda; o título focado SAIU e o foco caiu) e o título contava como
+ * focado antes de se saber se o `focus()` pegou. Agora o foco só conta como dado
+ * quando `document.activeElement` é o título; senão, tenta de novo no quadro
+ * seguinte e na próxima mutação. E, dentro da janela e sem gesto da pessoa, toda
+ * mutação que encontra o foco caído o devolve ao `h1` atual, saia o título antigo
+ * ou não (o `h1` que fica e perde o foco também).
  */
 function useFocoNaTelaNova(pathname: string): void {
   const anterior = useRef(pathname);
@@ -482,37 +512,52 @@ function useFocoNaTelaNova(pathname: string): void {
     // Um campo da tela nova já pegou o foco (`autoFocus`), ou há um diálogo aberto: nada a fazer.
     if (!focoLivreParaATela()) return undefined;
     const main = document.getElementById(ID_DO_CONTEUDO);
-    // O título que esta navegação focou por último (`null` enquanto nenhum).
+    // O título que esta navegação focou e que ficou com o foco (`null` enquanto nenhum pegou).
     let focado: HTMLElement | null = null;
-    const focar = (): void => {
+    // A tentativa do quadro seguinte, quando o `focus()` não pegou (0 sem nenhuma).
+    let quadro = 0;
+    const focar = (deNovoNoQuadro: boolean): void => {
       const titulo = main?.querySelector<HTMLElement>("h1") ?? null;
       if (!titulo) return;
       // Antes do `focus()`: o `focusin` que ele dispara é o deste título, não o da pessoa.
       focado = titulo;
       focarTituloDaTela();
+      if (document.activeElement === titulo) return;
+      // Não pegou: não conta como dado. Mais uma vez no quadro seguinte (uma só: a mutação seguinte também tenta).
+      focado = null;
+      if (!deNovoNoQuadro || quadro !== 0 || typeof requestAnimationFrame !== "function") return;
+      quadro = requestAnimationFrame(() => {
+        quadro = 0;
+        if (focoLivreParaATela()) focar(false);
+      });
     };
-    focar();
-    if (!main || typeof MutationObserver !== "function") return undefined;
     let prazo = 0;
-    const observador = new MutationObserver(() => {
-      if (focado === null) {
-        // Ainda sem título: o primeiro foco, se ninguém da tela o pegou no meio.
-        if (focoLivreParaATela()) focar();
-        else parar();
-        return;
-      }
-      // O título focado saiu (o esqueleto deu lugar à ficha) e o foco caiu: vai ao título novo.
-      if (!focado.isConnected && focoCaiu()) focar();
-    });
+    const observador =
+      main && typeof MutationObserver === "function"
+        ? new MutationObserver(() => {
+            if (focado === null) {
+              // Ainda sem título focado: o primeiro foco, se ninguém da tela o pegou no meio.
+              if (focoLivreParaATela()) focar(true);
+              else parar();
+              return;
+            }
+            // O foco caiu sem gesto da pessoa (o título saiu, ou ficou e perdeu o foco): vai ao título atual.
+            if (focoCaiu()) focar(true);
+          })
+        : null;
     const aoFocar = (evento: FocusEvent) => {
       if (evento.target !== focado) parar();
     };
     const parar = () => {
-      observador.disconnect();
+      observador?.disconnect();
       window.clearTimeout(prazo);
+      if (quadro !== 0) cancelAnimationFrame(quadro);
+      quadro = 0;
       document.removeEventListener("focusin", aoFocar, true);
       document.removeEventListener("pointerdown", parar, true);
     };
+    focar(true);
+    if (!main || !observador) return parar;
     observador.observe(main, { childList: true, subtree: true });
     document.addEventListener("focusin", aoFocar, true);
     document.addEventListener("pointerdown", parar, true);
@@ -640,7 +685,16 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
   const pathname = usePathname();
   const busca = useSearchParams();
   const [navegar] = useNavegar();
-  const alvo = useAlvo();
+  /*
+    Terceira passada · P3-2 (U-095): do alvo pendente, só a chave do trilho que ele acende, e `null` quando é a do
+    assunto aberto. Um clique dentro do mesmo assunto (de Contatos para Negócios) não redesenha o painel: o pulso e a
+    luz do trilho só mudam quando o alvo é de outro assunto.
+  */
+  const chavePendente = useDoAlvo((alvo) => {
+    if (alvo === null) return null;
+    const chave = chaveDoTrilho(alvo.split("?")[0] ?? alvo);
+    return chave === chaveDoTrilho(pathname) ? null : chave;
+  });
   const trilho = useRef<HTMLElement>(null);
   const luz = useRef<HTMLSpanElement>(null);
   const painel = useRef<HTMLElement>(null);
@@ -655,6 +709,16 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
     "hoje" (o que venceu) e o HTML do servidor não pode trazer número nenhum.
   */
   const { memberId } = useSession();
+  /*
+    Terceira passada · P3-2 (U-019): em `/ia/chat/<id>` de uma Sessão que não é linha da árvore (não existe, foi à
+    lixeira ou é de outro Membro, as mesmas condições da `ChatTree`), o painel acende o Chat: antes nada acendia, e
+    a Sessão não encontrada deixava a pessoa sem saber onde estava.
+  */
+  const chatSemLinha = useData((data) => {
+    if (!pathname.startsWith("/ia/chat/")) return false;
+    const id = pathname.slice("/ia/chat/".length);
+    return !data.chatSessions.some((s) => s.id === id && s.ownerMemberId === memberId && s.lifecycle !== "naLixeira");
+  });
   /*
     WP2: o selo do assunto IA é o das Aprovações pendentes que o Membro alcança
     (o mesmo número do item "Aprovações" do painel e do cabeçalho da tela), e a
@@ -731,8 +795,7 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
     Medida por `offsetTop` e escrita direto no estilo, fora do render. Se a
     navegação não chegar, `limpar()` a devolve ao assunto real.
   */
-  const alvoCaminho = alvo?.split("?")[0] ?? null;
-  const chaveDaLuz = chaveDoTrilho(alvoCaminho ?? pathname);
+  const chaveDaLuz = chavePendente ?? assunto.chave;
   useLayoutEffect(() => {
     const botao = trilho.current?.querySelector<HTMLElement>(`[data-trilho="${chaveDaLuz}"]`);
     const el = luz.current;
@@ -807,7 +870,7 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
           // (U-064): "Aprovação" com maiúscula, como nas Notificações ("Aprovações para você decidir") e no robô.
           const oQueConta = contador > 0 ? plural(contador, "Aprovação pendente", "Aprovações pendentes") : undefined;
           // O botão clicado pulsa (com a carência de 150ms) até a rota chegar.
-          const pendenteAqui = !ativo && alvoCaminho !== null && chaveDoTrilho(alvoCaminho) === a.chave;
+          const pendenteAqui = !ativo && chavePendente === a.chave;
           return (
             <Dica key={a.chave} texto={a.rotulo} textoEhONome lado="direita" atravessavel {...(oQueConta ? { detalhe: oQueConta } : {})}>
               <button
@@ -895,9 +958,10 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
 
         {/* Chaveado pelo assunto: o painel esmaece e as telas caem em cascata na troca. A barra é a fina do sistema (WP2). */}
         <CascataDeNavegacao ref={painel} key={assunto.chave} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          <RotuloDeGrupo>{assunto.rotulo}</RotuloDeGrupo>
+          {/* Terceira passada · P3-2 (U-137): o assunto de uma tela só, com o mesmo nome (Painéis), não repete o nome como rótulo. */}
+          {assunto.telas.length === 1 && assunto.telas[0]?.rotulo === assunto.rotulo ? null : <RotuloDeGrupo>{assunto.rotulo}</RotuloDeGrupo>}
           {assunto.telas.map((t) => {
-            const ativo = telaAtiva(pathname, t, busca);
+            const ativo = telaAtiva(pathname, t, busca) || (t.href === "/ia/chat" && chatSemLinha);
             const contador = t.href === "/notificacoes" ? notificacoes : t.href === "/ia/aprovacoes" ? pendingApprovals : 0;
             // WP2: o leitor de tela ouve o que o número conta ("88 avisos"), sem o "item(ns)" nem o travessão de antes.
             const oQueConta = t.href === "/notificacoes" ? plural(contador, "aviso", "avisos") : plural(contador, "pendente", "pendentes");
