@@ -3059,3 +3059,23 @@
     scrollbar-color: var(--rolagem-polegar) transparent;
   }
 }
+
+/* ── Terceira passada · P3-9 · o campo multilinha na altura do toque ─────────
+   Acrescentado no fim, num bloco só do grupo, na camada do `.alvo-toque` (a
+   seção "Interação" da camada principal deste arquivo). O `CampoQueGrava`
+   multilinha (os Rótulos e o Resumo do Metadado do Documento, U-237) usa o
+   `TextArea` do sistema com uma linha, que leva só `.campo`, sem o
+   `.alvo-toque` do `TextInput`: abaixo de 768 px ele ficava com uns 37,5 px,
+   e não com os 44 px de todo controle. O invólucro do campo marca
+   `data-multilinha`, e o textarea filho dele ganha a altura mínima do
+   `.alvo-toque`, no mesmo degrau. Só `min-height`: sem transform e sem
+   overflow. Fica aqui, e não no fim de controles.css, porque o fim de lá é o
+   bloco do WP6a, que o wp6a-estilos.test.ts lê até o fim do arquivo como uma
+   regra só. */
+@layer components {
+  @media (max-width: 767px) {
+    [data-multilinha="true"] > textarea.campo {
+      min-height: var(--controle-h-lg);
+    }
+  }
+}

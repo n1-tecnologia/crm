@@ -18,6 +18,8 @@
  * As fichas e os editores (uma ação sólida por estado) estão em `wp6a-editores.test.tsx`.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -32,6 +34,7 @@ import { ConcederColecaoDialog } from "./conhecimento/conceder-colecao-dialog";
 import { NovaVersaoDialog } from "./conhecimento/nova-versao-dialog";
 import { NovaHabilidadeDialog } from "./habilidades/nova-habilidade-dialog";
 import { CampoQueGrava } from "./campos";
+import { ListaDeProblemas } from "./lista-de-problemas";
 import { CatalogGrid, type CatalogItem } from "./personalizar/catalog-grid";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
@@ -257,6 +260,17 @@ describe("Nova Versão: parte do texto da corrente (U-269)", () => {
     fireEvent.change(campo, { target: { value: `${texto}\n\nUm parágrafo novo.` } });
     expect(desligado(screen.getByRole("button", { name: "Criar Versão" }))).toBe(false);
   });
+
+  it("Terceira passada · P3-9 (r2-escritor-a-2-01): com o Documento na lixeira, o “Criar Versão” diz para restaurá-lo da lixeira, mesmo com o texto mudado", async () => {
+    const documento = state.documents.find((d) => d.id === "doc_3");
+    if (!documento) throw new Error("o seed mudou: falta doc_3");
+    documento.lifecycle = "naLixeira";
+    await montar(<NovaVersaoDialog documentId="doc_3" open onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/^Texto/), { target: { value: "Um texto novo." } });
+    const criar = screen.getByRole("button", { name: "Criar Versão" });
+    expect(desligado(criar)).toBe(true);
+    expect(criar.getAttribute("title")).toBe("Restaure o Documento da lixeira antes de criar uma Versão.");
+  });
 });
 
 // ── Dar acesso a uma Coleção ────────────────────────────────────────────────────────────────────
@@ -297,6 +311,16 @@ describe("Publicar a Automação (U-130, U-233)", () => {
     await montar(<PublicarAutomacaoDialog automation={a} rascunho={a.versions[0] as (typeof a.versions)[number]} vigente={undefined} problemas={[]} nenhumaAcaoRoda onClose={() => undefined} report={() => undefined} />);
     expect(screen.getByText("Nenhuma Ação desta Versão roda hoje: publicada, a Automação não faz nada acontecer.")).toBeTruthy();
     expect(desligado(screen.getByRole("button", { name: "Publicar" }))).toBe(false);
+    // Terceira passada · P3-9 (U-233): a manchete não diz que "pode ser publicada" em verde em cima do aviso.
+    const manchete = screen.getByText("Nenhum problema impede a publicação.");
+    expect(manchete.style.color).toBe("var(--texto-2)");
+    expect(screen.queryByText("Nenhum problema: a Versão pode ser publicada.")).toBeNull();
+  });
+
+  it("Terceira passada · P3-9 (U-233): sem o aviso, a manchete de sempre, em verde", async () => {
+    const a = automacao();
+    await montar(<PublicarAutomacaoDialog automation={a} rascunho={a.versions[0] as (typeof a.versions)[number]} vigente={undefined} problemas={[]} onClose={() => undefined} report={() => undefined} />);
+    expect(screen.getByText("Nenhum problema: a Versão pode ser publicada.").style.color).toBe("var(--sucesso)");
   });
 
   it("com um problema, o Publicar fica desligado com a frase do problema, sem o código da regra", async () => {
@@ -307,6 +331,28 @@ describe("Publicar a Automação (U-130, U-233)", () => {
     expect(desligado(publicar)).toBe(true);
     expect(publicar.getAttribute("title")).toBe("A Ação 1 aponta para um Campo que saiu do Espaço.");
     expect(screen.getAllByText("A Ação 1 aponta para um Campo que saiu do Espaço.").some((el) => el.closest("li") !== null)).toBe(true);
+  });
+});
+
+// ── A manchete da Validação ─────────────────────────────────────────────────────────────────────
+
+describe("Terceira passada · P3-9 (U-233): a manchete da Validação só é verde sem item nenhum", () => {
+  const AVISO = { mensagem: "Nenhuma Ação desta Versão roda hoje.", tipo: "aviso" as const };
+
+  it("sem item e sem pedido de tom neutro, verde", () => {
+    render(<ListaDeProblemas itens={[]} semProblema="Nenhum problema." />);
+    expect(screen.getByText("Nenhum problema.").style.color).toBe("var(--sucesso)");
+  });
+
+  it("com um aviso embaixo, a manchete sai do verde e o aviso continua", () => {
+    render(<ListaDeProblemas itens={[AVISO]} semProblema="Nenhum problema impede a publicação." />);
+    expect(screen.getByText("Nenhum problema impede a publicação.").style.color).toBe("var(--texto-2)");
+    expect(screen.getByText("Nenhuma Ação desta Versão roda hoje.")).toBeTruthy();
+  });
+
+  it("com o tom neutro pedido (fora de uso), sem verde mesmo sem item", () => {
+    render(<ListaDeProblemas itens={[]} semProblema="Nenhum problema na v1." neutra />);
+    expect(screen.getByText("Nenhum problema na v1.").style.color).toBe("var(--texto-2)");
   });
 });
 
@@ -381,5 +427,149 @@ describe("CampoQueGrava: Esc desiste, e gravar não tira o foco (C7)", () => {
     fireEvent.change(campo, { target: { value: "contrato, nda" } });
     fireEvent.blur(campo);
     expect(aoGravar).toHaveBeenCalledWith("contrato, nda");
+  });
+});
+
+/** O Resumo do Documento: o valor gravado volta como foi gravado. */
+function ResumoQueQuebra({ inicial, aoGravar }: { readonly inicial: string; readonly aoGravar: (v: string) => void }) {
+  const [valor, setValor] = useState(inicial);
+  return (
+    <>
+      <label htmlFor="resumo">Resumo</label>
+      <CampoQueGrava
+        id="resumo"
+        multilinha
+        valor={valor}
+        onSave={(v) => {
+          aoGravar(v);
+          setValor(v);
+        }}
+      />
+      <button type="button">fora</button>
+    </>
+  );
+}
+
+/** O seletor da regra do fim de componentes.css que dá ao textarea multilinha a altura do toque no celular. */
+const TEXTAREA_NO_TOQUE = '[data-multilinha="true"] > textarea.campo';
+
+/** Cada regra do CSS com o seletor, as declarações e a cadeia de blocos em volta (`@layer …`, `@media …`). */
+function regrasDoCss(css: string): { readonly seletor: string; readonly corpo: string; readonly dentroDe: readonly string[] }[] {
+  const texto = css.replace(/\/\*[\s\S]*?\*\//g, (bloco) => bloco.replace(/[^\n]/g, " "));
+  const pilha: { seletor: string; inicio: number }[] = [];
+  const saida: { seletor: string; corpo: string; dentroDe: string[] }[] = [];
+  let inicioDoSeletor = 0;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (c === "{") {
+      pilha.push({ seletor: texto.slice(inicioDoSeletor, i).replace(/\s+/g, " ").trim(), inicio: i + 1 });
+      inicioDoSeletor = i + 1;
+    } else if (c === "}") {
+      const aberta = pilha.pop();
+      if (aberta) saida.push({ seletor: aberta.seletor, corpo: texto.slice(aberta.inicio, i), dentroDe: pilha.map((p) => p.seletor) });
+      inicioDoSeletor = i + 1;
+    } else if (c === ";") {
+      inicioDoSeletor = i + 1;
+    }
+  }
+  return saida;
+}
+
+const declaracoesDoCss = (corpo: string): Map<string, string> =>
+  new Map(
+    corpo
+      .split(";")
+      .filter((parte) => parte.includes(":"))
+      .map((parte) => [parte.slice(0, parte.indexOf(":")).trim(), parte.slice(parte.indexOf(":") + 1).trim()] as const),
+  );
+
+describe("Terceira passada · P3-9 (U-237): o CampoQueGrava multilinha quebra o texto longo e grava como o de uma linha", () => {
+  const LONGO = "Casos reais de alunos que dobraram o faturamento em seis meses, com os números de antes e de depois de cada um.";
+
+  it("o controle é um textarea de uma linha que cresce com o texto, com o valor inteiro dentro", () => {
+    render(<ResumoQueQuebra inicial={LONGO} aoGravar={() => undefined} />);
+    const campo = screen.getByLabelText("Resumo");
+    expect(campo.tagName).toBe("TEXTAREA");
+    expect((campo as HTMLTextAreaElement).rows).toBe(1);
+    expect((campo as HTMLTextAreaElement).value).toBe(LONGO);
+    // O `autoGrow` do TextArea do sistema: cresce até o teto e só então rola por dentro.
+    expect(campo.style.maxHeight).not.toBe("");
+  });
+
+  it("Enter grava sem quebrar linha e o foco fica no MESMO campo; sair depois não grava de novo", () => {
+    const aoGravar = vi.fn();
+    render(<ResumoQueQuebra inicial="" aoGravar={aoGravar} />);
+    const campo = screen.getByLabelText("Resumo") as HTMLTextAreaElement;
+    campo.focus();
+    fireEvent.change(campo, { target: { value: LONGO } });
+    // `false`: o padrão do Enter (a quebra de linha) foi cancelado.
+    expect(fireEvent.keyDown(campo, { key: "Enter" })).toBe(false);
+    expect(aoGravar).toHaveBeenCalledWith(LONGO);
+    expect(screen.getByLabelText("Resumo")).toBe(campo);
+    expect(document.activeElement).toBe(campo);
+    expect(campo.value).not.toContain("\n");
+    fireEvent.blur(campo);
+    expect(aoGravar).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc desiste: o texto volta ao gravado e sair do campo não grava", () => {
+    const aoGravar = vi.fn();
+    render(<ResumoQueQuebra inicial={LONGO} aoGravar={aoGravar} />);
+    const campo = screen.getByLabelText("Resumo") as HTMLTextAreaElement;
+    campo.focus();
+    fireEvent.change(campo, { target: { value: "Outro resumo" } });
+    fireEvent.keyDown(campo, { key: "Escape" });
+    expect(campo.value).toBe(LONGO);
+    fireEvent.blur(campo);
+    expect(aoGravar).not.toHaveBeenCalled();
+  });
+
+  it("a quebra de linha que chega colada vira espaço, como no campo de uma linha", () => {
+    const aoGravar = vi.fn();
+    render(<ResumoQueQuebra inicial="" aoGravar={aoGravar} />);
+    const campo = screen.getByLabelText("Resumo") as HTMLTextAreaElement;
+    campo.focus();
+    fireEvent.change(campo, { target: { value: "Primeira linha\r\n\r\nSegunda linha \n terceira" } });
+    expect(campo.value).toBe("Primeira linha Segunda linha terceira");
+    fireEvent.blur(campo);
+    expect(aoGravar).toHaveBeenCalledWith("Primeira linha Segunda linha terceira");
+  });
+
+  it("desligado, diz por quê, como o de uma linha", () => {
+    render(
+      <>
+        <label htmlFor="r">Resumo</label>
+        <CampoQueGrava id="r" multilinha valor={LONGO} onSave={() => undefined} motivo="Restaure o Documento antes de editar." />
+      </>,
+    );
+    const campo = screen.getByLabelText("Resumo");
+    expect(campo.getAttribute("aria-disabled")).toBe("true");
+    expect(campo.getAttribute("title")).toBe("Restaure o Documento antes de editar.");
+  });
+
+  it("no celular, a altura do toque: o invólucro marca `data-multilinha`, e a regra do fim de componentes.css dá ao textarea o mínimo do `.alvo-toque`, no mesmo degrau", () => {
+    render(<ResumoQueQuebra inicial={LONGO} aoGravar={() => undefined} />);
+    const campo = screen.getByLabelText("Resumo");
+    // O TextArea do sistema não leva o `.alvo-toque` do TextInput: abaixo de 768 px, quem dá os 44 px é a regra da marca.
+    expect(campo.parentElement?.getAttribute("data-multilinha")).toBe("true");
+    expect(campo.matches(TEXTAREA_NO_TOQUE)).toBe(true);
+
+    const componentes = regrasDoCss(readFileSync(join(import.meta.dirname, "..", "..", "estilos", "componentes.css"), "utf8"));
+    const doCampo = componentes.find((r) => r.seletor === TEXTAREA_NO_TOQUE);
+    const doAlvo = componentes.find((r) => r.seletor === ".alvo-toque");
+    expect(doCampo?.dentroDe).toEqual(["@layer components", "@media (max-width: 767px)"]);
+    // A mesma camada e o mesmo degrau do `.alvo-toque`, com a mesma altura mínima.
+    expect(doCampo?.dentroDe).toEqual(doAlvo?.dentroDe);
+    expect(declaracoesDoCss(doCampo?.corpo ?? "").get("min-height")).toBe("var(--controle-h-lg)");
+    expect(declaracoesDoCss(doAlvo?.corpo ?? "").get("min-height")).toBe("var(--controle-h-lg)");
+  });
+
+  it("sem a prop, nada muda: a linha de texto de sempre", () => {
+    render(<CampoComValor inicial="contrato" aoGravar={() => undefined} />);
+    const campo = screen.getByLabelText("Rótulos");
+    expect(campo.tagName).toBe("INPUT");
+    // Sem a marca: a altura do toque da linha de texto já vem do `.alvo-toque` do TextInput.
+    expect(campo.parentElement?.hasAttribute("data-multilinha")).toBe(false);
+    expect(campo.classList.contains("alvo-toque")).toBe(true);
   });
 });

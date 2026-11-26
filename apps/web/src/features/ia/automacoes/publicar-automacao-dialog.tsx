@@ -80,7 +80,9 @@ export function PublicarAutomacaoDialog({
         <p className="app-base" style={{ color: "var(--texto)" }}>
           Gatilho {resumoDoGatilho(rascunho.trigger)} · {fmt.contagem(rascunho.conditions.length, "Condição", "Condições")} · {fmt.contagem(rascunho.actions.length, "Ação", "Ações")}
         </p>
-        <ListaDeProblemas itens={itens} semProblema="Nenhum problema: a Versão pode ser publicada." />
+        {/* Terceira passada · P3-9 (U-233): com o aviso de que nenhuma Ação roda, a manchete não diz que "pode ser
+            publicada" como se publicar fizesse algo: diz só que nada impede, e sai do verde (`ListaDeProblemas`). */}
+        <ListaDeProblemas itens={itens} semProblema={nenhumaAcaoRoda ? "Nenhum problema impede a publicação." : "Nenhum problema: a Versão pode ser publicada."} />
         {erro ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
             {erro}

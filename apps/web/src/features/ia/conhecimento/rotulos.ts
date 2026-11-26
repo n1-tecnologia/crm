@@ -1,7 +1,7 @@
 import type { TomPilula } from "@/design/basicos";
 import { formatarNumero, IDIOMA_PADRAO } from "@/features/shell/contagem";
 import { rotuloDoSelo } from "@/features/shell/ui";
-import type { Attachment, Collection, DocumentVersion, KnowledgeSource } from "@n1/dominio/types";
+import type { Attachment, Collection, DocumentVersion, KnowledgeDocument, KnowledgeSource } from "@n1/dominio/types";
 import { CONTENT_TYPE_LABEL } from "@n1/dominio/rotulos";
 
 export { CONTENT_TYPE_LABEL };
@@ -61,6 +61,25 @@ export const SOURCE_STATE_LABEL: Record<KnowledgeSource["state"], string> = {
  */
 export function estadoDaColecao(lifecycle: Collection["lifecycle"]): string {
   return rotuloDoSelo(lifecycle, "feminino") ?? (lifecycle === "ativo" ? "ativa" : lifecycle);
+}
+
+/**
+ * Terceira passada · P3-9 (r2-escritor-a-2-01): por que o Documento não recebe Versão nova, pelo estado efetivo (B36: o
+ * Documento segue a Coleção, e vale o mais restritivo dos dois). Na lixeira, o caminho é restaurar, no molde do item
+ * vizinho "Restaure o Documento da lixeira antes de mover."; arquivado, a frase da operação (`novaVersaoDoDocumento`).
+ * Ativo, nenhuma. Com os DOIS na lixeira, a Coleção vem antes: o Documento só sai da lixeira depois dela
+ * (`restaurarDocumento` recusa com "Restaure a Coleção antes."). Vale para o "Nova Versão" da ficha e da lista da
+ * Coleção, para o "Restaurar Versão…" e para o diálogo da Versão nova; a recusa de permissão do domínio vem antes, em
+ * quem chama. Antes, toda recusa de estado dizia "Um Documento arquivado não recebe Versão nova.", também na lixeira.
+ */
+export function motivoSemVersaoNova(
+  documento: Pick<KnowledgeDocument, "lifecycle">,
+  colecao: Pick<Collection, "lifecycle"> | undefined,
+): string | undefined {
+  if (colecao?.lifecycle === "naLixeira") return "Restaure a Coleção da lixeira antes de criar uma Versão.";
+  if (documento.lifecycle === "naLixeira") return "Restaure o Documento da lixeira antes de criar uma Versão.";
+  if (documento.lifecycle !== "ativo" || colecao?.lifecycle !== "ativo") return "Um Documento arquivado não recebe Versão nova.";
+  return undefined;
 }
 
 /** 17.3 — as ações que uma Concessão a Agente carrega. */

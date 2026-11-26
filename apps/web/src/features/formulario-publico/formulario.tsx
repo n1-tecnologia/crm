@@ -113,6 +113,11 @@ function ancoraDoCampo(id: string): string {
  */
 const CODIGO_DE_REGRA = /\b(?:RN|INV|DO)-[A-Z]+-\d+/u;
 
+/** Terceira passada · P3-9 (U-238): a frase do resumo pela contagem do que ainda falta responder. */
+function fraseDosObrigatorios(pendentes: number): string {
+  return pendentes === 1 ? "Responda o campo obrigatório antes de enviar." : `Responda os ${formatarNumero(pendentes)} campos obrigatórios antes de enviar.`;
+}
+
 interface TrocaPendente {
   readonly pergunta: PerguntaPublica;
   readonly novoValor: string;
@@ -128,7 +133,14 @@ export function FormularioPublico({
 }) {
   const [respostas, setRespostas] = useState<Record<string, string>>({});
   const [erros, setErros] = useState<Record<string, string>>({});
+  // Terceira passada · P3-9 (U-238): `erroGeral` é só a frase do SERVIDOR (recusa, conflito, falha), que fica até o
+  // próximo envio. A da validação local é derivada dos erros que ainda faltam (`validacaoLocal`, abaixo): ela era uma
+  // frase gravada no envio e ficava no topo depois de o campo ser preenchido, como se ainda faltasse algo.
   const [erroGeral, setErroGeral] = useState<string | null>(null);
+  const [validacaoLocal, setValidacaoLocal] = useState(false);
+  // Uma a mais a cada tentativa que não passa: o foco vai ao resumo em toda uma delas, e não só quando a frase muda
+  // (o segundo envio inválido com a mesma frase não o focava).
+  const [tentativasInvalidas, setTentativasInvalidas] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState<string | null>(null);
   const [trocaPendente, setTrocaPendente] = useState<TrocaPendente | null>(null);
@@ -151,11 +163,11 @@ export function FormularioPublico({
 
   // O resumo de erros recebe foco depois de QUALQUER tentativa inválida —
   // tanto a validação local (campo obrigatório vazio) quanto uma recusa do
-  // servidor (400/409/rede) passam por `setErroGeral`, então este é o único
+  // servidor (400/409/rede) contam em `tentativasInvalidas`, então este é o único
   // lugar que precisa mover o foco (UI-SPEC: "recebe foco após tentativa inválida").
   useEffect(() => {
-    if (erroGeral) resumoRef.current?.focus();
-  }, [erroGeral]);
+    if (tentativasInvalidas > 0) resumoRef.current?.focus();
+  }, [tentativasInvalidas]);
 
   // "Enviar outra solicitação" devolve o foco ao heading do FORMULÁRIO (não ao da confirmação) —
   // só depois que `enviado` volta a `null` o heading volta a existir na árvore.
@@ -173,6 +185,12 @@ export function FormularioPublico({
   const secoes = useMemo(() => secoesDoFormulario(perguntas), [perguntas]);
   const visiveisAgora = useMemo(() => perguntasVisiveis(perguntas, respostas), [perguntas, respostas]);
   const perguntasRenderizadas = useMemo(() => perguntas.filter((p) => visiveisAgora.has(p.id)), [perguntas, visiveisAgora]);
+
+  // Terceira passada · P3-9 (U-238): os erros que ainda valem são os das perguntas à mostra (a que um gatilho escondeu
+  // não se responde nem vai no envio; um `field` do servidor que não é pergunta fica). O resumo da validação local
+  // conta só eles: preenchido o último, ele some; com dois e um preenchido, passa ao singular com um link só.
+  const errosAMostra = Object.entries(erros).filter(([id]) => visiveisAgora.has(id) || !perguntas.some((p) => p.id === id));
+  const resumo = erroGeral ?? (validacaoLocal && errosAMostra.length > 0 ? fraseDosObrigatorios(errosAMostra.length) : null);
 
   // Só contam os arquivos das perguntas à mostra: o de uma pergunta escondida não vai no envio.
   const uploadsVisiveis = useMemo(
@@ -226,6 +244,7 @@ export function FormularioPublico({
     setRespostas({});
     setErros({});
     setErroGeral(null);
+    setValidacaoLocal(false);
     setUploadsPorPergunta({});
     submissionIdDoServidorRef.current = undefined;
     setSubmissionIdLocal(crypto.randomUUID());
@@ -290,12 +309,17 @@ export function FormularioPublico({
       const novosErros: Record<string, string> = {};
       for (const p of invalidos) novosErros[p.id] = `Responda “${p.label}”.`;
       setErros(novosErros);
-      setErroGeral(invalidos.length === 1 ? "Responda o campo obrigatório antes de enviar." : `Responda os ${formatarNumero(invalidos.length)} campos obrigatórios antes de enviar.`);
+      // A frase do resumo sai dos erros (`resumo`, acima), e não fica gravada aqui com a contagem deste instante.
+      setErroGeral(null);
+      setValidacaoLocal(true);
+      setTentativasInvalidas((n) => n + 1);
       return;
     }
 
+    // O envio que passa desliga a validação local antes de o servidor responder: uma recusa dele fica só com a frase dele.
     setErros({});
     setErroGeral(null);
+    setValidacaoLocal(false);
     setEnviando(true);
 
     const answers: Record<string, string> = {};
@@ -327,6 +351,7 @@ export function FormularioPublico({
     } else {
       setErroGeral(textos.erroGenerico);
     }
+    setTentativasInvalidas((n) => n + 1);
   }
 
   function renderControle(pergunta: PerguntaPublica, id: string): ReactNode {
@@ -459,7 +484,7 @@ export function FormularioPublico({
       {cabecalho}
       <Painel solido className="p-6">
         <form className="grid gap-6" onSubmit={(event) => void aoSubmeter(event)} noValidate>
-          {erroGeral ? (
+          {resumo ? (
             <div
               ref={resumoRef}
               id={idDoResumo}
@@ -469,10 +494,10 @@ export function FormularioPublico({
               className="app-base rounded-[var(--r-controle)] px-3 py-2"
               style={{ background: "var(--erro-lavado)", color: "var(--erro)" }}
             >
-              <p>{erroGeral}</p>
-              {Object.keys(erros).length > 0 ? (
+              <p>{resumo}</p>
+              {errosAMostra.length > 0 ? (
                 <ul className="mt-2 grid gap-1">
-                  {Object.entries(erros).map(([id, mensagem]) => {
+                  {errosAMostra.map(([id, mensagem]) => {
                     const pergunta = perguntas.find((p) => p.id === id);
                     return (
                       <li key={id}>

@@ -14,7 +14,7 @@ import { novaVersaoDoDocumento, recusaNoDocumento, type EntradaDeVersao } from "
 import type { Attachment } from "@n1/dominio/types";
 import { Abas, ConfirmDialog, contagem, Field, TextArea } from "@/features/shell/ui";
 import { CampoDeArquivo } from "../campos";
-import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, tamanhoDoArquivo } from "./rotulos";
+import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, motivoSemVersaoNova, tamanhoDoArquivo } from "./rotulos";
 import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 type Entrada = "texto" | "arquivo";
@@ -72,18 +72,18 @@ export function NovaVersaoDialog({
     return arquivo ? { kind: "arquivo", ...arquivo } : undefined;
   };
 
+  // Terceira passada · P3-9 (r2-escritor-a-2-01): a recusa de estado pelo estado efetivo (na lixeira, restaurar antes).
   const motivo = !documento
     ? "Documento não encontrado."
     : (motivoSemCodigo(recusaNoDocumento(state, memberId, documento, "editar")) ??
-      (documento.lifecycle !== "ativo" || colecao?.lifecycle !== "ativo"
-        ? "Um Documento arquivado não recebe Versão nova."
-        : conteudo() === undefined
-          ? entrada === "texto"
-            ? "Cole ou escreva o texto do Documento."
-            : "Escolha o arquivo."
-          : entrada === "texto" && texto.trim() === textoDaCorrente.trim()
-            ? "Mude o texto antes: ele está igual ao da Versão corrente."
-            : undefined));
+      motivoSemVersaoNova(documento, colecao) ??
+      (conteudo() === undefined
+        ? entrada === "texto"
+          ? "Cole ou escreva o texto do Documento."
+          : "Escolha o arquivo."
+        : entrada === "texto" && texto.trim() === textoDaCorrente.trim()
+          ? "Mude o texto antes: ele está igual ao da Versão corrente."
+          : undefined));
 
   const reset = () => {
     setEntrada("texto");
