@@ -1144,6 +1144,13 @@ svg {
 @media (min-width: 1760px) {
   :root {
     --trilha-max-w: 28.5rem;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --trilha-max-w: 30.5rem;
+  }
+}
 
 /* ══ Terceira passada · P3-4 · a página da Lista e a lente financeira ════════
    Acrescentado no fim, fora de camada e sem transform (o G5-1 de
@@ -1166,8 +1173,6 @@ svg {
 }
 @media (min-width: 2200px) {
   :root {
-    --trilha-max-w: 30.5rem;
-
     --coluna-status-w: 11rem;
   }
 }
