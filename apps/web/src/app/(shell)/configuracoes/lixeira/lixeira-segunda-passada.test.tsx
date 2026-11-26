@@ -9,6 +9,11 @@
  *    onde, e a linha sem eliminação diz por quê na Dica; a frase do protótipo saiu;
  *  - só a Tarefa tem prazo: as outras famílias dizem "sem prazo".
  *
+ * Terceira passada · P3-8: um verbo só para apagar sem volta (r2-escritor-a-1-01): o "Eliminar agora" e o
+ * "Eliminar para sempre" da Tarefa viraram "Excluir permanentemente", o nome do item das linhas do CRM, e o
+ * gatilho do ⋯ dela virou "Ações de {nome}", o delas (era "Mais ações de"); e o Contato que absorveu outro
+ * numa mesclagem tem o item desligado com a frase (U-235 d).
+ *
  * O Restaurar das linhas do CRM e o resto do contrato da tela continuam provados em
  * `features/shell/busca-e-lixeira-do-crm.test.tsx` (WP4 e 15-14), que este arquivo não repete.
  */
@@ -18,11 +23,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { mutate, SWRConfig } from "swr";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
+import { mesclarContatoNoEspaco } from "@n1/dominio/operations";
 import { buildSeed } from "@n1/dominio/seed";
 import type { DataState } from "@n1/dominio/state";
 import type { Comunidade, Flow, Grupo, LinkDeCaptacao } from "@n1/dominio/types";
 import { StoreProvider, useData } from "@/dados/store";
 import { transporteEmMemoria } from "@/dados/transporte";
+import { FRASE_DO_CONTATO_QUE_ABSORVEU } from "@/features/crm/conferencia-de-exclusao";
 import { LIXEIRA_DOS_FLOWS } from "@/features/ferramentas/ver-na-lixeira";
 import LixeiraPage from "./page";
 
@@ -220,13 +227,13 @@ describe("Lixeira › excluir de vez e eliminar (U-259, U-264)", () => {
     expect(screen.getByText("Proposta Descartada excluído permanentemente.")).toBeTruthy();
   });
 
-  it("«Eliminar agora» confirma com o vermelho cheio e «Eliminar para sempre», e diz o que fica e onde", async () => {
+  it("o «Excluir permanentemente» da Tarefa confirma com o vermelho cheio e o mesmo verbo, e diz o que fica e onde (U-264, P3-8)", async () => {
     const { seed, tarefa } = lixeiraDasFamilias();
     await montar(seed);
-    fireEvent.click(within(linhaDe(tarefa.title)).getByRole("button", { name: `Mais ações de ${tarefa.title}` }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Eliminar agora" }));
-    const dialogo = screen.getByRole("alertdialog", { name: `Eliminar “${tarefa.title}” agora?` });
-    const confirmar = within(dialogo).getByRole("button", { name: "Eliminar para sempre" });
+    fireEvent.click(within(linhaDe(tarefa.title)).getByRole("button", { name: `Ações de ${tarefa.title}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    const dialogo = screen.getByRole("alertdialog", { name: `Excluir “${tarefa.title}” permanentemente?` });
+    const confirmar = within(dialogo).getByRole("button", { name: "Excluir permanentemente" });
     expect(confirmar.classList.contains("btn-perigo-forte")).toBe(true);
     expect(confirmar.classList.contains("btn-perigo")).toBe(false);
     expect(dialogo.textContent).toContain("Não tem volta");
@@ -238,9 +245,10 @@ describe("Lixeira › excluir de vez e eliminar (U-259, U-264)", () => {
       fireEvent.click(confirmar);
     });
     expect(atual!.tasks.some((t) => t.id === tarefa.id)).toBe(false);
+    expect(screen.getByText(`Tarefa excluída: ${tarefa.title}.`)).toBeTruthy();
   });
 
-  it("a linha sem eliminação diz por quê na Dica do Restaurar, e a frase do protótipo saiu", async () => {
+  it("a linha sem exclusão diz por quê na Dica do Restaurar, e a frase do protótipo saiu", async () => {
     const { seed, espaco } = lixeiraDasFamilias();
     espaco.lifecycle = "naLixeira";
     espaco.trashedAt = AGORA;
@@ -250,7 +258,7 @@ describe("Lixeira › excluir de vez e eliminar (U-259, U-264)", () => {
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ");
-    expect(descricao).toContain("Não se elimina daqui");
+    expect(descricao).toContain("Não se exclui daqui");
     expect(descricao).not.toContain("..");
     expect(within(linhaDe(espaco.name)).queryByRole("button", { name: /^(Mais ações|Ações) de/ })).toBeNull();
     expect(document.body.textContent).not.toMatch(/protótipo/i);
@@ -284,9 +292,9 @@ describe("Lixeira › a Dica do Restaurar (revisão da segunda passada)", () => 
       const descricao = descricaoDe(botao);
       expect(descricao, botao.textContent ?? "").not.toContain("..");
     }
-    // A linha sem eliminação junta as duas frases com um espaço só. (O nome do Espaço também é a origem da Pasta: o
+    // A linha sem exclusão junta as duas frases com um espaço só. (O nome do Espaço também é a origem da Pasta: o
     // botão se acha pelo nome acessível, que é só dele.)
-    expect(descricaoDe(screen.getByRole("button", { name: `Restaurar “${espaco.name}”` }))).toContain("junto com ele. Não se elimina daqui");
+    expect(descricaoDe(screen.getByRole("button", { name: `Restaurar “${espaco.name}”` }))).toContain("junto com ele. Não se exclui daqui");
   });
 
   it("o Link de Captação não promete voltar a encaminhar: volta ao estado de antes, e a Dica diz quando é recusado", async () => {
@@ -321,12 +329,12 @@ describe("Fechamento · Frente D1: a contagem da Lixeira (U-064)", () => {
   }
 
   async function fraseDeEliminar(nome: string): Promise<string> {
-    fireEvent.click(within(linhaDe(nome)).getByRole("button", { name: `Mais ações de ${nome}` }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Eliminar agora" }));
-    return screen.getByRole("alertdialog", { name: `Eliminar “${nome}” agora?` }).textContent ?? "";
+    fireEvent.click(within(linhaDe(nome)).getByRole("button", { name: `Ações de ${nome}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
+    return screen.getByRole("alertdialog", { name: `Excluir “${nome}” permanentemente?` }).textContent ?? "";
   }
 
-  it("«Eliminar agora» conta as Subtarefas pela casca, com o verbo que concorda: 1 Subtarefa vai, 2 Subtarefas vão", async () => {
+  it("«Excluir permanentemente» (era «Eliminar agora») conta as Subtarefas pela casca, com o verbo que concorda: 1 Subtarefa vai, 2 Subtarefas vão", async () => {
     const um = raizComFilhas(1);
     await montar(um.seed);
     expect(await fraseDeEliminar(um.raiz.title)).toContain("o tempo registrado, e 1 Subtarefa vai junto.");
@@ -345,5 +353,98 @@ describe("Fechamento · Frente D1: a contagem da Lixeira (U-064)", () => {
     await montar(seed);
     expect(screen.getByText(/ na lixeira · prazo de 1 dia para Tarefas$/)).toBeTruthy();
     expect(within(linhaDe(tarefa.title)).getByText("0 dias")).toBeTruthy();
+  });
+});
+
+describe("Terceira passada · P3-8: um verbo só para apagar de vez, e o Contato que absorveu outro", () => {
+  /** Um Contato do CRM na lixeira (o resumo que `GET /contatos?estado=na_lixeira` devolve). */
+  function contatoNaLixeira(id: string, nome: string) {
+    return { id, nomeDeExibicao: nome, estado: "na_lixeira", proprietarioId: THIAGO, emailPrincipal: null, telefonePrincipal: null, atualizadoEm: AGORA };
+  }
+
+  /** Os nomes dos itens do ⋯ de uma linha (abre, lê e fecha pelo Esc). */
+  function itensDoMenu(nome: string, gatilho: string): string[] {
+    fireEvent.click(within(linhaDe(nome)).getByRole("button", { name: gatilho }));
+    const menu = screen.getByRole("menu", { name: gatilho });
+    const nomes = within(menu).getAllByRole("menuitem").map((item) => item.textContent ?? "");
+    fireEvent.keyDown(menu, { key: "Escape" });
+    return nomes;
+  }
+
+  it("r2-escritor-a-1-01: o ⋯ da Tarefa e o do Contato têm o mesmo gatilho e o mesmo item, e o topo e a Dica sem exclusão falam o mesmo verbo", async () => {
+    const { seed, tarefa, espaco } = lixeiraDasFamilias();
+    espaco.lifecycle = "naLixeira";
+    espaco.trashedAt = AGORA;
+    paginas["contatos:na_lixeira"] = { itens: [contatoNaLixeira("ctt_lix", "Ana Descartada")], total: 1 };
+    await montar(seed);
+    await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
+
+    // Revisão da P3-8: o gatilho também é um só, "Ações de {nome}", como todo ⋯ de linha; o "Mais ações de" da Tarefa
+    // fazia o leitor de tela e a Dica sugerirem dois menus diferentes na mesma tabela.
+    const daTarefa = itensDoMenu(tarefa.title, `Ações de ${tarefa.title}`);
+    const doContato = itensDoMenu("Ana Descartada", "Ações de Ana Descartada");
+    expect(daTarefa).toEqual(["Excluir permanentemente"]);
+    expect(doContato).toEqual(daTarefa);
+    expect(screen.queryAllByRole("button", { name: /^Mais ações de / })).toHaveLength(0);
+
+    // O texto do topo diz o item pelo nome que ele tem, e as frases da tela (o topo e a Dica do Espaço, que não sai de
+    // vez) usam "excluir": nenhum "eliminar" sobra na Lixeira.
+    const topo = screen.getByText(/^Restaurar devolve o registro/);
+    expect(topo.textContent).toContain("a agenda da Lista a exclui de vez");
+    expect(topo.textContent).toContain("“Excluir permanentemente”, no ⋯ da linha, faz o mesmo sem esperar");
+    expect(topo.textContent).toContain("Contatos, Empresas e Negócios também se excluem de vez");
+    expect(descricaoDe(screen.getByRole("button", { name: `Restaurar “${espaco.name}”` }))).toContain(
+      "Não se exclui daqui: só a Tarefa, o Contato, a Empresa e o Negócio saem de vez pela lixeira.",
+    );
+    expect(document.body.textContent).not.toMatch(/elimin/i);
+  });
+
+  it("r2-escritor-a-1-01: a Lixeira vazia diz que a Tarefa é excluída de vez depois do prazo", async () => {
+    const seed = buildSeed();
+    const familias = [
+      seed.tasks,
+      seed.spaces,
+      seed.folders,
+      seed.lists,
+      seed.agents,
+      seed.automations,
+      seed.flows,
+      seed.documents,
+      seed.grupos,
+      seed.comunidades,
+      seed.linksDeCaptacao,
+    ] as unknown as Array<Array<{ lifecycle: string }>>;
+    for (const colecao of familias) {
+      for (const registro of colecao) if (registro.lifecycle === "naLixeira") registro.lifecycle = "ativo";
+    }
+    await montar(seed);
+    await vi.waitFor(() => expect(screen.getByText("A lixeira está vazia.")).toBeTruthy());
+    expect(document.body.textContent).toMatch(/A Tarefa é excluída de vez depois de \d+ dias?; o resto espera alguém restaurar\./);
+    expect(document.body.textContent).not.toMatch(/elimin/i);
+  });
+
+  it("U-235 (d): o Contato que absorveu outro numa mesclagem tem o «Excluir permanentemente» desligado com a frase; o outro Contato, não", async () => {
+    const seed = buildSeed();
+    // A mesclagem pelo próprio domínio: o Registro do sobrevivente é o que a Lixeira lê.
+    expect(mesclarContatoNoEspaco(seed, THIAGO, { sobrevivente: { id: "ctt_sobrevivente", nome: "Ana Sobrevivente" }, absorvido: { id: "ctt_absorvido", nome: "Bruno" } }).ok).toBe(true);
+    paginas["contatos:na_lixeira"] = {
+      itens: [contatoNaLixeira("ctt_sobrevivente", "Ana Sobrevivente"), contatoNaLixeira("ctt_comum", "Carla Comum")],
+      total: 2,
+    };
+    await montar(seed);
+    await vi.waitFor(() => expect(screen.getByText("Ana Sobrevivente")).toBeTruthy());
+
+    fireEvent.click(within(linhaDe("Ana Sobrevivente")).getByRole("button", { name: "Ações de Ana Sobrevivente" }));
+    const excluir = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(excluir.getAttribute("aria-disabled")).toBe("true");
+    expect(excluir.getAttribute("title")).toBe(FRASE_DO_CONTATO_QUE_ABSORVEU);
+    fireEvent.click(excluir);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu", { name: "Ações de Ana Sobrevivente" }), { key: "Escape" });
+    // O Restaurar da linha não muda.
+    expect(within(linhaDe("Ana Sobrevivente")).getByRole("button", { name: "Restaurar “Ana Sobrevivente”" }).getAttribute("aria-disabled")).not.toBe("true");
+
+    fireEvent.click(within(linhaDe("Carla Comum")).getByRole("button", { name: "Ações de Carla Comum" }));
+    expect(screen.getByRole("menuitem", { name: "Excluir permanentemente" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 });

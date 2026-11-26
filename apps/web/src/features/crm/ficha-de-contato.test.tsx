@@ -12,29 +12,47 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig, useSWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
+import { mesclarContatoNoEspaco } from "@n1/dominio/operations";
 import { podeNoCrm } from "@n1/dominio/crm/permissoes";
 import type { ConsentimentoDoContato } from "@n1/dominio/crm/consentimentos";
 import { fraseDeContatoBloqueado, validarContato, type ContatoDetalhado, type ContatoResumo } from "@n1/dominio/crm/contatos";
 import type { NotaDoContato } from "@n1/dominio/crm/notas";
+import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { invalidarCrm } from "@/dados/crm/cliente-crm";
 import { useContato } from "@/dados/crm/contatos";
-import { NOTA_DA_MESCLAGEM } from "./conferencia-de-exclusao";
+import { FRASE_DO_CONTATO_QUE_ABSORVEU } from "./conferencia-de-exclusao";
 import { FichaDeContato, NADA_PARA_SALVAR_NO_CONTATO } from "./ficha-de-contato";
 
-const { obterSessao, trocarRota, revalidador, navegacao } = vi.hoisted(() => ({
+const { obterSessao, trocarRota, revalidador, navegacao, papel } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
   trocarRota: vi.fn(),
   // O `mutate` do SWRConfig do teste: o global não alcança o cache isolado, este sim.
   revalidador: { revalidar: undefined as undefined | ((prefixo: string) => Promise<unknown>) },
   // A query da URL da ficha (o `?mesclado=` de quem chegou pelo endereço de um absorvido).
   navegacao: { busca: "" },
+  // P3-8 (U-235 b): a frase de um Papel que edita Contato mas não Empresa. Nenhum Papel de hoje é assim (a matriz trata os
+  // dois igual), então o teste a injeta só onde a pede; no resto do arquivo, a resposta é a de `podeNoCrm`.
+  papel: { semEditarEmpresa: undefined as string | undefined },
 }));
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
   clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
 }));
+
+vi.mock("@/dados/crm/sessao", async (original) => {
+  const real = await original<typeof import("@/dados/crm/sessao")>();
+  return {
+    ...real,
+    // O hook de verdade roda sempre (a mesma ordem de hooks); só a resposta de "editar Empresa" pode ser trocada.
+    usePodeNoCrm: (...argumentos: Parameters<typeof real.usePodeNoCrm>) => {
+      const resposta = real.usePodeNoCrm(...argumentos);
+      const [acao, recurso] = argumentos;
+      return acao === "editar" && recurso === "empresa" && papel.semEditarEmpresa !== undefined ? papel.semEditarEmpresa : resposta;
+    },
+  };
+});
 
 // `invalidarCrm` é espiado: o `mutate` global do SWR não alcança o cache isolado do `SWRConfig` do teste.
 // Aqui se prova que a gravação a invalida; quem a faz valer no cache do teste é `RegistrarRevalidacao`, que
@@ -100,6 +118,7 @@ beforeEach(() => {
   vi.mocked(invalidarCrm).mockClear();
   trocarRota.mockClear();
   navegacao.busca = "";
+  papel.semEditarEmpresa = undefined;
   obterSessao.mockReset();
   obterSessao.mockResolvedValue({ data: { session: { access_token: "tok" } } });
 });
@@ -125,14 +144,14 @@ function RegistrarRevalidacao() {
   return null;
 }
 
-function montar(memberId = "mem_julia") {
+function montar(memberId = "mem_julia", estado: DataState = buildSeed()) {
   const transporte: Transporte = {
     gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
     hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
   };
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <StoreProvider sessao={{ memberId }} estadoInicial={{ data: buildSeed(), revisao: 1, ordens: {} }} transporte={transporte}>
+      <StoreProvider sessao={{ memberId }} estadoInicial={{ data: estado, revisao: 1, ordens: {} }} transporte={transporte}>
         <RegistrarRevalidacao />
         <Pagina />
       </StoreProvider>
@@ -215,6 +234,11 @@ function servir(sobre: Partial<Servidor> = {}): Servidor {
 
 function chamadas(): string[] {
   return (fetchMock.mock.calls as Array<[string, RequestInit]>).map(([url, init]) => `${init.method} ${url.replace("http://api", "")}`);
+}
+
+/** A descrição de um diálogo: o texto que o `aria-describedby` dele aponta (o leitor de tela a ouve com o título). */
+function descricaoDo(dialogo: HTMLElement): string | undefined {
+  return document.getElementById(dialogo.getAttribute("aria-describedby") ?? "")?.textContent ?? undefined;
 }
 
 /** O ⋯ do cabeçalho (WP5): o ciclo de vida e o Mesclar moram nele, "Ações de {nome}". */
@@ -347,6 +371,8 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     expect(within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" }).getAttribute("title")).toBe(frase);
     expect(screen.queryByText("na lixeira")).toBeNull();
     expect(chamadas()).toContain("DELETE /contatos/c1");
+    // Terceira passada · P3-8 (U-235 a): travado, a descrição não promete mais a Lixeira que a caixa logo abaixo nega.
+    expect(descricaoDo(dialogo)).toBe("Não dá para enviar Ana Souza para a Lixeira.");
   });
 
   it("(c) escritor-C-13: a conferência acha o único admin ANTES do clique, mostra a frase e o link, e não manda o DELETE", async () => {
@@ -376,6 +402,156 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     expect(confirmar.getAttribute("title")).toBe(frase);
     fireEvent.click(confirmar);
     expect(chamadas().some((chamada) => chamada.startsWith("DELETE"))).toBe(false);
+
+    // Terceira passada · P3-8 (U-235 a): a descrição diz que não dá, em vez de "Ana Souza vai para a Lixeira. Dá para restaurar depois".
+    expect(descricaoDo(dialogo)).toBe("Não dá para enviar Ana Souza para a Lixeira.");
+    expect(descricaoDo(dialogo)).not.toContain("vai para a Lixeira");
+    // U-235 (b): a saída mora na caixa da recusa: "Trocar o admin de Alfa" fecha a exclusão e abre o diálogo da ficha da
+    // Empresa aqui mesmo, sem sair do Contato.
+    fireEvent.click(within(caixa).getByRole("button", { name: "Trocar o admin de Alfa" }));
+    // Enquanto a Empresa chega, o diálogo de espera tem o mesmo título; depois, o diálogo da ficha da Empresa.
+    expect((await screen.findByRole("dialog", { name: "Trocar o admin de Alfa" })).textContent).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const busca = await screen.findByLabelText("Buscar novo admin");
+    const troca = busca.closest<HTMLElement>('[role="dialog"]') as HTMLElement;
+    expect(troca).toBe(screen.getByRole("dialog", { name: "Trocar o admin de Alfa" }));
+    expect(within(troca).getByRole("button", { name: "Trocar admin" }).getAttribute("aria-disabled")).toBe("true");
+    // Cancelar fecha a troca, e a ficha continua onde estava.
+    fireEvent.click(within(troca).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trocar o admin de Alfa" })).toBeNull());
+    expect(chamadas().some((chamada) => chamada.startsWith("POST /empresas/e1/trocar-admin"))).toBe(false);
+  });
+
+  it("(c) P3-8 (U-235 b): com o Papel que não edita Empresa, o «Trocar o admin de Alfa» da recusa fica desligado com a frase", async () => {
+    const semEmpresa = "Seu Papel não edita Empresas.";
+    papel.semEditarEmpresa = semEmpresa;
+    const empresaAlfa = {
+      empresa: { id: "e1", nomeFantasia: "Alfa", razaoSocial: null, estado: "ativo" },
+      identificadores: [],
+      vinculos: [{ id: "v1", contatoId: "c1", contatoNome: "Ana Souza", contatoEstado: "ativo", cargo: "Diretora", admin: true, inicio: "2025-01-10", fim: null }],
+      matriz: null,
+      filiais: [],
+    };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/empresas/e1")) return resposta(200, { ok: true, dados: empresaAlfa });
+      if (url.includes("/negocios?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const caixa = await within(await screen.findByRole("alertdialog")).findByRole("alert");
+    const trocar = within(caixa).getByRole("button", { name: "Trocar o admin de Alfa" });
+    expect(trocar.getAttribute("aria-disabled")).toBe("true");
+    expect(trocar.getAttribute("title")).toBe(semEmpresa);
+    fireEvent.click(trocar);
+    // O clique é engolido: a exclusão continua aberta e a troca não abre.
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Trocar o admin de Alfa" })).toBeNull();
+  });
+
+  it("(c) P3-8 (revisão do U-235 b): com a Empresa arquivada, a troca não desenha o formulário; diz o estado, leva à ficha dela e o confirmar fica desligado com a frase", async () => {
+    // A arquivada também bloqueia (a conferência e a api só deixam de fora a da lixeira), mas a api não troca o admin
+    // dela (EMPRESA_INATIVA, "Restaure a Empresa antes de editar."): preencher e só então ser recusado era o caminho de antes.
+    const empresaAlfa = {
+      empresa: { id: "e1", nomeFantasia: "Alfa", razaoSocial: null, estado: "arquivado" },
+      identificadores: [],
+      vinculos: [{ id: "v1", contatoId: "c1", contatoNome: "Ana Souza", contatoEstado: "ativo", cargo: "Diretora", admin: true, inicio: "2025-01-10", fim: null }],
+      matriz: null,
+      filiais: [],
+    };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/empresas/e1")) return resposta(200, { ok: true, dados: empresaAlfa });
+      if (url.includes("/negocios?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const caixa = await within(await screen.findByRole("alertdialog")).findByRole("alert");
+    expect(within(caixa).getByText(fraseDeContatoBloqueado({ empresas: [{ id: "e1", nome: "Alfa" }] }))).toBeTruthy();
+    fireEvent.click(within(caixa).getByRole("button", { name: "Trocar o admin de Alfa" }));
+
+    // A espera dá lugar ao diálogo da Empresa arquivada (outro diálogo, com o foco de novo dentro dele): procurado a
+    // cada volta, porque o de espera sai da página.
+    const frase = "Restaure a Empresa antes de trocar o admin.";
+    const troca = () => screen.getByRole("dialog", { name: "Trocar o admin de Alfa" });
+    await waitFor(() => expect(descricaoDo(troca())).toBe(`Alfa está arquivada. ${frase}`));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // Nenhum formulário para preencher e depois ser recusado: nem a busca do novo admin, nem o cargo.
+    expect(within(troca()).queryByLabelText("Buscar novo admin")).toBeNull();
+    expect(within(troca()).queryByLabelText("Cargo do novo admin")).toBeNull();
+    const confirmar = within(troca()).getByRole("button", { name: "Trocar admin" });
+    expect(confirmar.getAttribute("aria-disabled")).toBe("true");
+    expect(confirmar.getAttribute("title")).toBe(frase);
+    // O caminho: a ficha da Empresa, onde ela se restaura. É nele que o foco entra (a espera o deixava no Cancelar).
+    const caminho = within(troca()).getByRole("link", { name: "Abrir a ficha de Alfa" });
+    expect(caminho.getAttribute("href")).toBe("/crm/empresas/e1");
+    await waitFor(() => expect(document.activeElement).toBe(caminho));
+    fireEvent.click(confirmar);
+    expect(chamadas().some((chamada) => chamada.startsWith("POST /empresas/e1/trocar-admin"))).toBe(false);
+    // Cancelar fecha, e a ficha continua onde estava.
+    fireEvent.click(within(troca()).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trocar o admin de Alfa" })).toBeNull());
+  });
+
+  it("(c) P3-8 (revisão do U-235 b): a Empresa que foi para a lixeira depois da recusa da api também não abre o formulário, e a frase diz onde ela está", async () => {
+    const recusa = "Este Contato não pode ir para a lixeira: é o único admin da Empresa Alfa. Antes, nomeie outro admin.";
+    const empresaAlfa = {
+      empresa: { id: "e1", nomeFantasia: "Alfa", razaoSocial: null, estado: "na_lixeira" },
+      identificadores: [],
+      vinculos: [{ id: "v1", contatoId: "c1", contatoNome: "Ana Souza", contatoEstado: "ativo", cargo: "Diretora", admin: true, inicio: "2025-01-10", fim: null }],
+      matriz: null,
+      filiais: [],
+    };
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (init.method === "DELETE") {
+        return resposta(409, { ok: false, error: recusa, codigo: "CONTATO_BLOQUEADO", bloqueios: { empresas: [{ id: "e1", nome: "Alfa" }] } });
+      }
+      if (url.endsWith("/empresas/e1")) return resposta(200, { ok: true, dados: empresaAlfa });
+      if (url.includes("/negocios?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    // A conferência não conta a Empresa da lixeira (como a api): o confirmar liga, e a recusa vem da api (a corrida).
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    await waitFor(() => expect(confirmar.getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(confirmar);
+    const caixa = await within(dialogo).findByRole("alert");
+    fireEvent.click(within(caixa).getByRole("button", { name: "Trocar o admin de Alfa" }));
+
+    const troca = () => screen.getByRole("dialog", { name: "Trocar o admin de Alfa" });
+    await waitFor(() => expect(descricaoDo(troca())).toBe("Alfa está na lixeira. Restaure a Empresa antes de trocar o admin."));
+    expect(within(troca()).queryByLabelText("Buscar novo admin")).toBeNull();
+    expect(within(troca()).getByRole("button", { name: "Trocar admin" }).getAttribute("title")).toBe("Restaure a Empresa antes de trocar o admin.");
+    expect(within(troca()).getByRole("link", { name: "Abrir a ficha de Alfa" }).getAttribute("href")).toBe("/crm/empresas/e1");
+  });
+
+  it("(c) P3-8 (U-235 b): o vínculo que não é de admin deste Contato não ganha saída (só a Empresa do bloqueio em que ele é o admin)", async () => {
+    const frase = "Este Contato não pode ir para a lixeira: é o único admin da Empresa Beta. Antes, nomeie outro admin.";
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      if (init.method === "DELETE") {
+        return resposta(409, { ok: false, error: frase, codigo: "CONTATO_BLOQUEADO", bloqueios: { empresas: [{ id: "e2", nome: "Beta" }] } });
+      }
+      return resposta(200, { ok: true, dados: detalhado() });
+    });
+    montar();
+    await abrirAcoesDoContato();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    const confirmar = within(dialogo).getByRole("button", { name: "Enviar para a Lixeira" });
+    await waitFor(() => expect(confirmar.getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(confirmar);
+    const caixa = await within(dialogo).findByRole("alert");
+    // Na ficha, o vínculo com a Beta está encerrado: a recusa mostra o link, mas não oferece trocar o admin daqui.
+    expect(within(caixa).getByRole("link", { name: "Beta" })).toBeTruthy();
+    expect(within(caixa).queryByRole("button", { name: /^Trocar o admin/ })).toBeNull();
   });
 
   it("(d) Contato na lixeira mostra Restaurar à vista e Excluir permanentemente no ⋯, e esconde Editar", async () => {
@@ -395,7 +571,7 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     expect(screen.queryByRole("menuitem", { name: "Arquivar" })).toBeNull();
   });
 
-  it("(d) escritor-C-14: excluir de vez diz o que se apaga do Contato e avisa a regra da mesclagem", async () => {
+  it("(d) escritor-C-14: excluir de vez diz o que se apaga do Contato; sem mesclagem, nenhuma nota sobre ela (P3-8, U-235 c)", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.includes("/negocios?") || url.includes("/conversas?")) return resposta(200, { ok: true, itens: [], total: 0 });
       return resposta(200, { ok: true, dados: detalhado({ estado: "na_lixeira" }) });
@@ -406,7 +582,31 @@ describe("FichaDeContato — Identificadores e ciclo de vida", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Excluir permanentemente" }));
     const dialogo = await screen.findByRole("alertdialog");
     expect(dialogo.textContent).toContain("Ana Souza, os Identificadores, os Endereços e os vínculos com Empresas serão apagados de vez.");
-    expect(dialogo.textContent).toContain(NOTA_DA_MESCLAGEM);
+    // A nota genérica ("Um Contato que absorveu outros numa mesclagem também…") saiu: ela aparecia para todo Contato,
+    // e o "também" não se referia a nada. Quem não absorveu ninguém não ouve falar de mesclagem.
+    await waitFor(() => expect(within(dialogo).getByRole("button", { name: "Excluir permanentemente" }).getAttribute("aria-disabled")).not.toBe("true"));
+    expect(dialogo.textContent).not.toMatch(/mesclagem|absorveu/);
+  });
+
+  it("(d) P3-8 (U-235 c e d): o Contato que absorveu outro numa mesclagem tem o «Excluir permanentemente» desligado com a frase, antes do clique", async () => {
+    // A mesclagem pelo próprio domínio: o Registro do sobrevivente é o que a tela lê (se o domínio trocar a frase, cai aqui).
+    const estado = buildSeed();
+    const mesclagem = mesclarContatoNoEspaco(estado, "mem_julia", { sobrevivente: { id: "c1", nome: "Ana Souza" }, absorvido: { id: "c9", nome: "Bruno Dias" } });
+    expect(mesclagem.ok).toBe(true);
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/negocios?") || url.includes("/conversas?")) return resposta(200, { ok: true, itens: [], total: 0 });
+      return resposta(200, { ok: true, dados: detalhado({ estado: "na_lixeira" }) });
+    });
+    montar("mem_julia", estado);
+
+    await abrirAcoesDoContato();
+    const excluir = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(excluir.getAttribute("aria-disabled")).toBe("true");
+    expect(excluir.getAttribute("title")).toBe(FRASE_DO_CONTATO_QUE_ABSORVEU);
+    fireEvent.click(excluir);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // O Restaurar não muda: o sobrevivente pode sair da Lixeira.
+    expect(screen.getByRole("button", { name: "Restaurar" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("(f) um Convidado vê as ações desligadas com a frase do Papel", async () => {

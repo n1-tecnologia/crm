@@ -59,6 +59,7 @@ import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import { DialogoNovoNegocio } from "@/features/crm/formulario-de-negocio";
 import { MoveConversationDialog, useMoveConversationDialog } from "@/features/crm/move-conversation-dialog";
 import { NovaTarefaAvulsaDialog } from "@/features/crm/nova-tarefa-avulsa-dialog";
+import { NotasInternasDaConversa } from "@/features/crm/notas-internas-da-conversa";
 import { pedirFocoNoFio } from "@/features/crm/rascunhos-do-fio";
 import { TarefasDoContato } from "@/features/crm/tarefas-do-contato";
 import { NovaTarefaConversacionalDialog } from "@/features/estrutura/nova-tarefa-conversacional-dialog";
@@ -713,8 +714,8 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
 
         {/* A lateral é o CARTÃO DO CONTATO — o mesmo da ficha do Contato e do
             Negócio: identidade, ações rápidas, dados, resumo. O que é só da
-            Conversa (Canal, Fila e, quando há mais gente, os Participantes) vem
-            depois, na mesma família de painéis. O Atribuído e a situação foram
+            Conversa (Canal, Fila, as notas internas desde a P3-8 e, quando há mais
+            gente, os Participantes) vem depois, na mesma família de painéis. O Atribuído e a situação foram
             para o cabeçalho; as Capacidades do Canal (configuração, não
             atendimento) e a ação rápida "Nota" (que levava para fora) saíram. */}
         <aside
@@ -745,6 +746,10 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
                 ))}
               </dl>
             </RecordPanel>
+
+            {/* Terceira passada · P3-8 (U-236): as notas internas da Conversa (as do fio), logo depois do painel dela; sem
+                nota, nada. São da Conversa, não do Contato: por isso não entram na coluna do Contato. */}
+            <NotasInternasDaConversa conversaId={conversation.id} />
 
             {/* Só quando há mais gente que o próprio Contato: "Participantes 1" repetia o nome dele. */}
             {conversation.participantes.length > 1 ? (

@@ -690,21 +690,25 @@ describe("Lixeira › busca, família, ⋯ da linha e a linha restaurada no luga
     expect(screen.queryByText(segunda.title)).toBeNull();
   });
 
-  it("«Eliminar agora» mora no ⋯ da linha da Tarefa, em vermelho; nas famílias sem eliminação não há ⋯ (trabalho-38)", async () => {
-    const { seed, primeira } = lixeiraCheia();
+  it("«Excluir permanentemente» (era «Eliminar agora», P3-8) mora no ⋯ da linha da Tarefa, em vermelho; nas famílias que não saem de vez não há ⋯ (trabalho-38)", async () => {
+    const { seed, primeira, lista } = lixeiraCheia();
     await montarLixeira(seed);
     await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
 
-    expect(screen.queryByRole("button", { name: "Eliminar agora" })).toBeNull();
-    fireEvent.click(within(linhaDe(primeira.title)).getByRole("button", { name: `Mais ações de ${primeira.title}` }));
-    const eliminar = screen.getByRole("menuitem", { name: "Eliminar agora" });
+    expect(screen.queryByRole("button", { name: "Excluir permanentemente" })).toBeNull();
+    // Terceira passada · P3-8 (r2-escritor-a-1-01 e a revisão): o contrato do WP4 muda só nos nomes, os mesmos das linhas
+    // do CRM: o item "Excluir permanentemente" e o gatilho "Ações de {nome}" (era "Mais ações de").
+    fireEvent.click(within(linhaDe(primeira.title)).getByRole("button", { name: `Ações de ${primeira.title}` }));
+    const eliminar = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
     expect(eliminar.getAttribute("data-destrutivo")).toBe("true");
     fireEvent.click(eliminar);
-    expect(screen.getByRole("alertdialog", { name: `Eliminar “${primeira.title}” agora?` })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: `Excluir “${primeira.title}” permanentemente?` })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
 
-    // Um ⋯ com um item morto não é controle: o Contato (e as outras famílias) não tem ⋯ nenhum.
-    expect(within(linhaDe("Ana Descartada")).queryByRole("button", { name: "Mais ações de Ana Descartada" })).toBeNull();
+    // Um ⋯ com um item morto não é controle: a família que não sai de vez daqui (a Lista) fica sem ⋯ nenhum. O Contato
+    // tem o ⋯ "Ações de Ana Descartada", com o mesmo item da Tarefa (U-259).
+    expect(within(linhaDe(lista.name)).queryByRole("button", { name: /^(Mais ações|Ações) de / })).toBeNull();
+    expect(within(linhaDe("Ana Descartada")).getByRole("button", { name: "Ações de Ana Descartada" })).toBeTruthy();
   });
 
   it("as contagens contam só o que segue na lixeira: a linha restaurada fica, mas sai da régua", async () => {

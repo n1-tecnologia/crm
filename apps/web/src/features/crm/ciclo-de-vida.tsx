@@ -334,11 +334,44 @@ function mesmoResultado(a: ResultadoDaConferencia, b: ResultadoDaConferencia): b
 type ModoDeExclusao = "lixeira" | "permanente";
 
 /**
+ * A descrição do diálogo de exclusão (Terceira passada · P3-8, U-235 a): com o gesto travado (o impedimento que a
+ * conferência achou ou a recusa 409 da api), ela diz que não dá, em vez de prometer o que a caixa logo abaixo desmente
+ * ("Ana vai para a Lixeira. Dá para restaurar depois" sobre "Este Contato não pode ir para a lixeira"). Sem trava, e
+ * enquanto confere, a frase de sempre: o que acontece e o que se apaga.
+ */
+export function descricaoDaExclusao({
+  modo,
+  tipo,
+  rotulo,
+  travada,
+  avisoDaLixeira,
+  oQueSeApaga,
+}: {
+  readonly modo: ModoDeExclusao;
+  readonly tipo: TipoDeRegistroDoCrm;
+  readonly rotulo: string;
+  readonly travada: boolean;
+  readonly avisoDaLixeira?: string | undefined;
+  readonly oQueSeApaga?: string | undefined;
+}): string {
+  if (travada) return modo === "lixeira" ? `Não dá para enviar ${rotulo} para a Lixeira.` : `Não dá para excluir ${rotulo} de vez.`;
+  return modo === "lixeira"
+    ? `${rotulo} vai para a Lixeira. Dá para restaurar depois, e nada que o referencia é apagado.${avisoDaLixeira ? ` ${avisoDaLixeira}` : ""}`
+    : `Isto não pode ser desfeito. ${oQueSeApaga ?? oQueSeApagaPorTipo(tipo, rotulo)}`;
+}
+
+/**
  * O diálogo de Excluir (Lixeira) ou de Excluir permanentemente. Montado só
  * quando aberto: cada abertura começa limpa (sem a recusa da anterior). Com
  * `conferir`, o confirmar espera a conferência e trava com o impedimento; o
  * gesto em voo deixa o botão em espera; a recusa fica aqui dentro (409 trava o
  * confirmar com a frase; falha de rede deixa tentar de novo).
+ *
+ * Terceira passada · P3-8: travado, a descrição diz que não dá (U-235 a); a nota
+ * genérica da mesclagem saiu, e a regra virou impedimento da conferência do
+ * Contato (U-235 c). A exclusão permanente confirma com o vermelho CHEIO
+ * (`irreversivel`), como a da Tarefa na Lixeira (U-264): o mesmo verbo, a mesma
+ * consequência, o mesmo botão.
  */
 function DialogoDeExclusao({
   modo,
@@ -351,7 +384,6 @@ function DialogoDeExclusao({
   aoFechar,
   conferir,
   saidaDaRecusa,
-  nota,
 }: {
   readonly modo: ModoDeExclusao;
   readonly tipo: TipoDeRegistroDoCrm;
@@ -364,8 +396,6 @@ function DialogoDeExclusao({
   readonly conferir?: ConferenciaDaExclusao | undefined;
   /** A saída de uma recusa (o botão "Migrar Negócios"); `fechar` fecha este diálogo antes de abrir o outro. */
   readonly saidaDaRecusa?: ((erro: ErroDeApi, fechar: () => void) => ReactNode) | undefined;
-  /** Uma regra que a tela não consegue conferir antes, dita em uma frase (o Contato que absorveu outros). */
-  readonly nota?: string | undefined;
 }) {
   const [conferencia, setConferencia] = useState<ResultadoDaConferencia>(() =>
     conferir ? { conferindo: true } : { conferindo: false, impedimento: null },
@@ -390,6 +420,7 @@ function DialogoDeExclusao({
   };
 
   const impedimento = conferencia.conferindo ? null : conferencia.impedimento;
+  const recusaQueTrava = recusa !== null && recusa.status === 409;
   // A recusa da api trava como o impedimento (repetir daria a mesma recusa); falha de rede deixa tentar de novo.
   const motivo = enviando
     ? modo === "lixeira"
@@ -397,18 +428,22 @@ function DialogoDeExclusao({
       : "Excluindo…"
     : conferencia.conferindo
       ? "Conferindo o que impede a exclusão…"
-      : (impedimento?.message ?? (recusa && recusa.status === 409 ? recusa.message : undefined));
+      : (impedimento?.message ?? (recusaQueTrava ? recusa.message : undefined));
 
-  const descricao =
-    modo === "lixeira"
-      ? `${rotulo} vai para a Lixeira. Dá para restaurar depois, e nada que o referencia é apagado.${avisoDaLixeira ? ` ${avisoDaLixeira}` : ""}`
-      : `Isto não pode ser desfeito. ${oQueSeApaga ?? oQueSeApagaPorTipo(tipo, rotulo)}`;
+  const descricao = descricaoDaExclusao({
+    modo,
+    tipo,
+    rotulo,
+    travada: impedimento !== null || recusaQueTrava,
+    avisoDaLixeira,
+    oQueSeApaga,
+  });
 
   const corpo = recusa ?? impedimento;
   // A conferência não desenha nada e mora FORA dos filhos do diálogo: qualquer filho, até um que
   // desenha null, faz o `ConfirmDialog` abrir a área do corpo, e sobrava uma faixa vazia de 32 px
-  // entre a descrição e os botões quando ela terminava sem impedimento e sem nota.
-  const temCorpo = conferencia.conferindo || corpo !== null || nota !== undefined;
+  // entre a descrição e os botões quando ela terminava sem impedimento.
+  const temCorpo = conferencia.conferindo || corpo !== null;
   return (
     <>
       {conferir ? conferir(aoConferir) : null}
@@ -418,6 +453,8 @@ function DialogoDeExclusao({
         description={descricao}
         confirmLabel={modo === "lixeira" ? "Enviar para a Lixeira" : "Excluir permanentemente"}
         destructive
+        // P3-8: o que não tem volta confirma com o vermelho cheio (U-264), como a Tarefa na Lixeira do Espaço.
+        irreversivel={modo === "permanente"}
         {...(motivo ? { confirmDisabledReason: motivo } : {})}
         confirmCarregando={enviando}
         onConfirm={() => void confirmar()}
@@ -431,7 +468,6 @@ function DialogoDeExclusao({
               </p>
             ) : null}
             {corpo ? <CaixaDaRecusa erro={corpo} {...(saidaDaRecusa ? { saida: saidaDaRecusa(corpo, aoFechar) } : {})} /> : null}
-            {nota ? <p className="app-meta">{nota}</p> : null}
           </div>
         ) : null}
       </ConfirmDialog>
@@ -549,9 +585,10 @@ export interface OpcoesDoCicloDeVida {
   /** A conferência de "Excluir" e de "Excluir permanentemente" (escritor-C-13). */
   readonly conferirLixeira?: ConferenciaDaExclusao;
   readonly conferirExclusao?: ConferenciaDaExclusao;
-  /** Uma regra que a tela não confere antes, dita no diálogo da exclusão permanente. */
-  readonly notaDaExclusao?: string;
-  /** A saída de uma recusa, dentro do diálogo ("Migrar Negócios"); `fechar` fecha o diálogo antes de abrir o outro. */
+  /**
+   * A saída de uma recusa, dentro do diálogo ("Migrar Negócios", e na ficha do Contato o "Trocar o admin de {Empresa}",
+   * P3-8 U-235 b); `fechar` fecha o diálogo antes de abrir o outro.
+   */
   readonly saidaDaRecusa?: (erro: ErroDeApi, fechar: () => void) => ReactNode;
 }
 
@@ -637,7 +674,6 @@ export function useCicloDeVidaDoRegistro(opcoes: OpcoesDoCicloDeVida): CicloDeVi
         aoFechar={fechar}
         conferir={opcoes.conferirExclusao}
         saidaDaRecusa={opcoes.saidaDaRecusa}
-        nota={opcoes.notaDaExclusao}
       />
     ) : null;
 
@@ -668,19 +704,27 @@ export function fraseUmaVezNoMenu(
  * As ações de uma linha da Lixeira: "Restaurar" à vista e o ⋯ "Ações de {nome}"
  * com "Excluir permanentemente" em vermelho (a destrutiva nunca fica à vista
  * numa linha). A linha só pede: o diálogo é da página (`useExclusaoNaLista`).
+ *
+ * Terceira passada · P3-8 (U-235 d, §10): `motivoParaNaoExcluir` é o impedimento
+ * conhecido antes do clique (o Contato que absorveu outro numa mesclagem) e
+ * desliga só o "Excluir permanentemente", com a frase; o Restaurar não muda. O
+ * Papel vem antes.
  */
 export function AcoesDaLinhaDaLixeira({
   rotulo,
   motivoSemPermissao,
+  motivoParaNaoExcluir,
   onRestaurar,
   onExcluirPermanentemente,
 }: {
   readonly rotulo: string;
   readonly motivoSemPermissao?: string | undefined;
+  readonly motivoParaNaoExcluir?: string | undefined;
   readonly onRestaurar: () => void;
   readonly onExcluirPermanentemente: () => void;
 }) {
   const desligado = motivoSemPermissao !== undefined ? { disabled: true, disabledReason: motivoSemPermissao } : {};
+  const motivoDeExcluir = motivoSemPermissao ?? motivoParaNaoExcluir;
   return (
     <span className="flex items-center justify-end gap-1">
       <Button size="sm" variant="ghost" onClick={onRestaurar} {...desligado}>
@@ -693,7 +737,7 @@ export function AcoesDaLinhaDaLixeira({
             label: "Excluir permanentemente",
             destructive: true,
             onSelect: onExcluirPermanentemente,
-            ...(motivoSemPermissao !== undefined ? { disabledReason: motivoSemPermissao } : {}),
+            ...(motivoDeExcluir !== undefined ? { disabledReason: motivoDeExcluir } : {}),
           },
         ]}
       />
@@ -741,7 +785,6 @@ export function useExclusaoNaLista({
   excluir,
   aoExcluir,
   conferir,
-  notaDaExclusao,
 }: {
   readonly tipo: TipoDeRegistroDoCrm;
   readonly excluir: (id: string) => Promise<unknown>;
@@ -749,7 +792,6 @@ export function useExclusaoNaLista({
   readonly aoExcluir: (alvo: AlvoDaExclusao) => void;
   /** A conferência do registro escolhido: `(id, aoConferir) => <Conferencia… />`. */
   readonly conferir?: (id: string, aoConferir: (resultado: ResultadoDaConferencia) => void) => ReactNode;
-  readonly notaDaExclusao?: string;
 }): { readonly pedir: (alvo: AlvoDaExclusao) => void; readonly dialogo: ReactNode } {
   const [alvo, setAlvo] = useState<AlvoDaExclusao | null>(null);
   const vizinhas = useRef<VizinhasDaLinha | null>(null);
@@ -788,7 +830,6 @@ export function useExclusaoNaLista({
         }}
         aoFechar={() => setAlvo(null)}
         {...(conferir ? { conferir: (aoConferir: (resultado: ResultadoDaConferencia) => void) => conferir(alvo.id, aoConferir) } : {})}
-        nota={notaDaExclusao}
       />
     ) : null;
   return { pedir, dialogo };

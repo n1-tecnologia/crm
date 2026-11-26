@@ -1210,3 +1210,81 @@ describe("Fechamento · Frente D2 (U-064): a redação da Conversa", () => {
     expect(document.body.textContent).not.toContain("indisponível");
   });
 });
+
+/* ───────────── Terceira passada · P3-8 (U-236): as notas internas no painel da Conversa ───────────── */
+
+describe("Terceira passada · P3-8 (U-236): o painel «Dados do Contato» mostra as notas internas da Conversa", () => {
+  /** Uma Mensagem do fio, só com o que o painel lê (o resto do contrato tem teste próprio). */
+  function mensagemDoFio(id: string, seq: number, direcao: "recebida" | "interna", conteudo: string) {
+    const criadoEm = `2026-10-01T10:${String(seq).padStart(2, "0")}:00.000Z`;
+    return {
+      id,
+      conversaId: CONVERSA_ID,
+      canalId: "chn_wpp",
+      seq,
+      direcao,
+      ator: direcao === "interna" ? { tipo: "member", id: "mem_thiago" } : { tipo: "integration", id: "chn_wpp" },
+      conteudo,
+      anexos: [],
+      marcacaoExclusao: null,
+      edicoesExternas: [],
+      criadoEm,
+      registradoEm: criadoEm,
+    };
+  }
+
+  it("com uma nota no fio, o painel «Notas internas» a mostra; registrar outra (POST /mensagens) a põe no painel, sem recarregar", async () => {
+    const fio = [mensagemDoFio("msg_1", 1, "recebida", "Bom dia, tudo certo?"), mensagemDoFio("msg_2", 2, "interna", "Cliente pediu desconto à vista.")];
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/mensagens" && (init.method ?? "GET") === "GET") {
+        return resposta(200, { ok: true, itens: fio.filter((m) => m.conversaId === alvo.searchParams.get("conversaId")), total: fio.length });
+      }
+      if (alvo.pathname === "/mensagens" && init.method === "POST") {
+        const corpo = JSON.parse(String(init.body)) as { conteudo: string };
+        const nova = mensagemDoFio("msg_3", 3, "interna", corpo.conteudo);
+        fio.push(nova);
+        return resposta(201, { ok: true, dados: nova });
+      }
+      return original(url, init);
+    });
+    await montarPagina();
+    await paginaPronta();
+    await abrirDadosDoContato();
+
+    const painel = within(screen.getByRole("complementary", { name: "Dados do Contato" }));
+    const titulo = await painel.findByText("Notas internas");
+    expect(painel.getByText("Cliente pediu desconto à vista.")).toBeTruthy();
+    expect(painel.getByText(/^Thiago Nascimento · /)).toBeTruthy();
+    // A nota é da Conversa: o painel mora depois do "Conversa" (Canal, Fila), não dentro da coluna do Contato.
+    const conversa = painel.getByText("Conversa", { selector: "span" }).closest("section") as HTMLElement;
+    const notas = titulo.closest("section") as HTMLElement;
+    expect(conversa.compareDocumentPosition(notas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A mensagem do Contato não entra.
+    expect(painel.queryByText("Bom dia, tudo certo?")).toBeNull();
+
+    // Registrar uma nota como o compositor do fio faz: a mesma rota e a mesma invalidação de "/mensagens".
+    const { enviarMensagem } = await import("@/dados/crm/mensagens");
+    await act(async () => {
+      await enviarMensagem({ conversaId: CONVERSA_ID, direcao: "interna", conteudo: "Retornar na sexta." });
+    });
+    expect(await painel.findByText("Retornar na sexta.")).toBeTruthy();
+    expect(titulo.closest("button")?.textContent).toContain("2");
+  });
+
+  it("sem nota no fio, o painel não tem «Notas internas»", async () => {
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/mensagens") return resposta(200, { ok: true, itens: [mensagemDoFio("msg_1", 1, "recebida", "Oi")], total: 1 });
+      return original(url, init);
+    });
+    await montarPagina();
+    await paginaPronta();
+    await abrirDadosDoContato();
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => new URL(String(c[0])).pathname === "/mensagens")).toBe(true));
+    await assentar();
+    expect(within(screen.getByRole("complementary", { name: "Dados do Contato" })).queryByText("Notas internas")).toBeNull();
+  });
+});

@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DialogoNovoFunil, montarNovoFunil, valoresIniciaisDoFunil } from "./formulario-de-funil";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
@@ -181,5 +181,34 @@ describe("DialogoNovoFunil", () => {
     expect(screen.getByLabelText("Probabilidade padrão da Etapa 3 (%)")).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "Privado" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/Nesta fase/);
+  });
+
+  it("Terceira passada · P3-8 (r2-escritor-c-1-01): o cabeçalho e as linhas das Etapas dividem as três trilhas por subgrid, e o rótulo da probabilidade fica na coluna dos campos", () => {
+    render(<DialogoNovoFunil open onClose={vi.fn()} onCriado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar Etapa" }));
+    const rotulo = screen.getByText("Probabilidade padrão (%)");
+    const cabecalho = rotulo.parentElement as HTMLElement;
+    const campo = screen.getByLabelText("Probabilidade padrão da Etapa 1 (%)");
+    const lista = campo.closest("ol") as HTMLElement;
+    const grade = cabecalho.parentElement as HTMLElement;
+
+    // O cabeçalho e a lista moram no mesmo invólucro, o ÚNICO com as três trilhas (antes, o cabeçalho tinha a grade dele
+    // com dois itens: a trilha `auto` sem item valia 0, e o rótulo caía sobre as setas e o Remover das linhas).
+    expect(lista.parentElement).toBe(grade);
+    expect(grade.className).toContain("sm:grid-cols-[minmax(0,1fr)_9rem_auto]");
+    const linhas = within(lista).getAllByRole("listitem");
+    expect(linhas).toHaveLength(2);
+    for (const no of [cabecalho, lista, ...linhas]) {
+      expect(no.className.split(" ")).toEqual(expect.arrayContaining(["sm:col-span-full", "sm:grid-cols-subgrid"]));
+      expect(no.className).not.toContain("sm:grid-cols-[");
+    }
+
+    // O cabeçalho segue escondido do leitor de tela (cada campo tem o nome dele), com Nome e a probabilidade nas duas
+    // primeiras células; a terceira trilha, a das ações, fica sem rótulo.
+    expect(cabecalho.getAttribute("aria-hidden")).toBe("true");
+    expect([...cabecalho.children].map((celula) => celula.textContent)).toEqual(["Nome", "Probabilidade padrão (%)"]);
+    // A 2ª célula do cabeçalho e a 2ª da linha são a mesma trilha: o campo da probabilidade mora na 2ª célula da linha.
+    expect(linhas[0]?.children[1]?.contains(campo)).toBe(true);
+    expect(linhas[0]?.children[0]?.contains(screen.getByLabelText("Nome da Etapa 1"))).toBe(true);
   });
 });

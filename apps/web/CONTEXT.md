@@ -4077,3 +4077,209 @@ quatro de novo: `typecheck`, `lint` e `verificar:tokens` limpos e a suíte intei
 depois das 09:00 UTC. Numa rodada com a máquina carregada por outros processos (321 s em vez de uns 110 s), dois casos de
 outros grupos estouraram os 5 s (`mover-conteiner-dialog.test.tsx` e `casca-wp2.test.tsx`); passaram sozinhos e na rodada
 seguinte, a verde.
+
+<!-- Terceira passada · P3-8 (CRM na área e Lixeira: exclusão recusada com caminho, nota interna no fio, cabeçalho do Funil e o verbo único de apagar de vez): acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-8: a exclusão que mostra o caminho, as notas internas no painel da Conversa, o cabeçalho das Etapas e um verbo só na Lixeira
+
+**O que é.** Os quatro itens do grupo P3-8 do plano da terceira passada (parte 2), só em `apps/web`, conferidos contra o
+diagnóstico, que foi feito antes da fusão da parte 1. As causas apontadas batiam com o código depois da fusão; só as linhas da
+página da Conversa andaram (a lateral, que era `:703-747`, foi para `:714-764` com o U-107 do P3-3). A parte 1 não tinha
+resolvido nenhum dos quatro: o P3-3 mexeu em `ciclo-de-vida.tsx` (r2-crm-2-01, no `useCicloDeVidaDoRegistro`) e em
+`ficha-de-contato.tsx` (U-004 e U-112), em trechos que não são os daqui. Nada nos arquivos compartilhados além deste bloco:
+nenhuma peça nova no barril, nenhum token, nenhuma regra de CSS.
+
+**r2-escritor-c-1-01 (o cabeçalho das Etapas do Novo Funil).** `formulario-de-funil.tsx`, `ListaDeEtapas`: as três trilhas
+(`minmax(0,1fr) 9rem auto`) moram só num invólucro (`data-grade-das-etapas`), e o cabeçalho (ainda `aria-hidden`), a `<ol>` e
+cada `<li>` as herdam por subgrid (`sm:col-span-full sm:grid-cols-subgrid`; o Tailwind 4.3.3 do worktree gera
+`grid-column: 1 / -1` e `grid-template-columns: subgrid`, conferido no compilador dele). Com uma grade no cabeçalho e outra em
+cada linha, a trilha `auto` do cabeçalho não tinha item e valia 0, o `1fr` crescia e "Probabilidade padrão (%)" caía sobre as
+setas e o Remover; com o subgrid, a trilha `auto` tem a largura das ações em toda linha e o rótulo fica sobre os campos de
+número. Abaixo de `sm` segue empilhado, e nenhum nome acessível mudou. É o primeiro `subgrid` do código (Chrome 117, Firefox
+71, Safari 16). A partir de 1760 px (o `--app-xs` vai a 13 px) o rótulo ainda quebra em duas linhas, agora sobre a coluna dos
+números: o diagnóstico deixou assim (uma linha só pediria encurtar o rótulo, que o teste do escritor-C-22 cita, ou uma largura
+nova por token nos três degraus).
+
+**U-235 (a exclusão recusada, agora com o caminho).**
+- (a) A descrição não promete o que a caixa da recusa desmente. `descricaoDaExclusao` (exportada de `ciclo-de-vida.tsx`):
+  com o gesto travado (o impedimento da conferência ou a recusa 409 da api), "Não dá para enviar {rótulo} para a Lixeira." ou
+  "Não dá para excluir {rótulo} de vez."; sem trava, e enquanto confere, a frase de sempre. Vale para todo diálogo de exclusão
+  do CRM (as quatro fichas, as listas e a Lixeira do Espaço). A falha de rede, que deixa tentar de novo, não troca a frase.
+- (b) Trocar o admin ali mesmo. `DialogoTrocarAdmin` saiu exportado de `vinculos-da-empresa.tsx` (como o `DialogoDeCargo` no
+  U-257). Na ficha do Contato, `saidaDaRecusa` põe na caixa da recusa, para cada Empresa do bloqueio (`bloqueios.empresas`) em
+  que este Contato tem o vínculo de admin vigente, o botão "Trocar o admin de {Empresa}": ele fecha a exclusão e abre, fora do
+  `PageHeader`, a `TrocaDeAdminDaFicha`, no molde da restauração da Lixeira das Empresas (lê `useEmpresa`; enquanto lê, um
+  `ConfirmDialog` "formulario" com "Carregando a Empresa…"), que desenha o MESMO diálogo da ficha da Empresa. O sucesso vai ao
+  aviso da ficha, e o gravar das Empresas já revalida `/contatos`: o vínculo deixa de ser admin, e o Excluir aberto de novo
+  confere sem o bloqueio. O botão fica desligado com a frase do Papel que não edita Empresa (`usePodeNoCrm("editar",
+  "empresa")`; nenhum Papel de hoje edita Contato sem editar Empresa, então é defesa). A Empresa do bloqueio em que este Contato
+  não tem o vínculo de admin vigente fica só com o link, sem o botão. Com a Empresa fora do `ativo` (revisão), nada de
+  formulário: a arquivada também bloqueia (a conferência e a api só deixam de fora a da lixeira), mas a api só troca o admin de
+  Empresa `ativo` (a `edicao` recusa com 409 `EMPRESA_INATIVA`), e a ficha da própria Empresa não oferece "Trocar admin…" fora
+  dele. A `TrocaDeAdminDaFicha` desenha então um `ConfirmDialog` "formulario" com o mesmo título, a descrição "{Empresa} está
+  arquivada." (ou "está na lixeira.", na corrida com a recusa da api) seguida de "Restaure a Empresa antes de trocar o admin.",
+  o link "Abrir a ficha de {Empresa}" e o confirmar desligado com essa frase. Ele entra por `key` no lugar do de espera, em vez
+  de só trocar a descrição dele: o foco entra de novo, no link, e o leitor de tela ouve a frase nova.
+- (c) A mesclagem conferida (`conferencia-de-exclusao.tsx`). Toda mesclagem grava no sobrevivente o Registro "Contato
+  sobrevivente da mesclagem" (`mesclarContatoNoEspaco`; a `mergeContacts` antiga gravava a mesma frase, e a migração manteve o
+  id do Contato), que o `GET /estado` entrega: é o sinal que a tela tem, já que nem a lista nem a ficha trazem os absorvidos.
+  `ACAO_DO_SOBREVIVENTE_DA_MESCLAGEM`, `useAbsorveuNaMesclagem(id)` (o `some` sobre `data.activity`: objeto `contact`, a ação e
+  o resultado `ok`) e `useSobreviventesDaMesclagem()` (o conjunto, guardado por lista de Atividade com o tamanho e as duas
+  pontas; não é um `useMemo` pela referência, porque a `aplicarDiferenca` muta a lista em lugar). A `ConferenciaDoContato` de
+  vez, se ele absorveu, responde logo com o impedimento só de `FRASE_DO_CONTATO_QUE_ABSORVEU` ("Este Contato absorveu outro
+  numa mesclagem e por isso não pode ser excluído de vez. Ele pode ficar na Lixeira ou ser restaurado."), sem links e com as
+  leituras pausadas: resolver Negócios e Conversas não o libera. Na ida para a Lixeira a mesclagem não conta. Saíram
+  `NOTA_DA_MESCLAGEM` (a nota genérica, igual para todo Contato, com um "também" sem antecedente), as três `notaDaExclusao` que
+  a passavam e, sem mais uso, a prop `nota` do diálogo e a `notaDaExclusao` de `OpcoesDoCicloDeVida` e de `useExclusaoNaLista`.
+- (d) O impedimento conhecido antes do clique desliga o item (§10). Na ficha do Contato, `motivoParaNaoExcluirPermanentemente`
+  com a frase; `AcoesDaLinhaDaLixeira` ganhou `motivoParaNaoExcluir` (opcional: só o "Excluir permanentemente"; o Restaurar
+  não muda, e o Papel vem antes), que a Lixeira dos Contatos passa pelo conjunto; na Lixeira do Espaço, o motivo da linha de
+  Contato soma a frase depois do Papel.
+
+**U-236 (a nota interna no painel da Conversa).** `features/crm/notas-internas-da-conversa.tsx` (novo: `NotasInternasDaConversa`,
+`notasInternas`, `NOTAS_NO_PAINEL`) lê as mesmas páginas do fio: `useMensagens(conversaId, { limite: 200, deslocamento })` com a
+conta de `conversation-thread.tsx` (a primeira página diz o total; acima de 200, vale a última), então cai nas mesmas chaves de
+SWR (nenhum pedido a mais no caso comum, e o `invalidarCrm("/mensagens")` de quem registra a nota já o atualiza). Filtra as
+`interna` sem `marcacaoExclusao`, a mais recente primeiro (no mesmo instante, a de `seq` maior). Sem nota, não desenha nada
+(como os Participantes); com nota, um `RecordPanel` "Notas internas" com a contagem e o ícone `StickyNote`, e uma `<ol>` com as
+três mais recentes: o texto num `TextoTruncado linhas={3}` e, embaixo, em `app-meta`, quem escreveu (o Membro por
+`useNomeDoMembro`, o Agente pelo nome; o resto só com a hora, como no fio) e `fmt.instant(criadoEm)`; acima de três, "e mais N
+notas no fio" (`contagem` do barril). A página da Conversa o põe logo depois do painel "Conversa": a nota é da Conversa, não do
+Contato, por isso não entra na `ColunaDoContato`. O texto da nota passa a aparecer duas vezes na página (no fio e na lateral
+aberta por "Dados do Contato"): a medida da r2 ("aparece 1 vez") muda de propósito.
+
+**r2-escritor-a-1-01 (um verbo só para apagar de vez na Lixeira).** `configuracoes/lixeira/page.tsx`, com o verbo recomendado, o
+do CRM: o item do ⋯ da Tarefa é "Excluir permanentemente" (era "Eliminar agora"); a confirmação, "Excluir “X”
+permanentemente?" com "Excluir permanentemente" no vermelho cheio (era "Eliminar “X” agora?" e "Eliminar para sempre"); o aviso,
+"Tarefa excluída: X." (era "Tarefa eliminada: X."); o texto do topo, "…a agenda da Lista a exclui de vez, com as Subtarefas, e
+“Excluir permanentemente”, no ⋯ da linha, faz o mesmo sem esperar. Contatos, Empresas e Negócios também se excluem de vez pelo ⋯
+da linha…"; o vazio, "A Tarefa é excluída de vez depois de N dias…"; e a Dica sem exclusão (`SEM_EXCLUSAO`, era
+`SEM_ELIMINACAO`), "Não se exclui daqui: só a Tarefa, o Contato, a Empresa e o Negócio saem de vez pela lixeira.". O gatilho do ⋯
+da Tarefa também passou a "Ações de {nome}", o das linhas do CRM e de todo ⋯ de linha do app (revisão: era "Mais ações de
+{nome}", o único do app, e a mesma tabela tinha o mesmo menu de um item com dois nomes no leitor de tela e na Dica). O Registro
+do domínio continua "Tarefa eliminada" (Auditoria) até o domínio mudar.
+
+**Da implementação: o vermelho cheio no "Excluir permanentemente" do CRM.** O diálogo de exclusão permanente do CRM
+(`DialogoDeExclusao` no modo `permanente`: as quatro fichas, as listas e a Lixeira do Espaço) passou a `irreversivel`, o vermelho
+cheio que o `ConfirmDialog` documenta para o que não tem volta (U-264); enviar à Lixeira segue o contornado. Com o verbo único, a
+mesma tabela tinha o mesmo botão em dois pesos: a Tarefa no cheio, o Contato, a Empresa e o Negócio no contornado.
+
+**O texto citado acima que mudou.** Valem as frases deste bloco onde os anteriores citam as antigas: no WP4, "Eliminar agora" no
+⋯ da linha da Tarefa (agora "Excluir permanentemente"); no WP5, a regra da mesclagem como a nota `NOTA_DA_MESCLAGEM` no diálogo
+(agora impedimento da conferência e item desligado); no G5, "Eliminar agora" com "Eliminar para sempre", "a nota da mesclagem" do
+Contato na Lixeira e a Dica "Não se elimina daqui" (agora "Não se exclui daqui").
+
+**Decisões para o dono vetar.** As do plano, aplicadas por serem só interface:
+1. r2-escritor-a-1-01: "Excluir permanentemente" na Lixeira inteira (o termo do CRM, já na mesma tabela e nas listas do CRM).
+   Ficam as frases "eliminada de vez" fora da Lixeira (o não encontrado, a confirmação do contêiner, o painel Ciclo de vida, o
+   `TaskPanel` e o `ContaDrawer` do U-019), para a varredura junto do verbo do U-019, que a parte 1 deixou com o dono: decidir as
+   duas juntas. Vetar é trocar as frases da página e os nomes nos testes.
+2. U-235: não desfazer a mesclagem (RN-CON-14: o mesclado é terminal), e a tela dizer isso ("Ele pode ficar na Lixeira ou ser
+   restaurado."). O resto segue padrões já decididos: §10, a saída da recusa como o "Migrar Negócios", o diálogo exportado como
+   no U-257.
+3. U-236: sem as rotas de editar e apagar, a nota segue só acrescentável e o painel não tem ⋯. A recomendação para o backend:
+   editar só pelo autor, com a marca "editada"; apagar deixando "Nota apagada por X" no fio, como a Mensagem apagada no
+   provedor.
+
+Deste pacote: o vermelho cheio no "Excluir permanentemente" de todo o CRM (desfazer é tirar o `irreversivel` do
+`DialogoDeExclusao`); o sinal da mesclagem pelo Registro de Atividade, e não por um campo da api (se o domínio trocar a frase, a
+detecção para em silêncio, e os testes que mesclam pelo domínio caem); o impedimento da mesclagem sem os outros motivos (os
+Negócios e as Conversas não aparecem com ele, porque resolvê-los não libera); "e mais N notas no fio" com a palavra da contagem;
+o autor da nota pelo `useNomeDoMembro` ("Membro não encontrado" para o id que o estado não conhece, onde o fio deixa em branco);
+o "Trocar o admin de {Empresa}" só para a Empresa em que este Contato é o admin vigente; esse botão ligado também com a Empresa
+arquivada (a caixa da recusa não sabe o estado dela, porque `bloqueios.empresas` só traz id e nome: quem diz é o diálogo, que lê
+a Empresa; desligar antes do clique pediria o estado no bloqueio, no backend); o gatilho "Ações de {nome}" no ⋯ da Tarefa da
+Lixeira (desfazer é voltar o `label` e os testes da Lixeira); o cabeçalho das Etapas que segue quebrando em duas linhas a partir
+de 1760 px.
+
+**Fora deste grupo, ou do backend.**
+- U-235: desfazer a mesclagem (operação nova no domínio e rota na api; a decisão é do dono). O certo, no backend, é
+  `GET /contatos/:id` e a linha da lista trazerem `absorveuOutros`: com o Registro de Atividade, uma mesclagem feita noutra aba
+  só aparece na releitura da revisão, e até lá a recusa 409 da api fica dentro do diálogo, como antes. O Contato absorvido não
+  aparece em lista nenhuma: é o modelo (o mesclado é terminal e o endereço dele leva ao sobrevivente).
+- U-236: o ⋯ da nota com Editar e Apagar pede `PATCH /mensagens/:id` e `DELETE /mensagens/:id` só para a interna, com a regra no
+  domínio (quem pode, a Atividade, a nota apagada que deixa rastro). Com as rotas, o balão do fio (`conversation-thread.tsx`,
+  fora deste grupo) ganha o ⋯. Uma leitura com filtro de direção na api tiraria a dependência da janela de 200 do fio.
+- Os comentários de `features/estrutura/ciclo-de-vida-do-conteiner.tsx` e de `features/estrutura/nao-encontrado.tsx` (arquivos
+  do P3-7) ainda citam o "Eliminar agora"; mudam na varredura do verbo do U-019.
+- Visto e não mudado (fora dos itens): o "Encerrar vínculo" da ficha do Contato com o último admin (`EncerrarVinculoDoContato`,
+  U-257) tem o mesmo desenho que o U-235 (a) corrigiu na exclusão: a descrição promete ("{Contato} deixa de constar entre os
+  Contatos de {Empresa}…") acima da nota que trava, e a saída dele é o link "Trocar o admin em {Empresa}", que leva à ficha da
+  Empresa, enquanto a recusa da exclusão agora troca o admin ali mesmo. Uma passada seguinte pode dar a ele a mesma frase de
+  "não dá" e a mesma `TrocaDeAdminDaFicha`.
+
+**Testes.** Novos: `features/crm/conferencia-de-exclusao.test.tsx` (de vez, o sobrevivente trava logo com a frase, sem Negócio
+nem Conversa e sem ler nada, com a rede parada; quem não absorveu e o absorvido não travam; na ida para a Lixeira a mesclagem não
+conta; só o Registro de Contato com resultado `ok` conta; o conjunto acompanha a lista de Atividade mutada em lugar) e
+`features/crm/notas-internas-da-conversa.test.tsx` (sem nota não desenha; as três mais recentes com o autor e a hora e o "e mais
+2 notas no fio"; a apagada no provedor fica de fora, e "e mais 1 nota no fio"; acima de 200, a última página pela mesma chave do
+fio, só as duas chaves do fio; a ordem de `notasInternas`). Casos novos: `formulario-de-funil.test.tsx` (o invólucro com as três
+trilhas, o subgrid no cabeçalho, na lista e nas linhas, e o campo de probabilidade na 2ª célula), `ciclo-de-vida.test.tsx` (a
+descrição travada pela conferência e pela recusa 409, a falha de rede que não troca a frase, `descricaoDaExclusao`, o vermelho
+cheio do permanente e o contornado da Lixeira, e `AcoesDaLinhaDaLixeira` com `motivoParaNaoExcluir` e o Papel antes),
+`ficha-de-contato.test.tsx` (a descrição travada no 409 e na conferência; o "Trocar o admin de Alfa" que fecha a exclusão e abre o
+diálogo com "Buscar novo admin"; o botão desligado com a frase do Papel, injetada por um dublê de `usePodeNoCrm` que só troca a
+resposta de "editar Empresa" quando o teste pede; o vínculo encerrado sem botão; o sobrevivente, pela mesclagem do domínio, com o
+item desligado; o (d) do escritor-C-14 sem a nota; e, na revisão, a Empresa arquivada, pela conferência, e a que foi para a
+lixeira depois da recusa 409, pela corrida: nenhum campo do formulário, a descrição com o estado, o confirmar desligado com
+"Restaure a Empresa antes de trocar o admin.", o link "Abrir a ficha de Alfa" com o foco nele e nenhum
+`POST /empresas/e1/trocar-admin`), `listas-do-crm.test.tsx` (a linha do sobrevivente desligada, a vizinha não),
+`lixeira-segunda-passada.test.tsx` (o item e a confirmação da Tarefa com o verbo novo e o aviso "Tarefa excluída"; o ⋯ da Tarefa e
+o do Contato com o mesmo gatilho, "Ações de {nome}", e o mesmo item, sem nenhum "Mais ações de" na página; nenhum "elimin" na
+Lixeira cheia nem na vazia; o Contato sobrevivente desligado) e, no fim de `pagina-da-conversa.test.tsx`, o painel "Notas
+internas" na lateral, depois do "Conversa", e a nota registrada por `POST /mensagens` que aparece nele pela invalidação (sem nota,
+sem painel). O contrato do WP4 em `busca-e-lixeira-do-crm.test.tsx` mudou só nos nomes (o item, a confirmação e, na revisão, o
+gatilho do ⋯), de propósito; e o fim daquele caso, que procurava um "Mais ações de Ana Descartada" que nunca existiria (o ⋯ do
+Contato é "Ações de Ana Descartada", e o comentário dizia que ele não tinha ⋯), agora prova a Lista da lixeira, que não sai de
+vez, sem ⋯ nenhum, e o Contato com o dele.
+
+**Sem prova no navegador.** Nada foi aberto na tela de verdade. A mecânica do subgrid foi medida num Chrome headless, numa página
+avulsa com as mesmas trilhas e o mesmo `--app-xs`: com a grade antiga, o rótulo começava 122 px à direita dos campos (x 881 contra
+759, a 1366); com o subgrid, o x do rótulo é o dos campos (759 a 1366, 1036 a 1920), com a mesma largura (144 px), e a 1920 ele
+ainda quebra em duas linhas. Ficam para a r3: a medida no diálogo de verdade a 1366 e 1920; o diálogo "Trocar o admin de
+{Empresa}" aberto da ficha do Contato (o foco que passa da exclusão para ele) e o da Empresa arquivada (a espera que dá lugar a
+ele, o foco no link e o leitor de tela com a frase nova); o painel "Notas internas" na lateral a 1366 (a coluna de
+`--coluna-lateral-w`) e o corte em três linhas de uma nota longa; e o vermelho cheio nas confirmações do CRM.
+
+**Checagem de mutação.** Cada correção foi desfeita sozinha, com os testes dela rodando, e o arquivo voltou byte a byte (cópia e
+conferência): o Funil inteiro de volta ao HEAD; e 26 trocas pontuais, todas derrubaram os testes delas: a descrição que não muda
+com a trava e a que ignora o 409; o `irreversivel` tirado; a linha da Lixeira que ignora `motivoParaNaoExcluir`; a saída que some,
+a que esquece o Papel e a que aparece para qualquer vínculo; a ficha sem o motivo do sobrevivente; a conferência sem a mesclagem,
+a que a conta também na ida para a Lixeira, a que aceita qualquer resultado do Registro e o conjunto guardado só pela referência;
+a lista de Contatos e a Lixeira do Espaço sem o motivo; os seis textos antigos da Lixeira (o item, a confirmação, o aviso, a Dica,
+o vazio e o topo); a página da Conversa sem o painel; e o painel sem a última página, com a nota apagada, na ordem do fio, com
+todas as notas e desenhado sem nota. Na revisão, mais sete, pelo mesmo método (o arquivo devolvido e conferido por SHA-256), e
+todas derrubaram os testes delas: a troca que desenha o formulário com a Empresa arquivada; sem a `key` (o foco fica no Cancelar
+da espera); o confirmar dela ligado; a frase que diz "arquivada" também da Empresa na lixeira; o guarda que só olha a arquivada (a
+da lixeira abria o formulário); o gatilho da Tarefa de volta a "Mais ações de" (quatro casos caem); e a Lista com ⋯ (a asserção
+do WP4 que antes não podia falhar agora cai).
+
+**O portão.** No meio do trabalho, entre umas 07:00 e 07:05 de 26/11, a junção `scratchpad/node_modules` (de onde o worktree tira
+os pacotes) sumiu, sem nenhum comando deste grupo mexer nela; os outros worktrees ficaram sem ela também. A regra proíbe
+recriá-la, e ela não voltou em mais de 20 minutos de espera. Antes de ela sumir, rodaram verdes pelo comando de sempre os testes
+do Funil, do ciclo de vida, da ficha do Contato, da conferência nova e das listas. Depois, o portão rodou por um arnês que mora
+só no scratchpad (`p3-8-arnes/`, nada no repositório e nenhum link criado), que resolve os nomes de pacote pelo MESMO
+`node_modules` para onde a junção apontava (o do repositório, só leitura; o `packages/dominio` de lá é igual ao do worktree,
+conferido por `diff`): o Vitest 5.0.1 com o espelho do `vitest.config.mts` e um `resolveId` que procura o pacote a partir da raiz
+do repositório; o `tsc` como a API do TypeScript dele, com o mesmo `tsconfig.json` e a mesma regra de resolução só para o nome de
+pacote que o worktree não acha; e o ESLint 9 com um gancho de resolução do Node registrado só no processo. Resultado: `tsc` com 0
+diagnósticos em 772 arquivos (ele achou dois erros de tipo num teste novo, corrigidos), `eslint .` limpo (o arnês aplica as
+regras: uma violação de `rules-of-hooks` posta pela entrada padrão caiu), `verificar:tokens` pelo comando de sempre (472 tokens,
+502 arquivos, 0 falhas) e a suíte inteira do `apps/web` verde: 271 arquivos, 3.379 casos. Quem fundir, com a junção de volta, roda
+o portão pelos comandos de sempre. Na revisão (26/11, por volta das 08:00) a junção seguia fora: `npm run typecheck` e
+`npm run lint` param antes do código (o `tsc` e o `eslint` não são achados), e o portão rodou pelo mesmo arnês, sem mudar nada
+nele: `tsc` com 0 diagnósticos em 772 arquivos, `eslint .` limpo (de novo, uma violação de `rules-of-hooks` pela entrada padrão,
+sem arquivo criado, caiu), `npm run verificar:tokens` pelo comando de sempre (472 tokens, 502 arquivos, 0 falhas) e a suíte
+inteira do `apps/web` verde: 271 arquivos, 3.381 casos (os dois novos da Empresa fora do `ativo`).
+
+**Revisão (os quatro achados confirmados).**
+- A troca do admin com a Empresa arquivada terminava em recusa: o botão da caixa abria o formulário, e a api respondia 409
+  `EMPRESA_INATIVA` só depois do confirmar. Agora a `TrocaDeAdminDaFicha` não desenha o formulário fora do `ativo` (o item (b) do
+  U-235, acima).
+- O fim de linha: a cópia de `pagina-da-conversa.test.tsx` tinha virado LF por inteiro (1.290 linhas; `git ls-files --eol`
+  mostrava `w/lf`, e o git avisava "LF will be replaced by CRLF"), e os dois testes novos (`conferencia-de-exclusao.test.tsx` e
+  `notas-internas-da-conversa.test.tsx`) nasceram em LF. Os três voltaram a CRLF por um script que só troca `\r?\n` por `\r\n`
+  (e confere que o texto sem os `\r` é o mesmo); `git ls-files --eol` mostra `w/crlf` em todos os arquivos do grupo, os três não
+  rastreados por `-o`, e o aviso sumiu. O diff não muda: com `core.autocrlf`, ele já mostrava só as 78 linhas acrescentadas.
+- O gatilho do ⋯ da Tarefa na Lixeira: "Ações de {nome}", como o das linhas do CRM (o parágrafo do r2-escritor-a-1-01, acima).
+- A asserção do WP4 que nunca falhava: agora prova a Lista sem ⋯, e o comentário diz o que a tela faz (os Testes, acima).

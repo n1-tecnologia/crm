@@ -12,9 +12,14 @@
  *   lixeira (sem outro admin vigente fora da lixeira) ou Contato de um Negócio
  *   ativo ou arquivado. A frase é `fraseDeContatoBloqueado`, a do domínio.
  * - Contato de vez: qualquer Negócio (também na lixeira), qualquer Conversa
- *   (também na lixeira) e o único admin. Que ele absorveu outros numa
- *   mesclagem a tela não enxerga (a lista nunca traz `mesclado`): o diálogo diz
- *   a regra numa nota e a recusa da api, se vier, fica dentro dele.
+ *   (também na lixeira) e o único admin. E, antes de tudo, a mesclagem
+ *   (Terceira passada · P3-8, U-235 c): o Contato que absorveu outro nunca sai
+ *   de vez (a api recusa com `CONTATO_COM_MESCLADOS`, e desfazer a mesclagem não
+ *   existe, RN-CON-14). A lista e a ficha não trazem os absorvidos, mas toda
+ *   mesclagem grava no sobrevivente o Registro "Contato sobrevivente da
+ *   mesclagem", que o `GET /estado` entrega: é por ele que a tela sabe. Sem o
+ *   Registro (a mesclagem feita noutra aba, antes da releitura), decide a api, e
+ *   a recusa fica dentro do diálogo.
  * - Empresa para a Lixeira (RN-EMP-09): Negócio aberto ativo ou arquivado, ou
  *   filial ativa ou arquivada. A frase é `fraseDeEmpresaBloqueada`.
  * - Empresa de vez (RN-EMP-10): qualquer Negócio e qualquer filial.
@@ -29,11 +34,13 @@ import useSWR from "swr";
 import type { BloqueiosCrm, EstadoCrm } from "@n1/dominio/crm/comum";
 import { fraseDeContatoBloqueado } from "@n1/dominio/crm/contatos";
 import { adminsVigentes, fraseDeEmpresaBloqueada, nomeDeExibicaoDaEmpresa, type EmpresaDetalhada } from "@n1/dominio/crm/empresas";
+import type { ActivityRecord } from "@n1/dominio/types/primitives";
 import { chamarCrm, ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useContato } from "@/dados/crm/contatos";
 import { useConversas } from "@/dados/crm/conversas";
 import { useEmpresa } from "@/dados/crm/empresas";
 import { useNegocios } from "@/dados/crm/negocios";
+import { useData } from "@/dados/store";
 import type { ResultadoDaConferencia } from "@/features/crm/ciclo-de-vida";
 import { contagem } from "@/features/shell/ui";
 
@@ -103,8 +110,59 @@ function fraseDoContatoDeVez(negocios: number, conversas: number, empresas: read
   return `Este Contato não pode ser excluído de vez: ${listaEmFrase(motivos)}. Antes, ${listaEmFrase(acoes)}.`;
 }
 
-/** A nota da regra que a tela não confere: um Contato que absorveu outros nunca sai de vez. */
-export const NOTA_DA_MESCLAGEM = "Um Contato que absorveu outros numa mesclagem também não pode ser excluído de vez.";
+// ── A mesclagem (Terceira passada · P3-8, U-235 c) ──────────────────────────
+
+/**
+ * A ação do Registro de Atividade que toda mesclagem grava no SOBREVIVENTE (`mesclarContatoNoEspaco`, em
+ * `packages/dominio/src/operations/vinculos-da-mesclagem.ts`; a `mergeContacts` antiga gravava a mesma frase, e a
+ * migração manteve o id do Contato). É o sinal que a tela tem de que um Contato absorveu outro: nem a lista nem a ficha
+ * trazem os absorvidos. Se o domínio trocar a frase, a detecção para em silêncio, e o teste que mescla pelo próprio
+ * domínio (`conferencia-de-exclusao.test.tsx`) cai.
+ */
+export const ACAO_DO_SOBREVIVENTE_DA_MESCLAGEM = "Contato sobrevivente da mesclagem";
+
+/**
+ * O impedimento da mesclagem, no lugar da nota genérica de antes ("Um Contato que absorveu outros numa mesclagem também
+ * não pode ser excluído de vez.", que aparecia para todo Contato e cujo "também" não se referia a nada). Diz a regra e o
+ * que ainda se pode fazer: desfazer a mesclagem não existe (RN-CON-14, decisão do dono).
+ */
+export const FRASE_DO_CONTATO_QUE_ABSORVEU =
+  "Este Contato absorveu outro numa mesclagem e por isso não pode ser excluído de vez. Ele pode ficar na Lixeira ou ser restaurado.";
+
+function ehDoSobrevivente(registro: ActivityRecord): boolean {
+  return registro.objectType === "contact" && registro.action === ACAO_DO_SOBREVIVENTE_DA_MESCLAGEM && registro.result === "ok";
+}
+
+/** Este Contato absorveu outro numa mesclagem? (um Registro do sobrevivente com o id dele). */
+export function useAbsorveuNaMesclagem(contatoId: string): boolean {
+  return useData((data) => data.activity.some((registro) => registro.objectId === contatoId && ehDoSobrevivente(registro)));
+}
+
+/**
+ * O conjunto, guardado por lista de Atividade. Não é um `useMemo` pela referência: `aplicarDiferenca` muta a lista em
+ * lugar (a resposta de uma gravação acrescenta Registros sem trocar o array), então a referência sozinha não diz que o
+ * conjunto envelheceu. O Registro de Atividade só cresce: o tamanho e as duas pontas bastam para saber.
+ */
+const sobreviventesPorAtividade = new WeakMap<
+  readonly ActivityRecord[],
+  { readonly tamanho: number; readonly primeiro: string | undefined; readonly ultimo: string | undefined; readonly conjunto: ReadonlySet<string> }
+>();
+
+function sobreviventesDe(atividade: readonly ActivityRecord[]): ReadonlySet<string> {
+  const primeiro = atividade[0]?.id;
+  const ultimo = atividade[atividade.length - 1]?.id;
+  const guardado = sobreviventesPorAtividade.get(atividade);
+  if (guardado && guardado.tamanho === atividade.length && guardado.primeiro === primeiro && guardado.ultimo === ultimo) return guardado.conjunto;
+  const conjunto = new Set<string>();
+  for (const registro of atividade) if (ehDoSobrevivente(registro)) conjunto.add(registro.objectId);
+  sobreviventesPorAtividade.set(atividade, { tamanho: atividade.length, primeiro, ultimo, conjunto });
+  return conjunto;
+}
+
+/** Os Contatos que absorveram outro numa mesclagem: as listas desligam o "Excluir permanentemente" de cada linha (§10). */
+export function useSobreviventesDaMesclagem(): ReadonlySet<string> {
+  return useData((data) => sobreviventesDe(data.activity));
+}
 
 /** O que impede o Contato de ir para a Lixeira ou de ser excluído de vez. */
 export function ConferenciaDoContato({
@@ -117,18 +175,21 @@ export function ConferenciaDoContato({
   readonly aoConferir: (resultado: ResultadoDaConferencia) => void;
 }) {
   const deVez = acao === "permanente";
-  const contato = useContato(contatoId);
+  // U-235 (c): de vez, quem absorveu outro trava logo, só com a frase da mesclagem: resolver Negócios e Conversas não o
+  // libera, então nada mais é lido (as leituras ficam pausadas). Na ida para a Lixeira a mesclagem não conta.
+  const travadoPelaMesclagem = useAbsorveuNaMesclagem(contatoId) && deVez;
+  const contato = useContato(travadoPelaMesclagem ? undefined : contatoId);
   const empresasAdmin = (contato.data?.vinculos ?? []).filter((vinculo) => vinculo.admin && vinculo.fim === null).map((vinculo) => vinculo.empresaId);
   // Uma leitura por Empresa administrada, numa chave só (em array: a invalidação por prefixo não a alcança, e o diálogo a lê na abertura).
   const admins = useSWR<readonly EmpresaDetalhada[], Error>(
     contato.data && empresasAdmin.length > 0 ? ["conferencia-dos-admins", contatoId, ...empresasAdmin] : null,
     () => Promise.all(empresasAdmin.map(async (id) => (await chamarCrm<{ ok: true; dados: EmpresaDetalhada }>(`/empresas/${id}`)).dados)),
   );
-  const negociosAtivos = useNegocios({ contatoId, estado: "ativo", limite: ITENS_DO_IMPEDIMENTO });
-  const negociosArquivados = useNegocios({ contatoId, estado: "arquivado", limite: ITENS_DO_IMPEDIMENTO });
-  const negociosNaLixeira = useNegocios({ contatoId, estado: "na_lixeira", limite: ITENS_DO_IMPEDIMENTO }, { pausado: !deVez });
-  const conversasAtivas = useConversas({ contatoId, estado: "ativo", limite: ITENS_DO_IMPEDIMENTO }, { pausado: !deVez });
-  const conversasNaLixeira = useConversas({ contatoId, estado: "na_lixeira", limite: ITENS_DO_IMPEDIMENTO }, { pausado: !deVez });
+  const negociosAtivos = useNegocios({ contatoId, estado: "ativo", limite: ITENS_DO_IMPEDIMENTO }, { pausado: travadoPelaMesclagem });
+  const negociosArquivados = useNegocios({ contatoId, estado: "arquivado", limite: ITENS_DO_IMPEDIMENTO }, { pausado: travadoPelaMesclagem });
+  const negociosNaLixeira = useNegocios({ contatoId, estado: "na_lixeira", limite: ITENS_DO_IMPEDIMENTO }, { pausado: !deVez || travadoPelaMesclagem });
+  const conversasAtivas = useConversas({ contatoId, estado: "ativo", limite: ITENS_DO_IMPEDIMENTO }, { pausado: !deVez || travadoPelaMesclagem });
+  const conversasNaLixeira = useConversas({ contatoId, estado: "na_lixeira", limite: ITENS_DO_IMPEDIMENTO }, { pausado: !deVez || travadoPelaMesclagem });
 
   const estado = estadoDasLeituras([
     contato,
@@ -141,7 +202,8 @@ export function ConferenciaDoContato({
   ]);
 
   let resultado: ResultadoDaConferencia;
-  if (estado === "lendo") resultado = { conferindo: true };
+  if (travadoPelaMesclagem) resultado = { conferindo: false, impedimento: new ErroDeApi(409, FRASE_DO_CONTATO_QUE_ABSORVEU, { codigo: CODIGO }) };
+  else if (estado === "lendo") resultado = { conferindo: true };
   else if (estado === "falhou") resultado = { conferindo: false, impedimento: null };
   else {
     const empresas = (admins.data ?? [])
