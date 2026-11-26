@@ -29,6 +29,10 @@
  *   gesto, e o foco caía no `<body>`); e, na lente, "Só vencidas" e "Buscar"
  *   voltam ao painel quando o filtro deles está ligado (uma Visualização salva
  *   antes, como "Minhas vencidas"), para dar para ver e desligar.
+ * - Terceira passada (P3-4): fora da lente, a busca fica à vista nos controles
+ *   ("Buscar nesta Lista", U-033) e o painel não a repete; na lente
+ *   (`controlesNoPainel`), as Visualizações moram dentro do painel, e a barra
+ *   dela não muda ao abrir nem ao filtrar (r2-fin-2-01).
  *
  * `ViewBar` continua: desenha as três peças juntas, como antes.
  */
@@ -97,6 +101,15 @@ export interface PropsDaBarraDeVisualizacoes {
   readonly podeSalvar?: boolean;
   /** O painel flutua sobre o corpo (a página da Lista): o fundo é opaco, para a tabela não aparecer através dele. */
   readonly painelFlutuante?: boolean;
+  /**
+   * Terceira passada · P3-4 (r2-fin-2-01): as Visualizações moram DENTRO do painel dos filtros, e a barra de quem
+   * chama não muda ao abrir, fechar ou filtrar (`controles` volta nulo). Os chips ficam no topo do painel, dentro do
+   * grupo "Filtros" (o clique fora já o respeita), e "Salvar Visualização" e "Limpar" numa fileira no fim dele (aparecer
+   * não empurra os campos de cima). Só a lente financeira passa: lá os chips entravam no fim da barra da lente ao abrir
+   * "Filtros", a barra quebrava em duas linhas, e o clique em "Todo o período" fechava o painel e o seletor saía de baixo
+   * do ponteiro antes do clique. Fechado com filtro ligado, quem diz que há filtro é o "Filtros (N)" da barra da lente.
+   */
+  readonly controlesNoPainel?: boolean;
 }
 
 export interface PecasDaBarraDeVisualizacoes {
@@ -127,6 +140,7 @@ export function useBarraDeVisualizacoes({
   idDoPainel,
   podeSalvar = true,
   painelFlutuante = false,
+  controlesNoPainel = false,
 }: PropsDaBarraDeVisualizacoes): PecasDaBarraDeVisualizacoes {
   const run = useRun();
   const state = useData((data) => data);
@@ -242,8 +256,17 @@ export function useBarraDeVisualizacoes({
   } else if (!aberto && (presosNoPainel.busca || presosNoPainel.vencidas)) {
     setPresosNoPainel({ busca: false, vencidas: false });
   }
-  const mostraBusca = !controlado || buscaLigada || presosNoPainel.busca;
+  /*
+   * Terceira passada · P3-4 (U-033): fora da lente, a busca da Lista fica À VISTA na barra ("Buscar nesta Lista"), e não
+   * mais só dentro do painel, que começa fechado: o único campo de texto à vista era o "Nova Tarefa", que cria uma
+   * Tarefa no Enter. É o mesmo `filters.text` e o mesmo `set` de antes. No painel, a busca fica só na lente (a dela é a
+   * da barra da lente, e ela volta ao painel quando uma Visualização salva a traz ligada), e o "Filtros (N)" deixa de
+   * contar o texto quando a busca mora na barra ("Limpar" e "Salvar Visualização" continuam contando todos os filtros).
+   */
+  const buscaNaBarra = !controlado;
+  const mostraBusca = controlado && (buscaLigada || presosNoPainel.busca);
   const mostraSoVencidas = !controlado || vencidasLigada || presosNoPainel.vencidas;
+  const ativosNoPainel = buscaNaBarra && buscaLigada ? ativos - 1 : ativos;
   // U-246: salvar só tem sentido quando há o que guardar — um filtro ou uma ordem que não é a de uma Visualização aberta.
   const mudou = activeViewId === null && (ativos > 0 || sortBy !== undefined);
   const mostraSalvar = podeSalvar && mudou;
@@ -349,7 +372,10 @@ export function useBarraDeVisualizacoes({
     </>
   );
 
-  const controles = (
+  // r2-fin-2-01: só com o painel controlado por fora (a lente) as Visualizações vão para dentro dele.
+  const visualizacoesNoPainel = controlesNoPainel && controlado;
+
+  const chipsDasVisualizacoes = (
     <>
       {views.map((view) => {
         const podeEditar =
@@ -431,6 +457,53 @@ export function useBarraDeVisualizacoes({
           </span>
         );
       })}
+    </>
+  );
+  const salvar = mostraSalvar ? (
+    <Button size="sm" icon={<Icone de={Bookmark} tamanho="xs" />} onClick={() => setSalvando(true)}>
+      Salvar Visualização
+    </Button>
+  ) : null;
+  const limpar =
+    ativos > 0 || sortBy ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          onFilters(FILTRO_VAZIO);
+          onSort(undefined);
+          onOpenView(null);
+          // trabalho-40 — o "Limpar" some ao limpar: o foco vai para os Filtros, não para o <body>. Sem o
+          // botão daqui (a barra financeira controla o painel), para o Filtros que a tela apontar.
+          if (botaoDosFiltros.current) botaoDosFiltros.current.focus();
+          else aoFocarFiltros?.();
+        }}
+      >
+        Limpar
+      </Button>
+    ) : null;
+
+  const controles = visualizacoesNoPainel ? null : (
+    <>
+      {/* U-033: a busca à vista, fora da lente. Sem `data-atalho-busca` nem a tecla "/": o "/" da Lista continua sendo o
+          da busca global (a regra do WP2 em `features/shell/barra-global.tsx`). O texto à vista é o nome dela (revisão
+          do P3-4, WCAG 2.5.3): quem usa comando de voz diz o que vê ("Buscar pelo título" não estava no nome). */}
+      {buscaNaBarra ? (
+        <div className="w-56">
+          <label htmlFor={`${idProprio}-busca`} className="sr-only">
+            Buscar nesta Lista
+          </label>
+          <TextInput
+            id={`${idProprio}-busca`}
+            size="sm"
+            type="search"
+            value={filters.text ?? ""}
+            onChange={(text) => set({ text: text || undefined })}
+            placeholder="Buscar nesta Lista"
+          />
+        </div>
+      ) : null}
+      {chipsDasVisualizacoes}
       {/* WP4 (escritor-A-27) — a barra tem uma altura só: todo botão aqui é pequeno. */}
       {!controlado ? (
         <Button
@@ -443,31 +516,11 @@ export function useBarraDeVisualizacoes({
         >
           {aberto
             ? "Ocultar filtros"
-            : `Filtros${ativos > 0 ? ` (${ativos})` : ""}`}
+            : `Filtros${ativosNoPainel > 0 ? ` (${ativosNoPainel})` : ""}`}
         </Button>
       ) : null}
-      {mostraSalvar ? (
-        <Button size="sm" icon={<Icone de={Bookmark} tamanho="xs" />} onClick={() => setSalvando(true)}>
-          Salvar Visualização
-        </Button>
-      ) : null}
-      {ativos > 0 || sortBy ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            onFilters(FILTRO_VAZIO);
-            onSort(undefined);
-            onOpenView(null);
-            // trabalho-40 — o "Limpar" some ao limpar: o foco vai para os Filtros, não para o <body>. Sem o
-            // botão daqui (a barra financeira controla o painel), para o Filtros que a tela apontar.
-            if (botaoDosFiltros.current) botaoDosFiltros.current.focus();
-            else aoFocarFiltros?.();
-          }}
-        >
-          Limpar
-        </Button>
-      ) : null}
+      {salvar}
+      {limpar}
     </>
   );
 
@@ -486,8 +539,15 @@ export function useBarraDeVisualizacoes({
       }}
     >
       <Painel solido={painelFlutuante} className={`grid gap-2 p-3 sm:grid-cols-3 ${mostraBusca ? "lg:grid-cols-7" : "lg:grid-cols-6"}`}>
+        {/* r2-fin-2-01: na lente, as Visualizações salvas abrem o painel, numa fileira de toda a largura. */}
+        {visualizacoesNoPainel && views.length > 0 ? (
+          <div className="col-span-full flex flex-wrap items-center gap-2">
+            {chipsDasVisualizacoes}
+          </div>
+        ) : null}
         {/* U-193: na lente financeira, a busca é a da barra dela ("Buscar conta ou fornecedor"). Ligada por uma
-            Visualização salva antes, ela volta aqui, para dar para ver e desligar. */}
+            Visualização salva antes, ela volta aqui, para dar para ver e desligar. Fora da lente, a busca mora na
+            barra (U-033), e o painel não a repete. */}
         {mostraBusca ? (
           <Field label="Buscar">
             {(id) => (
@@ -624,11 +684,23 @@ export function useBarraDeVisualizacoes({
             Só vencidas
           </label>
         ) : null}
+        {/* r2-fin-2-01: "Salvar Visualização" e "Limpar" no fim do painel: aparecer não empurra os campos de cima. */}
+        {visualizacoesNoPainel && (salvar || limpar) ? (
+          <div className="col-span-full flex flex-wrap items-center justify-end gap-2">
+            {salvar}
+            {limpar}
+          </div>
+        ) : null}
       </Painel>
     </div>
   ) : null;
 
-  return { controles, painel, dialogos, temControles: views.length > 0 || !controlado || mostraSalvar || ativos > 0 || sortBy !== undefined };
+  return {
+    controles,
+    painel,
+    dialogos,
+    temControles: !visualizacoesNoPainel && (views.length > 0 || !controlado || mostraSalvar || ativos > 0 || sortBy !== undefined),
+  };
 }
 
 /** As três peças juntas, como antes da segunda passada: os controles numa faixa e o painel embaixo. */

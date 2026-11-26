@@ -1113,3 +1113,28 @@ svg {
     color: oklch(from var(--pilula-cor) max(l, 0.78) c h);
   }
 }
+
+/* ══ Terceira passada · P3-4 · a página da Lista e a lente financeira ════════
+   Acrescentado no fim, fora de camada e sem transform (o G5-1 de
+   design/estilos-das-pecas.test.ts lê do bloco do G5 até o fim).
+
+   r2-fin-3-01: a coluna Status da tabela das Listas tinha o `w-36` fixo, e o
+   teto do nome dela era calibrado no degrau de base da letra. A partir de 1760
+   o `--app-xs` vai a 13 px e o `--celula-x` a 1,25rem: sobravam 78 px para
+   "não aprovado" (85 px), que cortava em toda linha das Solicitações. Ela
+   cresce com os degraus, no molde do `--caixa-lista-w`: o texto de 85 px em
+   13 px (91,5 px em 14 px), mais os 26 px da pílula e duas vezes o
+   `--celula-x`. A conta das larguras da tabela continua a da base (9rem). */
+:root {
+  --coluna-status-w: 9rem;
+}
+@media (min-width: 1760px) {
+  :root {
+    --coluna-status-w: 10rem;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --coluna-status-w: 11rem;
+  }
+}

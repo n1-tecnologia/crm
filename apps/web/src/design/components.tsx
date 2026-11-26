@@ -1500,24 +1500,23 @@ export interface ItemDeMenu {
   readonly chave?: string;
 }
 
-export function ActionMenu({
-  label = "Ações",
-  trigger,
-  items,
-  gatilhoClassName,
-  dica,
-  abrirParaCima = false,
-  alinhar = "fim",
-  desligadoPor,
-  menuClassName,
-}: {
+/**
+ * Terceira passada · P3-4 (U-166): os itens do `ActionMenu` podem vir de uma FUNÇÃO, chamada só com o menu aberto.
+ * O ⋯ de cada linha da lente financeira e de cada cartão do Quadro montava a lista inteira a cada desenho da página,
+ * com uma pergunta ao domínio por Status (`statusOptionRefusal`, que resolve a configuração da Lista), em centenas de
+ * linhas que ninguém abriu. Com a função, a pergunta só acontece quando a pessoa abre aquele ⋯.
+ *
+ * Duas assinaturas, e a da lista por ÚLTIMO: `ComponentProps<typeof ActionMenu>["items"][number]` (o tipo do item que
+ * `cartao-de-negocio.tsx` lê daqui) continua sendo o `ItemDeMenu`. Com um tipo só, a união com a função não teria
+ * índice numérico, e esse tipo quebraria.
+ */
+type PropsDoActionMenu = {
   readonly label?: string;
   /**
    * O que se clica para abrir. Sem isto o gatilho é o "⋯" padrão; com isto,
    * quem chama fornece o conteúdo do botão. Continua sendo UM `<button>`.
    */
   readonly trigger?: ReactNode;
-  readonly items: ReadonlyArray<ItemDeMenu>;
   /**
    * A classe do PRÓPRIO botão do gatilho (ex.: um botão-ícone): sem ela, o
    * conteúdo de `trigger` é que se veste — e um `span.btn-icone` dentro do
@@ -1534,7 +1533,22 @@ export function ActionMenu({
   readonly desligadoPor?: string;
   /** Classes a mais na lista (ex.: uma largura maior que a mínima, para o texto não quebrar). */
   readonly menuClassName?: string;
-}) {
+};
+
+/** Os itens montados só com o menu aberto (a função não roda com ele fechado). */
+export function ActionMenu(props: PropsDoActionMenu & { readonly items: () => ReadonlyArray<ItemDeMenu> }): ReactNode;
+export function ActionMenu(props: PropsDoActionMenu & { readonly items: ReadonlyArray<ItemDeMenu> }): ReactNode;
+export function ActionMenu({
+  label = "Ações",
+  trigger,
+  items,
+  gatilhoClassName,
+  dica,
+  abrirParaCima = false,
+  alinhar = "fim",
+  desligadoPor,
+  menuClassName,
+}: PropsDoActionMenu & { readonly items: ReadonlyArray<ItemDeMenu> | (() => ReadonlyArray<ItemDeMenu>) }): ReactNode {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const gatilho = useRef<HTMLButtonElement>(null);
@@ -1602,7 +1616,22 @@ export function ActionMenu({
           setOpen((current) => !current);
         }}
         onKeyDown={(event) => {
-          if (desligado || open) return;
+          if (desligado) return;
+          if (open) {
+            /*
+             * Terceira passada · P3-4 (U-026): aberto pelo clique, o foco fica no gatilho, e as setas do menu moram no
+             * `ul` (que não é ancestral dele). A seta para baixo ia ao navegador, que rolava a coluna do popup 40 px e
+             * levava o ⋯ para baixo do cabeçalho com o foco ainda nele. Agora, como no botão de menu do WAI-ARIA, a
+             * seta para baixo e o Home entram no primeiro item; a seta para cima e o End, no último. Sempre com o
+             * `preventDefault`: a tecla é do menu, nunca da rolagem.
+             */
+            if (event.key === "ArrowDown" || event.key === "Home" || event.key === "ArrowUp" || event.key === "End") {
+              event.preventDefault();
+              const lista = itensAtivos();
+              (event.key === "ArrowUp" || event.key === "End" ? lista[lista.length - 1] : lista[0])?.focus();
+            }
+            return;
+          }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             focarAoAbrir.current = event.key === "ArrowUp" ? "ultimo" : "primeiro";
@@ -1640,7 +1669,8 @@ export function ActionMenu({
             menuClassName,
           )}
         >
-          {items.map((item, i) => (
+          {/* Terceira passada · P3-4 (U-166): a função dos itens só roda aqui, com o menu aberto. */}
+          {(typeof items === "function" ? items() : items).map((item, i) => (
             <ItemDoMenu
               key={item.chave ?? `${i}:${item.label}`}
               item={item}

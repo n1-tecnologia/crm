@@ -162,7 +162,13 @@ export interface ColunaDaTabela {
  * colunas de texto livre (Status, Tipo, Canal) é um teto: o texto corta dentro dela, com o inteiro na dica.
  */
 const SELECAO: ColunaDaTabela = { desde: 0, larguras: [[0, 2]], visivel: "", largura: "w-8" };
-const STATUS: ColunaDaTabela = { desde: 0, larguras: [[0, 9]], visivel: "", largura: "w-36" };
+/**
+ * Terceira passada · P3-4 (r2-fin-3-01): a largura do Status é o token `--coluna-status-w`, que cresce com os degraus
+ * da letra (9rem na base e em 1440, 10rem a partir de 1760, 11rem a partir de 2200, no fim de `estilos/tokens.css`).
+ * Com o `w-36` fixo, a partir de 1760 a letra crescia e o `--celula-x` também, e "não aprovado" cortava em toda linha
+ * das Solicitações. A conta das larguras é a do degrau de base da letra, então as `larguras` continuam 9rem.
+ */
+const STATUS: ColunaDaTabela = { desde: 0, larguras: [[0, 9]], visivel: "", largura: "w-[var(--coluna-status-w)]" };
 const ACOES: ColunaDaTabela = { desde: 0, larguras: [[0, 2.75], [64, 6.5]], visivel: "", largura: "w-11 @5xl:w-26" };
 const CONTATO: ColunaDaTabela = { desde: 0, larguras: [[0, 11]], visivel: "", largura: "w-44" };
 /** O Vencimento cabe "05/12/2026, 14:30" e a marca de vencida (o ícone) no degrau de base da letra. */
@@ -207,15 +213,27 @@ export const COLUNAS_DA_TABELA: Readonly<Record<VarianteDaTabela, Partial<Record
   },
 };
 
-/** Os degraus em que alguma coluna da variante aparece ou muda de largura, com o menor contêiner de cada um (rem). */
-export function degrausDaTabela(variante: VarianteDaTabela): readonly number[] {
-  const colunas = Object.values(COLUNAS_DA_TABELA[variante]);
+/**
+ * As colunas de uma tabela pela chave: as da tabela das Listas (por variante) e, desde a terceira passada (P3-4,
+ * U-007), as da tabela da lente financeira (`COLUNAS_DA_LENTE`, em `financeiro/contas-view.tsx`), que seguem a mesma
+ * conta.
+ */
+export type ColunasDaTabela = Readonly<Partial<Record<string, ColunaDaTabela>>>;
+
+/** Os degraus em que alguma das colunas aparece ou muda de largura, com o menor contêiner de cada um (rem). */
+export function degrausDasColunas(colunas: ColunasDaTabela): readonly number[] {
   const degraus = new Set<number>([CONTEINER_MINIMO_DA_TABELA]);
-  for (const coluna of colunas) {
+  for (const coluna of Object.values(colunas)) {
+    if (!coluna) continue;
     if (coluna.desde > 0) degraus.add(coluna.desde);
     for (const [degrau] of coluna.larguras) if (degrau > 0) degraus.add(degrau);
   }
   return [...degraus].sort((a, b) => a - b);
+}
+
+/** Os degraus em que alguma coluna da variante aparece ou muda de largura, com o menor contêiner de cada um (rem). */
+export function degrausDaTabela(variante: VarianteDaTabela): readonly number[] {
+  return degrausDasColunas(COLUNAS_DA_TABELA[variante]);
 }
 
 /**
@@ -223,17 +241,22 @@ export function degrausDaTabela(variante: VarianteDaTabela): readonly number[] {
  * tabela (`w-0`) e com toda a da célula no desenho (`min-w-full`). O texto longo corta dentro dela, em vez de alargar
  * a coluna (no layout automático, o título longo empurrava a tabela para fora do contêiner).
  */
-const NO_TETO = "block w-0 min-w-full";
+export const NO_TETO = "block w-0 min-w-full";
 
 /** O que sobra ao título, em rem, num contêiner de `conteiner` rem: o contêiner menos as colunas à vista nele. */
-export function sobraDoTitulo(variante: VarianteDaTabela, conteiner: number): number {
+export function sobraDoTituloNasColunas(colunas: ColunasDaTabela, conteiner: number): number {
   let fixas = 0;
-  for (const coluna of Object.values(COLUNAS_DA_TABELA[variante])) {
-    if (conteiner < coluna.desde) continue;
+  for (const coluna of Object.values(colunas)) {
+    if (!coluna || conteiner < coluna.desde) continue;
     const vale = coluna.larguras.filter(([degrau]) => degrau <= conteiner).at(-1);
     fixas += vale ? vale[1] : 0;
   }
   return conteiner - fixas;
+}
+
+/** O que sobra ao título da variante, em rem, num contêiner de `conteiner` rem. */
+export function sobraDoTitulo(variante: VarianteDaTabela, conteiner: number): number {
+  return sobraDoTituloNasColunas(COLUNAS_DA_TABELA[variante], conteiner);
 }
 
 /**
@@ -711,7 +734,10 @@ export function TabelaDeTarefas({
                           {task.priority === "semPrioridade" ? (
                             <Vazio texto={PRIORITY_LABEL[task.priority] ?? "Sem prioridade"} />
                           ) : (
-                            <span className="app-sm inline-flex items-center gap-1 whitespace-nowrap" style={{ color: "var(--texto-3)" }} title={PRIORITY_LABEL[task.priority]}>
+                            // Terceira passada · P3-4 (r2-fin-2-06): `flex`, não `inline-flex`. A peça em linha assumia a
+                            // linha de base do ícone (o pé do SVG), e "Normal" ficava uns 3 px acima do texto das vizinhas;
+                            // em bloco, a célula a centra como centra o texto delas.
+                            <span className="app-sm flex items-center gap-1 whitespace-nowrap" style={{ color: "var(--texto-3)" }} title={PRIORITY_LABEL[task.priority]}>
                               <Icone de={prioridade.icone} tamanho="xs" style={{ color: prioridade.cor }} />
                               {PRIORITY_LABEL[task.priority]}
                             </span>

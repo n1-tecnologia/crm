@@ -2875,3 +2875,236 @@ mesma Lista, sem navegar, e ler depois de 2 s, a 1366 e a 1920 px.
 **O ambiente do portão.** O `node_modules` da raiz dos worktrees sumiu durante as frentes. O portão rodou com uma junção
 temporária fora do worktree, no rascunho da sessão, apontando para o `node_modules` do repositório principal, cujo
 `packages/dominio` é igual ao do worktree (só o `tsconfig.tsbuildinfo` difere), e a apagou no fim.
+
+<!-- Terceira passada · P3-4 (a página da Lista e a lente financeira: cabeçalho, Visualizações e busca, tabelas, Quadro de Tarefas e o ⋯ do sistema). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-4: a página da Lista e a lente financeira
+
+**U-166, o volume da lente (o que não depende de medida).** Quatro custos de cada desenho saíram:
+
+- A lente monta só a peça que a largura pede. `useConsultaDeMidia` (`design/consulta-de-midia.ts`, novo, exportado no fim
+  do barril com `CONSULTA_DA_TELA_LARGA`, o `sm` de 40rem) é um `useSyncExternalStore` sobre `matchMedia`; sem `matchMedia` (o
+  servidor e o jsdom) a tela é larga. A página mantém os invólucros `hidden sm:block` e `sm:hidden` (o HTML do servidor nunca
+  mostra a peça errada) e monta dentro só a `FinanceTable` ou só os `FinanceCards`. Cruzar os 40rem remonta a peça, que perde o
+  "Mostrar mais" e o grupo aberto.
+- `useNomesDosClientes` só recebe as contas de Contas a receber: o `counterpart` de Contas a pagar ignora os nomes, e passar as
+  3.034 contas rodava `clienteDe` (uma busca em `state.links`) para cada uma, a cada desenho, com o memo do gancho nunca
+  acertando (o array era novo). Em Contas a pagar vai `SEM_CONTAS`, a mesma lista vazia.
+- `todas` (as Tarefas raiz da Lista fora da lixeira) sem a busca linear: para Tarefa raiz, `effectiveLifecycleOfTask` é o mais
+  restritivo entre o estado dela e o da Lista, que a página já tem em `effective` (o laço dos pais não roda). A conta repetida
+  está comentada e conferida contra o domínio em `pagina-da-lista-todas.test.tsx`, em cada estado da Tarefa, da Lista, da Pasta
+  e do Espaço.
+- O `ActionMenu` aceita os `items` como FUNÇÃO, chamada só com o menu aberto. São duas assinaturas, a da lista por último:
+  `ComponentProps<typeof ActionMenu>["items"][number]`, que `features/crm/cartao-de-negocio.tsx` lê, continua `ItemDeMenu` (uma
+  união com a função não teria índice numérico). O ⋯ de cada linha da lente e o de cada cartão do Quadro passam a função: a seção
+  "Mudar Status" só pergunta ao domínio (`statusOptionRefusal`, que resolve a configuração da Lista) quando a pessoa abre aquele
+  ⋯. O Quadro também separa as Tarefas por coluna numa passada só e não ordena nem corta a coluna recolhida (abaixo, U-034); o
+  índice das quitações só sai com uma coluna de histórico aberta. Como a lista de itens continua aceita (a segunda
+  assinatura), voltar a passá-la não quebra o tipo nem o menu: quem segura isso são os casos de `contas-volume.test.tsx` que
+  contam o `statusOptionRefusal` por um espião sobre `@n1/dominio/operations` (com os ⋯ fechados, a lente só pergunta as ações
+  rápidas, no máximo duas por linha à vista, e o Quadro nada; aberto um ⋯, as perguntas novas são as daquela conta).
+- Fica para a r3: medir no build de produção (`next build` e `next start`) se abrir e fechar o popup e trocar de aba ainda
+  passam de 3 s. Se passarem, o passo seguinte do diagnóstico é a linha da lente virar componente memorizado, com a revisão do
+  store como prop.
+
+**U-007, a tabela da lente.** No molde da tabela das Listas (G2): `COLUNAS_DA_LENTE`, exportada de `contas-view.tsx`, com o
+layout automático, a largura do cabeçalho como o MÍNIMO de cada coluna (a escala `w-*` do tema), o título no teto (`NO_TETO`,
+agora exportado de `tabela-de-tarefas.tsx`) com o inteiro no `title`, e o degrau de cada coluna pela conta. A conta virou
+genérica: `degrausDasColunas` e `sobraDoTituloNasColunas` (com `ColunasDaTabela`), e `degrausDaTabela`/`sobraDoTitulo`
+passaram a chamá-las. No menor contêiner de cada degrau, e em 42rem, o título fica com 16rem ou mais (`lente-larguras.test.ts`).
+Sempre à vista: a seleção (2rem), o Vencimento (6,5rem), o Valor (7,5rem), o Status (7rem com teto abaixo de 58rem, onde o nome
+longo corta com a dica; dali em diante 12rem, e o teto se desfaz com `@min-[58rem]:w-auto`: a coluna cresce com o nome, e "em
+autorização bancária" fica inteiro; era `@5xl`, e a revisão o trouxe para 58rem, abaixo) e as ações (2,75rem; 7,5rem com as
+rápidas, que continuam a partir de `@5xl`). O Fornecedor (ou o Cliente) entra em `@4xl` (era `@3xl`, onde o título ficava com
+11rem), com o nome no teto e o documento inteiro embaixo; a
+Empresa, no teto, continua em `@6xl`; o Responsável sai de `@5xl` para 82rem e a Prioridade de `@7xl` para 88rem (nos degraus de
+antes o título ficava abaixo de 16rem). Em 1366 (1054 px) ficam o título com 19rem, o Fornecedor, o Vencimento, o Valor, o
+Status inteiro e as ações; em 1536, mais a Empresa. `StatusBadge` ganhou `corta` (a pílula encolhe e o nome corta com a dica;
+os cartões do celular seguem com o nome inteiro). As ações rápidas da linha ("Abrir detalhes" e as duas do perfil) saíram do Tab
+por uma ref de função (`foraDoTab`, que põe `tabIndex = -1`; a variante de botão do `BotaoDeIcone` já repassa a ref, e
+`design/dica.tsx` é de outro pacote nesta passada): continuam no hover, no foco da linha e no leitor de tela, com o nome e o
+motivo, e o ⋯ da linha tem as mesmas. Cada conta passa de cinco paradas de Tab para duas (o título e o ⋯).
+
+**r2-fin-1-03 e a parte (2) do U-196.** A nota do cartão ("R$ 252.561,60 neste mês", e a de "Em cobrança" e de "Aguardando
+autorização") mora em linha própria, embaixo do valor, inteira: `app-meta app-numero mt-0.5 block [overflow-wrap:anywhere]`,
+sem `truncate` nem `title` (valor em reais não corta). O `aria-label` do cartão já a levava. O cartão é bloco alinhado pelo topo
+(U-213): o rótulo e o valor ficam na mesma altura nos quatro, e a fileira fica uma linha mais alta quando um deles tem nota.
+
+**r2-fin-2-03.** `pagarGroupOf` testa "em autorização bancária" antes da vencida: a conta em autorização vencida conta em
+"Aguardando autorização" (o cartão diz "N vencidas", como "Em cobrança" em Contas a receber) e sai de Vencidas; a data da linha
+continua vermelha, e "Só vencidas" do painel (`isOverdue`) continua a pegando. Em `lens.ts` só isso mudou.
+
+**r2-fin-2-06.** A peça da Prioridade é `flex` (era `inline-flex`, que assumia a linha de base do ícone, e "Normal" subia uns 3
+px), na lente e na tabela das Listas.
+
+**U-036, a parte (1) do U-180 e a parte (1) do U-196: a lente com o cabeçalho das outras Listas.** "Configurações" é o atalho de
+ícone (o link continua se chamando "Configurações"), o ⋯ "Ações" vem logo depois e "Acessos" é item dele (depois do Guia, antes
+de "Salvar como modelo"); "Nova série de parcelas" continua secundária em Contas a receber, e "De modelo" continua na barra da
+conta. Contas a pagar fica com a trilha, a engrenagem, "+ Nova conta" e o ⋯ (eram seis controles); Contas a receber, com a
+trilha, a engrenagem, "Nova série de parcelas", "+ Nova conta a receber" e o ⋯ (eram sete). Os nomes que o vídeo do Financeiro
+procura ficam (o link "Configurações" seguido do botão "Ações", "Nova série de parcelas", "Abrir formulário", "Copiar link do
+formulário"); só a imagem muda. O alvo de 24 px da trilha (U-180, parte 2) é do P3-2.
+
+**r2-fin-2-01: na lente, as Visualizações moram no painel dos Filtros.** `useBarraDeVisualizacoes` ganhou `controlesNoPainel`
+(só a lente ATIVA passa, e só vale com o painel controlado por fora): os chips das Visualizações numa fileira no topo do painel,
+dentro do grupo "Filtros" (o clique fora já o respeita); "Salvar Visualização" e "Limpar" numa fileira no fim dele (aparecer não
+empurra os campos de cima); `controles` nulo e `temControles` falso. Na página, `barraEscondida` é, na lente, `ativa ou sem
+filtro`, e fora dela `sem Tarefa e sem filtro`: na lente ativa saiu a regra do G2 que trazia as Visualizações de volta à barra
+da lente com o painel aberto ou um filtro dele ligado. A barra da lente tem sempre uma linha: com o painel aberto, o clique em
+"Todo o período" (ou em "Todas as Empresas") fecha o painel sem tirar o seletor de baixo do ponteiro, e a lista dele abre no
+mesmo clique. Fechado com filtro ligado, só o "Filtros (N)" diz que há filtro (o nome da Visualização aplicada não aparece fora
+do painel). Fora do ativo (o estado da Lista, da Pasta ou do Espaço) a lente não tem a barra dela, porque a `FinanceToolbar`
+mora na barra de criação, que só existe com a Lista ativa, nem como abrir o painel: com um filtro ligado (a Visualização padrão
+abre aplicada), a barra de reserva mostra os chips, com o da aplicada ligado, e o "Limpar", como antes desta passada. A revisão
+achou a Lista arquivada abrindo filtrada ("23 de 3.034 contas") sem dizer qual Visualização valia nem como desfazer. O "Limpar"
+de lá some junto com a barra, e não há "Filtros" da lente para receber o foco: `focarFiltrosDaLente` o leva à aba da
+Visualização aberta, logo acima (antes desta passada, ele caía no `<body>`).
+
+**U-033: a busca da Lista à vista.** Fora da lente, os controles da barra começam pela busca ("Buscar nesta Lista", `label`
+`sr-only`, o `TextInput` `search` pequeno numa caixa de 14rem, placeholder "Buscar nesta Lista": o texto à vista é o nome, e quem
+usa comando de voz acha o campo pelo que vê, WCAG 2.5.3; era "Buscar pelo título", fora do nome), sobre o mesmo `filters.text`
+do painel de antes; o painel não a repete (na lente, a busca do painel só aparece quando uma Visualização a traz ligada, como
+antes), e o "Filtros (N)" não conta o texto ("Limpar" e "Salvar Visualização" contam todos os filtros). Sem `data-atalho-busca`
+nem `aria-keyshortcuts="/"`: o "/" da Lista continua sendo o da busca global (WP2). A lente segue com a busca da barra dela.
+
+**r2-fin-3-01.** `--coluna-status-w` (bloco "Terceira passada · P3-4" no fim de `estilos/tokens.css`, fora de camada e sem
+`transform`): 9rem na base e em 1440, 10rem a partir de 1760 e 11rem a partir de 2200 (o texto de 85 px em 13 px, ou 91,5 px em
+14 px, mais os 26 px da pílula e duas vezes o `--celula-x`). O `STATUS.largura` da tabela das Listas é `w-[var(--coluna-status-w)]`;
+as `larguras` continuam `[[0, 9]]`, porque a conta é a do degrau de base, e `tabela-de-tarefas-larguras.test.ts` liga a classe do
+token à base dele em `tokens.css`.
+
+**r2-trabalho-2-1-02: a Tabela das contas.** A Tabela das Listas financeiras (`tabela-plana.tsx`) segue o mesmo contrato, em
+`COLUNAS_DA_TABELA_DA_CONTA` (`tabela-plana-larguras.test.ts`): o Status com teto de 9rem abaixo de `@4xl` e 12rem dali,
+crescendo com o nome (`@4xl:w-auto` na célula); o Vencimento e o Valor com 8rem; o Fornecedor ou o Cliente com 12rem, a partir
+de `@4xl` (era `@3xl`); a Empresa com 8rem em `@5xl`; a Prioridade com 6rem em `@6xl`; os Responsáveis com 11rem em 82rem
+(estavam em `@6xl`, junto da Prioridade, e o título ficava com 7rem). O título fica com 17rem em 42, 16 em 56 e em 64, 18 em 72 e
+17 em 82. O teto do Status ia até `@5xl`, e a revisão achou o corte em 1280 com o menu aberto (uns 60 a 62rem): "em autorização
+bancária", "em lançamento omie" e "lançado omie" cortavam em toda linha, e o Status é o que o Financeiro lê primeiro nela. O
+título, o nome do fornecedor, a Empresa e os Responsáveis moram no teto, com o inteiro na dica; o documento fica inteiro. A
+marca de vencida da conta é o ícone (`CircleAlert`, com "Vencida" no `title`), como na tabela das Listas desde o U-246: a
+pílula ao lado da data alargava a coluna. O leitor de tela a ouve pelo NOME da célula: na conta que se edita, a célula é o
+botão de `celulaQueEdita`, cujo `aria-label` substitui o conteúdo, e o nome termina em ", vencida" ("Vencimento de X:
+05/12/2026, vencida"); na só leitura, pelo texto escondido. A Tabela das outras Listas não mudou de largura (a r2 achou o corte
+só na das contas); o nome da célula do Vencimento, com ", vencida", vale nas duas.
+
+**r2-trabalho-2-1-04: a seleção volta de onde veio.** A página guarda a Visualização de onde a pessoa entrou na seleção
+(`visaoAntesDaSelecao`), e "Sair da seleção" volta a ela (`setView`, que regrava o `?visao=`), se ela continua na Lista que a
+seleção abriu e a aba de origem continua entre as abas. `BotaoDeSelecao` ganhou `rotulo`: fora da Visualização Lista o botão
+diz "Selecionar na Lista" (também desligado, quando a Lista não mostra a aba Lista); ligado, "Sair da seleção".
+
+**U-026: as setas no ⋯ aberto.** No `ActionMenu` aberto, a seta para baixo e o Home no gatilho focam o primeiro item, e a seta
+para cima e o End, o último, sempre com o `preventDefault` (a seta ia ao navegador, que rolava a coluna do popup e levava o ⋯
+para baixo do cabeçalho com o foco ainda nele); fechado, a seta abre como antes (o R1 do WP1). Vale para todo ⋯ do app.
+
+**U-175, só o vocabulário e a criação sob demanda.** `BarraDeCriacao` recebe o `substantivo` e o `campo.sobDemanda`: nas
+Solicitações de pagamento a barra diz "Título da nova solicitação", "Nova solicitação" e "Escreva o título da solicitação.", e o
+campo só existe aberto, pela primária "+ Nova solicitação" do cabeçalho (ou pelo "+" da árvore), com "Cancelar" e o Esc, como na
+lente; fechado, o fim da barra (as Visualizações e a seleção) fica à vista, e o vazio da Lista diz para usar a primária. Criar
+fecha o campo, como na lente. `focarCampoDeCriacao` mudou da página para `barra-de-criacao.tsx` e, sem o `#nova-tarefa` na tela,
+leva o foco à primária do cabeçalho (`.cabecalho-de-tela .btn-solido`): o foco que os avisos da criação incerta mandam ao campo
+(Fechamento · Frente A) continua achando alvo, nas Solicitações e também na lente. A página só passa esse foco aos avisos
+(`focarDepois`) com a Lista ativa: fora dela não há campo, e a primária do cabeçalho é a volta ("Desarquivar", "Restaurar"); a
+revisão achou a Lista arquivada por outra aba, com um aviso na tela, levando o foco a "Desarquivar" quando o aviso saía, e um
+Enter a mais a desarquivava. Sem a prop, o foco fica onde está, como antes desta passada. A `TabelaDeTarefas` e o popup da
+Tarefa ficam (o vídeo usa os dois); a lente própria das Solicitações fica para a rodada com o vídeo regravado.
+
+**U-034, só as colunas recolhidas.** No `QuadroDeTarefas`, a coluna de conclusão com cartões nasce recolhida: no lugar dos
+cartões, "N Tarefas recolhidas" e "Mostrar" (o nome leva a contagem e a coluna: "Mostrar 28 Tarefas em “Concluído”"); aberta
+pela pessoa, ela tem "Recolher" no topo, e o foco passa de um ao outro (`data-alternar-coluna`). A escolha vale até sair da tela,
+como os grupos da tabela da lente. Fora da lente, a coluna de conclusão é a de categoria concluída ou fechada
+(`colunaDeConclusao`); na lente, a de histórico (`statusDeHistorico`: pago e negado; recebido, descartado e estornado), a mesma
+régua dos grupos recolhidos da tabela, porque "aprovado" é de categoria concluída mas ainda espera o "pago" do Aprovador. Soltar
+um cartão na coluna recolhida continua mudando o Status (o `onDrop` é da coluna inteira), e ela segue recolhida, com a contagem
+nova; o "+" de uma coluna recolhida a abre com o compositor; a Tarefa que vai para ela pelo ⋯ leva o foco ao "Mostrar" dela (o
+cartão não está à vista; sem ele, ao "+", como antes). A coluna vazia continua só dizendo que está vazia. `features/shell/quadro.tsx`
+e o `CartaoDeTarefa` não mudaram: o cartão compacto é do P3-5, e o indicador de rolagem da `RolagemNoTopo`, do P3-2.
+
+**Testes.** Novos: `design/consulta-de-midia.test.tsx` (sem `matchMedia` é largo, o retrato do servidor, a troca de lado e o
+ouvinte solto ao desmontar), `design/menu-de-acoes.test.tsx` (os itens em função, que não rodam fechados nem num desenho da tela,
+e as setas, o Home e o End no gatilho aberto, com o R1 de antes), `features/estrutura/financeiro/lente-larguras.test.ts`,
+`features/estrutura/tabela-plana-larguras.test.ts` e `features/estrutura/pagina-da-lista-todas.test.tsx` (o `todas` contra o
+domínio e o `clienteDe` que não roda em Contas a pagar, contado por um espião sobre o módulo do domínio). Casos novos em
+`contas-volume.test.tsx` (a tela larga sem a pilha do celular; os cartões de autorização e da nota; a Tabela das contas; as
+colunas de histórico do Quadro recolhidas e "aprovado" aberta), `lente-filtros-e-acoes.test.tsx` (as ações fora do Tab e as
+duas paradas, o teto do título e do Status, a Prioridade, o cabeçalho, as Visualizações no painel e o clique em "Todo o
+período"), `lens.test.ts`, `view-bar.test.tsx` (a busca na barra e o `controlesNoPainel`), `pagina-da-lista-wp4.test.tsx` (o
+cabeçalho da lente nas duas Listas, a busca na barra, as colunas recolhidas, a Prioridade, as Solicitações e o foco na primária),
+`pagina-da-lista-visualizacoes.test.tsx` (o Calendário que vai à Lista e volta, e a Lista que fica), `selecao-em-lote.test.tsx`,
+`tabela-de-tarefas-larguras.test.ts` (o regex aceita a classe do token, ligada à base dele) e `design/tokens.test.ts` (a base e os
+dois degraus). Mudaram de propósito: o caso "as Listas do Financeiro ficam como eram" virou o do cabeçalho comum; os casos que
+digitavam no "Buscar" do painel digitam no da barra (e o Esc do painel é dado no "Só vencidas"); "sem a aba Lista" procura
+"Selecionar na Lista"; o celular dubla um `matchMedia` estreito; os casos do Quadro da lente abrem a coluna "pago" antes de
+contar os cartões; o selo da Lista arquivada é procurado no `header` (vale antes e depois do U-063 do P3-2); e, pelo U-177 do
+P3-5, o caso do rodapé da conta arquivada aceita o botão ausente ou desligado (nunca ligado). Checagem de mutação: 30 trocas, ao
+menos uma por correção (quatro no U-034, três no U-175, duas na seleção e duas na Prioridade), e cada uma derrubou o teste dela;
+os arquivos voltaram idênticos (sha1). A troca da `barraEscondida` sozinha não derruba nada: com o `controlesNoPainel`, a lente já
+não tem controles para a barra, e quem derruba é tirar a prop da página.
+
+**Revisão do P3-4: os achados confirmados.** (1) A lente fora do ativo voltou a ter os chips e o "Limpar" na barra de reserva
+(`controlesNoPainel` só com a Lista ativa, e a `barraEscondida` da lente é `ativa ou sem filtro`), com o foco do "Limpar" na aba
+aberta; (2) o Status inteiro a partir de `@4xl` na Tabela das contas e de 58rem na lente (a faixa de 56 a 58rem da lente é a
+decisão aberta, abaixo); (3) ", vencida" no nome da célula do Vencimento; (4) o foco dos avisos da criação incerta só com a
+Lista ativa; (5) o placeholder "Buscar nesta Lista"; (6) os casos que contam o `statusOptionRefusal`; (7) a falha das
+Notificações é do P3-2 (em "Fora deste pacote"). Casos novos: em `lente-filtros-e-acoes.test.tsx`, Contas a pagar arquivada com
+a Visualização padrão (o chip ligado, o "Limpar" que desfaz e leva o foco à aba) e a mesma padrão na lente ativa (só o "Filtros
+(N)"), e o cabeçalho do Status em 58rem; em `contas-volume.test.tsx`, o espião do `statusOptionRefusal` (a lente e o Quadro com
+os ⋯ fechados, e um ⋯ aberto), o nome da célula do Vencimento (com ", vencida" e sem) e o Status da Tabela das contas em `@4xl`;
+em `pagina-da-lista-wp4.test.tsx`, a Lista arquivada por outra aba com o aviso da criação incerta na tela (o transporte ganhou a
+resposta "incerta" e uma leitura de `GET /estado` controlada; o foco não cai em "Desarquivar"); em `view-bar.test.tsx`, o
+placeholder igual ao nome; em `tabela-plana-larguras.test.ts` e `lente-larguras.test.ts`, 1280 com o menu aberto. Checagem de
+mutação: 13 trocas, ao menos uma por achado (três na barra da lente, quatro no Status das duas tabelas, uma no nome do
+Vencimento, uma no foco dos avisos, uma no placeholder, duas nos itens em função e uma no foco do "Limpar"), e cada uma derrubou
+o teste dela; os arquivos voltaram idênticos (sha1).
+
+**Decisões para o dono vetar.**
+- U-036, U-180 e U-196: o cabeçalho da lente igual ao das outras Listas (a engrenagem, "Acessos" no ⋯), com "Nova série de
+  parcelas" secundária em Contas a receber. Regravar o vídeo do Financeiro é do dono (o botão "Configurações" com texto vira
+  ícone; os nomes ficam).
+- U-007: as ações rápidas da linha fora do Tab (o teclado usa o ⋯, que tem as mesmas); os degraus novos da lente (o Fornecedor
+  em `@4xl`, o Responsável em 82rem, a Prioridade em 88rem, o Status com teto de 7rem abaixo de 58rem). A faixa de 56 a 58rem
+  é a decisão aberta abaixo.
+- r2-fin-2-03: a conta em autorização bancária vencida conta em "Aguardando autorização", e sai de Vencidas.
+- r2-fin-2-01: na lente ativa, as Visualizações moram no painel dos Filtros; fechado, só o "Filtros (N)" diz que há filtro. Fora
+  do ativo, com filtro ligado, elas voltam à barra de reserva (o chip e o "Limpar"), como antes desta passada, e o "Limpar" de
+  lá leva o foco à aba da Visualização aberta.
+- r2-trabalho-2-1-02: na Tabela das contas, a marca de vencida é o ícone (era a pílula "Vencida"), com ", vencida" no nome da
+  célula, e os degraus novos (o Fornecedor em `@4xl`, os Responsáveis em 82rem, o Status com teto de 9rem abaixo de `@4xl`).
+- r2-trabalho-2-1-04: "Selecionar na Lista" fora da Lista; a volta só quando a pessoa continua na Lista que a seleção abriu.
+- U-033: a busca antes dos chips, com 14rem e "Buscar nesta Lista" à vista (o nome dela); o "Filtros (N)" sem o texto.
+- U-175: agora só o vocabulário e a criação sob demanda, pela primária "+ Nova solicitação" (a lente própria fica para a rodada
+  com o vídeo regravado); o campo fecha depois de criar, como na lente; o foco que os avisos mandam ao campo cai na primária
+  quando ele está fechado (vale também para a lente), e só com a Lista ativa.
+- U-034: as colunas de conclusão nascem recolhidas, mesmo com poucos cartões; na lente, pela régua do histórico ("aprovado"
+  aberta); o "+" de uma recolhida a abre; o foco do ⋯ que leva a Tarefa a uma coluna recolhida vai ao "Mostrar" dela.
+
+**Revisão do P3-4: o Status da lente em 1280.** O Status da lente tinha teto de 7rem abaixo de `@5xl`, e em 1280 com o menu
+aberto (contêiner de uns 60 a 62rem: 1280 px menos os cerca de 290 a 312 px que a r2 mediu em 1366, entre a trilha, o painel e o
+respiro) "em autorização bancária", "em lançamento omie" e "lançado omie" cortavam em toda linha, com o nome inteiro só na dica.
+Antes desta passada a pílula era inteira, e o preço era a tabela vazar. A revisão achou que entre 56 e 64rem caberia o
+Fornecedor (11rem) ou o Status inteiro (12rem), nunca os dois, e levava a escolha ao dono; a conta mostra que a falta é só abaixo
+de 58rem (com os dois, o título fica com 14,25rem em 56 e 16,25 em 58). Então o teto saiu em 58rem, um degrau arbitrário como os
+de 82 e 88rem: em `COLUNAS_DA_LENTE`, `status` com `larguras: [[0, 7], [58, 12]]` e `w-28 @min-[58rem]:w-48`, e a célula com
+`@min-[58rem]:w-auto`. O título fica com 16,25rem em 42, 19,25 em 56, 16,25 em 58, 17,5 em 64 e em 72, e 16,5 em 82 e em 88; em
+1280, entre 18,25 e 20,25rem, ao lado do Fornecedor e do Status inteiro (`lente-larguras.test.ts`). Nada saiu da linha.
+
+**Decisão aberta, para o dono escolher: o Status da lente entre 56 e 58rem.** Nessa faixa (janelas de uns 1.190 a 1.240 px com o
+menu aberto) o Status segue com o teto de 7rem, ao lado do Fornecedor. Se o dono quiser o nome inteiro também ali, o Status ganha
+os 12rem desde `@4xl` (`larguras: [[0, 7], [56, 12]]`, `w-28 @4xl:w-48` e `@4xl:w-auto` na célula) e o Fornecedor passa a
+entrar em 64rem (`contraparte` com `desde: 64` e `hidden @5xl:table-cell`): o título fica com 16,25rem em 42, 25,25 em 56, 17,5
+em 64 e em 72, e 16,5 em 82 e em 88, e entre 56 e 64rem a linha perde o Fornecedor (continua no popup, nos cartões do celular e
+na busca "Buscar conta ou fornecedor"). Os dois juntos em 56rem não cabem: `lente-larguras.test.ts` cai.
+
+**Fora deste pacote, e por quê.** O alvo de 24 px da trilha (U-180, parte 2) e o indicador de rolagem do Quadro (U-034) são do
+P3-2; o cartão compacto (U-034) é do P3-5; a lente própria das Solicitações (U-175) espera o vídeo regravado; uma prop do
+`BotaoDeIcone` para sair do Tab pode substituir a ref `foraDoTab` numa passada em que `design/dica.tsx` esteja livre. O caso "sem
+novidade, a aba diz isso e leva às vencidas" de `app/(shell)/notificacoes/notificacoes.test.tsx` (do P3-2) já falhava antes desta
+passada, pelo relógio: o caso espera mais de uma vencida do Thiago, e quantas o seed tem depende da data e da hora em que roda. Na
+mesma manhã de 2026-11-26 ele falhou às 05:51 ("expected 1 to be greater than 1") e passou às 06:15, com o `npx vitest run`
+inteiro verde (254 arquivos, 3.122 casos). A asserção roda só sobre o domínio e o seed (`notificacoesDoMembro(state, THIAGO,
+new Date())`), antes de montar a tela, e este pacote não toca em nenhum dos dois. Não é deste pacote: a correção é do P3-2, dono
+do arquivo (fixar a data e a hora do caso com `vi.useFakeTimers()` e `vi.setSystemTime(...)`, ou montar no próprio teste duas
+Tarefas vencidas do Thiago). Enquanto ela não vem, o portão pode ficar vermelho só por esse caso, conforme a hora.
+
+**Sem prova no navegador.** Tudo foi provado no jsdom e pela conta das larguras: a medida da lente e da Tabela das contas nos
+quatro degraus da letra, o Status que cresce com o nome (a partir de `@4xl` na Tabela das contas e de 58rem na lente), a
+Prioridade alinhada a 1920, a barra da lente com uma linha a 1366 e o volume de U-166 num build de produção ficam para a r3.

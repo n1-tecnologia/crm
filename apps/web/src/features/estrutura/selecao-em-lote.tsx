@@ -30,11 +30,17 @@ export function BotaoDeSelecao({
   selecionando,
   aoAlternar,
   desligadoPor,
+  rotulo = "Selecionar várias",
 }: {
   readonly selecionando: boolean;
   readonly aoAlternar: () => void;
   /** O motivo, quando o botão não pode ser usado (a recusa de criar Tarefa aqui). */
   readonly desligadoPor?: string;
+  /**
+   * Terceira passada · P3-4 (r2-trabalho-2-1-04): o rótulo de entrar na seleção. A seleção só existe na Visualização
+   * Lista, e fora dela a página diz para onde o botão leva ("Selecionar na Lista"); ligada, é sempre "Sair da seleção".
+   */
+  readonly rotulo?: string;
 }) {
   return (
     <Button
@@ -44,7 +50,7 @@ export function BotaoDeSelecao({
       disabled={desligadoPor !== undefined}
       disabledReason={desligadoPor ?? ""}
     >
-      {selecionando ? "Sair da seleção" : "Selecionar várias"}
+      {selecionando ? "Sair da seleção" : rotulo}
     </Button>
   );
 }

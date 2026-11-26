@@ -32,9 +32,11 @@ vi.mock("@/dados/crm/canais", () => ({
   useCanais: () => ({ data: { ok: true, itens: canaisDasTabelas, total: canaisDasTabelas.length } }),
 }));
 
+/** O roteador da página: a terceira passada (P3-4) confere o `?visao=` que a seleção regrava. */
+const roteador = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => caminho,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => roteador,
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -58,6 +60,8 @@ beforeEach(() => {
   dono = state.workspace.ownerMemberId;
   caminho = "/estrutura/listas/x";
   canaisDasTabelas = [];
+  roteador.replace.mockClear();
+  roteador.push.mockClear();
 });
 
 afterEach(() => {
@@ -188,19 +192,59 @@ describe("Página da Lista — uma só aba, sem a aba Lista e a aba que some (A1
     expect(screen.getByRole("tablist", { name: "Visualizações" })).toBeTruthy();
   });
 
-  it("sem a aba Lista, «Selecionar várias» fica desligado com o motivo", async () => {
+  it("sem a aba Lista, «Selecionar na Lista» fica desligado com o motivo", async () => {
     definirNoEspaco({ disponiveis: ["quadro", "tabela"], inicial: "quadro" });
 
     await montar();
 
-    const botao = screen.getByRole("button", { name: /Selecionar várias/ });
+    // Terceira passada · P3-4 (r2-trabalho-2-1-04): fora da Visualização Lista, o botão diz para onde leva.
+    const botao = screen.getByRole("button", { name: /Selecionar na Lista/ });
     expect(botao.getAttribute("aria-disabled")).toBe("true");
     expect(botao.getAttribute("title")).toBe("A seleção em lote só existe na Visualização Lista.");
+    expect(screen.queryByRole("button", { name: /Selecionar várias/ })).toBeNull();
   });
 
   it("com a aba Lista, «Selecionar várias» está ligado", async () => {
     await montar();
     expect(screen.getByRole("button", { name: /Selecionar várias/ }).getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it("terceira passada · P3-4 (r2-trabalho-2-1-04): no Calendário o botão diz «Selecionar na Lista», leva à Lista, e «Sair da seleção» volta ao Calendário (?visao=calendario)", async () => {
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Calendário" }));
+    });
+    expect(abaAtiva()).toBe("Calendário");
+    roteador.replace.mockClear();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Selecionar na Lista" }));
+    });
+    expect(abaAtiva()).toBe("Lista");
+    const visaoDe = (chamada: unknown[] | undefined) => new URL(String(chamada?.[0] ?? ""), "http://x").searchParams.get("visao");
+    expect(visaoDe(roteador.replace.mock.calls.at(-1))).toBe("lista");
+    // Na Lista, ligada, o botão é o de sempre.
+    const sair = screen.getByRole("button", { name: "Sair da seleção" });
+
+    await act(async () => {
+      fireEvent.click(sair);
+    });
+    expect(abaAtiva()).toBe("Calendário");
+    expect(visaoDe(roteador.replace.mock.calls.at(-1))).toBe("calendario");
+    expect(screen.getByRole("button", { name: "Selecionar na Lista" })).toBeTruthy();
+  });
+
+  it("na Lista, sair da seleção fica na Lista (não havia de onde voltar)", async () => {
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Selecionar várias" }));
+    });
+    roteador.replace.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sair da seleção" }));
+    });
+    expect(abaAtiva()).toBe("Lista");
+    expect(roteador.replace).not.toHaveBeenCalled();
   });
 
   it("a aba aberta deixa de existir com a Lista aberta: a página volta à inicial", async () => {

@@ -99,6 +99,7 @@ import { fatiaDaPagina, naOrdemDoEstado, ordenarContas, primeiraDaProxima } from
 import { useContasAVista } from "./use-contas-a-vista";
 import { PRIORITY_LABEL } from "@/features/shell/format";
 import { BotaoDeMais, CompositorNoGrupo, SELETOR_DO_MAIS } from "@/features/estrutura/novo-no-grupo";
+import { NO_TETO, type ColunasDaTabela } from "@/features/estrutura/tabela-de-tarefas";
 import { TASK_PANEL_PARAM } from "@/features/estrutura/task-panel";
 import { useFormat } from "@/features/shell/use-format";
 import { PilulaDaConferencia } from "@/features/tarefa/painel-conferencia-do-resumo";
@@ -117,6 +118,7 @@ import {
   Pilula,
   Select,
   StateSeal,
+  TextoTruncado,
 } from "@/features/shell/ui";
 import type { LucideIcon } from "lucide-react";
 import type { DataState } from "@n1/dominio/state";
@@ -258,9 +260,10 @@ export function FinanceIndicators({
     const nota =
       c.grupo === profile.settledGroup && doGrupo.length > 0
         ? `${fmt.money({ amount: soma(doGrupo.filter((t) => (pagoEm(state, t, quitacoes) ?? Number.NaN) >= inicioMes)), currency: "BRL" })} ${profile.labels.settledNota}`
-        : c.grupo === "emCobranca"
+        : c.grupo === "emCobranca" || c.grupo === "autorizacao"
           ? (() => {
-              // Em cobrança com o vencimento passado: o Quadro marca "Vencida", e o cartão diz quantas são.
+              // Em cobrança (e, desde a terceira passada, em autorização bancária, r2-fin-2-03) com o vencimento
+              // passado: a conta fica no grupo dela, a data da linha fica vermelha, e o cartão diz quantas são.
               const vencidas = doGrupo.filter((t) => isOverdue(state, t, now)).length;
               return vencidas > 0 ? fmt.contagem(vencidas, "vencida", "vencidas") : undefined;
             })()
@@ -294,7 +297,7 @@ export function FinanceIndicators({
               data-destacado={ativo ? "true" : undefined}
               data-atenuado={!ativo && c.quantas === 0 ? "true" : undefined}
             >
-              {/* Duas linhas em todo cartão: o rótulo e a quantidade; o valor e a nota. Os quatro ficam da mesma altura (U-213). */}
+              {/* O rótulo e a quantidade; o valor; e, quando há, a nota. Os quatro alinham pelo topo (U-213). */}
               <span className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="app-coluna truncate">{c.label}</span>
@@ -311,12 +314,13 @@ export function FinanceIndicators({
                 >
                   {fmt.money({ amount: c.valor, currency: "BRL" })}
                 </span>
-                {c.nota ? (
-                  <span className="app-meta app-numero min-w-0 truncate" title={c.nota}>
-                    {c.nota}
-                  </span>
-                ) : null}
               </span>
+              {/* Terceira passada · P3-4 (r2-fin-1-03): a nota mora em linha própria, embaixo do valor, inteira. Ao lado
+                  dele, num cartão de uns 260 px, "R$ 252.561,60 neste mês" cortava em "R$ 252..." (valor em reais nunca
+                  corta) e o inteiro ficava só no `title`. O cartão é bloco alinhado pelo topo (U-213): o rótulo e o valor
+                  ficam na mesma altura nos quatro, e a grade estica os quatro à altura do maior. O `aria-label` do
+                  cartão já leva a nota. */}
+              {c.nota ? <span className="app-meta app-numero mt-0.5 block [overflow-wrap:anywhere]">{c.nota}</span> : null}
             </button>
           );
         })}
@@ -500,15 +504,30 @@ const PRIORITY_ICON: Record<
 export function StatusBadge({
   definition,
   grupo,
+  corta = false,
 }: {
   readonly definition: StatusDefinition | undefined;
   readonly grupo: FinanceGroup;
+  /**
+   * Terceira passada · P3-4 (U-007): a pílula encolhe com a célula e o nome corta, com o inteiro na dica (a tabela,
+   * onde a coluna tem teto nos contêineres estreitos). Sem isto, o nome fica sempre inteiro (os cartões do celular).
+   */
+  readonly corta?: boolean;
 }) {
   // Sem a Definição (um Status que a Lista não conhece mais), a pílula não escreve travessão: diz "Sem Status", com a
   // maiúscula do valor sozinho, como o `StatusPicker`, a tabela das Listas e a Tarefa pública (Frente D, portão).
+  const nome = definition?.name ?? "Sem Status";
+  if (corta) {
+    return (
+      <Pilula cor={GROUP_TOKEN[grupo]} className="min-w-0 max-w-full">
+        {/* A entrelinha da letra pequena: com a `line-height: 1` da pílula o corte comeria acento e cedilha. */}
+        <TextoTruncado style={{ lineHeight: "var(--app-xs-lh)" }}>{nome}</TextoTruncado>
+      </Pilula>
+    );
+  }
   return (
     <Pilula cor={GROUP_TOKEN[grupo]} className="whitespace-nowrap">
-      {definition?.name ?? "Sem Status"}
+      {nome}
     </Pilula>
   );
 }
@@ -534,14 +553,18 @@ function Contraparte({
   readonly task: Task;
   readonly nomes: NomesDosClientes;
 }) {
+  // Terceira passada · P3-4 (U-007): o nome fica no teto da coluna (corta nela, com o inteiro no `title`, em vez de
+  // alargar a tabela até 24ch); o documento continua fora do teto, inteiro, e é ele que segura a largura dela.
   if (profile.kind === "pagar") {
     const { nome, documento } = fornecedorDaConta(state, task);
     if (!nome && !documento) return <Vazio texto="Sem fornecedor" />;
     return (
       <span className="block min-w-0">
         {nome ? (
-          <span className="block max-w-[24ch] truncate" title={nome}>
-            {nome}
+          <span className={NO_TETO}>
+            <span className="block truncate" title={nome}>
+              {nome}
+            </span>
           </span>
         ) : null}
         {documento ? (
@@ -555,10 +578,66 @@ function Contraparte({
   if (texto === "") return <Vazio texto="Sem cliente" />;
   if (ehDocumento(texto)) return <span className="app-numero whitespace-nowrap">{texto}</span>;
   return (
-    <span className="block max-w-[24ch] truncate" title={texto}>
-      {texto}
+    <span className={NO_TETO}>
+      <span className="block truncate" title={texto}>
+        {texto}
+      </span>
     </span>
   );
+}
+
+/* ─────────────────────── as colunas e as larguras (terceira passada · P3-4) ─────────────────────── */
+
+/**
+ * U-007: a tabela da lente no molde da tabela das Listas (`tabela-de-tarefas.tsx`, segunda passada G2). Era a única
+ * tabela de Lista fora da conta: o título só tinha `max-w-[22ch]`, que o layout automático ignora, e o botão dele media
+ * o título inteiro na largura mínima da coluna; em 1366 (contêiner de 1054 px) as colunas somavam 1083 px, e em 1536
+ * (com a Empresa) 1368 px em 1184: o ⋯ de cada conta ficava fora da janela, também para o foco. Agora, como lá:
+ *
+ * - layout AUTOMÁTICO, a largura do cabeçalho (a escala `w-*` do tema) é o MÍNIMO de cada coluna e o conteúdo do título
+ *   fica fora da medida (`NO_TETO`): ele fica com o que as outras deixam e corta, com o inteiro no `title`;
+ * - o degrau de cada coluna é o da conta (`degrausDasColunas`, `sobraDoTituloNasColunas`, conferida em
+ *   `lente-larguras.test.ts`): no menor contêiner de cada degrau, e em 42rem, o título fica com 16rem ou mais;
+ * - o Status tem teto de 7rem abaixo de 58rem (o nome longo corta, com o inteiro na dica) e, dali em diante, 12rem, e a
+ *   coluna cresce com o nome: o teto se desfaz (`@min-[58rem]:w-auto`), e "em autorização bancária" fica inteiro.
+ *   Revisão do P3-4: o teto ia até `@5xl`, e em 1280 com o menu aberto (contêiner de uns 60 a 62rem) o nome cortava em
+ *   toda linha. A partir de 58rem o Fornecedor e o Status inteiro cabem juntos (o título fica com 16,25rem em 58); em
+ *   56rem, não (14,25rem), e por isso o degrau é arbitrário, como os de 82 e 88rem;
+ * - o Fornecedor (ou o Cliente) entra em `@4xl` (era `@3xl`, onde o título ficava com 11rem), com o nome no teto e o
+ *   documento inteiro embaixo (U-173); a Empresa, no teto, continua em `@6xl`;
+ * - as ações rápidas (e a largura delas) continuam a partir de `@5xl`; o Responsável sai de `@5xl` para 82rem e a
+ *   Prioridade de `@7xl` para 88rem: com eles nos degraus de antes, o título ficava abaixo de 16rem (ou a tabela
+ *   passava do contêiner).
+ *
+ * As larguras cabem o conteúdo no degrau de base da letra (a data dd/mm/aaaa, o valor em centenas de milhares, o
+ * documento, três botões de 24 px e o ⋯), pela conta das medidas que a G2 fez no Chrome; a medida desta tabela no
+ * navegador fica para a r3.
+ */
+export const COLUNAS_DA_LENTE = {
+  selecao: { desde: 0, larguras: [[0, 2]], visivel: "", largura: "w-8" },
+  contraparte: { desde: 56, larguras: [[0, 11]], visivel: "hidden @4xl:table-cell", largura: "w-44" },
+  empresa: { desde: 72, larguras: [[0, 8]], visivel: "hidden @6xl:table-cell", largura: "w-32" },
+  vencimento: { desde: 0, larguras: [[0, 6.5]], visivel: "", largura: "w-26" },
+  valor: { desde: 0, larguras: [[0, 7.5]], visivel: "", largura: "w-30" },
+  prioridade: { desde: 88, larguras: [[0, 6]], visivel: "hidden @min-[88rem]:table-cell", largura: "w-24" },
+  responsavel: { desde: 82, larguras: [[0, 11]], visivel: "hidden @min-[82rem]:table-cell", largura: "w-44" },
+  status: { desde: 0, larguras: [[0, 7], [58, 12]], visivel: "", largura: "w-28 @min-[58rem]:w-48" },
+  acoes: { desde: 0, larguras: [[0, 2.75], [64, 7.5]], visivel: "", largura: "w-11 @5xl:w-30" },
+} as const satisfies ColunasDaTabela;
+
+/** Uma coluna da lente pela chave: a classe do cabeçalho (o degrau e a largura mínima). */
+type ColunaDaLente = keyof typeof COLUNAS_DA_LENTE;
+const cabecalhoDaLente = (chave: ColunaDaLente, extra = "") => `app-coluna ${extra} ${COLUNAS_DA_LENTE[chave].visivel} ${COLUNAS_DA_LENTE[chave].largura}`;
+
+/**
+ * U-007: as ações rápidas da linha saem do Tab. Cada conta custava cinco paradas (o título, "Abrir detalhes", as duas
+ * ações e o ⋯), e as três do meio estão no ⋯ da mesma linha, que é o caminho do teclado. Elas seguem no hover, no foco
+ * da linha e no leitor de tela, com o nome e o motivo. Por uma ref de função, e não por uma prop nova do `BotaoDeIcone`
+ * (`design/dica.tsx` é de outro pacote nesta passada; a variante de botão dele já repassa a `ref`); a função é do módulo,
+ * estável, então o React só a chama ao montar e ao desmontar o botão.
+ */
+function foraDoTab(botao: HTMLButtonElement | null): void {
+  if (botao) botao.tabIndex = -1;
 }
 
 export function FinanceTable({
@@ -764,29 +843,25 @@ export function FinanceTable({
         onCancel={() => setConfirmando(null)}
       />
       <div className="@container">
+      {/* U-007 (terceira passada · P3-4): layout automático, as larguras mínimas no cabeçalho e o título no teto, pela
+          conta de `COLUNAS_DA_LENTE`. */}
       <table ref={tabela} className="tabela">
         <thead>
           <tr>
-            <th
-              className="app-coluna"
-              data-vazia="true"
-              style={{ width: "2rem", paddingInline: "var(--e-2)" }}
-            >
+            <th className={cabecalhoDaLente("selecao")} data-vazia="true" style={{ paddingInline: "var(--e-2)" }}>
               {selecionando ? (
                 <span className="sr-only">Selecionar</span>
               ) : null}
             </th>
             <th className="app-coluna">Conta</th>
-            <th className="app-coluna hidden @3xl:table-cell">
-              {profile.labels.contraparte}
-            </th>
-            <th className="app-coluna hidden @6xl:table-cell">Empresa</th>
-            <th className="app-coluna">Vencimento</th>
-            <th className="app-coluna text-right">Valor</th>
-            <th className="app-coluna hidden @7xl:table-cell">Prioridade</th>
-            <th className="app-coluna hidden @5xl:table-cell">Responsável</th>
-            <th className="app-coluna">Status</th>
-            <th className="app-coluna" data-vazia="true" style={{ width: "1%" }}>
+            <th className={cabecalhoDaLente("contraparte")}>{profile.labels.contraparte}</th>
+            <th className={cabecalhoDaLente("empresa")}>Empresa</th>
+            <th className={cabecalhoDaLente("vencimento")}>Vencimento</th>
+            <th className={cabecalhoDaLente("valor", "text-right")}>Valor</th>
+            <th className={cabecalhoDaLente("prioridade")}>Prioridade</th>
+            <th className={cabecalhoDaLente("responsavel")}>Responsável</th>
+            <th className={cabecalhoDaLente("status")}>Status</th>
+            <th className={cabecalhoDaLente("acoes")} data-vazia="true">
               <span className="sr-only">Ações</span>
             </th>
           </tr>
@@ -1031,39 +1106,43 @@ export function FinanceTable({
                           />
                         )}
                       </td>
-                      <td
-                        className="max-w-[22ch]"
-                        style={{ paddingBlock: "var(--e-1)" }}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          {/* Só o nome: o identificador mora na ficha. */}
-                          <button
-                            ref={(no) => {
-                              if (no) titulos.current.set(task.id, no);
-                              else titulos.current.delete(task.id);
-                            }}
-                            type="button"
-                            onClick={() => openTask(task.id)}
-                            className="app-md block min-w-0 max-w-full truncate text-left hover:underline"
-                            style={{ color: "var(--texto)" }}
-                            title={task.readableId ? `${task.readableId} · ${task.title}` : task.title}
-                          >
-                            {task.title}
-                          </button>
-                          {/* A arquivada se diz na própria linha, não só ao abrir (U-177). */}
-                          {ativa ? null : <StateSeal state={task.lifecycle} genero="feminino" />}
+                      <td style={{ paddingBlock: "var(--e-1)" }}>
+                        {/* U-007: o título no teto (`NO_TETO`), fora da medida da tabela: fica com o que as outras
+                            colunas deixam e corta, com o inteiro no `title` (o `max-w-[22ch]` da célula, que o layout
+                            automático ignorava, saiu). */}
+                        <span className={NO_TETO}>
+                          <span className="flex min-w-0 items-center gap-2">
+                            {/* Só o nome: o identificador mora na ficha. */}
+                            <button
+                              ref={(no) => {
+                                if (no) titulos.current.set(task.id, no);
+                                else titulos.current.delete(task.id);
+                              }}
+                              type="button"
+                              onClick={() => openTask(task.id)}
+                              className="app-md block min-w-0 max-w-full truncate text-left hover:underline"
+                              style={{ color: "var(--texto)" }}
+                              title={task.readableId ? `${task.readableId} · ${task.title}` : task.title}
+                            >
+                              {task.title}
+                            </button>
+                            {/* A arquivada se diz na própria linha, não só ao abrir (U-177). */}
+                            {ativa ? null : <StateSeal state={task.lifecycle} genero="feminino" />}
+                          </span>
                         </span>
                       </td>
-                      <td className="hidden @3xl:table-cell">
+                      <td className={COLUNAS_DA_LENTE.contraparte.visivel}>
                         <Contraparte state={state} profile={profile} task={task} nomes={nomes} />
                       </td>
                       <td
-                        className="hidden @6xl:table-cell"
+                        className={COLUNAS_DA_LENTE.empresa.visivel}
                         style={{ color: "var(--texto-3)" }}
                       >
                         {empresa ? (
-                          <span className="block max-w-[16ch] truncate" title={empresa}>
-                            {empresa}
+                          <span className={NO_TETO}>
+                            <span className="block truncate" title={empresa}>
+                              {empresa}
+                            </span>
                           </span>
                         ) : (
                           <Vazio texto="Sem Empresa" />
@@ -1088,13 +1167,16 @@ export function FinanceTable({
                       >
                         {fmt.money({ amount: valorDe(task), currency: "BRL" })}
                       </td>
-                      <td className="hidden whitespace-nowrap @7xl:table-cell">
+                      <td className={`whitespace-nowrap ${COLUNAS_DA_LENTE.prioridade.visivel}`}>
                         {/* Sem prioridade não se escreve em toda linha (U-212): a célula fica vazia para os olhos. */}
                         {task.priority === "semPrioridade" ? (
                           <span className="sr-only">{PRIORITY_LABEL[task.priority]}</span>
                         ) : (
+                          // Terceira passada · P3-4 (r2-fin-2-06): `flex`, não `inline-flex`. Em linha, a peça assumia
+                          // a linha de base do ícone (o pé do SVG), e "Normal" ficava uns 3 px acima do vencimento e do
+                          // valor; em bloco, a célula a centra como centra o texto das vizinhas.
                           <span
-                            className="app-sm inline-flex items-center gap-1"
+                            className="app-sm flex items-center gap-1"
                             style={{ color: "var(--texto-3)" }}
                           >
                             <Icone
@@ -1106,7 +1188,7 @@ export function FinanceTable({
                           </span>
                         )}
                       </td>
-                      <td className="hidden @5xl:table-cell">
+                      <td className={COLUNAS_DA_LENTE.responsavel.visivel}>
                         {membro ? (
                           <span
                             className="inline-flex items-center gap-1.5"
@@ -1128,10 +1210,15 @@ export function FinanceTable({
                         )}
                       </td>
                       <td>
-                        <span className="inline-flex flex-wrap items-center gap-1.5">
-                          <StatusBadge definition={definition} grupo={grupo} />
-                          {/* Fase 6 — Conferência do Resumo; nada fora de Contas a pagar. */}
-                          <PilulaDaConferencia task={task} />
+                        {/* U-007: abaixo de 58rem o Status tem teto (o nome longo corta, com o inteiro na dica); dali
+                            em diante o teto se desfaz e a coluna cresce com o nome, a partir dos 12rem (era `@5xl`, e
+                            em 1280 com o menu aberto o nome cortava: revisão do P3-4). */}
+                        <span className="block w-0 min-w-full @min-[58rem]:w-auto">
+                          <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+                            <StatusBadge definition={definition} grupo={grupo} corta />
+                            {/* Fase 6 — Conferência do Resumo; nada fora de Contas a pagar. */}
+                            <PilulaDaConferencia task={task} />
+                          </span>
                         </span>
                       </td>
                       <td style={{ paddingInline: "var(--e-1)" }}>
@@ -1139,10 +1226,12 @@ export function FinanceTable({
                           {/* As ações rápidas têm o seu lugar na linha (à esquerda do "…") e só se
                               mostram no hover/foco — nunca por cima do Status. Onde a largura não
                               cabe (abaixo de @5xl), ficam só no menu. Cada uma diz de que conta é
-                              (U-185), e a dica mostra o nome e, desligada, o motivo (U-190). */}
+                              (U-185), e a dica mostra o nome e, desligada, o motivo (U-190). Fora do
+                              Tab (U-007, `foraDoTab`): o teclado usa o ⋯, que tem as mesmas. */}
                           <span className="invisible hidden items-center gap-0.5 group-focus-within:visible group-hover:visible @5xl:flex">
                             {/* U-071: o painel lateral, não o link externo (que prometia outra aba). */}
                             <BotaoDeIcone
+                              ref={foraDoTab}
                               tamanho="xs"
                               rotulo={`Abrir detalhes de ${conta}`}
                               icone={PanelRightOpen}
@@ -1150,6 +1239,7 @@ export function FinanceTable({
                             />
                             {mostraAcao1 ? (
                               <BotaoDeIcone
+                                ref={foraDoTab}
                                 tamanho="xs"
                                 rotulo={rotuloDaAcaoNaLinha(acao1, task, vence)}
                                 icone={ICONE_DA_ACAO[acao1.statusId] ?? CheckCircle2}
@@ -1167,6 +1257,7 @@ export function FinanceTable({
                             ) : null}
                             {mostraAcao2 ? (
                               <BotaoDeIcone
+                                ref={foraDoTab}
                                 tamanho="xs"
                                 rotulo={rotuloDaAcaoNaLinha(acao2, task, vence)}
                                 icone={ICONE_DA_ACAO[acao2.statusId] ?? CheckCircle2}
@@ -1183,9 +1274,12 @@ export function FinanceTable({
                               />
                             ) : null}
                           </span>
+                          {/* U-166 (terceira passada · P3-4): os itens são uma função, montada só com o ⋯ aberto. A
+                              seção "Mudar Status" pergunta ao domínio por Status (`statusOptionRefusal`, que resolve a
+                              configuração da Lista), e cada linha à vista fazia isso a cada desenho da página. */}
                           <ActionMenu
                             label={`Mais opções de ${conta}`}
-                            items={[
+                            items={() => [
                               {
                                 label: "Abrir detalhes",
                                 onSelect: () => abrirConta(task.id),

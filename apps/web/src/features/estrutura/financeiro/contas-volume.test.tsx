@@ -28,7 +28,7 @@ import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
-import { MOTIVO_DA_CONTA_ARQUIVADA, PAGINA_DE_CONTAS } from "./lens";
+import { financeProfileOf, MOTIVO_DA_CONTA_ARQUIVADA, PAGINA_DE_CONTAS } from "./lens";
 
 const navegacao = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock("next/navigation", () => ({
@@ -36,6 +36,23 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => navegacao.params,
 }));
+
+/**
+ * Revisão do P3-4 (U-166, parte 4): cada pergunta da tela ao domínio sobre se uma conta pode ir a um Status, pela conta
+ * e pelo Status de destino. É o `statusOptionRefusal` de verdade, contado (o molde do espião do `clienteDe` em
+ * `pagina-da-lista-todas.test.tsx`); o resto do módulo segue o original.
+ */
+const espiao = vi.hoisted(() => ({ perguntas: [] as Array<readonly [conta: string, status: string]> }));
+vi.mock("@n1/dominio/operations", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@n1/dominio/operations")>();
+  return {
+    ...original,
+    statusOptionRefusal: (...args: Parameters<typeof original.statusOptionRefusal>) => {
+      espiao.perguntas.push([args[2].id, args[3]]);
+      return original.statusOptionRefusal(...args);
+    },
+  };
+});
 
 const PAGAS = 60;
 const A_PAGAR = 55;
@@ -344,6 +361,44 @@ describe("Contas a pagar com milhares de contas (U-166)", FOLGA, () => {
   });
 });
 
+describe("terceira passada · P3-4: os cartões do topo (r2-fin-2-03, r2-fin-1-03)", FOLGA, () => {
+  const cartao = (rotulo: string) => screen.getByRole("button", { name: new RegExp(`^${rotulo}: `) });
+
+  it("a conta em autorização bancária vencida conta em «Aguardando autorização», com «1 vencida», e sai de Vencidas", async () => {
+    const atrasada = state.tasks.find((t) => t.id === "tsk_vol_ap_2")!;
+    atrasada.statusId = CP.status.emAutorizacao;
+    atrasada.dueDate = { form: "civilDay", value: daqui(-5) };
+    atrasada.title = "Autorização atrasada do volume";
+    await montar();
+    const autorizacao = cartao("Aguardando autorização");
+    expect(autorizacao.getAttribute("aria-label")).toMatch(/, 1 vencida$/);
+    // Na tabela, a conta mora no grupo da autorização (onde o Aprovador procura), e não em Vencidas.
+    const titulo = within(tabela()).getByRole("button", { name: "Autorização atrasada do volume" });
+    expect(grupoDe("Aguardando autorização").contains(titulo)).toBe(true);
+    const vencidas = within(tabela()).queryByRole("button", { name: "Vencidas" })?.closest("tbody");
+    expect(vencidas?.contains(titulo) ?? false).toBe(false);
+    // A data da linha continua vermelha (a conta passou do vencimento).
+    const data = titulo.closest("tr")!.querySelectorAll("td")[4] as HTMLElement;
+    expect(data.style.color).toBe("var(--erro)");
+  });
+
+  it("a nota do cartão mora em linha própria, embaixo do valor, inteira: sem reticências nem `title` (valor em reais não corta)", async () => {
+    await montar();
+    const pagas = cartao("Pagas");
+    const nota = [...pagas.querySelectorAll("span")].find((no) => /neste mês$/.test(no.textContent ?? "") && no.children.length === 0)!;
+    expect(nota).toBeDefined();
+    expect(nota.classList.contains("truncate")).toBe(false);
+    expect(nota.getAttribute("title")).toBeNull();
+    expect(nota.classList.contains("block")).toBe(true);
+    // Não divide a linha com o valor: é filha do cartão, e o valor mora noutra.
+    expect(nota.parentElement).toBe(pagas);
+    const valor = pagas.querySelector(".ed-subtitulo") as HTMLElement;
+    expect(valor.parentElement).not.toBe(nota.parentElement);
+    // O nome do cartão continua com a nota.
+    expect(pagas.getAttribute("aria-label")).toMatch(/neste mês$/);
+  });
+});
+
 describe("segunda passada · a Tabela e a Linha do tempo da lente não montam tudo (U-166, U-022)", FOLGA, () => {
   it("a Tabela desenha uma página, nas colunas da conta, sem abrir nas pagas; a Linha do tempo, no máximo uma página de linhas", async () => {
     await montar();
@@ -361,11 +416,74 @@ describe("segunda passada · a Tabela e a Linha do tempo da lente não montam tu
     });
     expect(screen.queryAllByRole("slider").length).toBeLessThanOrEqual(50);
   });
+
+  it("terceira passada · P3-4 (r2-trabalho-2-1-02): a Tabela das contas segue a conta das larguras: o título no teto e as colunas com o mínimo do tema", async () => {
+    // Vencida e em autorização bancária: o grupo dela abre a Tabela (a ordem da lente), então ela cai na primeira página.
+    const vencida = state.tasks.find((t) => t.id === "tsk_vol_ap_1")!;
+    vencida.statusId = CP.status.emAutorizacao;
+    vencida.dueDate = { form: "civilDay", value: daqui(-3) };
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Tabela" }));
+    });
+    const cabecalho = (rotulo: string) => [...document.querySelectorAll<HTMLElement>("table thead th")].find((th) => th.textContent?.startsWith(rotulo))!;
+    expect([...cabecalho("Conta").classList].some((classe) => /(^|:)w-/.test(classe))).toBe(false);
+    expect(cabecalho("Empresa").className).toContain("w-32");
+    expect(cabecalho("Empresa").className).toContain("hidden @5xl:table-cell");
+    expect(cabecalho("Responsáveis").className).toContain("hidden @min-[82rem]:table-cell");
+    const titulo = screen.getByRole("button", { name: "Conta a pagar 1" });
+    expect([...(titulo.parentElement as HTMLElement).classList]).toEqual(expect.arrayContaining(["block", "w-0", "min-w-full"]));
+    const linha = titulo.closest("tr") as HTMLElement;
+    // Revisão do P3-4: o Status tem teto só abaixo de `@4xl` (era `@5xl`); dali, 12rem e a coluna cresce com o nome. Em
+    // 1280 com o menu aberto (uns 60 a 62rem), "em autorização bancária" cortava em toda linha.
+    expect(cabecalho("Status").className).toContain("w-36 @4xl:w-48");
+    const status = within(linha).getByRole("button", { name: /^Status de Conta a pagar 1: / });
+    expect([...(status.parentElement as HTMLElement).classList]).toEqual(expect.arrayContaining(["w-0", "min-w-full", "@4xl:w-auto"]));
+    // A marca de vencida é o ícone (a pílula alargava a coluna), como na tabela das Listas. O leitor de tela a ouve pelo
+    // NOME da célula: a conta se edita, a célula é um botão, e o `aria-label` dele substitui o conteúdo (o "Vencida"
+    // escondido de dentro não chegava a ser lido). Revisão do P3-4.
+    expect(within(linha).getByRole("button", { name: new RegExp(`^Vencimento de Conta a pagar 1: ${DATA}, vencida$`) })).toBeTruthy();
+    expect(linha.querySelector('[title="Vencida"] svg')).not.toBeNull();
+  });
+
+  it("revisão do P3-4: a conta em dia não diz «vencida» no nome da célula do Vencimento", async () => {
+    // Em autorização bancária e em dia: o grupo dela abre a Tabela, então ela cai na primeira página.
+    const emDia = state.tasks.find((t) => t.id === "tsk_vol_ap_1")!;
+    emDia.statusId = CP.status.emAutorizacao;
+    emDia.dueDate = { form: "civilDay", value: daqui(5) };
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Tabela" }));
+    });
+    const linha = screen.getByRole("button", { name: "Conta a pagar 1" }).closest("tr") as HTMLElement;
+    expect(within(linha).getByRole("button", { name: new RegExp(`^Vencimento de Conta a pagar 1: ${DATA}$`) })).toBeTruthy();
+    expect(linha.querySelector('[title="Vencida"]')).toBeNull();
+  });
 });
+
+/**
+ * Terceira passada · P3-4 (U-166): a página monta só a peça que a largura pede (`useConsultaDeMidia`). O jsdom não tem
+ * `matchMedia` (a tela é larga, como no servidor); a tela estreita é este dublê, que diz não ao `(min-width: 40rem)`.
+ */
+function telaEstreita(): void {
+  vi.stubGlobal("matchMedia", (consulta: string) => ({
+    matches: false,
+    media: consulta,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
 
 describe("no celular, a ação primeiro e o histórico recolhido (U-166)", FOLGA, () => {
   it("as contas em aberto vêm primeiro e o histórico grande fica atrás de 'Mostrar o histórico'", async () => {
+    telaEstreita();
     await montar();
+    // Na tela estreita, só a pilha do celular monta: a tabela nem está no DOM.
+    expect(document.querySelector("table")).toBeNull();
     const celular = document.querySelector(".sm\\:hidden") as HTMLElement;
     expect(within(celular).getAllByRole("listitem")[0]?.textContent).not.toMatch(/Conta paga/);
     expect(within(celular).queryAllByText(/^Conta paga \d+$/)).toHaveLength(0);
@@ -377,6 +495,17 @@ describe("no celular, a ação primeiro e o histórico recolhido (U-166)", FOLGA
     // O "Mostrar mais" do celular também diz de que pilha é.
     expect(within(celular).getByRole("button", { name: /^Mostrar mais \d+ em aberto$/ })).toBeTruthy();
   });
+
+  it("terceira passada · P3-4: na tela larga só a tabela monta, sem a pilha do celular escondida no DOM", async () => {
+    await montar();
+    expect(document.querySelector("table")).not.toBeNull();
+    const celular = document.querySelector(".sm\\:hidden") as HTMLElement;
+    // O invólucro fica (o HTML do servidor nunca mostra a peça errada), vazio: era a pilha inteira, escondida pelo CSS.
+    expect(celular).not.toBeNull();
+    expect(celular.childElementCount).toBe(0);
+    expect(screen.queryByRole("button", { name: /^Mostrar o histórico/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Mostrar mais \d+ em aberto$/ })).toBeNull();
+  });
 });
 
 describe("o Quadro também não monta milhares de cartões (U-166)", FOLGA, () => {
@@ -387,6 +516,9 @@ describe("o Quadro também não monta milhares de cartões (U-166)", FOLGA, () =
     });
     const colunaPaga = screen.getByRole("heading", { name: /^pago,/ }).closest(".trilho") as HTMLElement;
     const cartoes = () => colunaPaga.querySelectorAll<HTMLElement>(".card-negocio");
+    // Terceira passada · P3-4 (U-034): a coluna de histórico nasce recolhida; aberta, desenha uma página.
+    expect(cartoes()).toHaveLength(0);
+    fireEvent.click(within(colunaPaga).getByRole("button", { name: /^Mostrar \d+ contas em “pago”$/ }));
     expect(cartoes()).toHaveLength(30);
     fireEvent.click(within(colunaPaga).getByRole("button", { name: "Mostrar mais 30 em pago" }));
     expect(cartoes()).toHaveLength(60);
@@ -403,7 +535,73 @@ describe("o Quadro também não monta milhares de cartões (U-166)", FOLGA, () =
       fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
     });
     const colunaPaga = screen.getByRole("heading", { name: /^pago,/ }).closest(".trilho") as HTMLElement;
+    fireEvent.click(within(colunaPaga).getByRole("button", { name: /^Mostrar \d+ contas em “pago”$/ }));
     expect(colunaPaga.querySelector(".card-negocio")?.textContent).toContain(`Conta paga ${PAGAS}`);
+  });
+
+  it("terceira passada · P3-4 (U-034): na lente recolhem as colunas de histórico (pago, negado); «aprovado», de categoria concluída, ainda espera o «pago» e fica aberta", async () => {
+    const umaAPagar = state.tasks.find((t) => t.id === "tsk_vol_ap_1")!;
+    umaAPagar.statusId = CP.status.aprovado;
+    await montar();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Quadro" }));
+    });
+    const colunaPaga = screen.getByRole("heading", { name: /^pago,/ }).closest(".trilho") as HTMLElement;
+    expect(colunaPaga.querySelectorAll(".card-negocio")).toHaveLength(0);
+    expect(within(colunaPaga).getByText(/^[\d.]+ contas recolhidas$/)).toBeTruthy();
+    const colunaAprovada = screen.getByRole("heading", { name: /^aprovado,/ }).closest(".trilho") as HTMLElement;
+    expect(colunaAprovada.querySelectorAll(".card-negocio")).toHaveLength(1);
+    expect(within(colunaAprovada).queryByRole("button", { name: /^(Mostrar|Recolher) / })).toBeNull();
+  });
+});
+
+/*
+ * Revisão do P3-4 (U-166, parte 4): o ⋯ da linha da lente e o do cartão do Quadro passam os itens como FUNÇÃO, que o
+ * `ActionMenu` só chama aberto. A seção "Mudar Status" pergunta ao domínio por Status (`statusOptionRefusal`, que resolve
+ * a configuração da Lista), e cada linha à vista fazia isso a cada desenho. Se um dos dois voltar a passar a lista, o tipo
+ * continua aceito (a segunda assinatura) e o menu funciona igual: só estes casos caem.
+ */
+describe("revisão do P3-4 (U-166, parte 4): o ⋯ fechado não pergunta os Status ao domínio", FOLGA, () => {
+  it("na lente, cada linha à vista só pergunta as ações rápidas dela (no máximo duas); abrir o ⋯ de uma conta pergunta a seção «Mudar Status» só dela", async () => {
+    espiao.perguntas = [];
+    await montar();
+    const rapidas = new Set(financeProfileOf(CP.listId)!.quickActions.map((acao) => acao.statusId));
+    const linhasAVista = tabela().querySelectorAll("tbody tr:not([data-faixa])").length;
+    expect(linhasAVista).toBeGreaterThan(0);
+    // Com os ⋯ fechados: nenhum Status fora das ações rápidas, e no máximo duas perguntas distintas por conta à vista.
+    expect(espiao.perguntas.length).toBeGreaterThan(0);
+    expect(espiao.perguntas.filter(([, status]) => !rapidas.has(status))).toEqual([]);
+    const porConta = new Map<string, Set<string>>();
+    for (const [conta, status] of espiao.perguntas) porConta.set(conta, (porConta.get(conta) ?? new Set()).add(status));
+    expect(porConta.size).toBeLessThanOrEqual(linhasAVista);
+    for (const [conta, status] of porConta) expect(status.size, conta).toBeLessThanOrEqual(2);
+
+    // Aberto o ⋯ de uma conta, as perguntas novas são as da seção "Mudar Status" dela, e só dela.
+    const linha = within(tabela()).getByRole("button", { name: "Conta a pagar 1" }).closest("tr") as HTMLElement;
+    const antes = espiao.perguntas.length;
+    fireEvent.click(within(linha).getByRole("button", { name: /^Mais opções de Conta a pagar 1/ }));
+    expect(within(screen.getByRole("menu")).getByText("Mudar Status")).toBeTruthy();
+    const novas = espiao.perguntas.slice(antes).filter(([, status]) => !rapidas.has(status));
+    expect(novas.length).toBeGreaterThan(0);
+    expect(new Set(novas.map(([conta]) => conta))).toEqual(new Set(["tsk_vol_ap_1"]));
+  });
+
+  it("no Quadro, nenhum cartão pergunta com o ⋯ fechado; abrir o ⋯ de um cartão pergunta os Status dele, e só dele", async () => {
+    // Direto no Quadro (`?visao=quadro`): a tabela da lente nunca monta, e as perguntas são só dos cartões.
+    navegacao.params = new URLSearchParams({ visao: "quadro" });
+    espiao.perguntas = [];
+    await montar();
+    const cartoes = document.querySelectorAll<HTMLElement>("[data-cartao]");
+    expect(cartoes.length).toBeGreaterThan(0);
+    expect(espiao.perguntas).toEqual([]);
+
+    // Um cartão de conta ativa: o ⋯ da arquivada já sabe o motivo e não pergunta nada ao domínio.
+    const cartao = [...cartoes].find((no) => state.tasks.find((t) => t.id === no.dataset.cartao)?.lifecycle === "ativo");
+    if (!cartao) throw new Error("o Quadro precisa de um cartão de conta ativa à vista");
+    fireEvent.click(within(cartao.parentElement as HTMLElement).getByRole("button", { name: /^Mais opções de / }));
+    expect(within(screen.getByRole("menu")).getByText("Mudar Status")).toBeTruthy();
+    expect(espiao.perguntas.length).toBeGreaterThan(0);
+    expect(new Set(espiao.perguntas.map(([conta]) => conta))).toEqual(new Set([cartao.dataset.cartao]));
   });
 });
 
@@ -454,18 +652,24 @@ describe("o popup da conta (U-167, U-168, U-177)", FOLGA, () => {
     expect(within(resumo).getByText("Chave Pix: não informada")).toBeTruthy();
   });
 
-  it("numa conta arquivada, a ação do rodapé fica desligada dizendo que está arquivada (U-177)", async () => {
+  it("numa conta arquivada, o popup diz que ela está arquivada, e a ação do rodapé nunca fica ligada (U-177)", async () => {
     navegacao.params = new URLSearchParams({ tarefa: "tsk_vol_arq" });
     await montar();
     const popup = popupDaConta("Conta arquivada do volume");
-    const acao = within(popup).getByRole("button", { name: "Marcar como paga" });
-    expect(acao.getAttribute("aria-disabled")).toBe("true");
-    const motivo = (acao.getAttribute("aria-describedby") ?? "")
-      .split(" ")
-      .map((id) => document.getElementById(id)?.textContent ?? "")
-      .join(" ");
-    expect(motivo).toMatch(/arquivada/);
-    expect(motivo).not.toMatch(/desarquiv/i);
+    // Terceira passada · P3-4: afrouxado para valer antes e depois da fusão com o P3-5, cujo U-177 tira o botão do rodapé
+    // da conta arquivada. O popup diz "arquivada"; "Marcar como paga" está ausente ou desligado (com o motivo do
+    // arquivamento, sem apontar um caminho para desarquivar), nunca ligado; e "Abrir em página cheia" continua.
+    expect(popup.textContent ?? "").toMatch(/arquivada/);
+    const acao = within(popup).queryByRole("button", { name: "Marcar como paga" });
+    if (acao) {
+      expect(acao.getAttribute("aria-disabled")).toBe("true");
+      const motivo = (acao.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ");
+      expect(motivo).toMatch(/arquivada/);
+      expect(motivo).not.toMatch(/desarquiv/i);
+    }
     expect(within(popup).getByRole("link", { name: "Abrir em página cheia" })).toBeTruthy();
   });
 });
