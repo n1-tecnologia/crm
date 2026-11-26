@@ -1017,12 +1017,31 @@ Plans:
 ### Phase 18: Lentidão do CRM: abrir rápido e trocar de Lista sem travar
 
 **Goal:** A Mary abre o CRM em até 2 a 3 s e troca de Lista em menos de 1 s, mesmo com as 6.504 Tarefas ativas do espelho do ClickUp (hoje: abertura de 31 s, HTML de 32,5 MB, clique de 1,8 s a 8 s com a página travada). Relato do time de 2026-11-23, medido no Chrome com a conta de administrador. A causa está no código: o layout do shell espera `GET /estado` inteiro (sem cache) antes de mostrar qualquer coisa e embute o `DataState` na página; as Tarefas não têm rota por recurso; arquivados e lixeira não saem de `hidratar()`. Entram o passo 2 da Fase 13 (cache que pula a releitura quando a revisão não mudou), tirar arquivados e lixeira da carga e carregar só a Lista aberta; o passo 3 da Fase 13 (API perto do banco) segue decisão de infra do dono. A busca que perde letras (`buscar/page.tsx`) e a barra lateral ficam fora, em tarefas rápidas próprias.
-**Requirements**: TBD
+**Requirements**: TBD (rastreio pelas decisões D-18-01..D-18-13 de `18-CONTEXT.md`)
 **Depends on:** Phase 17
-**Plans:** 0 plans
+**Plans:** 20 plans (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 18 to break down)
+- [ ] 18-01-PLAN.md — Medir antes de cortar: Espaço sintético de 6.504 Tarefas, CLI só-leitura `espaco:tamanho`, guarda dos escritores de `registros`
+- [ ] 18-02-PLAN.md — Domínio: `visibilidadePara` em O(N) e o corte por ciclo de vida efetivo (`semInativos`/`inativosDe`)
+- [ ] 18-03-PLAN.md — Cache por revisão na leitura (`GET /estado`, anexos) e a linha `leitura medida`
+- [ ] 18-04-PLAN.md — Cache por revisão na gravação (`executar()` em 2 idas, cache == banco) e `cache` em `gravacao medida`
+- [ ] 18-05-PLAN.md — Arquivados e lixeira fora de `GET /estado`; `GET /estado/inativos` com paridade por perfil
+- [ ] 18-06-PLAN.md — Web: Lixeira, "Mostrar arquivados" e "Mostrar arquivadas" pedindo os inativos sob demanda
+- [ ] 18-07-PLAN.md — Gate do Degrau 1 na escala do relato, gzip de JSON (modelo do nginx), docs e a publicação + medida do dono
+- [ ] 18-08-PLAN.md — Domínio: estrutura, fatias de Lista/Tarefa/ids, contagens, busca, usos e digesto do Membro
+- [ ] 18-09-PLAN.md — API: `GET /estado/estrutura`, Tarefas por Lista, por id, por ids e contagens, com paridade por 7 perfis
+- [ ] 18-10-PLAN.md — API: busca de Tarefas, digesto, Minhas Tarefas, estatísticas, usos, sucessão e Atividade de Tarefa
+- [ ] 18-11-PLAN.md — Web: o store com `DataState` parcial (H1/H2/H3), teto das Listas guardadas e re-hidratação recortada
+- [ ] 18-12-PLAN.md — Web: a casca sem esperar o estado (`use()`), estrutura na abertura, Lista com esqueleto e pré-carga
+- [ ] 18-13-PLAN.md — Web: contagens do servidor em Espaço, Pasta, Sprint e diálogos de contêiner
+- [ ] 18-14-PLAN.md — Web: Busca no servidor ("Incluir arquivadas") e os seletores de Tarefa
+- [ ] 18-15-PLAN.md — Web: Tarefa por id (ficha, gaveta da Conta, mover)
+- [ ] 18-16-PLAN.md — Web: Tarefas citadas por Aprovações, Reuniões e Vínculos do CRM
+- [ ] 18-17-PLAN.md — Web: selo, sino, Notificações, Início e Minhas Tarefas pelo digesto
+- [ ] 18-18-PLAN.md — Web: telas raras sob demanda (Tags, Campos, editores, Agente, Auditoria, Membro) e Compartilhadas comigo
+- [ ] 18-19-PLAN.md — OQ-1: decisão do dono e o teto de linhas em Contas a pagar e na tabela
+- [ ] 18-20-PLAN.md — Gate do Degrau 2, guarda dos leitores de Tarefa, docs e a medida de fechamento do dono (D-18-12)
 
 ---
 *Roadmap created: 2026-09-15 a partir de `.planning/intel/` (ingest de 9 documentos, 0 blockers) e `.planning/codebase/`*
