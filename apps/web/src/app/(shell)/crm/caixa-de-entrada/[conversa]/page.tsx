@@ -20,9 +20,9 @@
  * WP3 do pente fino: a lista de Conversas mora no layout da Caixa (`../layout.tsx`) e
  * não remonta; esta página desenha só a terceira coluna. O cabeçalho tem a barra de
  * 44 px de toda tela (o rosto pequeno), o Atribuído como um seletor pequeno, à vista
- * sem abrir o painel, o atalho "Dados do Contato" e o ⋯ "Ações da Conversa" (Criar
- * Negócio…, Criar Tarefa…, Criar Tarefa avulsa…, Resolver ou Reabrir, Mover… e,
- * depois de um separador, Enviar à lixeira). Embaixo, UMA linha de detalhes: a
+ * sem abrir o painel, o atalho "Dados do Contato", Resolver (ou Reabrir, à vista desde a
+ * terceira passada, U-107) e o ⋯ "Ações da Conversa" (Criar Negócio…, Criar Tarefa…,
+ * Criar Tarefa avulsa…, Mover… e, depois de um separador, Enviar à lixeira). Embaixo, UMA linha de detalhes: a
  * Empresa e o Negócio aberto, ou "Sem Negócio aberto · Criar Negócio". Criar Negócio
  * abre o diálogo AQUI, com o Contato preenchido, e o aviso traz "Abrir Negócio": a
  * pessoa não sai da Conversa. Trocar de Canal NAVEGA até a Conversa do Contato
@@ -34,7 +34,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Bot, Briefcase, Building2, ChevronLeft, ContactRound, MessageSquare, Users } from "lucide-react";
+import { Bot, Briefcase, Building2, ChevronLeft, CircleCheck, ContactRound, MessageSquare, RotateCcw, Users } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { useData } from "@/dados/store";
 import { ErroDeApi, invalidarCrm } from "@/dados/crm/cliente-crm";
@@ -80,6 +80,7 @@ import {
   StateSeal,
   TextoTruncado,
   Toast,
+  type AcaoDoCabecalho,
   type ItemDeMenu,
   type Option,
 } from "@/features/shell/ui";
@@ -373,8 +374,32 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
   };
 
   /*
-    O ⋯ da Conversa: criar a partir dela, o ciclo de vida e, no fim, separado e em
-    vermelho, a lixeira (PADRÕES §1). Cada item desligado diz por quê (§10).
+    Terceira passada · P3-3 (U-107): Resolver (ou Reabrir, na resolvida) saiu do ⋯ e é a secundária do cabeçalho:
+    encerrar o atendimento é o gesto mais frequente depois de responder, e morava no meio do menu. Os mesmos motivos
+    de antes (a lixeira, o Papel) e o mesmo `agir`. Secundária, não primária: o sólido da tela é o Enviar do compositor.
+    A `chave` é a mesma nos dois estados: quando a leitura nova chega, o botão que tinha o foco só troca de rótulo (com a
+    chave pelo rótulo, ele remontaria e o foco cairia no `<body>`; no ⋯, o menu devolvia o foco ao gatilho).
+  */
+  const resolverOuReabrir: AcaoDoCabecalho =
+    conversation.situacao === "resolvida"
+      ? {
+          chave: "situacao",
+          rotulo: "Reabrir",
+          icone: RotateCcw,
+          onClick: () => void agir(() => reabrirConversa(conversation.id), "Conversa reaberta."),
+          ...(inTrash ? { desligadoPor: naLixeira } : semReabrir ? { desligadoPor: semReabrir } : {}),
+        }
+      : {
+          chave: "situacao",
+          rotulo: "Resolver",
+          icone: CircleCheck,
+          onClick: () => void agir(() => resolverConversa(conversation.id), "Conversa resolvida."),
+          ...(inTrash ? { desligadoPor: naLixeira } : semResolver ? { desligadoPor: semResolver } : {}),
+        };
+
+  /*
+    O ⋯ da Conversa: criar a partir dela, mover e, no fim, separado e em vermelho, a
+    lixeira (PADRÕES §1). Cada item desligado diz por quê (§10).
   */
   const acoesDaConversa: ItemDeMenu[] = [
     {
@@ -393,17 +418,6 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
       detalhe: "Numa Lista operacional",
       onSelect: () => setCriandoTarefaAvulsa(true),
     },
-    conversation.situacao === "resolvida"
-      ? {
-          label: "Reabrir",
-          onSelect: () => void agir(() => reabrirConversa(conversation.id), "Conversa reaberta."),
-          ...(inTrash ? { disabledReason: naLixeira } : semReabrir ? { disabledReason: semReabrir } : {}),
-        }
-      : {
-          label: "Resolver",
-          onSelect: () => void agir(() => resolverConversa(conversation.id), "Conversa resolvida."),
-          ...(inTrash ? { disabledReason: naLixeira } : semResolver ? { disabledReason: semResolver } : {}),
-        },
     {
       label: "Mover…",
       detalhe: "Para outro Contato",
@@ -554,9 +568,12 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
                   pressionado: showingContact,
                 },
               ]}
+              secundarias={[resolverOuReabrir]}
               menu={acoesDaConversa}
               destrutivas={lixeiraDaConversa}
               rotuloDoMenu="Ações da Conversa"
+              // U-107: o motivo do Enviar à lixeira desligado cabe em menos linhas (o ⋯ tinha 192 px), como o Ordenar da lista.
+              menuClassName="min-w-60"
             />
           </>
         }

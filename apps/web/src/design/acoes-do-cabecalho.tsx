@@ -43,6 +43,11 @@ export type AtalhoDoCabecalho = {
 export type AcaoDoCabecalho = {
   readonly rotulo: string;
   readonly icone?: LucideIcon;
+  /**
+   * Terceira passada · P3-3 (U-107): a chave estável da ação quando o rótulo troca com o estado ("Resolver" e
+   * "Reabrir"): o React reusa o mesmo botão e o foco fica nele. Sem ela, a chave é o rótulo, como antes.
+   */
+  readonly chave?: string;
 } & (
   | {
       readonly onClick: () => void;
@@ -62,6 +67,7 @@ export function AcoesDoCabecalho({
   destrutivas = [],
   rotuloDoMenu = "Ações",
   menuDesligadoPor,
+  menuClassName,
 }: {
   readonly atalhos?: readonly AtalhoDoCabecalho[];
   /** §1: uma; no máximo duas. O resto vai para o ⋯. */
@@ -75,6 +81,11 @@ export function AcoesDoCabecalho({
   /** O nome do ⋯. Padrão "Ações": o vídeo do Financeiro acha o ⋯ da Lista por este nome, logo depois do link "Configurações". */
   readonly rotuloDoMenu?: string;
   readonly menuDesligadoPor?: string;
+  /**
+   * Terceira passada · P3-3 (U-107): a largura mínima da lista do ⋯ (uma classe de utilitário, como o `menuClassName`
+   * do `ActionMenu`, que a recebe), para o motivo de um item desligado caber em menos linhas. Sem ela, a de sempre.
+   */
+  readonly menuClassName?: string;
 }): ReactNode {
   const itens: readonly ItemDeMenu[] = [
     ...menu,
@@ -86,11 +97,16 @@ export function AcoesDoCabecalho({
         <Atalho key={atalho.rotulo} atalho={atalho} />
       ))}
       {secundarias.map((acao) => (
-        <AcaoComTexto key={acao.rotulo} acao={acao} variante="secondary" />
+        <AcaoComTexto key={acao.chave ?? acao.rotulo} acao={acao} variante="secondary" />
       ))}
       {primaria ? <AcaoComTexto acao={primaria} variante="primary" /> : null}
       {itens.length > 0 ? (
-        <ActionMenu label={rotuloDoMenu} items={itens} {...(menuDesligadoPor !== undefined ? { desligadoPor: menuDesligadoPor } : {})} />
+        <ActionMenu
+          label={rotuloDoMenu}
+          items={itens}
+          {...(menuDesligadoPor !== undefined ? { desligadoPor: menuDesligadoPor } : {})}
+          {...(menuClassName !== undefined ? { menuClassName } : {})}
+        />
       ) : null}
     </>
   );

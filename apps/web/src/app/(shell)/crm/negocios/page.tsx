@@ -44,7 +44,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Briefcase, Check } from "lucide-react";
 import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm, type SituacaoNegocio } from "@n1/dominio/crm/comum";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
@@ -327,6 +327,15 @@ export default function NegociosPage() {
 
   /** Ligar põe `?meus=1`; desligar tira só ele, preservando os outros parâmetros da tela. */
   const alternarMeus = () => trocarParametros({ [PARAMETRO_MEUS]: meus ? null : "1" });
+  /*
+    Terceira passada · P3-3 (r2-crm-2-03): o "Mostrar todos" da faixa some no mesmo gesto que desliga o filtro (a faixa
+    desmonta com ele focado e o foco caía no `<body>`). O foco vai ao botão Meus do cabeçalho, que fica, desligado.
+  */
+  const botaoMeus = useRef<HTMLButtonElement>(null);
+  const mostrarTodos = () => {
+    alternarMeus();
+    botaoMeus.current?.focus();
+  };
 
   /** "Novo Negócio" (sem Etapa) ou o "+" de uma coluna (com a Etapa dela). */
   const abrirNovo = (etapaId?: string) => trocarParametros({ [CREATE_PARAM]: "negocio", [PARAMETRO_ETAPA]: etapaId ?? null });
@@ -341,7 +350,7 @@ export default function NegociosPage() {
     <p className="app-meta mb-3 flex flex-wrap items-center gap-2">
       <Icone de={Check} tamanho="xs" />
       Mostrando só os Negócios em que você é o Proprietário.
-      <Button variant="link" size="sm" onClick={alternarMeus}>
+      <Button variant="link" size="sm" onClick={mostrarTodos}>
         Mostrar todos
       </Button>
     </p>
@@ -423,6 +432,7 @@ export default function NegociosPage() {
             {funil ? (
               // Desligado é um botão neutro; ligado, a marca e o fundo no acento (crm-47: o contorno roxo lia como ligado).
               <button
+                ref={botaoMeus}
                 type="button"
                 onClick={alternarMeus}
                 aria-pressed={meus}

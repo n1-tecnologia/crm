@@ -38,6 +38,20 @@ describe("AvatarDoContato", () => {
     expect(screen.getByText("DA")).toBeTruthy();
   });
 
+  it("Terceira passada · P3-3 (U-125): decorativo sai inteiro do leitor de tela (aria-hidden), sem o nome em sr-only nem o title", () => {
+    const decorativo = render(<AvatarDoContato nome="Ana" sobrenome="Souza" decorativo />).container.firstElementChild as HTMLElement;
+    expect(decorativo.getAttribute("aria-hidden")).toBe("true");
+    expect(decorativo.hasAttribute("title")).toBe(false);
+    expect(decorativo.querySelector(".sr-only")).toBeNull();
+    expect(decorativo.textContent).toBe("AS");
+    cleanup();
+    // Sem a prop, o de sempre: o title e o nome para o leitor de tela.
+    const comNome = render(<AvatarDoContato nome="Ana" sobrenome="Souza" />).container.firstElementChild as HTMLElement;
+    expect(comNome.getAttribute("title")).toBe("Ana Souza");
+    expect(comNome.querySelector(".sr-only")?.textContent).toBe("Ana Souza");
+    expect(comNome.hasAttribute("aria-hidden")).toBe(false);
+  });
+
   it("WP3 (crm-17): o avatar do Ator (quem respondeu no fio) segue a mesma regra e diz o nome no title", () => {
     render(<ActorAvatar kind="member" name="Demo (acesso de teste)" />);
     expect(screen.getByText("DA")).toBeTruthy();

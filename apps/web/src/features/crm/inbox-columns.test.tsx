@@ -29,8 +29,8 @@ import { StoreProvider } from "@/dados/store";
 import { transporteEmMemoria } from "@/dados/transporte";
 import CaixaDeEntradaPage from "@/app/(shell)/crm/caixa-de-entrada/page";
 import LayoutDaCaixaDeEntrada from "@/app/(shell)/crm/caixa-de-entrada/layout";
-import { useMarcarComoLida } from "@/dados/crm/conversas";
-import { abaDoEndereco, conferirEco, filtroDoEscopo, foraDaJanela, InboxColumns, MOTIVO_SEM_PRAZO } from "@/features/crm/inbox-columns";
+import { useConversas, useMarcarComoLida } from "@/dados/crm/conversas";
+import { abaDoEndereco, conferirEco, filtroDoEscopo, filtrosDaLinha, foraDaJanela, InboxColumns, MOTIVO_SEM_PRAZO } from "@/features/crm/inbox-columns";
 
 const { navegacao, obterSessao, revalidador } = vi.hoisted(() => ({
   // `replace` é o do roteador: os testes leem o endereço que a tela pediu.
@@ -606,7 +606,35 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
     expect(screen.getAllByText("Caixa de Entrada da equipe").length).toBeGreaterThan(1);
     expect(screen.queryByText(/aguardando resposta/)).toBeNull();
   });
+
+  it("(22c) Terceira passada · P3-3 (U-099): a lista em erro com as contagens do painel respondendo: o painel não afirma número, diz só o recorte", async () => {
+    const original = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/conversas") {
+        // As contagens de uma linha (abas e painel) respondem; a página da lista cai (o `?estado=` que a api recusa).
+        if (alvo.searchParams.get("limite") === "1") {
+          return resposta(200, { ok: true, itens: [], total: alvo.searchParams.get("situacao") === "aberta" ? 21 : 0 });
+        }
+        return resposta(500, { ok: false, error: "fora do ar" });
+      }
+      return original(url, init);
+    };
+    montar(true, <SondaDasContagens />);
+    await waitFor(() => expect(screen.getByText("Não conseguimos carregar as Conversas agora.")).toBeTruthy());
+    // As duas contagens do painel chegaram (o mesmo cache): sem a regra, o título diria "21 Conversas aguardando resposta".
+    await waitFor(() => expect(screen.getByTestId("sonda-das-contagens").textContent).toBe("21+0"));
+    expect(screen.queryByText(/aguardando resposta/)).toBeNull();
+    expect(screen.getAllByText("Caixa de Entrada da equipe").length).toBeGreaterThan(1);
+  });
 });
+
+/** As duas contagens do painel (abertas e pendentes, uma linha cada), lidas no MESMO cache: a prova de que chegaram. */
+function SondaDasContagens() {
+  const abertas = useConversas({ situacao: "aberta", limite: 1 });
+  const pendentes = useConversas({ situacao: "pendente", limite: 1 });
+  return <output data-testid="sonda-das-contagens">{abertas.data && pendentes.data ? `${abertas.data.total}+${pendentes.data.total}` : ""}</output>;
+}
 
 describe("InboxColumns — a lista enxuta do WP3", () => {
   it("(23) sem a aba Recentes: ?aba=recentes abre Todos, que não filtra por não lidas nem por estrela", async () => {
@@ -1086,5 +1114,170 @@ describe("Fechamento · Frente D2 (U-064): a redação da Caixa", () => {
     const prazo = within(screen.getByRole("menu", { name: "Ordenar" })).getAllByRole("menuitemradio").at(-1) as HTMLElement;
     expect(prazo.textContent).toBe("Maior atraso do prazoEsta Caixa ainda não tem prazo de resposta.");
     expect(screen.queryByText(/do Prazo|Prazo de resposta/)).toBeNull();
+  });
+});
+
+/** O nome acessível do link do cartão de uma Conversa, como o leitor de tela o calcula. */
+function nomeDoLinkDoCartao(conversaId: string): string {
+  let nome = "";
+  screen.queryAllByRole("link", {
+    name: (calculado, elemento) => {
+      if (elemento.getAttribute("href")?.startsWith(`/crm/caixa-de-entrada/${conversaId}`)) nome = calculado;
+      return false;
+    },
+  });
+  return nome;
+}
+
+describe("InboxColumns, Terceira passada · P3-3 (U-098, U-125)", () => {
+  const linhaDoResumo = () => document.querySelector<HTMLElement>("[data-resumo-da-lista]");
+
+  it("U-098: com o Estado, o Canal e a Fila no endereço, a linha do resumo os diz pelo nome, em pílulas antes do Limpar filtros; o vazio também", async () => {
+    canaisDaApi = [canalDoCrm({ id: "k_comercial", nome: "Comercial" }), canalDoCrm({ id: "k_suporte", nome: "Suporte", provedor: "whatsapp-nao-oficial" })];
+    navegacao.busca = "aba=todos&estado=pendente&canal=k_suporte&fila=fila_com";
+    conversasDaApi = [conversaDoCrm("f1", { canalId: "k_suporte", filaId: "fila_com", situacao: "pendente" })];
+    montar();
+    await itemApareceu("f1");
+    await waitFor(() => expect(document.querySelector("[data-filtros-da-lista]")).not.toBeNull());
+    const linha = linhaDoResumo() as HTMLElement;
+    expect(Array.from(linha.querySelectorAll(".pilula")).map((pilula) => pilula.textContent)).toEqual(["Estado: Pendente", "Canal: Suporte", "Fila: Comercial"]);
+    // O Canal leva o rótulo inteiro e o provedor no title, como no cartão; nenhuma pílula tem ×: as saídas são o Limpar
+    // filtros e o diálogo.
+    expect(within(linha).getByText("Canal: Suporte").closest(".pilula")?.getAttribute("title")).toBe("Canal: Suporte · WhatsApp não oficial");
+    expect(linha.querySelectorAll(".pilula button")).toHaveLength(0);
+    const limpar = within(linha).getByRole("button", { name: "Limpar filtros" });
+    expect(within(linha).getByText("Fila: Comercial").compareDocumentPosition(limpar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // O vazio com filtro diz quais, numa frase; a Fila vazia é "Sem Fila".
+    cleanup();
+    navegacao.busca = "aba=todos&canal=k_suporte&fila=semFila";
+    conversasDaApi = [];
+    montar();
+    await waitFor(() => expect(screen.getByText("Nenhuma Conversa com estes filtros.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Filtros: Canal Suporte · Sem Fila")).toBeTruthy());
+  });
+
+  it("U-098: sem filtro (ou só com a ordem) nenhuma pílula, e a linha diz o de antes; o Canal fora da lista dos ativos é 'Canal não encontrado'", async () => {
+    navegacao.busca = "aba=todos&ordem=antigos";
+    conversasDaApi = [conversaDoCrm("o1"), conversaDoCrm("o2")];
+    montar();
+    await itemApareceu("o1");
+    await waitFor(() => expect(linhaDoResumo()?.textContent).toBe("2 Conversas · mais antigas primeiro"));
+    expect(document.querySelector("[data-filtros-da-lista]")).toBeNull();
+
+    cleanup();
+    navegacao.busca = "aba=todos&canal=k_antigo";
+    conversasDaApi = [conversaDoCrm("x1", { canalId: "k_antigo" })];
+    montar();
+    await itemApareceu("x1");
+    await waitFor(() => expect(within(linhaDoResumo() as HTMLElement).getByText("Canal não encontrado")).toBeTruthy());
+  });
+
+  it("U-098: filtrosDaLinha sem o nome à mão: o Canal com a lista a caminho e com a lista que falhou, e a Fila que o Espaço não tem", () => {
+    const filas = [{ id: "fila_com", name: "Comercial" }];
+    const atuais = { estado: "todos", canal: "k_suporte", fila: "fila_apagada" };
+    // A lista dos Canais ainda a caminho: o filtro aparece sem inventar nome, e a frase do vazio diz só "Canal".
+    expect(filtrosDaLinha(atuais, { itens: undefined, falhou: false }, filas)).toEqual([
+      { chave: "canal", rotulo: "Canal: carregando…", naFrase: "Canal" },
+      { chave: "fila", rotulo: "Fila não encontrada", naFrase: "Fila não encontrada" },
+    ]);
+    // A lista que falhou diz que não deu para ler, não que o Canal não existe.
+    expect(filtrosDaLinha(atuais, { itens: undefined, falhou: true }, filas)).toEqual([
+      { chave: "canal", rotulo: "Canal: não foi possível ler agora", naFrase: "Canal" },
+      { chave: "fila", rotulo: "Fila não encontrada", naFrase: "Fila não encontrada" },
+    ]);
+    // Com a lista e a Fila à mão, os nomes; o Estado pelo rótulo; o Canal com o rótulo inteiro e o provedor na dica.
+    const suporte = canalDoCrm({ id: "k_suporte", nome: "Suporte", provedor: "whatsapp-nao-oficial" });
+    expect(filtrosDaLinha({ estado: "resolvida", canal: "k_suporte", fila: "fila_com" }, { itens: [suporte], falhou: false }, filas)).toEqual([
+      { chave: "estado", rotulo: "Estado: Resolvida", naFrase: "Estado Resolvida" },
+      { chave: "canal", rotulo: "Canal: Suporte", naFrase: "Canal Suporte", titulo: "Canal: Suporte · WhatsApp não oficial" },
+      { chave: "fila", rotulo: "Fila: Comercial", naFrase: "Fila Comercial" },
+    ]);
+  });
+
+  it("U-098: com a lista dos Canais ainda a caminho, o vazio com filtro diz 'Canal' sem nome, e o nome entra quando ela chega", async () => {
+    let soltarCanais: (() => void) | undefined;
+    const canaisSegurados = new Promise<void>((resolve) => {
+      soltarCanais = resolve;
+    });
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      if (new URL(url).pathname === "/canais") await canaisSegurados;
+      return padrao(url, init);
+    };
+    canaisDaApi = [canalDoCrm({ id: "k_suporte", nome: "Suporte", provedor: "whatsapp-nao-oficial" })];
+    navegacao.busca = "aba=todos&canal=k_suporte&fila=semFila";
+    conversasDaApi = [];
+    montar();
+    await waitFor(() => expect(screen.getByText("Nenhuma Conversa com estes filtros.")).toBeTruthy());
+    expect(screen.getByText("Filtros: Canal · Sem Fila")).toBeTruthy();
+
+    await act(async () => {
+      soltarCanais?.();
+      await canaisSegurados;
+    });
+    await waitFor(() => expect(screen.getByText("Filtros: Canal Suporte · Sem Fila")).toBeTruthy());
+  });
+
+  it("U-098: o nome longo do Canal e da Fila corta na pílula, sem passar da linha, com o rótulo inteiro na dica (e o provedor, no Canal)", async () => {
+    // O domínio aceita nome de até 200 caracteres; a coluna da lista tem 24rem.
+    const nomeLongo = (inicio: string) => `${inicio} ${"da região metropolitana ".repeat(7)}`.trim();
+    const canalLongo = nomeLongo("Atendimento");
+    const filaLonga = nomeLongo("Pós-venda");
+    canaisDaApi = [canalDoCrm({ id: "k_longo", nome: canalLongo, provedor: "whatsapp-nao-oficial" })];
+    estado.queues = estado.queues.map((fila) => (fila.id === "fila_com" ? { ...fila, name: filaLonga } : fila));
+    navegacao.busca = "aba=todos&canal=k_longo&fila=fila_com";
+    conversasDaApi = [conversaDoCrm("l1", { canalId: "k_longo", filaId: "fila_com" })];
+    // O jsdom não mede: na fileira dos filtros, o texto passa da caixa (600 > 300), como o nome longo no navegador.
+    const naFileira = (no: HTMLElement) => no.closest("[data-filtros-da-lista]") !== null;
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return naFileira(this) ? 600 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return naFileira(this) ? 300 : 0;
+      },
+    });
+    try {
+      montar();
+      await itemApareceu("l1");
+      await waitFor(() => expect(within(linhaDoResumo() as HTMLElement).getByText(`Canal: ${canalLongo}`)).toBeTruthy());
+      const fileira = document.querySelector<HTMLElement>("[data-filtros-da-lista]") as HTMLElement;
+      // A fileira e cada pílula encolhem até a largura da linha: sem isso, o nome inteiro passava da coluna.
+      expect(fileira.classList.contains("min-w-0")).toBe(true);
+      const pilulas = Array.from(fileira.querySelectorAll<HTMLElement>(".pilula"));
+      expect(pilulas.map((pilula) => pilula.textContent)).toEqual([`Canal: ${canalLongo}`, `Fila: ${filaLonga}`]);
+      for (const pilula of pilulas) {
+        expect(pilula.classList.contains("min-w-0")).toBe(true);
+        expect(pilula.classList.contains("max-w-full")).toBe(true);
+        // O rótulo mora no texto que corta com reticências, não solto na pílula.
+        expect(pilula.querySelector(".texto-truncado")?.textContent).toBe(pilula.textContent);
+      }
+      const [canal, fila] = pilulas.map((pilula) => pilula.querySelector(".texto-truncado"));
+      // Cortado, o nome leva o rótulo inteiro na dica; o do Canal, também o provedor.
+      expect(canal?.getAttribute("title")).toBe(`Canal: ${canalLongo} · WhatsApp não oficial`);
+      expect(fila?.getAttribute("title")).toBe(`Fila: ${filaLonga}`);
+    } finally {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollWidth;
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+    }
+  });
+
+  it("U-125: o rosto do cartão é decorativo: o link da Conversa diz o nome do Contato uma vez só", async () => {
+    conversasDaApi = [conversaDoCrm("a1")];
+    montar();
+    await itemApareceu("a1");
+    const nome = nomeDoLinkDoCartao("a1");
+    // No jsdom (sem CSS) os pedaços inline do cartão se juntam sem espaço: conta-se o nome, não a separação.
+    expect(nome.startsWith("Contato a1")).toBe(true);
+    expect(nome.split("Contato a1").length - 1).toBe(1);
+    const rosto = itemDe("a1").firstElementChild?.firstElementChild as HTMLElement;
+    expect(rosto.textContent).toBe("CA");
+    expect(rosto.getAttribute("aria-hidden")).toBe("true");
+    expect(rosto.hasAttribute("title")).toBe(false);
   });
 });

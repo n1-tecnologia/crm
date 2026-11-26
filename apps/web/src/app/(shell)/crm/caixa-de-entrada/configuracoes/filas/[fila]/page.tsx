@@ -26,6 +26,7 @@ import { AVAILABILITY_LABEL, CHANNEL_TYPE_LABEL, CONVERSATION_STATE_LABEL } from
 import { useFormat } from "@/features/shell/use-format";
 import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import {
+  BotaoLink,
   CabecalhoDePainel,
   CorpoDeTela,
   EmptyState,
@@ -46,17 +47,40 @@ const DISTRIBUTION_LABEL: Record<string, string> = {
 
 const WEEK_DAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
+/** A trilha da Fila (Caixa de Entrada › Configurações), a mesma na ficha e no não encontrado. */
+function TrilhaDaFila() {
+  return (
+    <>
+      <Link href="/crm/caixa-de-entrada" className="hover:underline">
+        Caixa de Entrada
+      </Link>
+      {" › "}
+      <Link href="/crm/caixa-de-entrada/configuracoes" className="hover:underline">
+        Configurações
+      </Link>
+    </>
+  );
+}
 
 export default function FilaPage({ params }: { params: Promise<{ fila: string }> }) {
   const { fila } = use(params);
   const queue = useData((data) => data.queues.find((q) => q.id === fila));
 
   if (!queue) {
+    // Terceira passada · P3-3 (U-019): o não encontrado tem a trilha da ficha e a saída para as Configurações (era um beco).
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Fila não encontrada" />
+        <PageHeader path={<TrilhaDaFila />} title="Fila não encontrada" />
         <CorpoDeTela>
-          <EmptyState title="Fila não encontrada." hint="Ela pode ter sido removida do Espaço de Trabalho." />
+          <EmptyState
+            title="Fila não encontrada."
+            hint="Ela pode ter sido removida do Espaço de Trabalho."
+            action={
+              <BotaoLink href="/crm/caixa-de-entrada/configuracoes" size="sm">
+                Voltar para Configurações
+              </BotaoLink>
+            }
+          />
         </CorpoDeTela>
       </div>
     );
@@ -89,17 +113,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        path={
-          <>
-            <Link href="/crm/caixa-de-entrada" className="hover:underline">
-              Caixa de Entrada
-            </Link>
-            {" › "}
-            <Link href="/crm/caixa-de-entrada/configuracoes" className="hover:underline">
-              Configurações
-            </Link>
-          </>
-        }
+        path={<TrilhaDaFila />}
         title={queue.name}
         seal={<StateSeal state={queue.lifecycle} genero="feminino" />}
         // O número concorda com a palavra (era "Conversa(s) ativa(s)") e leva o milhar (U-064); enquanto a contagem não chega, nada.

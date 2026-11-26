@@ -18,10 +18,12 @@
  * corrida) fica no diálogo, com "Migrar Negócios" como saída. Remover uma Etapa
  * passa sempre pelo diálogo (`?remapear-etapa=`), com ou sem Negócios.
  *
- * Três jeitos de gravar viraram um modelo só, à vista (crm-45, escritor-C-03):
- * Nome e Descrição mostram Salvar e Descartar só quando mudaram; a Etapa grava
- * ao sair do campo e diz "Salvo" na própria linha; as chaves gravam no clique
- * e avisam. "Privado" não esconde nada ainda (D-10): a chave não nasce no Novo
+ * Um modelo de gravação só na página (Terceira passada · P3-3, U-089, a escolha (a)):
+ * tudo grava no gesto. Nome e Descrição gravam ao sair do campo (o Nome também no
+ * Enter) e dizem "Nome salvo" ou "Descrição salva"; a Etapa grava ao sair do campo
+ * e diz "Salvo" na própria linha; as chaves gravam no clique e avisam. Antes o card
+ * Funil pedia Salvar alterações e Descartar ao lado das Etapas que gravavam sozinhas.
+ * "Privado" não esconde nada ainda (D-10): a chave não nasce no Novo
  * Funil e, aqui, só aparece num Funil já privado, para desligar (escritor-C-04).
  *
  * D-14: tudo que escreve só fica habilitado para Administrador e Proprietário
@@ -33,8 +35,10 @@
  * guarda. Todo texto vindo da api é renderizado como texto React (escapado).
  */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Check } from "lucide-react";
 import {
   fraseFunilComNegocios,
   fraseFunilComNegociosAbertos,
@@ -54,7 +58,7 @@ import {
   restaurarFunil,
 } from "@/dados/crm/funis";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
-import { MensagemDeRecusa, oQueSeApagaDoFunil, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
+import { fraseUmaVezNoMenu, MensagemDeRecusa, oQueSeApagaDoFunil, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { EtapasDoFunil } from "@/features/crm/etapas-do-funil";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { InterruptorRotulado, NOTA_DE_PRIVADO } from "@/features/crm/formulario-de-funil";
@@ -67,6 +71,8 @@ import {
   Button,
   CorpoDeTela,
   Field,
+  Icone,
+  lerDuracao,
   motivoSemCodigo,
   PageHeader,
   Pilula,
@@ -89,7 +95,17 @@ type Agir = (acao: () => Promise<unknown>, sucesso?: string, tratar?: (erro: Err
 const MOTIVO_DE_FUNIL_INATIVO = "Restaure o Funil antes de editar.";
 const NOTA_DE_PADRAO_PRIVADO = "O Funil padrão não pode ser privado. Defina outro Funil como padrão antes.";
 
-/** Nome e Descrição: rascunho local, gravado por "Salvar alterações". Remonta quando o dado do servidor muda. */
+type CampoDoPainel = "nome" | "descricao";
+
+/**
+ * Nome e Descrição gravam no gesto, como as Etapas e as chaves da mesma página (Terceira passada · P3-3, U-089, a
+ * escolha (a) do plano): o Nome ao sair do campo e no Enter, a Descrição ao sair; só o que mudou, e o Nome só se o
+ * domínio o aceita (`validarNomeDeFunil`; o nome em uso volta da api como erro do campo). Esc volta ao valor salvo sem
+ * gravar e sem sair do campo. O que gravou diz "Nome salvo" ou "Descrição salva" por `--dur-aviso`, numa linha sob a
+ * Descrição (sob o Nome, a linha empurraria a Descrição no instante em que o Tab chega nela). Sem Salvar e Descartar, e
+ * sem a `key` que remontava o painel a cada gravação: o foco fica no campo (r2-crm-2-02; o Descartar que sumia com o
+ * foco dentro o jogava no `<body>`).
+ */
 function PainelDoFunil({
   detalhado,
   podeEditar,
@@ -102,28 +118,105 @@ function PainelDoFunil({
   readonly agir: Agir;
 }) {
   const { funil } = detalhado;
+  const descricaoDoServidor = funil.descricao ?? "";
   const [nome, setNome] = useState(funil.nome);
-  const [descricao, setDescricao] = useState(funil.descricao ?? "");
+  const [descricao, setDescricao] = useState(descricaoDoServidor);
   const [erro, setErro] = useState<string | undefined>(undefined);
-  const sujo = nome.trim() !== funil.nome || descricao.trim() !== (funil.descricao ?? "");
-  const invalido = validarNomeDeFunil(nome);
-  const porQueNao = motivo ?? (invalido.ok ? undefined : limparTextoDoDominio(invalido.error));
+  const [salvo, setSalvo] = useState<CampoDoPainel | null>(null);
+  /*
+    A base do "mudou?" e do Esc: o que o servidor tem, ou o que este painel acabou de gravar enquanto a leitura nova não
+    chega (o blur que segue um Enter não manda de novo o mesmo nome). Quando o servidor muda (a gravação voltou, outra
+    aba editou), os campos acompanham SEM remontar, como a linha de Etapa.
+  */
+  const [gravado, setGravado] = useState({ nome: funil.nome, descricao: descricaoDoServidor });
+  const [doServidor, setDoServidor] = useState({ nome: funil.nome, descricao: descricaoDoServidor });
+  if (doServidor.nome !== funil.nome || doServidor.descricao !== descricaoDoServidor) {
+    setDoServidor({ nome: funil.nome, descricao: descricaoDoServidor });
+    setGravado({ nome: funil.nome, descricao: descricaoDoServidor });
+    if (doServidor.nome !== funil.nome) setNome(funil.nome);
+    if (doServidor.descricao !== descricaoDoServidor) setDescricao(descricaoDoServidor);
+  }
+  // O valor de cada campo que está indo à api: o mesmo valor não sai duas vezes enquanto a primeira não voltou.
+  const emVoo = useRef<{ nome?: string; descricao?: string }>({});
   const privadoTravado = funil.padrao && !funil.privado;
   const desligado = !podeEditar ? { disabled: true, ...(motivo ? { disabledReason: motivo } : {}) } : {};
 
-  const salvar = async () => {
-    setErro(undefined);
-    // Só o que mudou: a api edita por campo presente.
-    const edicao = {
-      ...(nome.trim() !== funil.nome ? { nome: nome.trim() } : {}),
-      ...(descricao.trim() !== (funil.descricao ?? "") ? { descricao: descricao.trim() } : {}),
-    };
-    await agir(() => editarFunil(funil.id, edicao), "Alterações salvas.", (recusa) => {
-      // Nome repetido é erro do campo; o resto segue para o aviso de recusa.
-      if (recusa.codigo !== "FUNIL_NOME_EM_USO") return false;
-      setErro(recusa.message);
-      return true;
-    });
+  // O "Salvo" é o retorno da gravação, não um estado do painel: some depois do prazo de leitura de um aviso (sem o
+  // token resolvido, o jsdom e o servidor, o prazo é 0 e o status fica: melhor que sumir antes de ser lido).
+  useEffect(() => {
+    if (salvo === null) return;
+    const prazo = lerDuracao("--dur-aviso", { medidor: true });
+    if (prazo <= 0) return;
+    const relogio = setTimeout(() => setSalvo(null), prazo);
+    return () => clearTimeout(relogio);
+  }, [salvo]);
+
+  const gravar = async (campo: CampoDoPainel, valor: string) => {
+    if (emVoo.current[campo] === valor) return;
+    emVoo.current[campo] = valor;
+    setSalvo(null);
+    try {
+      const gravou = await agir(
+        () => editarFunil(funil.id, campo === "nome" ? { nome: valor } : { descricao: valor }),
+        undefined,
+        campo === "nome"
+          ? (recusa) => {
+              // Nome repetido é erro do campo; o resto segue para o aviso de recusa da ficha.
+              if (recusa.codigo !== "FUNIL_NOME_EM_USO") return false;
+              setErro(recusa.message);
+              return true;
+            }
+          : undefined,
+      );
+      if (gravou) {
+        setGravado((atual) => (campo === "nome" ? { ...atual, nome: valor } : { ...atual, descricao: valor }));
+        setSalvo(campo);
+      }
+    } finally {
+      if (emVoo.current[campo] === valor) delete emVoo.current[campo];
+    }
+  };
+
+  const salvarNome = () => {
+    if (!podeEditar) return;
+    const novo = nome.trim();
+    if (novo === gravado.nome) {
+      // Nada mudou (ou só os espaços): o campo volta ao salvo, sem ir à api.
+      if (nome !== gravado.nome) setNome(gravado.nome);
+      return;
+    }
+    // A recusa que está no campo (do domínio ou da api) fica até a pessoa mudar o nome: repetir daria a mesma.
+    if (erro !== undefined) return;
+    const validacao = validarNomeDeFunil(novo);
+    if (!validacao.ok) {
+      setErro(limparTextoDoDominio(validacao.error));
+      return;
+    }
+    void gravar("nome", novo);
+  };
+
+  const salvarDescricao = () => {
+    if (!podeEditar) return;
+    const nova = descricao.trim();
+    if (nova === gravado.descricao) {
+      if (descricao !== gravado.descricao) setDescricao(gravado.descricao);
+      return;
+    }
+    void gravar("descricao", nova);
+  };
+
+  /** Esc desiste da edição: o campo volta ao salvo e o blur seguinte não grava. Sem o que desistir, o Esc segue. */
+  const desistir = (campo: CampoDoPainel, evento: KeyboardEvent<HTMLElement>) => {
+    const atual = campo === "nome" ? nome : descricao;
+    if (atual === gravado[campo] && (campo !== "nome" || erro === undefined)) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    if (campo === "nome") {
+      setNome(gravado.nome);
+      setErro(undefined);
+    } else {
+      setDescricao(gravado.descricao);
+    }
   };
 
   return (
@@ -131,39 +224,60 @@ function PainelDoFunil({
       <div className="grid gap-3">
         <Field label="Nome" {...(erro ? { error: erro } : {})}>
           {(id) => (
-            <TextInput
-              id={id}
-              value={nome}
-              onChange={(texto) => {
-                setNome(texto);
-                setErro(undefined);
+            <span
+              className="block"
+              onBlur={salvarNome}
+              onKeyDown={(evento) => {
+                if (evento.key === "Enter") {
+                  evento.preventDefault();
+                  salvarNome();
+                } else if (evento.key === "Escape") {
+                  desistir("nome", evento);
+                }
               }}
-              invalid={erro !== undefined}
-              {...desligado}
-            />
+            >
+              <TextInput
+                id={id}
+                value={nome}
+                onChange={(texto) => {
+                  setNome(texto);
+                  setSalvo(null);
+                  setErro(undefined);
+                }}
+                invalid={erro !== undefined}
+                {...desligado}
+              />
+            </span>
           )}
         </Field>
         <Field label="Descrição">
-          {(id) => <TextArea id={id} value={descricao} onChange={setDescricao} {...desligado} />}
-        </Field>
-        {/* Salvar e Descartar só com mudança por salvar: sem botão sólido desligado à toa (crm-45). */}
-        {podeEditar && sujo ? (
-          <div className="flex items-center gap-2">
-            <Button variant="primary" size="sm" onClick={() => void salvar()} {...(porQueNao ? { disabled: true, disabledReason: porQueNao } : {})}>
-              Salvar alterações
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setNome(funil.nome);
-                setDescricao(funil.descricao ?? "");
-                setErro(undefined);
+          {(id) => (
+            <span
+              className="block"
+              onBlur={salvarDescricao}
+              onKeyDown={(evento) => {
+                if (evento.key === "Escape") desistir("descricao", evento);
               }}
             >
-              Descartar
-            </Button>
-          </div>
+              <TextArea
+                id={id}
+                value={descricao}
+                onChange={(texto) => {
+                  setDescricao(texto);
+                  setSalvo(null);
+                }}
+                {...desligado}
+              />
+            </span>
+          )}
+        </Field>
+        {salvo !== null ? (
+          <p className="app-meta">
+            <span role="status" className="etapa-salva">
+              <Icone de={Check} tamanho="xs" />
+              {salvo === "nome" ? "Nome salvo" : "Descrição salva"}
+            </span>
+          </p>
         ) : null}
         {/* "Privado" ainda não esconde nada (D-10): a chave só existe para desligar o que já está privado. */}
         {funil.privado ? (
@@ -285,23 +399,34 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
   // "Definir como padrão": só quem ainda não é o padrão; ativo e não privado (a frase do domínio).
   const doPadrao = validarNovoPadrao(funil);
   const motivoDePadrao = motivoDePapel ?? (doPadrao.ok ? undefined : limparTextoDoDominio(doPadrao.error));
-  const menu: ItemDeMenu[] = [
-    ...(funil.padrao
-      ? []
-      : [
-          {
-            label: "Definir como padrão",
-            onSelect: () => void agir(() => definirFunilPadrao(funilId), `${funil.nome} é o Funil padrão.`),
-            ...(motivoDePadrao ? { disabledReason: motivoDePadrao } : {}),
-          },
-        ]),
-    { label: "Migrar Negócios", onSelect: openMigrate, ...(motivoDeMigrar ? { disabledReason: motivoDeMigrar } : {}) },
-    ...ciclo.menu,
-  ];
+  // Terceira passada · P3-3 (r2-crm-2-01): a frase que também desliga a destrutiva (a do Papel, que desliga tudo) fica à
+  // vista uma vez, sob ela; os itens de cima a guardam na dica.
+  const menu: ItemDeMenu[] = fraseUmaVezNoMenu(
+    [
+      ...(funil.padrao
+        ? []
+        : [
+            {
+              label: "Definir como padrão",
+              onSelect: () => void agir(() => definirFunilPadrao(funilId), `${funil.nome} é o Funil padrão.`),
+              ...(motivoDePadrao ? { disabledReason: motivoDePadrao } : {}),
+            },
+          ]),
+      { label: "Migrar Negócios", onSelect: openMigrate, ...(motivoDeMigrar ? { disabledReason: motivoDeMigrar } : {}) },
+      ...ciclo.menu,
+    ],
+    ciclo.destrutivas,
+  );
 
   return (
     <div className="flex h-full flex-col">
       <PageHeader
+        // Terceira passada · P3-3 (U-004, parte b): a trilha de volta à lista, no molde do Negócio.
+        path={
+          <Link href="/crm/funis" className="hover:underline">
+            Funis
+          </Link>
+        }
         title={funil.nome}
         seal={
           <span className="flex items-center gap-2">
@@ -356,8 +481,8 @@ export function FichaDeFunil({ funilId, detalhado }: { readonly funilId: string;
           />
 
           <div className="grid min-w-0 content-start gap-3">
+            {/* U-089, r2-crm-2-02: sem a `key` que remontava o painel a cada gravação (o foco caía no `<body>`). */}
             <PainelDoFunil
-              key={`funil-${funil.nome}|${funil.descricao ?? ""}`}
               detalhado={detalhado}
               podeEditar={motivoDeEdicao === undefined}
               motivo={motivoDeEdicao}

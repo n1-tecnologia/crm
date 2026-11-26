@@ -19,12 +19,13 @@
 
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import type { Canal } from "@n1/dominio/crm/canais";
 import { buildSeed } from "@n1/dominio/seed";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
+import { makeFormatters } from "@/features/shell/format";
 import ConfiguracoesDaCaixaPage from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/page";
 import FilaPage from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/filas/[fila]/page";
 
@@ -217,6 +218,11 @@ describe("15-12 — a página da Fila pelo CRM novo", () => {
 
     expect(await screen.findByText("Fila não encontrada.")).toBeTruthy();
     expect(pedidos("/conversas")).toHaveLength(0);
+    // Terceira passada · P3-3 (U-019): a trilha da ficha (Caixa de Entrada › Configurações) e a saída, como o Canal.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Fila não encontrada");
+    expect(screen.getByRole("link", { name: "Caixa de Entrada" }).getAttribute("href")).toBe("/crm/caixa-de-entrada");
+    expect(screen.getByRole("link", { name: "Configurações" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
+    expect(screen.getByRole("link", { name: "Voltar para Configurações" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
   });
 });
 
@@ -317,5 +323,38 @@ describe("Fechamento · Frente D2 (U-064): a redação da Fila e das Configuraç
     expect(screen.getByText("sem janela de resposta · sem Fila")).toBeTruthy();
     expect(screen.getByText("janela de 24 h · Fila Comercial")).toBeTruthy();
     expect(screen.queryByText(/33835|fila nenhuma|resposta: nenhuma/)).toBeNull();
+  });
+});
+
+describe("Terceira passada · P3-3 (U-108): os arquivados se distinguem, e o laranja é só da conexão", () => {
+  it("dois arquivados de mesmo nome e conta dizem quando foram arquivados, sem o selo 'arquivado' nem 'desconectada'; o 'não oficial' é neutro", async () => {
+    canaisAtivos = [canal({ id: "c1", nome: "Suporte do Zap", conexao: "desconectada" })];
+    const ensaio = { nome: "Instagram ensaio", tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "crm.testea", estado: "arquivado", conexao: "desconectada" } as const;
+    canaisArquivados = [
+      canal({ ...ensaio, id: "c8", arquivadoEm: "2026-11-10T13:05:00.000Z" }),
+      canal({ ...ensaio, id: "c9", arquivadoEm: "2026-11-12T19:55:00.000Z" }),
+      // Sem a data guardada: só "arquivado", nunca uma data inventada.
+      canal({ ...ensaio, id: "c7", arquivadoEm: null }),
+    ];
+    await montar(<ConfiguracoesDaCaixaPage />);
+    const secao = (await screen.findByText("Canais arquivados (3)")).closest("details") as HTMLElement;
+    const cartoes = Array.from(secao.querySelectorAll<HTMLElement>("a"));
+    expect(cartoes).toHaveLength(3);
+    const fmt = makeFormatters(buildSeed().workspace.locale);
+    expect(cartoes[0]?.textContent).toContain(`arquivado em ${fmt.instant("2026-11-10T13:05:00.000Z")}`);
+    expect(cartoes[1]?.textContent).toContain(`arquivado em ${fmt.instant("2026-11-12T19:55:00.000Z")}`);
+    expect(cartoes[0]?.textContent).not.toBe(cartoes[1]?.textContent);
+    expect(cartoes[2]?.textContent).toContain("· arquivado");
+    expect(cartoes[2]?.textContent).not.toContain("arquivado em");
+    for (const cartao of cartoes) {
+      // A seção "Canais arquivados" já diz o estado e a conexão: o cartão não os repete.
+      expect(within(cartao).queryByText("desconectada")).toBeNull();
+      expect(cartao.querySelector(".selo")).toBeNull();
+    }
+    // O ativo fica como estava: "desconectada" em aviso.
+    const ativo = (await screen.findByText("Suporte do Zap")).closest("a") as HTMLElement;
+    expect((within(ativo).getByText("desconectada") as HTMLElement).style.color).toBe("var(--aviso)");
+    // "não oficial" é atributo do provedor, não estado: o tom neutro, não o laranja de aviso.
+    expect((within(ativo).getByText("não oficial") as HTMLElement).style.color).toBe("var(--texto-3)");
   });
 });

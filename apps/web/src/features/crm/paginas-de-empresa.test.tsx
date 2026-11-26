@@ -224,6 +224,8 @@ describe("página /crm/empresas/[empresa] — a ficha nova e o não encontrado (
     const container = await montarPagina("nao-existe");
     await vi.waitFor(() => expect(container.textContent).toContain("Empresa não encontrada."), { timeout: 3000 });
     expect(container.textContent).toContain("Ela pode ter sido excluída permanentemente.");
+    // Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só "Empresa".
+    expect(container.querySelector("h1")?.textContent).toBe("Empresa não encontrada");
   });
 
   it("(g) 404 da api para um id que existe no modelo antigo também mostra Empresa não encontrada (sem recuo, UCR-06)", async () => {

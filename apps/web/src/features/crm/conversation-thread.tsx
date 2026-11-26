@@ -1292,8 +1292,37 @@ export function ConversationThread({
   /*
     Onde a empresa não pode começar a Conversa (sem Canal, ou só o Contato começa), o campo fica desligado, e a tecla do
     compositor não o alcança (`campoDeEscrever` pula o desligado): ele não a anuncia nem a mostra (Fechamento · Frente C).
+
+    Terceira passada · P3-3 (U-083): numa Conversa que JÁ existe, o campo também se desliga quando o Canal impede o envio
+    (o aviso acima do campo, `avisoDoCompositor`): a janela fechada do Instagram, que só o Contato reabre, e o WhatsApp
+    oficial sem Mensagem de modelo aprovada. Antes o aviso aparecia, o Enviar ficava bloqueado e o campo seguia aceitando
+    uma resposta inteira que não ia sair. Sem Conversa é a mesma conta de antes (`semComoComecar`). O rascunho guardado
+    do par Contato × Canal fica no campo desligado e volta a valer quando o Contato escrever. Onde só sai Mensagem de modelo
+    (`exigeModelo`), o texto livre nunca sai: enquanto os modelos carregam o campo também fica desligado, e depois vira o
+    seletor ou continua desligado (assim ele não se desliga com o foco dentro quando a lista chega vazia).
   */
-  const campoLigado = Boolean(canal) && !semComoComecar;
+  const campoLigado = Boolean(canal) && avisoDoCompositor === undefined && !exigeModelo;
+  /*
+    O que o campo diz por dentro: com o Canal impedindo, o porquê em poucas palavras (o aviso acima diz a frase inteira).
+    Na Conversa que já existe e que só o Contato destrava (o Instagram), o campo diz o que falta, sem o verbo "reabrir":
+    o "Reabrir" do cabeçalho da Conversa resolvida (U-107) reabre o ATENDIMENTO e fica ligado, e um "só o Contato pode
+    reabrir" logo abaixo dele contradizia o botão. A frase do aviso vem do domínio (`fraseDaJanelaBloqueada`) e continua
+    com o verbo: trocá-lo é do dono do domínio.
+  */
+  const placeholderDoCampo =
+    canal && avisoDoCompositor !== undefined
+      ? conversa === undefined
+        ? "Só o Contato pode começar esta Conversa"
+        : soOContatoReabre !== undefined
+          ? "Aguardando o Contato escrever"
+          : semModeloParaEnviar
+            ? "Sem Mensagem de modelo aprovada para enviar"
+            : "A janela de resposta expirou"
+      : canal && exigeModelo
+        ? "Carregando as Mensagens de modelo…"
+        : conversa
+          ? "Digite uma Mensagem"
+          : "Escreva a primeira Mensagem";
 
   return (
     <div ref={raiz} className={cn("flex h-full min-h-0 flex-col", !flush && "painel")}>
@@ -2178,11 +2207,11 @@ export function ConversationThread({
                             }
                           }}
                           rows={1}
-                          // Onde a empresa não pode começar a Conversa, o campo fica desligado, descrito pelo aviso logo acima.
+                          // Onde o Canal impede o envio (começar ou responder), o campo fica desligado, descrito pelo aviso logo acima.
                           disabled={!campoLigado}
                           aria-describedby={avisoDoCompositor ? idDoAvisoDoCompositor : undefined}
                           aria-keyshortcuts={campoLigado ? TECLAS_DO_COMPOSITOR : undefined}
-                          placeholder={semComoComecar ? "Só o Contato pode começar esta Conversa" : conversa ? "Digite uma Mensagem" : "Escreva a primeira Mensagem"}
+                          placeholder={placeholderDoCampo}
                           className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)] disabled:opacity-50"
                           style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
                         />

@@ -124,6 +124,8 @@ describe("página /crm/contatos/[contato] — só o modelo novo (UCR-06)", () =>
     expect(container.textContent).toContain("Ele pode ter sido excluído permanentemente.");
     // escritor-C-20: o não encontrado tem saída.
     expect(container.querySelector('a[href="/crm/contatos"]')?.textContent).toBe("Voltar para Contatos");
+    // Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só "Contato".
+    expect(container.querySelector("h1")?.textContent).toBe("Contato não encontrado");
   });
 
   it("404 da api para um id que existe no modelo antigo também mostra Contato não encontrado (sem recuo)", async () => {

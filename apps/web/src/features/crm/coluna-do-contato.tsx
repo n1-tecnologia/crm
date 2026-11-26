@@ -245,8 +245,15 @@ function AcoesRapidas({
     { chave: "ficha", rotulo: "Abrir ficha", icone: <Icone de={ExternalLink} tamanho="md" />, href: `/crm/contatos/${contatoId}` },
   ];
 
+  /*
+    Terceira passada · P3-3 (r2-crm-1-05): cada ação ocupa a coluna inteira (`w-full min-w-0`) e o rótulo quebra no espaço,
+    centrado, em vez de cortar: o `truncate` nunca cortava (o link tinha a largura do conteúdo, não da coluna), e a 1920
+    "Instagram" e "Abrir ficha" ficavam a 4 px, lidos como um rótulo só. O vão entre as colunas é de 8 px (`gap-x-2`).
+    Só classes, sem transform.
+  */
+  const daAcao = "grid w-full min-w-0 justify-items-center gap-1";
   return (
-    <ul className="grid grid-cols-5 gap-1">
+    <ul className="grid grid-cols-5 gap-x-2 gap-y-1">
       {acoes.map((acao) => {
         // O aro é o botão de ícone do sistema. A ação indisponível não sobe no hover: prometeria um clique que não existe.
         const conteudo = (
@@ -257,27 +264,27 @@ function AcoesRapidas({
             >
               {acao.icone}
             </span>
-            <span className="app-meta block truncate text-center">{acao.rotulo}</span>
+            <span className="app-meta block w-full break-words text-center">{acao.rotulo}</span>
           </>
         );
         return (
-          <li key={acao.chave} className="grid justify-items-center gap-1">
+          <li key={acao.chave} className="min-w-0">
             {acao.indisponivel ? (
-              <span title={acao.indisponivel} className="grid justify-items-center gap-1">
+              <span title={acao.indisponivel} className={daAcao}>
                 {conteudo}
                 <span className="sr-only">{acao.indisponivel}</span>
               </span>
             ) : acao.href?.startsWith("/") ? (
               // U-095: o atalho do painel (Abrir ficha) marca a navegação, como os links da casca.
-              <Link href={acao.href} onNavigate={() => marcarSeMuda(acao.href as string)} className="grid justify-items-center gap-1">
+              <Link href={acao.href} onNavigate={() => marcarSeMuda(acao.href as string)} className={daAcao}>
                 {conteudo}
               </Link>
             ) : acao.href ? (
-              <a href={acao.href} className="grid justify-items-center gap-1">
+              <a href={acao.href} className={daAcao}>
                 {conteudo}
               </a>
             ) : (
-              <button type="button" onClick={acao.onClick} className="grid justify-items-center gap-1">
+              <button type="button" onClick={acao.onClick} className={daAcao}>
                 {conteudo}
               </button>
             )}

@@ -26,7 +26,8 @@ export default function EmpresaPage({ params }: { params: Promise<{ empresa: str
   if (error instanceof ErroDeApi && error.status === 404) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Empresa" />
+        {/* Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só o tipo. */}
+        <PageHeader title="Empresa não encontrada" />
         <CorpoDeTela>
           {/* Com saída (escritor-C-20): o não encontrado não deixa a pessoa num beco. */}
           <EmptyState

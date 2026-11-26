@@ -251,3 +251,42 @@ describe("O painel do Contato na Caixa marca a navegação (U-095, revisão)", (
     expect(alvo()).toBe("/crm/empresas/emp_alfa");
   });
 });
+
+describe("Terceira passada · P3-3 (r2-crm-1-05): as ações rápidas do painel ocupam a coluna inteira", () => {
+  it("cada ação enche a coluna dela e o rótulo quebra no espaço, centrado, sem o truncate que nunca cortava; o vão é de 8 px", async () => {
+    navegacao.caminho = "/crm/caixa-de-entrada/cnv_ana";
+    window.history.replaceState(null, "", "/crm/caixa-de-entrada/cnv_ana");
+    await montar(<ColunaDoContato contatoId="ct_ana" />);
+    const rotulo = await screen.findByText("Abrir ficha");
+    const ficha = rotulo.closest("a") as HTMLElement;
+    const lista = ficha.closest("ul") as HTMLElement;
+    expect(lista.className).toContain("gap-x-2");
+    // A peça da linha encolhe com a coluna (o link, não o conteúdo, dá a largura) e não centra o link no meio dela.
+    const item = ficha.closest("li") as HTMLElement;
+    expect(item.className).toContain("min-w-0");
+    expect(item.className).not.toContain("justify-items-center");
+    expect(ficha.className).toContain("w-full");
+    expect(ficha.className).toContain("min-w-0");
+    expect(rotulo.className).not.toContain("truncate");
+    expect(rotulo.className).toContain("text-center");
+    // As cinco têm o mesmo desenho, inclusive a indisponível (um span) e a que troca de Canal (um botão).
+    for (const peca of Array.from(lista.querySelectorAll<HTMLElement>(":scope > li > *"))) {
+      expect(peca.className).toContain("w-full");
+    }
+  });
+});
+
+describe("Terceira passada · P3-3 (U-095): a engrenagem da Caixa marca a navegação", () => {
+  it("a engrenagem \"Configurações da Caixa de Entrada\" acende o alvo com o endereço das Configurações", async () => {
+    navegacao.caminho = "/crm/caixa-de-entrada";
+    navegacao.busca = "aba=todos";
+    window.history.replaceState(null, "", "/crm/caixa-de-entrada?aba=todos");
+    await montar(<InboxColumns>{null}</InboxColumns>);
+    const engrenagem = screen.getByRole("link", { name: "Configurações da Caixa de Entrada" });
+    expect(engrenagem.getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
+    expect(alvo()).toBe("");
+    clicar(engrenagem);
+    // Era o único link da Caixa sem retorno nenhum: a tela trocava 4,8 s depois do clique, sem barra nem carregador.
+    expect(alvo()).toBe("/crm/caixa-de-entrada/configuracoes");
+  });
+});

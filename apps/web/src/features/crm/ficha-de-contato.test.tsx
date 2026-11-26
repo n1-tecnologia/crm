@@ -715,6 +715,8 @@ describe("FichaDeContato — Consentimentos (14-08, 3.2.4)", () => {
     montar();
     const abrir = await screen.findByRole("button", { name: "Registrar consentimento" });
     fireEvent.click(abrir);
+    // Terceira passada · P3-3 (U-112): o formulário abre com o foco no primeiro campo, a Finalidade (como o do Identificador).
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Finalidade" }));
     const cancelar = screen.getByRole("button", { name: "Cancelar" });
     const registrar = screen.getByRole("button", { name: "Registrar" });
     expect(cancelar.compareDocumentPosition(registrar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1263,5 +1265,36 @@ describe("FichaDeContato, Fechamento · Frente C: Editar primeiro, o raro e o de
     await abrirAcoesDoContato();
     const itens = screen.getAllByRole("menuitem").map((item) => item.querySelector(".item-menu-rotulo")?.textContent);
     expect(itens).toEqual(["Mesclar com…", "Arquivar", "Excluir"]);
+  });
+});
+
+describe("FichaDeContato, Terceira passada · P3-3 (U-004, parte b)", () => {
+  it("o cabeçalho tem a trilha 'Contatos' de volta à lista, no molde do Negócio", async () => {
+    servir();
+    const { container } = montar();
+    await vi.waitFor(() => expect(container.textContent).toContain("ana@x.com"));
+    const trilha = screen.getByRole("link", { name: "Contatos" });
+    expect(trilha.getAttribute("href")).toBe("/crm/contatos");
+    expect(trilha.closest(".cabecalho-de-tela")).not.toBeNull();
+  });
+
+  it("r2-crm-2-01: para o Convidado, a frase do Papel aparece à vista uma vez no ⋯, sob o Excluir; Mesclar com… e Arquivar a guardam na dica", async () => {
+    servir();
+    montar("mem_beatriz");
+    await abrirAcoesDoContato();
+    const menu = screen.getByRole("menu", { name: "Ações de Ana Souza" });
+    const frase = podeNoCrm("convidado", "ativo", "editar", "contato") ?? "";
+    const itens = ["Mesclar com…", "Arquivar", "Excluir"].map((nome) => within(menu).getByRole("menuitem", { name: nome }));
+    for (const item of itens) {
+      expect(item.getAttribute("aria-disabled"), item.textContent ?? "").toBe("true");
+      expect(item.getAttribute("title")).toBe(frase);
+      // O leitor de tela ouve o porquê em cada item.
+      expect(document.getElementById(item.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frase);
+    }
+    const aVista = within(menu)
+      .getAllByText(frase)
+      .filter((no) => !no.hasAttribute("hidden"));
+    expect(aVista).toHaveLength(1);
+    expect(itens.at(-1)?.contains(aVista[0] ?? null)).toBe(true);
   });
 });

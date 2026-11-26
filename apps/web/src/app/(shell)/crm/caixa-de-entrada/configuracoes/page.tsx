@@ -206,11 +206,17 @@ function CargaDaFila({ filaId }: { readonly filaId: string }) {
 /**
  * O cartão de um Canal: o nome, a conta (U-108: três "Instagram ensaio" iguais ficavam indistinguíveis), o provedor e
  * a conexão em cores distintas, a janela e a Fila. O nome e a conta cortam com o texto inteiro no `title`.
+ *
+ * Terceira passada · P3-3 (U-108): o ARQUIVADO (que só mora na seção "Canais arquivados") não repete o selo
+ * "arquivado" nem a conexão "desconectada" que a seção já diz: a linha do provedor diz quando ele foi arquivado (data
+ * e hora, o que separa dois arquivados de mesmo nome e conta). O cartão ativo fica como estava.
  */
 function CartaoDoCanal({ channel, fila }: { readonly channel: Canal; readonly fila: string | undefined }) {
+  const fmt = useFormat();
   const capabilities = capacidadesDoCanal({ channelType: channel.tipo, provider: channel.provedor });
   const conta = contaDoCanal(channel);
   const cor = COR_DA_CONEXAO[channel.conexao];
+  const arquivado = channel.estado === "arquivado";
   return (
     <li>
       <Link
@@ -227,7 +233,7 @@ function CartaoDoCanal({ channel, fila }: { readonly channel: Canal; readonly fi
           <span className="flex shrink-0 items-center gap-1">
             <SeloDoProvedor canal={channel} />
             <MarcaDeConexaoSimulada canal={channel} />
-            <StateSeal state={channel.estado} genero="masculino" />
+            {arquivado ? null : <StateSeal state={channel.estado} genero="masculino" />}
           </span>
         </p>
         {/* O Canal chamado pelo próprio número já o diz no nome: a linha da conta não o repete (U-128). */}
@@ -238,7 +244,12 @@ function CartaoDoCanal({ channel, fila }: { readonly channel: Canal; readonly fi
         )}
         <p className="app-meta mt-1">
           {PROVEDORES[channel.provedor]?.rotulo ?? CHANNEL_TYPE_LABEL[channel.tipo] ?? channel.tipo} ·{" "}
-          <span style={cor ? { color: cor } : undefined}>{CONNECTION_LABEL[channel.conexao]}</span>
+          {arquivado ? (
+            // Sem a data (um Canal arquivado antes de a api guardá-la), só "arquivado": nunca uma data inventada.
+            <span>{channel.arquivadoEm ? `arquivado em ${fmt.instant(channel.arquivadoEm)}` : "arquivado"}</span>
+          ) : (
+            <span style={cor ? { color: cor } : undefined}>{CONNECTION_LABEL[channel.conexao]}</span>
+          )}
         </p>
         <p className="app-meta mt-2">
           {/*

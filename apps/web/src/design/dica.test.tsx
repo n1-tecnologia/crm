@@ -10,7 +10,7 @@
  * instante bem depois do anterior: nada do teste de antes a deixa quente.
  */
 
-import { createRef, useState } from "react";
+import { createRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Copy, Search, Trash2, X } from "lucide-react";
@@ -21,6 +21,48 @@ vi.mock("./movimento", async (original) => ({
   ...(await original<typeof import("./movimento")>()),
   lerDuracao: (token: string) => (token === "--dur-dica" ? 500 : 0),
 }));
+
+/*
+  Terceira passada · P3-3 (U-095): o `Link` do Next só chama o `onNavigate` dentro do App Router. O link que o recebe
+  (o `aoNavegar` do BotaoDeIcone) passa por um dublê que faz o que o Link faz no clique (chama o `onNavigate` e não
+  navega); todo outro link continua sendo o `Link` de verdade, como era antes deste caso.
+*/
+vi.mock("next/link", async (original) => {
+  const real = await original<typeof import("next/link")>();
+  const LinkDeVerdade = real.default;
+  function LinkDoTeste({
+    href,
+    onNavigate,
+    children,
+    ...resto
+  }: {
+    readonly href: string;
+    readonly onNavigate?: (evento: { preventDefault: () => void }) => void;
+    readonly children?: ReactNode;
+    readonly [atributo: string]: unknown;
+  }) {
+    if (!onNavigate) {
+      return (
+        <LinkDeVerdade href={href} {...resto}>
+          {children}
+        </LinkDeVerdade>
+      );
+    }
+    return (
+      <a
+        href={href}
+        {...resto}
+        onClick={(evento) => {
+          evento.preventDefault();
+          onNavigate({ preventDefault: () => undefined });
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+  return { ...real, default: LinkDoTeste };
+});
 
 const mouse = { pointerType: "mouse" } as const;
 const dica = () => document.querySelector<HTMLElement>('[data-flutuante="dica"]');
@@ -525,6 +567,25 @@ describe("BotaoDeIcone", () => {
     expect(screen.getByRole("link", { name: "Abrir a busca" }).getAttribute("aria-keyshortcuts")).toBe("Control+K");
     expect(screen.getByRole("link", { name: "Abrir o formulário" }).getAttribute("aria-keyshortcuts")).toBe("Control+F");
     expect(screen.getByRole("button", { name: "Fechar" }).hasAttribute("aria-keyshortcuts")).toBe(false);
+  });
+
+  it("D14b. Terceira passada · P3-3 (U-095): o link chama aoNavegar no clique (o onNavigate do Link); sem a prop, nada muda", () => {
+    const aoNavegar = vi.fn();
+    render(
+      <>
+        <BotaoDeIcone rotulo="Configurações" icone={Search} href="/configuracoes" aoNavegar={aoNavegar} />
+        <BotaoDeIcone rotulo="Buscar" icone={Search} href="/buscar" />
+      </>,
+    );
+    const configuracoes = screen.getByRole("link", { name: "Configurações" });
+    expect(configuracoes.getAttribute("href")).toBe("/configuracoes");
+    expect(configuracoes.classList.contains("btn-icone-nu")).toBe(true);
+    fireEvent.click(configuracoes);
+    expect(aoNavegar).toHaveBeenCalledTimes(1);
+    // O link sem a prop é o de sempre: o mesmo nome, o mesmo destino e o mesmo desenho.
+    const buscar = screen.getByRole("link", { name: "Buscar" });
+    expect(buscar.getAttribute("href")).toBe("/buscar");
+    expect(buscar.classList.contains("btn-icone-nu")).toBe(true);
   });
 });
 

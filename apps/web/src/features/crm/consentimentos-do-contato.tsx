@@ -23,7 +23,7 @@
  * Todo texto vindo da api é renderizado como texto React (escapado).
  */
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   consentimentoVigente,
   DECISOES_DE_CONSENTIMENTO,
@@ -284,10 +284,20 @@ export function ConsentimentosDoContato({
   const idDoFormulario = useId();
   // Fechar o formulário devolve o foco a quem o abriu (crm-43: ao cancelar, o foco caía no <body>).
   const abrir = useRef<HTMLButtonElement>(null);
+  const formulario = useRef<HTMLDivElement>(null);
   const fechar = () => {
     setRegistrando(false);
     abrir.current?.focus();
   };
+
+  /*
+    Terceira passada · P3-3 (U-112): o formulário que abre leva o foco ao primeiro campo, a Finalidade (o `Select` dela
+    é o primeiro combobox), no molde do Identificador da ficha. O foco ficava no "Registrar consentimento", que acabou
+    de ficar desligado com "o formulário já está aberto".
+  */
+  useEffect(() => {
+    if (registrando) formulario.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+  }, [registrando]);
 
   const registros = Array.isArray(lista.data?.itens) ? maisRecentePrimeiro(lista.data.itens) : [];
   // O Contato `mesclado` nunca chega aqui (a ficha não o desenha); a lixeira recusa como a api.
@@ -336,7 +346,7 @@ export function ConsentimentosDoContato({
       }
     >
       {registrando && !semEscrita ? (
-        <div id={idDoFormulario}>
+        <div id={idDoFormulario} ref={formulario}>
           <FormularioDeRegistro
             finalidades={finalidades}
             contatoId={contatoId}
