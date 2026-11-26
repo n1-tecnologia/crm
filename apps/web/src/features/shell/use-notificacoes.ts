@@ -11,15 +11,18 @@
  * selo não pode parar em 20. Aprovações, Tarefas vencidas e bloqueadas, menções e comentários
  * observados seguem derivados do store (`notificacoesDoMembro`).
  *
- * "Hoje" é fixado na montagem: as contagens não mudam sozinhas à meia-noite (nem precisam).
+ * "Hoje" é o relógio da tela (`useAgoraDaTela`, Terceira passada · P3-2): o mesmo instante da barra,
+ * do Início e do robô, renovado na virada do minuto, na volta à aba e no foco da janela. Antes ele era
+ * fixado na montagem, e o sino e o painel (casca, que nunca remonta) ficavam no dia anterior numa aba
+ * aberta de um dia para o outro, enquanto a página de Notificações, montada depois, já contava o novo.
  * Sem resposta da api (carregando, ou recusa), nenhuma Conversa entra no total: o selo não
  * inventa número. O SWR reaproveita a mesma chave entre o painel, a barra e a página.
  */
 
-import { useState } from "react";
 import { notificacoesDoMembro, type NotificacoesDoMembro } from "@n1/dominio/derive";
 import { useConversas } from "@/dados/crm/conversas";
 import { useData, useSession } from "@/dados/store";
+import { useAgoraDaTela } from "./agora-da-tela";
 
 /** Quantas Conversas a página de Notificações lista; o selo usa o `total` da api, não este número. */
 const CONVERSAS_NA_PAGINA = 20;
@@ -27,7 +30,7 @@ const CONVERSAS_NA_PAGINA = 20;
 export function useNotificacoesDoMembro(): NotificacoesDoMembro & { readonly carregando: boolean } {
   const estado = useData((data) => data);
   const { memberId } = useSession();
-  const [agora] = useState(() => new Date());
+  const agora = useAgoraDaTela();
   const abertas = useConversas({ atribuidoId: memberId, situacao: "aberta", limite: CONVERSAS_NA_PAGINA });
   const pendentes = useConversas({ atribuidoId: memberId, situacao: "pendente", limite: CONVERSAS_NA_PAGINA });
 

@@ -12,11 +12,18 @@
  * gira (`aria-busy`, "Tentando…" na descrição) e não aceita outro clique; o
  * rótulo fica, para a largura não mudar. "Sair da conta" continua possível,
  * mas discreto, com cara de link, longe do caminho de quem só quer tentar.
+ *
+ * Terceira passada · P3-2 (U-063): o grupo `(shell)` não tem título no metadata
+ * (o da aba é da casca), e esta tela sobe sem a casca: ela traz o `<title>` dela.
  */
 
 import { useState } from "react";
 import { RotateCw } from "lucide-react";
+import { MARCA } from "./titulo-da-aba";
 import { Button, Icone, Painel } from "./ui";
+
+/** O título da aba desta tela. */
+export const TITULO_DO_SERVIDOR_INDISPONIVEL = `Servidor indisponível · ${MARCA}`;
 
 /** Recarrega a página inteira: o layout da casca roda de novo no servidor e relê `GET /estado`. */
 function recarregar(): void {
@@ -27,6 +34,7 @@ export function ServidorIndisponivel({ aoTentar = recarregar }: { readonly aoTen
   const [tentando, setTentando] = useState(false);
   return (
     <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
+      <title>{TITULO_DO_SERVIDOR_INDISPONIVEL}</title>
       <Painel solido className="w-full max-w-md p-6">
         <h1 className="ed-titulo">Servidor indisponível</h1>
         <p className="app-base mt-2" style={{ color: "var(--texto-2)" }}>

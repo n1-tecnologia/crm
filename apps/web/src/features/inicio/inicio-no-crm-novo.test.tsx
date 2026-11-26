@@ -15,15 +15,18 @@ import { SWRConfig } from "swr";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import { conferirJanelaDeEstatisticas, type EstatisticasDoCrm, type LeadAAtenderDoCrm, type PanoramaDoCrm } from "@n1/dominio/crm/inicio";
 import { qualificacoesDeLead } from "@n1/dominio/derive-resumo";
-import { containerPath, effectiveLifecycleOfTask, isTerminalCategory, memberReachesContainer, memberSeesTask, statusCategory } from "@n1/dominio/derive";
+import { containerPath, effectiveLifecycleOfTask, isTerminalCategory, memberReachesContainer, memberSeesTask, statusCategory, tarefasAbertasDoMembro } from "@n1/dominio/derive";
 import { diaCivilNoFuso, recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
 import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { buildSeed } from "@n1/dominio/seed";
+import type { Task } from "@n1/dominio/types";
 import { conversaAntigaDeTeste } from "@/testes/crm-antigo-de-teste";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { makeFormatters } from "@/features/shell/format";
+import { BarraGlobal } from "@/features/shell/barra-global";
 import { montarPanorama, useRespostaDoRobo } from "./panorama-do-robo";
+import type { RespostaComLigacoes } from "./respostas-do-robo";
 import { ResumoDoInicio } from "./resumo-do-inicio";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
@@ -537,5 +540,102 @@ describe("Início › Panorama do robô (15-23)", () => {
     expect(result.current("quantos contatos?").texto).toContain("Ana do CRM");
     expect(result.current("tem conversa aberta?").texto).toContain("7 Conversas abertas");
     expect(chamadas("/crm/inicio/panorama").length).toBeGreaterThan(0);
+  });
+});
+
+/* ── Terceira passada · P3-2 (r2-trabalho-1-1-01): um relógio só para a tela ───────────────────────────────────── */
+
+describe("Início › um relógio só para a tela (Terceira passada · P3-2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * A barra global, o Resumo e o robô na mesma montagem, com o relógio falso no instante pedido e uma Tarefa aberta do
+   * Thiago com o vencimento do caso. Devolve os quatro números (o selo de Minhas Tarefas, o card Vencidas e as duas
+   * respostas do robô, "quantas Tarefas vencidas?" e "O que espera por mim?") e um jeito de redesenhar os três por outro
+   * motivo que não o relógio (uma revisão do store faria o mesmo).
+   */
+  async function montarOsQuatro(agora: Date, vencimento: NonNullable<Task["dueDate"]>): Promise<{ readonly numeros: () => number[]; readonly redesenhar: () => void }> {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(agora);
+    const dados = buildSeed();
+    const tarefa = tarefasAbertasDoMembro(dados, THIAGO)[0];
+    if (!tarefa) throw new Error("o seed precisa de uma Tarefa aberta do Thiago");
+    tarefa.dueDate = vencimento;
+    const transporte: Transporte = {
+      gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+      hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+    };
+    let responder: ((pergunta: string | null) => RespostaComLigacoes) | null = null;
+    function Robo() {
+      responder = useRespostaDoRobo();
+      return null;
+    }
+    const arvore = () => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <StoreProvider sessao={{ memberId: THIAGO }} estadoInicial={{ data: dados, revisao: 1, ordens: {} }} transporte={transporte}>
+          <BarraGlobal />
+          <ResumoDoInicio />
+          <Robo />
+        </StoreProvider>
+      </SWRConfig>
+    );
+    let tela: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      tela = render(arvore());
+    });
+    const numeroDe = (texto: string | undefined, padrao: RegExp): number => Number(padrao.exec(texto ?? "")?.[1] ?? Number.NaN);
+    return {
+      numeros: () => {
+        const selo = document.querySelector('.barra-global a[href="/estrutura/tarefas?recorte=abertas"] .barra-global-contagem')?.textContent;
+        const card = document.querySelector('#inicio-resumo a[href="/estrutura/tarefas?recorte=vencidas"] .app-numero')?.textContent;
+        const tarefas = responder?.("quantas tarefas vencidas eu tenho?").texto;
+        const espera = responder?.("O que espera por mim?").texto;
+        return [Number(selo), Number(card), numeroDe(tarefas, /(\d+) vencidas?\b/), numeroDe(espera, /(\d+) Tarefas? vencidas?\b/)];
+      },
+      redesenhar: () => tela?.rerender(arvore()),
+    };
+  }
+
+  it("depois da virada do dia, o selo de Minhas Tarefas da barra, o card Vencidas e as duas respostas do robô dão o mesmo número", async () => {
+    // A r2: com a aba aberta antes da meia-noite, o selo, o sino e "O que espera por mim?" ficavam no dia anterior (87)
+    // e o card e "quantas Tarefas vencidas?" já no novo (104). Os quatro contam agora no mesmo instante.
+    // A Tarefa vence hoje, sem hora: passa a vencida na virada da meia-noite.
+    const { numeros } = await montarOsQuatro(new Date(2026, 10, 26, 23, 59, 30), { form: "civilDay", value: "2026-11-26" });
+    const antes = numeros();
+    expect(antes[0]).toBeGreaterThan(0);
+    expect(new Set(antes).size).toBe(1);
+
+    // A virada do minuto que é a da meia-noite, com a mesma montagem.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    const depois = numeros();
+    expect(depois).toEqual(antes.map((n) => n + 1));
+  });
+
+  it("um prazo com hora que vence no meio do minuto entra nos quatro números juntos, na virada seguinte (o robô não conta no milissegundo da pergunta)", async () => {
+    // Vence às 10:00:40; a tela está no minuto das 10:00. Às 10:00:45 o robô contava com `new Date()` e já dizia uma
+    // vencida a mais que o card; agora os quatro esperam a virada das 10:01. No meio do minuto, a tela redesenha por
+    // outro motivo (uma revisão do store): quem contasse com `new Date()` no desenho também sairia do passo.
+    const { numeros, redesenhar } = await montarOsQuatro(new Date(2026, 10, 26, 10, 0, 30), {
+      form: "instant",
+      value: new Date(2026, 10, 26, 10, 0, 40).toISOString(),
+    });
+    const antes = numeros();
+    expect(new Set(antes).size).toBe(1);
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(numeros()).toEqual(antes);
+    await act(async () => {
+      redesenhar();
+    });
+    expect(numeros()).toEqual(antes);
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(numeros()).toEqual(antes.map((n) => n + 1));
   });
 });

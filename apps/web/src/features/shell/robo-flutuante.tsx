@@ -50,6 +50,9 @@
  *    de toda peça flutuante); o que recebe clique ou foco, sim. Com o ponteiro
  *    ou o foco no próprio robô, ele fica (a pessoa quer ele). Voltando, ele só
  *    esmaece: o "pop" de chegada toca uma vez por montagem (`data-chegou`).
+ *    Terceira passada · P3-2 (U-001): a linha de tabela e a grade de dados sob ele
+ *    contam como controle (`DADO_TABULAR`); nas telas de tabela ele só aparece no
+ *    fim da lista, na reserva. Ele continua sendo o link para o Início.
  *  - com um DIÁLOGO aberto (`[aria-modal="true"]` em qualquer lugar), o robô
  *    também sai da frente (WP2): o diálogo que mora dentro de um contexto de
  *    empilhamento mais baixo (o do cabeçalho sticky) não o cobria com o véu, e
@@ -99,6 +102,18 @@ export const USAVEL =
   'a[href], button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="combobox"], [role="slider"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Terceira passada · P3-2 (U-001, decisão do dono): o DADO TABULAR sob o robô
+ * também o tira da frente, como um controle. A linha de uma tabela abre o
+ * registro e guarda as ações que só aparecem no hover (o `invisible` da lente
+ * financeira não entra em `elementsFromPoint`, e o hover as revelava por baixo
+ * dele); na Tabela e na Linha do tempo, sob ele só havia texto (os rótulos ao
+ * lado das barras não recebem o ponteiro, e a barra que não se move não tem papel
+ * nem Tab). Uma grade que não é tabela declara `data-grade-de-dados` (a área das
+ * barras da Linha do tempo). O texto solto fora disso continua não contando.
+ */
+export const DADO_TABULAR = "tbody tr, [data-grade-de-dados]";
+
+/**
  * Os pontos do círculo do robô em que se procura um controle: o centro, oito no
  * anel de 70% do raio e quatro perto da borda. Um "⋯" de 32 px que entra só pela
  * borda do círculo (500 a 900 px² de sobreposição, medidos na auditoria) cai em
@@ -121,7 +136,8 @@ export function pontosDoCirculo(centroX: number, centroY: number, raio: number):
 /**
  * Há um controle sob o robô? Em cada ponto, o PRIMEIRO elemento que não é do
  * robô (o que está logo abaixo dele na pilha) — ou um ancestral dele — tem de
- * ser usável. O que é do robô e o que não recebe ponteiro não entram na pilha.
+ * ser usável, ou ser dado tabular (`DADO_TABULAR`: a linha de uma tabela, uma
+ * grade de dados). O que é do robô e o que não recebe ponteiro não entram na pilha.
  */
 export function controleSob(
   robo: Element,
@@ -130,7 +146,7 @@ export function controleSob(
 ): boolean {
   for (const [x, y] of pontos) {
     const debaixo = pilhaNoPonto(x, y).find((el) => !robo.contains(el));
-    const usavel = debaixo?.closest(USAVEL);
+    const usavel = debaixo?.closest(`${USAVEL}, ${DADO_TABULAR}`);
     if (usavel && usavel !== document.body && !usavel.contains(robo)) return true;
   }
   return false;

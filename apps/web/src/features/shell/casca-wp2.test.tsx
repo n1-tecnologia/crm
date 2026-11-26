@@ -830,3 +830,162 @@ describe("Segunda passada · U-243 — a pasta do Chat é um rótulo, não o anc
     expect(within(painel()).queryByTitle("Nome exibido apenas para navegação.")).toBeNull();
   });
 });
+
+/* ── Terceira passada · P3-2 ─────────────────────────────────────────────────── */
+
+/** A casca de verdade com o mesmo store, para trocar de rota (e sair dela) sem remontar o resto do teste. */
+function cascaComOStore(conteudo: ReactElement | null) {
+  return (
+    <StoreProvider sessao={{ memberId: THIAGO }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+      <AppShell>{conteudo}</AppShell>
+    </StoreProvider>
+  );
+}
+
+describe("Terceira passada · P3-2 · U-063 — o título da aba tem um dono só", PRAZO_DA_CASCA, () => {
+  /** Uma página de fora da casca, com o `<title>` que o metadata do Next põe (um `<title>` do React, como o dele). */
+  function PaginaPublica({ titulo }: { readonly titulo: string }) {
+    return (
+      <>
+        <title>{titulo}</title>
+        <h1>Política de Privacidade</h1>
+      </>
+    );
+  }
+  const titulosNoHead = () => [...document.head.querySelectorAll("title")].map((t) => t.textContent);
+
+  it("o head tem um <title> só, o da tela aberta: trocar de tela troca o texto sem sobrar título velho, e a página de fora da casca fica com o dela", async () => {
+    // As telas da casca não têm título no metadata (`app/(shell)/layout.tsx`): o head começa sem nenhum.
+    for (const titulo of document.head.querySelectorAll("title")) titulo.remove();
+    rota.atual = "/configuracoes/papeis";
+    const tela = render(cascaComOStore(null));
+    await screen.findByRole("navigation", { name: "Assuntos" });
+    expect(titulosNoHead()).toEqual(["Papéis · N1 Digital"]);
+
+    rota.atual = "/notificacoes";
+    tela.rerender(cascaComOStore(null));
+    await waitFor(() => expect(titulosNoHead()).toEqual(["Notificações · N1 Digital"]));
+
+    // Para uma página pública (outro grupo de rotas): o título da casca sai com ela, e nenhum título vazio sobra na frente.
+    tela.rerender(<PaginaPublica titulo="Política de Privacidade · N1 Digital" />);
+    expect(titulosNoHead()).toEqual(["Política de Privacidade · N1 Digital"]);
+    expect(document.title).toBe("Política de Privacidade · N1 Digital");
+
+    // E de volta à casca.
+    rota.atual = "/configuracoes/papeis";
+    tela.rerender(cascaComOStore(null));
+    await waitFor(() => expect(titulosNoHead()).toEqual(["Papéis · N1 Digital"]));
+    expect(document.title).toBe("Papéis · N1 Digital");
+  });
+
+  it("o «Servidor indisponível», que o layout da casca mostra sem a casca, traz o próprio título", () => {
+    for (const titulo of document.head.querySelectorAll("title")) titulo.remove();
+    render(<ServidorIndisponivel aoTentar={vi.fn()} />);
+    expect(titulosNoHead()).toEqual(["Servidor indisponível · N1 Digital"]);
+  });
+});
+
+describe("Terceira passada · P3-2 · U-137 — o assunto de uma tela só não repete o nome", PRAZO_DA_CASCA, () => {
+  it("em /paineis o painel não tem o rótulo «Painéis» em cima do link «Painéis», que acende; num assunto de várias telas o rótulo continua", async () => {
+    const tela = await abrirCasca("/paineis");
+    expect(within(painel()).queryByText("Painéis", { selector: "p" })).toBeNull();
+    expect(within(painel()).getByRole("link", { name: "Painéis" }).getAttribute("aria-current")).toBe("page");
+    tela.unmount();
+    await abrirCasca("/ferramentas/grupos");
+    expect(within(painel()).getByText("Ferramentas", { selector: "p" })).toBeTruthy();
+    expect(within(painel()).getByRole("link", { name: "Grupos" }).getAttribute("aria-current")).toBe("page");
+  });
+});
+
+describe("Terceira passada · P3-2 · r2-trabalho-2-2-02 — Minhas Tarefas acende em todo recorte das minhas", PRAZO_DA_CASCA, () => {
+  it.each(["vencidas", "hoje", "semana", "minhas"])("em ?recorte=%s, o item acende no painel e na barra", async (recorte) => {
+    // Antes só «Abertas» acendia: trocar de aba na mesma tela apagava Minhas Tarefas do menu. «Todas que eu vejo» segue apagado (caso do WP2).
+    await abrirCasca(`/estrutura/tarefas?recorte=${recorte}`);
+    expect(within(painel()).getByRole("link", { name: "Minhas Tarefas" }).getAttribute("aria-current")).toBe("page");
+    expect(barra().getByRole("link", { name: /^Minhas Tarefas/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("a página cheia de uma Tarefa continua sem acender Minhas Tarefas, com qualquer recorte no endereço", async () => {
+    const tarefa = state.tasks.find((t) => t.lifecycle === "ativo")!;
+    await abrirCasca(`/estrutura/tarefas/${tarefa.id}?recorte=vencidas`);
+    expect(within(painel()).getByRole("link", { name: "Minhas Tarefas" }).getAttribute("aria-current")).toBeNull();
+    expect(barra().getByRole("link", { name: /^Minhas Tarefas/ }).getAttribute("aria-current")).toBeNull();
+  });
+});
+
+describe("Terceira passada · P3-2 · U-004 — o foco que cai volta ao título da tela nova", PRAZO_DA_CASCA, () => {
+  it("o título continua na página e o foco cai no <body> sem gesto da pessoa, dentro da janela: a mutação seguinte o devolve ao h1", async () => {
+    rota.atual = "/estrutura";
+    const tela = render(cascaComOStore(<h1>Primeira tela</h1>));
+    await screen.findByRole("heading", { level: 1, name: "Primeira tela" });
+    trilho().getByRole("button", { name: "CRM" }).focus();
+
+    rota.atual = "/crm/contatos/ctt_teste";
+    tela.rerender(
+      cascaComOStore(
+        <div>
+          <h1>Fulana de teste</h1>
+        </div>,
+      ),
+    );
+    const titulo = screen.getByRole("heading", { level: 1, name: "Fulana de teste" });
+    await waitFor(() => expect(document.activeElement).toBe(titulo));
+
+    // O foco cai sem gesto da pessoa (nenhum `focusin` noutro nó, nenhum clique), com o mesmo h1 na página: o caso que a
+    // r2 mediu no Chrome (o body 2,5 s depois de abrir a ficha), e que a recuperação de antes não cobria.
+    act(() => titulo.blur());
+    expect(document.activeElement).toBe(document.body);
+    expect(titulo.isConnected).toBe(true);
+    tela.rerender(
+      cascaComOStore(
+        <div>
+          <h1>Fulana de teste</h1>
+          <p>Dados do Contato</p>
+        </div>,
+      ),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Fulana de teste" })));
+  });
+
+  it("o focus() do título que não pega na primeira vez tenta de novo no quadro seguinte e acaba no h1", async () => {
+    rota.atual = "/estrutura";
+    const tela = render(cascaComOStore(<h1>Primeira tela</h1>));
+    await screen.findByRole("heading", { level: 1, name: "Primeira tela" });
+    const crm = trilho().getByRole("button", { name: "CRM" });
+    crm.focus();
+
+    // O primeiro `focus()` de um h1 não pega (a tela ainda trocando no navegador); os seguintes, sim.
+    const focarDeVerdade = HTMLElement.prototype.focus;
+    let falhas = 1;
+    const focar = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, opcoes?: FocusOptions) {
+      if (this.tagName === "H1" && falhas > 0) {
+        falhas -= 1;
+        return;
+      }
+      focarDeVerdade.call(this, opcoes);
+    });
+    try {
+      rota.atual = "/crm/negocios/neg_teste";
+      tela.rerender(cascaComOStore(<h1>Negócio de teste</h1>));
+      const titulo = screen.getByRole("heading", { level: 1, name: "Negócio de teste" });
+      await waitFor(() => expect(document.activeElement).toBe(titulo));
+      expect(falhas).toBe(0);
+    } finally {
+      focar.mockRestore();
+    }
+  });
+});
+
+describe("Terceira passada · P3-2 · U-019 — a Sessão de Chat que não é linha da árvore acende o Chat", PRAZO_DA_CASCA, () => {
+  it("em /ia/chat/<id> de uma Sessão que não existe, o Chat acende no painel; numa Sessão da árvore, só a linha dela acende", async () => {
+    const tela = await abrirCasca("/ia/chat/ses_inexistente");
+    expect(within(painel()).getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBe("page");
+    tela.unmount();
+
+    const sessao = state.chatSessions.find((s) => s.ownerMemberId === THIAGO && s.lifecycle !== "naLixeira" && !s.folderId);
+    if (!sessao) throw new Error("o seed precisa de uma Sessão de Chat do Thiago fora de pasta");
+    await abrirCasca(`/ia/chat/${sessao.id}`);
+    expect(within(painel()).getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBeNull();
+    expect(within(painel()).getByRole("link", { name: sessao.title }).getAttribute("aria-current")).toBe("page");
+  });
+});

@@ -38,6 +38,7 @@ import { ACTOR_KIND_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
   BotaoDeIcone,
+  BotaoLink,
   CorpoDeTela,
   EmptyState,
   Icone,
@@ -120,6 +121,8 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
   const { dialogo: dialogoDaAncora, abrir: abrirAncora } = useDialogoDeAncora((escolha) => ajustarSessao({ anchor: ancoraDaEscolha(escolha) }, nomesDaEscolha(escolha)));
 
   if (!record) {
+    // Terceira passada · P3-2 (U-019): a saída do não encontrado, o mesmo par da Estrutura (a lista e a busca). O painel
+    // acende o Chat nesta rota (`chatSemLinha`, na casca): a Sessão que não é linha da árvore não acendia nada.
     return (
       <div className="flex h-full flex-col">
         <PageHeader title="Sessão não encontrada" />
@@ -127,6 +130,16 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
           <EmptyState
             title="Sessão não encontrada."
             hint="O endereço pode estar errado, ou você não tem permissão para vê-la."
+            action={
+              <span className="flex flex-wrap items-center justify-center gap-2">
+                <BotaoLink href="/ia/chat" size="sm">
+                  Ir para o Chat
+                </BotaoLink>
+                <BotaoLink href="/buscar" size="sm" variant="ghost">
+                  Buscar
+                </BotaoLink>
+              </span>
+            }
           />
         </CorpoDeTela>
       </div>

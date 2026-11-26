@@ -3084,3 +3084,217 @@ mesmo desenho na Tarefa, quem fecha é o P3-3, dono de `features/crm/conversatio
 `data-area="crm"` na raiz do `ConversationThread` (sem caixa, transform, overflow nem container: a Lei 2), e não este grupo. O resto do
 que a revisão achou está nos itens de cima: U-045 (a ajuda do autor), U-158 (a exceção do filtro) e U-138 (as duas frases do "Quem
 agiu" e a nota do Papel).
+
+<!-- Terceira passada · P3-2 (casca: título da aba, foco na tela nova, trilha do cabeçalho, relógio da tela, Minhas Tarefas, Início e robô). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-2: casca, título da aba, foco, trilha, relógio da tela, Minhas Tarefas, Início e robô
+
+**O relógio da tela (r2-trabalho-1-1-01).** `features/shell/agora-da-tela.ts` (`useAgoraDaTela`, no fim do barril; só importa o
+React): um instante guardado no módulo, lido por `useSyncExternalStore`, que se renova na virada de cada minuto do relógio (um
+`setTimeout` alinhado a `60_000 - Date.now() % 60_000` e reagendado). O `visibilitychange` com a aba visível e o `focus` da janela
+renovam SÓ quando o minuto já virou desde o instante guardado (`renovarSeOMinutoVirou`), e então reagendam a virada, que atrasa
+com a aba escondida e para com a máquina dormindo. No mesmo minuto não renovam: a conta é por minuto, nada que a tela mostra
+mudaria, e cada volta à janela (alt+tab, clique vindo de outro programa, troca de aba) redesenhava a casca inteira (a barra, a
+`Navegacao` com a árvore de Espaços sem `memo`) e a tela aberta que lê o relógio (Minhas Tarefas refaz os recortes sobre milhares
+de Tarefas), o contrário do que o U-095 busca (achado da revisão da terceira passada). O timer e os ouvintes só existem com
+alguém lendo. O módulo sobrevive entre uma casca e outra, então o instante guardado
+pode ser velho: sem ninguém inscrito, a LEITURA o renova (no máximo uma vez por segundo, `LEITURA_ESTAVEL`, porque o React lê o
+instantâneo duas vezes seguidas e quer o mesmo objeto), e a primeira inscrição só o troca se o minuto virou entre o desenho e
+ela. Renovar na inscrição, como o diagnóstico propunha, redesenhava a casca inteira logo depois de montar (a árvore de Espaços
+junto): o `mover-conteiner-dialog.test.tsx` passou de 15 s para 39 s e estourou o prazo de um caso na suíte cheia, e voltou aos
+15 s com a renovação na leitura. O instantâneo do servidor é o mesmo instante: nada que dependa de hoje sai antes da hidratação.
+Leem dele a barra
+global (o selo de Minhas Tarefas), `useNotificacoesDoMembro` (o sino, o selo do painel, a página de Notificações e a resposta "O
+que espera por mim?"), o Resumo do Início (era um `setInterval` próprio), o robô (`useRespostaDoRobo` contava com `new Date()` na
+hora da pergunta) e Minhas Tarefas (o `now` da chegada). A causa da r2 não era o firewall nem duas derivações diferentes: era o
+instante. A casca, que nunca remonta, fixava o agora na montagem, e numa aba aberta de um dia para o outro o selo, o sino e uma
+das respostas ficavam no dia anterior (87) com o card Vencidas e a outra resposta já no novo (104). Um prazo com hora que vence no
+meio do minuto entra na conta na virada seguinte, junto com o card. A casca redesenha uma vez por minuto (barra, painel e quem
+lê as notificações).
+
+**O balão do robô (r2-trabalho-1-1-02 e r2-trabalho-1-1-03).** O `log` é o `div` que rola (`.balao-do-robo-lista`, com o papel, a
+região viva, o nome, o `tabIndex` e o `id` do `aria-controls` do "Recolher" de antes), e dentro dele as trocas são um `ol` sem
+papel (`.balao-do-robo-trocas`, com o espaço entre elas que era o `gap` da lista; bloco no fim de `componentes.css`, em `@layer
+components`): o `ol` com `role="log"` apagava a lista (cada `li` órfão, `listitem` no axe) e `log` não é papel permitido em
+`ol`. A lista ficava com a última linha cortada quando os chips das sugestões entravam depois da fala (e quando o balão encolhe
+ao seguir a cabeça): agora uma ref `noFim`, medida no `onScroll` da caixa, mantém no fim quem estava lá, por um `useLayoutEffect`
+em `[comSugestoes]` (no mesmo commit dos chips, antes de pintar) e por um `ResizeObserver` na caixa e na lista (protegido por
+`typeof`). Quem rolou para reler fica onde está. As sugestões são calculadas antes do `return null` (o efeito é um gancho).
+
+**O título da aba tem um dono só (U-063, as partes 1 e 2).** `TituloDaAba` devolve `<title>{titulo}</title>`: o React o leva ao
+head, troca o texto no lugar a cada tela e o tira quando a casca sai. Antes a casca escrevia `document.title` por efeito e o Next
+mantinha o "N1 Digital" do metadata da raiz como outro `<title>` do React, montado de novo a cada navegação NA FRENTE do primeiro:
+a aba voltava a "N1 Digital" e sobrava um título velho no head. `app/(shell)/layout.tsx` exporta `metadata = { title: null }`
+(no Next 16 o título resolvido vazio não gera `<title>`: `resolveTitle` dá `absolute: ""`), e o "Servidor indisponível", que o
+mesmo layout devolve sem a casca, traz o próprio `<title>` (`TITULO_DO_SERVIDOR_INDISPONIVEL`). `MARCA` segue exportada de
+`titulo-da-aba.ts` com o mesmo nome. **O selo saiu do `<h1>`** (`design/tela.tsx`, `CabecalhoDeTela`): o h1 tem só o título e
+o selo é o irmão seguinte dele, num `div` que leva a letra que o h1 levava (`app-md`, a cor e o peso 600; o h1 herda, e o selo
+herda como herdava). O grupo era um `span` na primeira versão, e todo cabeçalho de tela saía com HTML fora da norma (um `h1`
+dentro de `span`, que só aceita conteúdo de frase; o validador do W3C acusa, o React e os testes não): o `header` aceita fluxo, e o
+desenho não muda (achado da revisão). O nome do título deixou de ser "Assistente padrão v1 Assistente padrão" e "Etapa de teste
+Aberto". Vale para toda tela com `seal`. Quem procura o selo procura no cabeçalho (`closest("header")`), não dentro do h1.
+
+**O painel (U-137, U-019).** O rótulo de grupo some quando o assunto tem uma tela só com o mesmo nome (hoje só Painéis: o link
+"Painéis" aceso, sem o "Painéis" repetido em cima); a regra é genérica. Em `/ia/chat/<id>` de uma Sessão que não é linha da árvore
+(não existe, foi à lixeira ou é de outro Membro, as mesmas condições da `ChatTree`), o Chat acende (`chatSemLinha`, um seletor de
+`useData` na `Navegacao`). A Sessão de Chat não encontrada ganhou a saída "Ir para o Chat" e "Buscar" (`variant="ghost"`), o
+mesmo par do não encontrado da Estrutura. O item "Meus negócios" (`href: "/crm/negocios?meus=1"`) não mudou.
+
+**O foco que cai volta ao título (U-004, a parte a).** Em `useFocoNaTelaNova`, o título só conta como focado quando
+`document.activeElement` é ele; senão, uma nova tentativa no quadro seguinte (uma só) e a cada mutação. Dentro da janela de
+`--dur-navegacao-max` e sem gesto da pessoa (`focusin` noutro nó ou `pointerdown`, como antes), toda mutação do `<main>` que
+encontra o foco caído (`focoCaiu`) o devolve ao `h1` atual, saia o título antigo ou não. A r2 mediu o `<body>` 2,5 s depois de
+abrir duas fichas de Contato no Chrome; o gatilho exato não apareceu na leitura do código, e a recuperação agora não depende de
+como o foco caiu.
+
+**Quem redesenha quando a navegação é marcada (U-095, a parte 2).** `useNavegar` devolve só `[navegar]` e não assina mais a
+navegação (o Ensaiar do Agente, o único que lia o `pendente`, chama `useNavegando()`). O `<main aria-busy>` e o
+`CarregadorDeIcones` moram em `ConteudoDaTela`, um componente pequeno que assina e recebe a tela como `children`: o `marcar` do
+clique acende os dois sem redesenhar a tela, o trilho, o painel e a barra global. A `Navegacao` lê do alvo só a chave do trilho
+pendente (`useDoAlvo`, novo em `navegacao.ts`: o valor simples que quem chama escolhe, e só a mudança dele redesenha quem lê),
+`null` quando é a do assunto aberto: um clique dentro do CRM não redesenha o painel; para outro assunto, a luz e o pulso do trilho
+continuam. `marcar`, `marcarSeMuda`, `useAlvo` e `useNavegando` ficaram com o nome e a assinatura de antes.
+
+**Minhas Tarefas (r2-trabalho-2-2-02, U-017).** `valorNaTela` (`barra-global.tsx`) devolve o recorte inicial para todo recorte
+das minhas: o item acende no painel e na barra em Abertas, Vencidas, Hoje, Esta semana e Atribuídas a mim, e não em "Todas que eu
+vejo" (a mesma conta nos dois, `parametrosDoItemValem`). Em "Atribuídas a mim" (`estrutura/tarefas/page.tsx`,
+`abertasAntesDasFechadas`) as abertas vêm primeiro (`recortes.abertas`, por vencimento) e as fechadas depois, da que venceu por
+último para a mais antiga, as sem vencimento no fim; com "Prioridade" ou "Título", as fechadas continuam depois das abertas
+(cada grupo na ordem pedida). As mesmas Tarefas, a mesma contagem da aba; o domínio não mudou.
+
+**O robô sobre dado tabular (U-001).** `controleSob` (`robo-flutuante.tsx`) conta também o dado tabular sob o círculo
+(`DADO_TABULAR`: `tbody tr` e `[data-grade-de-dados]`, ao lado de `USAVEL`); a área das barras da Linha do tempo
+(`planning-views.tsx`) declara `data-grade-de-dados`. Nas telas de tabela o robô fica escondido enquanto há linhas por baixo e
+volta no fim, na reserva. O texto solto fora disso continua não contando, o CSS do robô não mudou e ele continua sendo o link para
+o Início.
+
+**A faixa de rolagem de cima (U-034, só o indicador).** A causa da "barra 0" da r2 é o harness, não o app: `ui-audit/lib/sessao.mjs`
+lança o Chrome pelo Playwright em headless, e o Playwright acrescenta `--hide-scrollbars` a todo lançamento headless
+(`playwright-core/lib/coreBundle.js`); com essa flag o Chrome não cria barra nenhuma, nem a nativa nem a do `::-webkit-scrollbar`
+(a revisão notou que a foto 0043 da r2 também não mostra a barra do painel, que estava rolado). A primeira versão desta passada
+atribuía o 0 à barra nativa "de sobreposição" do Windows, o que é falso (achado da revisão): medida no Chrome
+158 desta máquina, lançado como o harness e sem a flag, a barra nativa fina da faixa de antes (`scrollbar-width: thin`) tem 10 px e
+não é de sobreposição; com a flag, ela e qualquer outra dão 0. Por isso o indicador agora é DESENHADO pela própria `RolagemNoTopo`
+(`design/tela.tsx`) e não depende da barra do navegador, que também só aparece com o ponteiro em cima onde é de sobreposição (o
+macOS, o Firefox no Windows 11): um `.rolagem-no-topo-indicador` (`aria-hidden`, `hidden` junto com a faixa) com o trilho
+`--rolagem-trilho` e, dentro, o `.rolagem-no-topo-polegar` `--rolagem-polegar` (3:1 ou mais contra o trilho sobre a página; o do
+sistema, `--linha`, mal se via), cujo começo e tamanho são a fração à vista do corpo (`scrollLeft`, `scrollWidth` e
+`clientWidth`), escritos direto no nó (`margin-left` e `width` em %) na mesma medida do efeito de layout e do `ResizeObserver` e
+no `onScroll` dos dois lados, sem desenhar o React de novo a cada rolagem. O indicador vem ANTES da faixa que rola, sem posição,
+sem transform e com `pointer-events: none`, e a margem de baixo negativa dele (`calc(-1 * var(--rolagem-faixa-h))`) leva a
+faixa para cima dele: onde o navegador desenha a barra da faixa, ela pinta por cima do indicador, do mesmo tamanho, com o mesmo
+polegar (o `--rolagem-polegar-hover` no hover) e o trilho transparente, e é ela que se arrasta; onde não desenha, o indicador
+mostra onde se está. As regras moram no fim de `componentes.css`, FORA de camada como a de base e com dois seletores de classe (o
+`controles.css` vem depois no `globals.css`); a faixa não pinta mais fundo próprio (somaria outra camada da cor translúcida do
+trilho) e o Firefox recebe `scrollbar-color: var(--rolagem-polegar) transparent`. A altura `--rolagem-faixa-h` passou a 10 px
+(`0.625rem`), a da barra nativa fina de antes: a da primeira versão, `--barra-rolagem-w` (8 px), deixava a faixa 2 px mais fina
+que antes. O `hidden`, o `aria-hidden` e o `tabIndex` da faixa e o corpo sem `sem-barra` não mudaram. **Para a r3:** com o harness
+de sempre, a barra do navegador (`offsetHeight - clientHeight` da faixa) continua medindo 0, e é o esperado; o indicador se mede
+pelo `.rolagem-no-topo-indicador` e pelo `.rolagem-no-topo-polegar`, e a barra do navegador só com
+`ignoreDefaultArgs: ["--hide-scrollbars"]` no `chromium.launch`. Vale também para o "barra 0 px" das outras medidas da r2 (a
+Tabela das contas, a lista de Status das Configurações).
+
+**A trilha do cabeçalho (r2-crm-1-02, U-180 parte 2).** O `path` do `PageHeader` é a `TrilhaDoCabecalho`
+(`features/shell/trilha-do-cabecalho.tsx`, fora do barril; em `ui.tsx` só mudaram o `span` da trilha e o import): o teto é
+`--trilha-max-w` (24rem, que cresce nos degraus com o texto do `app-meta`: 26, 28,5 e 30,5rem; não confundir com `--trilha-w`, a
+largura do trilho de assuntos) no lugar do `max-w-64`, e o `title` com o texto inteiro só quando corta (`estaCortado`, lido de
+`design/texto-truncado.tsx`, no efeito de layout, num `ResizeObserver`, num `MutationObserver` para o texto que muda com a trilha
+já no teto, e quando as fontes chegam). O alvo de 24 px dos links (`--alvo-minimo: 1.5rem`): a linha da `.trilha-do-cabecalho` é
+a do alvo (`line-height: var(--alvo-minimo)`), e cada link é um `inline-block` preso ao topo da linha (`vertical-align: top`) com a
+linha do `app-meta` (`--app-xs-lh`) e o respiro `calc((var(--alvo-minimo) - var(--app-xs-lh)) / 2)`: a caixa do link é a linha
+dele mais o respiro, 24 px em todo degrau (16 + 4 + 4, 18 + 3 + 3, 20 + 2 + 2 e 22 + 1 + 1), e o cabeçalho não muda (44, 52, 56 e
+62 px, o `--cabecalho-tela-h` de cada degrau). A primeira versão dava o mesmo respiro à trilha e ao link INLINE, e não chegava lá
+(achado da revisão): a caixa de um inline tem a altura da letra, uns 1,21em no Inter, e não a da linha, e o link ficava com 19 a 21
+px no Inter e encolhia nos degraus maiores (medi 23, 22, 21 e 21 px com a Segoe UI, a letra que a página de prova teve sem o Inter
+do `next/font`; a caixa nova não depende da letra). O custo, que a revisão
+previa: o link que não cabe no teto some inteiro na reticência, em vez de cortado no meio ("Espaço de Trabalho de Produto e
+Tecnologia › …", com o resto do teto vazio), e o `title` da trilha traz o texto inteiro.
+
+**Testes.** Novos: `features/shell/agora-da-tela.test.tsx` (relógio falso: a virada do minuto e a da meia-noite; a volta à aba e
+o foco num minuto novo, que renovam e reagendam a virada, e no mesmo minuto, que não redesenham quem lê; o primeiro desenho já com o
+agora e sem redesenho na inscrição, o mesmo objeto para dois leitores e nenhum timer nem ouvinte sem leitor),
+`features/shell/navegacao-sem-redesenho.test.tsx` (o `marcar`
+não redesenha quem só usa `useNavegar`, acende o `aria-busy` e o carregador sem redesenhar a tela, o painel e a barra no mesmo
+assunto, e pulsa o trilho noutro), `features/shell/trilha-do-cabecalho.test.tsx` (o `title` só quando corta, pelo
+`ResizeObserver` e pelo `MutationObserver`; o teto por token; a linha da trilha no alvo e o link `inline-block` com a linha do
+`app-meta` e o respiro, e a conta em cada degrau; o selo fora do título pelo `PageHeader`), `design/cabecalho-de-tela.test.tsx` (o
+h1 só com o título, o selo irmão dele, o grupo num `div` e nenhum h1 dentro de conteúdo de frase), `design/rolagem-no-topo.test.tsx`
+(o contrato da faixa; o indicador antes dela, fora da leitura e escondido com ela; o polegar com a fração à vista, seguindo a
+rolagem dos dois lados e o `ResizeObserver`; as regras do indicador e da faixa; a altura de 10 px e o contraste dos tokens),
+`app/(shell)/metadados-da-casca.test.ts` (o título nulo, e o resolvedor do Next que
+não gera `<title>` com ele) e `app/(shell)/estrutura/tarefas/atribuidas-a-mim.test.tsx` (a ordem, a contagem e a Prioridade, e a
+aba Vencidas que acompanha a virada do dia sem remontar). Casos novos: `casca-wp2.test.tsx` (um `<title>` só no head, também ao
+sair da casca e voltar, e o do "Servidor indisponível"; Painéis sem o rótulo repetido;
+Minhas Tarefas acesa em vencidas, hoje, semana e minhas, e apagada na página da Tarefa; o foco que cai com o h1 na página e o
+`focus()` que não pega na primeira vez; o Chat aceso na Sessão que não existe), `use-notificacoes.test.tsx` (a meia-noite e a
+volta à aba sem remontar), `inicio-no-crm-novo.test.tsx` (o selo da barra, o card Vencidas e as duas respostas do robô com o
+mesmo número antes e depois da virada do dia, e o prazo com hora que vence no meio do minuto entrando nos quatro juntos, na virada
+seguinte, mesmo com a tela redesenhada no meio dele), `balao-e-caixa-do-robo.test.tsx` (o log é um `div` com a lista dentro; os chips que
+entram, a caixa que encolhe e quem rolou para cima), `robo-flutuante.test.tsx` (a linha de tabela e a grade de dados contam; a
+Linha do tempo declara a grade; com o robô montado, a linha o tira da frente e a reserva o devolve) e
+`nao-encontrado-sem-eliminacao.test.tsx` (a saída da Sessão). Mudaram de propósito: `pagina-do-espaco.test.tsx` e
+`notificacoes.test.tsx` procuram o selo e a contagem no cabeçalho (`closest("header")`), não dentro do h1 nem no pai dele. E, em
+`notificacoes.test.tsx`, "sem novidade, a aba diz isso e leva às vencidas" falhava ANTES desta passada entre as 21 h e as 6 h de
+Brasília (o seed vence as Reuniões do Thiago às 9 h UTC; antes disso ele tinha uma vencida só, e o caso pede o plural): o caso
+passou a dar duas vencidas ao Thiago de propósito, e o que ele prova não mudou. Checagem de mutação: 30 trocas, uma por correção
+(cada leitor do relógio de volta ao `new Date()`, a leitura que não renova, o foco da janela, o efeito dos chips, o
+`ResizeObserver` do balão, a lista sem papel, o título por efeito, o título do servidor indisponível, o metadata com título, o
+selo dentro do h1, o rótulo repetido, as duas recuperações do foco, o Chat apagado, as três assinaturas da navegação, só
+"Abertas" acendendo, o robô sem o dado tabular e a Linha do tempo sem a grade, as três de Minhas Tarefas, as três da trilha e a
+faixa com a barra nativa): todas derrubaram o teste delas, e os arquivos voltaram idênticos (sha1). Na correção da revisão, mais
+14 trocas (o foco da janela e a volta à aba sem a conta do minuto, cada um de volta ao `renovar`, e a virada que não é
+reagendada; o grupo do h1 de volta a `span`; o polegar que não é medido e o que não segue a rolagem; o indicador sem o `hidden`; o
+link da trilha inline e a linha da trilha sem o alvo; o indicador que recebe o ponteiro; a faixa que não sobe por cima dele e a que
+pinta trilho próprio; a faixa de 8 px): todas derrubaram o teste delas, e os arquivos voltaram idênticos (sha1).
+
+**Para a fusão, testes de outros grupos que quebram com o comportamento novo (U-063, o selo fora do h1), como o plano previa:**
+`features/estrutura/pagina-da-lista-wp4.test.tsx` ("a faixa diz «só leitura» com a volta…", o `within(h1).getByText("arquivada")`
+da linha 533, do P3-4) e `features/estrutura/container-settings.test.tsx` (o `seloDoTitulo` da linha 625, que procura `.selo`
+dentro do h1, nos casos do U-272, do P3-6). Os donos trocam a busca pelo `closest("header")`, que vale antes e depois da fusão.
+São as duas únicas falhas da suíte neste worktree (3.122 casos passam depois da correção da revisão). Conferido sem deixar edição,
+na primeira versão: com a troca dos donos aplicada por um instante nos dois arquivos, os 76 casos deles passam, e os arquivos
+voltaram idênticos (sha1). O grupo do título passar de `span` a `div` não muda isso: o `closest("header")` acha o mesmo cabeçalho.
+
+**Decisões para o dono vetar.** As aplicadas pelo plano: Minhas Tarefas acende em todo recorte das minhas e não em "Todas que eu
+vejo" (r2-trabalho-2-2-02); o robô some também sobre linha de tabela e grade de dados e continua sendo o link para o Início
+(U-001); o indicador de rolagem visível, parte do quadro compacto aprovado (U-034); as fechadas ficam em "Atribuídas a mim",
+depois das abertas (U-017). As desta passada: (1) o relógio renova também no foco da janela e na volta à aba, e não só na virada
+do minuto, mas só quando o minuto já virou (no mesmo minuto, nada redesenha); (2) em "Atribuídas a mim", as fechadas vêm da que
+venceu por último para a mais antiga, as sem vencimento no fim, e
+seguem depois das abertas também em "Prioridade" e em "Título" (o diagnóstico deixava a mistura nessas ordens como risco); (3) o
+teto da trilha cresce nos degraus (26, 28,5 e 30,5rem), proporcional ao texto do `app-meta`; (4) o foco do título tenta de novo
+uma vez no quadro seguinte e depois só a cada mutação, e os gestos que encerram a recuperação continuam sendo o `focusin` noutro
+nó e o `pointerdown` (o teclado e a roda, não: a roda não move o foco, e o título que o perde depois dela volta a recebê-lo); (5)
+o Chat acende também na Sessão de outro Membro compartilhada com quem olha (ela não é linha da árvore); (6) o indicador de rolagem
+é desenhado pela `RolagemNoTopo`, por baixo da barra do navegador (o caminho (a) da revisão, e não só a barra do navegador com a
+medida da r3 trocada), com 10 px, a altura da barra nativa fina que a faixa mostrava antes (a primeira versão tinha 8 px, a da
+barra do sistema), o polegar `--neutro` e o do hover `--texto-3`; (7) o título do "Servidor indisponível" é "Servidor
+indisponível · N1 Digital"; (8) o link da trilha que não cabe no teto some inteiro na reticência, o custo do alvo de 24 px (o
+`title` traz a trilha inteira).
+
+**Fica com outros grupos, com o dono ou com o backend.** U-063 (3), as telas de entrada: P3-6. U-004 (b), a trilha das fichas do
+Contato e do Funil: P3-3. U-019, o Canal (P3-1), a Fila e os 404 do Negócio, do Funil, do Contato e da Empresa (P3-3), a Tarefa e
+a conta (P3-5), e o verbo de "sair de vez", que fica com o dono. U-095 (1), o `aoNavegar` e a engrenagem: P3-3. U-034, o cartão
+compacto (P3-5) e as colunas recolhidas (P3-4). U-180 (1), o cabeçalho comum da lente: P3-4. U-137, criar Painel: uma operação
+de domínio nova, com o dono e o backend (o vazio já diz que criar ainda não está disponível).
+
+**Provado num navegador (na correção da revisão).** No Chrome 158 desta máquina, lançado como o harness (Playwright, headless,
+`channel: "chrome"`, os mesmos `args`), com e sem `--hide-scrollbars`, numa página de prova fora do repositório com o CSS real
+(o `globals.css` compilado pelo `@tailwindcss/postcss`) e os componentes reais (`CabecalhoDeTela`, `TrilhaDoCabecalho` e
+`RolagemNoTopo`, empacotados pelo Vite; o `PageHeader` copiado de `ui.tsx`), em 1366, 1536, 1920 e 2560 px: os links da trilha com
+24 px em todo degrau, e o ponto 1 px abaixo do topo e 1 px acima do pé de cada um é o link; a trilha com 24 px e o cabeçalho com
+44, 52, 56 e 62 px, os de antes; a regra da primeira versão, no mesmo navegador, dava 23, 22, 21 e 21 px. A faixa com 10 px e o
+indicador com 10 px e à vista nos dois lançamentos; a barra do navegador da faixa com 0 px com a flag e 10 px sem ela, a mesma altura
+do indicador e o mesmo topo; o polegar com 577,69 px (1.054 × 1.054 ÷ 1.923) e encostado na direita com o corpo rolado até o fim;
+o ponto no meio do polegar é a faixa (o indicador não pega o ponteiro); sem a flag, o arrasto do polegar da barra rola a faixa e o
+corpo juntos e o polegar desenhado segue (219 px de rolagem, polegar a 120,03 px), e o hover clareia o polegar. A faixa só com a
+regra de base dá a barra nativa fina com 10 px sem a flag e 0 com ela. Fotos conferidas: com e sem a flag, a faixa é a mesma.
+Visto também: o anel de foco dos links da trilha é cortado em cima e embaixo pelo `truncate` da trilha, igual antes desta passada
+(o anel passa 4 px da caixa do link, e a trilha corta na própria caixa).
+
+**Sem prova no navegador.** O `<title>` na carga completa, na navegação suave, no voltar e avançar, numa página pública e de
+volta, e com o servidor indisponível (e se a casca sai no HTML do servidor: se não, a aba mostra o endereço até a hidratação); a
+faixa e a trilha no app de verdade (com o Inter, nas telas do Quadro e dos formulários de conexão) e no Firefox; o relógio que não
+redesenha no alt+tab dentro do mesmo minuto; o foco nas fichas de Contato abertas pela lista em 1366; o balão no fim depois dos
+chips; o robô nas listas da lente; e a tarefa longa do clique no build de produção (U-095), que fica para a r3. Isso foi provado
+no jsdom e na leitura do CSS e dos tokens.

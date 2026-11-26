@@ -4,7 +4,10 @@
  * Antes, toda tela da casca deixava a aba em "N1 Digital": várias abas abertas
  * ficavam iguais e o histórico do navegador era uma fila de entradas idênticas.
  * O título é derivado do endereço e do estado, numa conta pura (testada em
- * node); quem escreve `document.title` é a casca (`AppShell`), por efeito.
+ * node); quem o desenha é a casca (`AppShell`), num `<title>` do React, o único
+ * dono do título nas telas da casca (Terceira passada · P3-2, U-063: o metadata
+ * do grupo `(shell)` não tem título, e o efeito que escrevia `document.title`
+ * saiu).
  *
  * Os nomes que moram no store entram no título: Espaço, Pasta, Lista, Tarefa e
  * Sessão de Chat. Os do CRM novo (Contato, Empresa, Negócio, Conversa) vêm da

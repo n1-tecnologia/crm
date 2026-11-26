@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { usuarioAtual } from "@/autenticacao/sessao";
@@ -6,6 +7,17 @@ import { SessaoProvider } from "@/dados/sessao-provider";
 import { EsqueletoDaCasca } from "@/design/esqueletos";
 import { AppShell } from "@/features/shell/app-shell";
 import { ServidorIndisponivel } from "@/features/shell/servidor-indisponivel";
+
+/**
+ * Terceira passada · P3-2 (U-063): as telas da casca não têm título no metadata.
+ * O título da aba delas é da casca (`TituloDaAba`, um `<title>` do React que troca
+ * o texto a cada tela), e o "Servidor indisponível" traz o próprio. Com o "N1
+ * Digital" da raiz, o Next punha um segundo `<title>` gerido pelo React, montado de
+ * novo a cada navegação NA FRENTE do da casca: a aba voltava a "N1 Digital" e
+ * sobrava um título velho no head. No Next 16, um título resolvido vazio não gera
+ * `<title>` nenhum (`resolveTitle` dá `absolute: ""`).
+ */
+export const metadata: Metadata = { title: null };
 
 /**
  * Every route inside this group renders within the shell (MAPA §2).

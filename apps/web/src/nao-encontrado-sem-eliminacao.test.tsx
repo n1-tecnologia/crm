@@ -110,3 +110,17 @@ describe("o não encontrado das famílias que o domínio nunca elimina", () => {
     expect(document.body.textContent).not.toMatch(/pode ter sido eliminad/);
   });
 });
+
+// Terceira passada · P3-2 (U-019): a Sessão de Chat não encontrada não tinha saída nenhuma.
+describe("a Sessão de Chat não encontrada tem saída (Terceira passada · P3-2, U-019)", () => {
+  it("«Ir para o Chat» leva à home do Chat e «Buscar», à busca: o mesmo par do não encontrado da Estrutura", async () => {
+    await montar(<SessaoPage params={Promise.resolve({ sessao: NAO_EXISTE })} />);
+    expect(await screen.findByText("Sessão não encontrada.")).toBeTruthy();
+    const chat = screen.getByRole("link", { name: "Ir para o Chat" });
+    expect(chat.getAttribute("href")).toBe("/ia/chat");
+    const buscar = screen.getByRole("link", { name: "Buscar" });
+    expect(buscar.getAttribute("href")).toBe("/buscar");
+    // A busca é a saída secundária, o botão sutil (`variant="ghost"`), como na Estrutura.
+    expect(buscar.className).toContain("btn-sutil");
+  });
+});

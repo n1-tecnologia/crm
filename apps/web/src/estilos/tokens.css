@@ -1113,3 +1113,41 @@ svg {
     color: oklch(from var(--pilula-cor) max(l, 0.78) c h);
   }
 }
+
+/* ══ Terceira passada · P3-2 · a trilha do cabeçalho e a faixa de rolagem ═════
+   Acrescentado no fim, num bloco só do grupo: só tokens, na raiz e nos degraus,
+   fora de camada e sem transform (o G5-1 de design/estilos-das-pecas.test.ts lê
+   do bloco do G5 até o fim deste arquivo). As cores apontam para a rampa de cima. */
+:root {
+  /* r2-crm-1-02: o teto da trilha do cabeçalho de tela (`TrilhaDoCabecalho`). Era
+     o `max-w-64` (16rem), que cortava a trilha de três níveis dos formulários de
+     conexão com mais de 600 px livres à direita. Cresce nos degraus com o texto
+     do `app-meta`. Não confundir com `--trilha-w`, a largura do trilho de assuntos. */
+  --trilha-max-w: 24rem;
+  /* U-180 (2): o alvo mínimo de um link miúdo (WCAG 2.5.8), 24 px, em qualquer degrau. */
+  --alvo-minimo: 1.5rem;
+  /* U-034: o indicador de rolagem de cima da RolagemNoTopo, à vista quando
+     transborda: a altura, o trilho e o polegar (3:1 ou mais contra o trilho sobre
+     a página, conferido em design/rolagem-no-topo.test.tsx). A altura é a da barra
+     nativa fina que a faixa mostrava no Chrome do Windows (10 px): a do sistema,
+     `--barra-rolagem-w`, a deixava 2 px mais fina que antes. */
+  --rolagem-faixa-h: 0.625rem;
+  --rolagem-trilho: var(--linha);
+  --rolagem-polegar: var(--neutro);
+  --rolagem-polegar-hover: var(--texto-3);
+}
+@media (min-width: 1440px) {
+  :root {
+    --trilha-max-w: 26rem;
+  }
+}
+@media (min-width: 1760px) {
+  :root {
+    --trilha-max-w: 28.5rem;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --trilha-max-w: 30.5rem;
+  }
+}

@@ -23,7 +23,7 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { ensaiarAgente, recusaDeGovernarAgente } from "@n1/dominio/operations";
 import { versaoCorrenteDoAgente } from "@n1/dominio/derive-ia";
 import type { ChatAnchor } from "@n1/dominio/types";
-import { useNavegar } from "@/features/shell/navegacao";
+import { useNavegando, useNavegar } from "@/features/shell/navegacao";
 import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { nomesDaEscolha, useNomeDaEscolha, type EscolhaDeAncora } from "../ancora-do-chat";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
@@ -37,7 +37,9 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const [navegar, pendente] = useNavegar();
+  const [navegar] = useNavegar();
+  // Terceira passada · P3-2 (U-095): o `useNavegar` deixou de assinar a navegação; quem lê a espera a pede à parte.
+  const pendente = useNavegando();
   const [texto, setTexto] = useState("");
   // `tipo:id` num valor só: o Select é de string, e a Âncora tem duas partes.
   const [ancora, setAncora] = useState("");

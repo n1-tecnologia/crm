@@ -73,6 +73,19 @@ export function useNavegando(): boolean {
   return useAlvo() !== null;
 }
 
+/**
+ * Terceira passada · P3-2 (U-095): só o que quem chama lê do alvo pendente. `ler` recebe o alvo (ou `null`) e
+ * devolve um valor simples; quem chama só redesenha quando ESSE valor muda, e não a cada `marcar`. O painel da
+ * casca lê só a chave do trilho que o alvo acende (`null` quando é a do assunto aberto).
+ */
+export function useDoAlvo<T extends string | number | boolean | null>(ler: (pendente: string | null) => T): T {
+  return useSyncExternalStore(
+    assinar,
+    () => ler(alvo),
+    () => ler(null),
+  );
+}
+
 /** Sem a barra final: o Next não distingue `/crm/contatos` de `/crm/contatos/`, e a comparação também não pode. */
 function semBarraFinal(caminho: string): string {
   return caminho.length > 1 && caminho.endsWith("/") ? caminho.slice(0, -1) : caminho;
@@ -87,13 +100,19 @@ function mesmoEndereco(href: string): boolean {
 }
 
 /**
- * `router.push` que conta a espera: `[navegar, pendente]`. O push acontece NO
+ * `router.push` que conta a espera: `[navegar]`. O push acontece NO
  * ATO — nunca atrasado para uma animação terminar. Dentro de `startTransition`
  * para que a tela velha continue respondendo enquanto o chunk chega.
+ *
+ * Terceira passada · P3-2 (U-095): devolvia `[navegar, pendente]` e, para isso,
+ * assinava a navegação em todo chamador (a casca, a barra global, as listas, a
+ * ficha da Tarefa, os editores da IA). Como o `useSyncExternalStore` atualiza na
+ * faixa síncrona, cada `marcar` redesenhava todos eles antes de a barra de rota
+ * pintar: a tarefa longa de 2,7 s que a r2 mediu no clique. Quem precisa saber
+ * se há navegação a caminho chama `useNavegando()` (o Ensaiar do Agente).
  */
-export function useNavegar(): [(href: string) => void, boolean] {
+export function useNavegar(): [(href: string) => void] {
   const router = useRouter();
-  const pendente = useNavegando();
   const navegar = useCallback(
     (href: string) => {
       if (guardaDeSaida?.(href)) return;
@@ -106,7 +125,7 @@ export function useNavegar(): [(href: string) => void, boolean] {
     },
     [router],
   );
-  return [navegar, pendente];
+  return [navegar];
 }
 
 // ── WP6a · A guarda de saída (início do bloco) ───────────────────────────────

@@ -253,7 +253,8 @@ describe("Notificações › Conversas atribuídas a você (15-14)", () => {
     expect(within(secao).getByText("1.234")).toBeTruthy();
     const novidades = screen.getByRole("tab", { name: /^Novidades/ });
     expect(novidades.textContent).toMatch(/^Novidades\d{1,3}(\.\d{3})+$/);
-    expect(screen.getByRole("heading", { level: 1 }).parentElement?.textContent).toMatch(/\d{1,3}(\.\d{3})+ avisos/);
+    // Terceira passada · P3-2 (U-063): o h1 mora num grupo com o selo; o número de avisos está no cabeçalho.
+    expect(screen.getByRole("heading", { level: 1 }).closest("header")?.textContent).toMatch(/\d{1,3}(\.\d{3})+ avisos/);
     expect(document.body.textContent).not.toMatch(/\d{4,} avisos|Mostrando 1 de 1234/);
   });
 
@@ -320,6 +321,16 @@ describe("Notificações › Novidades e Vencidas em abas (segunda passada, U-05
   it("sem novidade, a aba diz isso e leva às vencidas", async () => {
     // O Thiago do seed só tem a Aprovação e as vencidas: sem a Aprovação, as Novidades ficam vazias.
     state.approvals = [];
+    // Terceira passada · P3-2: o seed vence as Reuniões do Thiago às 9 h UTC do dia; antes disso ele tinha UMA vencida, e
+    // o caso, que pede o plural, falhava entre as 21 h e as 6 h de Brasília. Duas vencidas de propósito, a qualquer hora.
+    const abertasDoThiago = state.tasks.filter(
+      (t) =>
+        t.parentTaskId === undefined &&
+        t.assignees.some((a) => a.kind === "member" && a.id === THIAGO) &&
+        effectiveLifecycleOfTask(state, t.id) === "ativo" &&
+        !isTerminalCategory(statusCategory(state, t)),
+    );
+    for (const t of abertasDoThiago.slice(0, 2)) t.dueDate = { form: "civilDay", value: "2024-06-01" };
     const esperado = contas(THIAGO);
     expect(esperado.total - esperado.vencidas.length).toBe(0);
     expect(esperado.vencidas.length).toBeGreaterThan(1);
@@ -361,7 +372,7 @@ describe("Notificações › Novidades e Vencidas em abas (segunda passada, U-05
     expect(screen.getByText("A Tarefa vencida está na aba Vencidas.")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/As 1 Tarefa/);
     // O meta do cabeçalho é a frase EXATA: um «toContain("1 aviso")» passaria também com «1 avisos».
-    const cabecalho = screen.getByRole("heading", { level: 1 }).parentElement as HTMLElement;
+    const cabecalho = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
     expect(within(cabecalho).getByText("1 aviso", { exact: true })).toBeTruthy();
     expect(cabecalho.textContent).not.toMatch(/avisos/);
   });
