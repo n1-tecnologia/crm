@@ -1022,25 +1022,46 @@ Plans:
 **Plans:** 20 plans (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
 
 Plans:
+**Wave 1**
 - [ ] 18-01-PLAN.md — Medir antes de cortar: Espaço sintético de 6.504 Tarefas, CLI só-leitura `espaco:tamanho`, guarda dos escritores de `registros`
 - [ ] 18-02-PLAN.md — Domínio: `visibilidadePara` em O(N) e o corte por ciclo de vida efetivo (`semInativos`/`inativosDe`)
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 18-03-PLAN.md — Cache por revisão na leitura (`GET /estado`, anexos) e a linha `leitura medida`
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 18-04-PLAN.md — Cache por revisão na gravação (`executar()` em 2 idas, cache == banco) e `cache` em `gravacao medida`
 - [ ] 18-05-PLAN.md — Arquivados e lixeira fora de `GET /estado`; `GET /estado/inativos` com paridade por perfil
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 18-06-PLAN.md — Web: Lixeira, "Mostrar arquivados" e "Mostrar arquivadas" pedindo os inativos sob demanda
+
+**Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 18-07-PLAN.md — Gate do Degrau 1 na escala do relato, gzip de JSON (modelo do nginx), docs e a publicação + medida do dono
+
+**Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 18-08-PLAN.md — Domínio: estrutura, fatias de Lista/Tarefa/ids, contagens, busca, usos e digesto do Membro
+
+**Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 18-09-PLAN.md — API: `GET /estado/estrutura`, Tarefas por Lista, por id, por ids e contagens, com paridade por 7 perfis
-- [ ] 18-10-PLAN.md — API: busca de Tarefas, digesto, Minhas Tarefas, estatísticas, usos, sucessão e Atividade de Tarefa
 - [ ] 18-11-PLAN.md — Web: o store com `DataState` parcial (H1/H2/H3), teto das Listas guardadas e re-hidratação recortada
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 18-10-PLAN.md — API: busca de Tarefas, digesto, Minhas Tarefas, estatísticas, usos, sucessão e Atividade de Tarefa
 - [ ] 18-12-PLAN.md — Web: a casca sem esperar o estado (`use()`), estrutura na abertura, Lista com esqueleto e pré-carga
+
+**Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 18-13-PLAN.md — Web: contagens do servidor em Espaço, Pasta, Sprint e diálogos de contêiner
 - [ ] 18-14-PLAN.md — Web: Busca no servidor ("Incluir arquivadas") e os seletores de Tarefa
 - [ ] 18-15-PLAN.md — Web: Tarefa por id (ficha, gaveta da Conta, mover)
-- [ ] 18-16-PLAN.md — Web: Tarefas citadas por Aprovações, Reuniões e Vínculos do CRM
 - [ ] 18-17-PLAN.md — Web: selo, sino, Notificações, Início e Minhas Tarefas pelo digesto
 - [ ] 18-18-PLAN.md — Web: telas raras sob demanda (Tags, Campos, editores, Agente, Auditoria, Membro) e Compartilhadas comigo
 - [ ] 18-19-PLAN.md — OQ-1: decisão do dono e o teto de linhas em Contas a pagar e na tabela
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 18-16-PLAN.md — Web: Tarefas citadas por Aprovações, Reuniões e Vínculos do CRM
+
+**Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 18-20-PLAN.md — Gate do Degrau 2, guarda dos leitores de Tarefa, docs e a medida de fechamento do dono (D-18-12)
 
 ---
