@@ -129,6 +129,23 @@ describe("O bloco CRM: o que não se edita ali é texto (U-025, U-069)", () => {
     expect(nome.className).toContain("texto-truncado");
     expect(nome.closest("a")?.getAttribute("href")).toBe("/crm/contatos/ct_novo_77");
   });
+
+  it("Terceira passada · P3-5 (r2-trabalho-2-2-01): na linha Canal o que não cabe desce de linha; o nome só corta sozinho na linha, e o selo do provedor nunca corta", () => {
+    resumo.atual = { ...RESUMO, canal: { id: "ck_email", nome: "APOGEU", tipo: "email", provedor: "email-imap-smtp", conexao: "conectada" } };
+    montar();
+    const nome = screen.getByText("APOGEU");
+    // O nome é o texto que corta (com o title quando corta), e nunca passa da linha.
+    expect(nome.className).toContain("texto-truncado");
+    expect(nome.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-w-0", "max-w-full"]));
+    // A pílula do tipo, o nome e o selo do provedor moram num contêiner que QUEBRA, não num que espreme.
+    const linha = nome.parentElement as HTMLElement;
+    expect(linha.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "flex-wrap", "gap-x-2", "gap-y-1"]));
+    expect(linha.children).toHaveLength(3);
+    const selo = linha.lastElementChild as HTMLElement;
+    expect(selo.classList.contains("pilula")).toBe(true);
+    expect(selo.textContent).toBe("IMAP/SMTP");
+    expect(selo.className).not.toContain("texto-truncado");
+  });
 });
 
 describe("Criar Negócio a partir desta Tarefa: o Valor à brasileira (U-014)", () => {

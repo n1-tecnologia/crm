@@ -3701,3 +3701,191 @@ Tarefas vencidas do Thiago). Enquanto ela não vem, o portão pode ficar vermelh
 **Sem prova no navegador.** Tudo foi provado no jsdom e pela conta das larguras: a medida da lente e da Tabela das contas nos
 quatro degraus da letra, o Status que cresce com o nome (a partir de `@4xl` na Tabela das contas e de 58rem na lente), a
 Prioridade alinhada a 1920, a barra da lente com uma linha a 1366 e o volume de U-166 num build de produção ficam para a r3.
+
+<!-- Terceira passada · P3-5 (a ficha da Tarefa e da conta, o cartão do Quadro, o texto que corta e as telas da Estrutura). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-5: a ficha da Tarefa e da conta, o cartão do Quadro, o texto que corta e as telas da Estrutura
+
+**O texto que corta (U-006, U-011, r2-trabalho-2-1-01).** `estaCortado` (`design/texto-truncado.tsx`) em N linhas não confia
+mais só na altura: o Chrome da auditoria tira da rolagem as linhas que o `-webkit-line-clamp` corta, `scrollHeight` sai igual a
+`clientHeight`, e o título do cartão e o Campo de texto da ficha ficavam com as reticências e sem o `title`. No empate,
+`passaDoCorteDeLinhas` guarda a altura da caixa, solta o corte no `style` do nó (`-webkit-line-clamp: none`), lê a altura do
+conteúdo e devolve o `style` como estava (o valor e a prioridade, ou nada). Sem medida (o jsdom, tudo em 0) ou sem `style`, "cabe".
+Custa uma leitura de layout a mais por `TextoTruncado` de várias linhas, só no empate. A regra `.texto-truncado[data-linhas]`
+(`estilos/tipografia.css`) troca o `overflow-wrap: anywhere` por `break-word` com `hyphens: auto` (o html tem `lang="pt-BR"`): só
+parte a palavra que não cabe sozinha na linha ("Transferênc" e "ia" no cartão em 1920). No `CartaoDeQuadro`
+(`features/shell/quadro.tsx`), o valor do rodapé e o do destaque que são TEXTO cortam com o `title` (`ValorQueCorta`, que usa o
+`TextoTruncado`); o valor que já vem como nó fica como veio ("Sem Responsá…" em 1920, U-006). Na Atividade, "Lacuna de
+importação" (o nome que a importação grava, no domínio) é "Dados incompletos na importação", com o detalhe em palavras
+(`fraseDoRegistro`, U-011; a Timeline mostra o detalhe, o Feed só a ação). O detalhe que a importação grava é a CATEGORIA
+crua (`data_de_criacao_ausente`, `campo_sem_destino`, `sem-cliente`), e `detalheDaLacuna` a traduz pelo mapa
+`DETALHE_DA_LACUNA` (`features/tarefa/feed-de-atividade.tsx`): "sem a data de criação", "Campo do ClickUp sem lugar aqui",
+"sem cliente". O mapa cobre as categorias que as importações de hoje gravam (as operações `importacao*.ts` do domínio, os
+mapeadores do ClickUp e a planilha das Solicitações, em `apps/api/src/importacao/`, conferido por busca no código); a que leva
+um id legado depois de ":" ("parcela-duplicada:868…") se lê sem o id, e a categoria desconhecida não vai à tela (a linha fica
+só com a ação). Categoria nova numa importação entra no mapa, senão a linha perde o detalhe, nunca mostra o código.
+
+**O cartão compacto do Quadro (U-034, com o aval do dono).** `CartaoDeQuadro.compacto`, opt-in, com `valor` e `responsavel`: o
+título em até duas linhas na letra de nome de registro (`app-md`, `data-titulo-do-cartao`), o `rosto` só se vier, o subtítulo e UMA
+linha de metadados (`data-metadados-do-cartao`, o id `-selos` da descrição) com o valor, os selos (`SelosEmLinha`, que ganhou
+`className`, o id opcional e a vírgula entre os selos só para o leitor de tela) e o avatar no fim. O destaque e o rodapé não se
+desenham nele. Com `alinhado`, ele reserva as duas linhas do título, a do subtítulo e a da linha de metadados, que é a maior
+entre a pílula e o avatar do Responsável (`max(var(--pilula-h), var(--avatar-sm))`: o `ActorAvatar` mede `--avatar-sm`, 2 px
+mais alto que a pílula na base e 4 px a partir de 1760, e só com a pílula o cartão com Responsável crescia): os cartões de uma
+coluna têm a mesma altura (medido no Chrome com o CSS compilado: 24, 28, 32 e 36 px nos quatro degraus, com e sem avatar; eram
+22 contra 24, 26 contra 28, 28 contra 32 e 32 contra 36). O `CartaoDeTarefa` o usa sem prop nova (o `QuadroDeTarefas` é de outro
+grupo): o código no subtítulo, com o Tipo só quando ele não é o padrão da Lista (`tipoPadraoDaLista`; a Reunião com Negócio
+continua "Reunião · <Negócio>"), o rosto pequeno (`RostoDeIcone pequeno`, o círculo de `--controle-h-sm`, `data-rosto-do-cartao`)
+também só fora do padrão, e na linha só o que está preenchido: o selo do prazo à frente, colorido (vermelho vencida, âmbar vence
+hoje, neutro adiante; "vencida" e "vence hoje" ditos ao leitor de tela, e sem o selo "Vencida" à parte; o "vence hoje" é só da
+aberta, como em `vencemHoje`: a Tarefa concluída ou cancelada e a conta paga ou negada nunca vencem, e o selo delas fica
+neutro), o bloqueio, a prioridade, as Tags e o progresso (quando há Checklist ou Subtarefa), com o avatar do primeiro
+Responsável (Membro ou Agente) e "+N". Numa conta, o valor abre a linha (`valorInformado`: sem o Valor, nada, nunca R$ 0,00) e
+a contraparte é o subtítulo. Somem "Prazo Sem prazo", "Responsável Sem Responsável" e "Progresso Sem Checklist". O cartão de
+Negócio do CRM e o conversacional seguem o quadro padrão, e a Tarefa de uma Lista conversacional (a Reunião, a Tarefa à mão)
+também, porque divide a coluna com o conversacional. O vídeo e a jornada do Financeiro não passam pelo Quadro (conferido em
+`gravar.mjs` e `jornada-financeiro.mjs`). As colunas concluídas recolhidas e o indicador de rolagem do U-034 são de outros
+grupos.
+
+**A ficha da Tarefa (`tarefa-completa.tsx`).**
+- U-091: com o bloco CRM à vista, a seção Vínculos (`vinculosAVista`, `doBlocoCrm`) não repete o Contato (o do resumo ou o do
+  Vínculo dele), a Conversa (a do Vínculo) nem o Negócio (o do resumo) do bloco, e a régua conta o que ela mostra. "Abrir na
+  Caixa de Entrada" saiu do ⋯: o link da linha Conversa é o caminho. Sem o bloco (o resumo sem Contato), nada sai, e a Conversa
+  segue alcançável pelos Vínculos.
+- r2-trabalho-2-2-01: o valor da linha Canal quebra (`flex-wrap gap-x-2 gap-y-1`), com o nome num `TextoTruncado min-w-0
+  max-w-full`: o que não cabe desce de linha, o nome só corta sozinho na linha (com o `title`) e o selo do provedor nunca corta.
+- U-167: `TarefaCompleta.resumoDaConta` (o molde da `acaoDaConta`): a página de `estrutura/tarefas/[tarefa]` passa o
+  `ResumoDaContaDaTarefa` de `financeiro/conta-drawer.tsx`, e a ficha o desenha na página cheia de uma Lista do Financeiro, fora
+  do que rola, logo depois da faixa "Ação da conta" (também na lixeira e arquivada: é leitura). A região "Resumo da conta" fica
+  fora de diálogo, e a jornada continua achando o popup pelo diálogo que a contém. Numa conta (a lente): a Estimativa de tempo
+  sai da grade, o Progresso só aparece com Checklist ou Subtarefa, e as seções VAZIAS Checklists, Subtarefas, Dependências e
+  Vínculos recolhem numa linha só, fechada, no fim da ficha (`<details data-mais-secoes>` "Mais seções", com os nomes delas no
+  resumo); aberta, cada uma tem o "+" dela, e a que recebe algo por esse "+" continua lá enquanto a ficha estiver aberta
+  (`abrindo`), para o foco não sair do campo. Recorrência e Anexos ficam à vista. As quatro seções viraram constantes
+  (`secaoDeChecklists`, `secaoDeSubtarefas`, `secaoDeDependencias`, `secaoDeVinculos`), desenhadas num lugar ou no outro. A
+  seção cuja Funcionalidade a Lista desliga não aparece numa conta, nem à vista nem em "Mais seções": Checklists e Subtarefas
+  sumiam assim, e as Dependências também (`secaoDeDependencias` é `null` na lente com `dependencias` desligada, e só entram em
+  `naReserva` com ela ligada). Contas a pagar e Contas a receber desligam as três no seed, então "Mais seções" de uma conta sem
+  Vínculo diz só "Vínculos" (era "Dependências e Vínculos", com uma seção que só dizia "Esta Lista não usa Dependências.").
+  Fora da lente nada mudou: a seção segue com a régua e a frase.
+- U-169: na página cheia, o aviso do vencimento divergente vem com o Resumo. Fora da lente, a ficha diz o mesmo aviso no bloco de
+  avisos (`<p role="note">`, pela `vencimentoDivergente` de `lens.ts`, só leitura), com o substantivo da Lista ("esta
+  solicitação" nas Solicitações de pagamento, "esta Tarefa" no resto): "O Campo “Data Vencimento” diz 06/02/2026, mas esta
+  solicitação não tem vencimento: a Lista usa só o vencimento dela na coluna Vencimento e nos avisos.". Na conta, o aviso mora só
+  no Resumo. Os Campos da Solicitação dividem como os da conta a pagar (`camposDaContaAPagar`): o preenchido, o obrigatório (Centro
+  de Custo), a Empresa e a Integração manual à vista, e os outros vazios recolhem em "Mostrar N Campos vazios". A Empresa e a
+  Integração manual da Solicitação entram em `A_VISTA_NA_CONTA_A_PAGAR` achadas pelo rótulo em `CAMPOS_SOLICITACAO_DE_PAGAMENTO`
+  (`campoDoCatalogoDaSolicitacao`, como o `campoDaSolicitacao` de `lens.ts`: um rótulo que sumir quebra a carga do módulo, em vez
+  de deixar o Campo recolher calado). O vídeo do Financeiro enquadra o popup da Solicitação de "Campos" até "Chave pix", que ele
+  preenche: continua à vista.
+- U-177: o motivo de saída do Status ("Para sair de “para pagar” falta…") só numa Tarefa ativa. Numa conta, o seletor de Status
+  diz `MOTIVO_DA_CONTA_ARQUIVADA` (arquivada) e `MOTIVO_DA_CONTA_NA_LIXEIRA` (na lixeira), o mesmo do rodapé; o segundo saiu de
+  `conta-drawer.tsx` para `financeiro/motivos-da-conta.ts` (a ficha não importa o popup), e `conta-drawer.tsx` o reexporta.
+- U-184: a Timeline (`features/tarefa/timeline.tsx`) ganhou `reservaDoRobo` e põe a `ReservaFixaDoRobo` (do barril) como último
+  filho da coluna que encosta embaixo; a ficha a liga só na página cheia (`modo === "pagina"`). No popup o robô já sai da frente
+  pelo `aria-modal`.
+- U-188: a linha Datas passa `quebra` (abaixo).
+
+**A linha de propriedade (`linha-de-propriedade.tsx`, U-188, em toda ficha que a usa).** O mínimo da linha é o token
+`--controle-h` (era 2,25rem fixos): em cada degrau, toda linha de uma linha só tem a mesma altura (a de Responsáveis, com o avatar,
+e a de Status), e os rótulos das duas colunas não desencontram. A prop `quebra` (o padrão é `linhas > 1`; as Datas a passam):
+fechada, a linha alinha pelo topo, o ícone e o rótulo ficam na faixa de cima (da altura do controle, `leading-[var(--controle-h)]`)
+e o valor, o botão ou o texto, ganha o respiro `py-[calc((var(--controle-h)-var(--app-base-lh))/2)]`, que centra a PRIMEIRA linha
+dele nessa faixa em qualquer degrau. Tags e Responsáveis não passam `quebra`: a primeira linha deles (a pílula, o avatar) é mais alta
+que a do texto, e o respiro calculado as desalinharia. As linhas crescem nos degraus maiores (2,5, 2,75 e 3rem), nos Campos também.
+
+**O popup da Tarefa e o da conta (r2-fin-2-05, U-019, U-177).** O topo do `TaskPanel` diz o nome do Tipo da Tarefa, o mesmo da
+pílula (a Solicitação de pagamento, de Tipo "Conta", dizia "Tarefa" em cima do selo "Conta"), e "Tarefa" sem Tipo; o nome acessível
+continua o título. Isso desfaz o "o topo visível continua «Tarefa»" do WP4 (o teste dele em `tarefa-completa-wp4.test.tsx` passou a
+ler o Tipo; o diagnóstico dizia que nenhum teste lia o topo, e esse lia, numa Reunião). A Tarefa e a conta que quem olha não vê (ou que não existem) abrem o `ConfirmDialog` compacto (`modo="informativo"`,
+`semConfirmar`, "Fechar"): a largura de uma confirmação, sem "Ampliar", com o foco no "Fechar" do rodapé (o `useModal` pula o X) e a
+frase do não encontrado da Estrutura ("Tarefa não encontrada"; "Conta não encontrada", com a frase da Tarefa: a conta é uma Tarefa,
+que o domínio elimina de vez). O `ConfirmDialog` não mudou. Na conta ARQUIVADA, a `AcaoPrincipalDaConta` é só a frase do motivo,
+à vista e lida (o `span[data-motivo-da-acao]` sem `aria-hidden`), sem o "Marcar como paga" desligado, no rodapé do popup e na faixa
+da página cheia. Na lixeira o botão desligado fica, porque há volta.
+
+**As telas da Estrutura.** A Visão geral desenha o ponto da cor em todo Espaço, com o neutro da árvore (`--cor-dom-estrutura`) no
+Espaço sem cor (`data-ponto-do-espaco`, r2-crm-2-04): sem ponto, o nome começava 18 px antes. O Criar Espaço fala do Conjunto de
+Status só no subtítulo; no Criar Pasta e no Criar Lista o Status é a `RecordRow` do sistema (`<dl data-origem-do-status>`) antes da
+caixa "Configurações", que ficou só com o "Tornar privado"; o rodapé de ajuda ("Um Espaço sempre define…", "A herança é por
+aspecto…") saiu (U-030). No Calendário de uma Lista financeira o valor da conta está no chip, numa segunda linha, sob o nome
+(`data-valor-da-conta`, em `--texto-3`: o chip quebra com `flex-wrap gap-x-1.5`, o valor é `basis-full` recuado até o nome com
+`pl-3.5`, o ponto `size-2` mais o vão, e o nome e o valor são `min-w-0 truncate`), no `title` ("<título> · <valor>. Arraste para
+outro dia.") e no detalhe de cada item do "+N", com a hora antes quando há ("14:30 · R$ 8.000,00"); sem valor informado, nada
+(U-010). Na mesma linha do nome, o valor fixo (`shrink-0`, uns 108 px com o ponto e os vãos) deixava o nome com 26 px num dia de
+143 px ("Di…") e, num dia de 50 px, passava 55 px da célula, por cima do dia vizinho; na segunda linha o nome fica com 104 px e o
+valor corta dentro da célula (medido no Chrome com o CSS compilado do worktree). O chip da conta passa a ter duas linhas (40 px
+contra 24 px).
+
+**Testes.** Novos: `features/estrutura/linha-de-propriedade.test.tsx`, `features/estrutura/task-panel.test.tsx`,
+`features/estrutura/criar-conteiner-redacao.test.tsx` e `features/shell/quadro.test.tsx`. Casos novos em
+`design/texto-truncado.test.tsx` (TT10 a TT14), `features/tarefa/frase-do-registro.test.tsx`, `features/tarefa/timeline.test.tsx`,
+`features/estrutura/cartao-conversacional.test.tsx`, `tarefa-completa-conta.test.tsx`, `tarefa-completa-gestos.test.tsx`,
+`tarefa-completa-resumo.test.tsx`, `tarefa-completa-crm-segunda-passada.test.tsx`, `tarefa-completa-segunda-passada.test.tsx`,
+`telas-da-estrutura-wp4.test.tsx` e `src/foco-inicial-dos-popups.test.tsx`. Mudaram de propósito: o (n) dos gestos monta sem o
+bloco CRM (é por onde a Conversa segue alcançável); o "arquivada, a página mantém a faixa" da conta passou à frase sem botão; três
+casos do cartão (a descrição tem a data do prazo e não o destaque "Prazo"; o compacto não diz "Sem Checklist"; a altura reservada é
+a do título `app-md` e da linha de metadados); o fixture do cartão ganhou `lists: []` (o cartão pergunta à Lista se ela é
+conversacional e qual é o Tipo padrão); e o topo do popup no teste do WP4. Checagem de mutação: 31 trocas, uma por correção; cada
+uma, desfeita, derruba o teste dela, e os arquivos voltaram idênticos (sha1). Uma pediu ajuste no teste: a do motivo de saída só
+caiu depois que o caso da conta arquivada passou a montar a conta sem os Campos que "para pagar" pede (com eles, o motivo nunca
+aparecia, e o caso passava com a correção desfeita).
+
+**As correções da revisão.** Cinco achados confirmados, corrigidos aqui: o valor do chip do Calendário (U-010, na segunda linha), o
+"vence hoje" só da aberta e a reserva da linha de metadados com o avatar (U-034), a categoria da lacuna em palavras (U-011) e as
+Dependências que a Lista da conta desliga (U-167), todos descritos acima. Os testes que mudaram: o caso do U-010 em
+`telas-da-estrutura-wp4.test.tsx` (exige `flex-wrap`, `basis-full`, `min-w-0 truncate` e o ponto como única peça que não encolhe;
+exigia `shrink-0`), "a altura é a mesma em todo cartão" e três casos novos em `cartao-conversacional.test.tsx` (a Tarefa fechada
+que vence hoje, a conta paga ou negada que vence hoje, e a mesma reserva com e sem Responsável), o detalhe da lacuna em
+`frase-do-registro.test.tsx` ("sem cliente" e "sem a data de criação" no lugar dos códigos, mais a categoria desconhecida sem
+detalhe e o mapa sem código, travessão nem caixa alta) e o resumo de "Mais seções" em `tarefa-completa-conta.test.tsx`
+("Checklists, Subtarefas e Vínculos", mais dois casos: a Lista do seed só com "Vínculos" e a Lista com Dependências ligadas). A
+checagem de mutação: 8 trocas (o valor de volta ao `shrink-0`, o chip sem `flex-wrap`, o "vence hoje" sem o Status, a reserva só
+da pílula, a categoria crua, a desconhecida na tela, `naReserva` sem a Funcionalidade, a seção desenhada com ela desligada); cada
+uma derruba o teste dela, e os arquivos voltaram idênticos (sha1). O chip e a linha de metadados foram medidos num Chrome headless
+com o `globals.css` do worktree compilado pelo Tailwind do projeto, numa página estática com a mesma marcação (não a tela).
+
+**Decisões para o dono vetar.**
+- Do plano (as recomendadas): o que recolhe numa conta (U-167: a Estimativa sempre fora, o Progresso só com Checklist ou Subtarefa,
+  Tags, Prioridade e Tipo ficam, Checklists, Subtarefas, Dependências e Vínculos vazios em "Mais seções", Recorrência e Anexos à
+  vista); o rodapé da conta arquivada só com a frase (U-177); o cartão compacto (U-034); o valor à vista no chip do Calendário
+  (U-010); os dois Campos de legado do ClickUp arquivados por quem administra, sem código (U-011); o verbo "eliminada de vez" do não
+  encontrado igual ao da Lixeira (U-019).
+- Deste grupo: "Mais seções" no fim da ficha, depois de Observadores, com os nomes no resumo, e a seção que recebe algo pelo "+"
+  de dentro continuando lá enquanto a ficha está aberta; o Resumo da página cheia logo depois da faixa da ação, também na lixeira e
+  arquivada; o aviso do vencimento fora da lente com "na coluna Vencimento e nos avisos" (a conta segue dizendo "nos grupos e nos
+  avisos"); a frase da conta não encontrada é a da Tarefa; o topo com o Tipo em todo popup (Bug, Marco, Reunião), contra a decisão do
+  WP4; `quebra` só nas Datas e nas linhas de várias linhas (Tags e Responsáveis não); no compacto, sem selo de prazo quando não há
+  prazo (nem "Sem vencimento" numa conta), o âmbar do "vence hoje", o "Vencida" dentro do selo do prazo, o Tipo no subtítulo só fora
+  do padrão, o rosto pequeno, o avatar do primeiro Responsável (Membro ou Agente) com "+N", o cartão de Tarefa compacto em toda Lista
+  que não é conversacional (no quadro conversacional, o padrão), e a vírgula entre os selos para o leitor de tela (vale também no
+  cartão conversacional); o ponto neutro também para a cor vazia (`||`, não `??`).
+- Da revisão: o valor do chip do Calendário numa segunda linha (o dia de contas fica mais alto: o chip tem 40 px, eram 24), e não
+  numa linha só com o valor cortando; as frases de `DETALHE_DA_LACUNA`. Fica como o plano decidiu: numa conta sem Vínculo, "Mais
+  seções" continua mostrando "Vínculos" (a régua com o zero, sem "+"); tirar também os Vínculos vazios de uma conta seria decisão
+  nova.
+
+**Fica para o backend, para outro grupo ou para o navegador.**
+- Backend: Desarquivar uma conta (a operação no domínio, a rota na api e quem pode; U-177); o alvo da "Dependência adicionada" e do
+  "Observador adicionado" no Registro e o ator sem nome da importação (U-184); conciliar o vencimento importado com o Campo "Data
+  Vencimento" e as datas ISO cruas das descrições e dos comentários importados (U-169); "Tarefa complementada pelo ClickUp", o texto
+  que a importação grava (r2-fin-2-05); uma marca de origem no Campo, se o dono preferir recolher os Campos da importação em vez de
+  arquivá-los (U-011).
+- Outro grupo: `features/estrutura/financeiro/contas-volume.test.tsx`, "numa conta arquivada, a ação do rodapé fica desligada
+  dizendo que está arquivada (U-177)", procura o "Marcar como paga" desligado e CAI neste worktree, de propósito: é o comportamento
+  novo pedido, e o P3-4, dono do arquivo, o afrouxa. A página cheia da Tarefa comum tem o mesmo desenho de doca no fio de comentários
+  (`task-editors.tsx`), que pode pedir a mesma reserva do robô (o risco do U-184), fora deste grupo. "Conta" não entrou em
+  `OQueFaltou` (`nao-encontrado.tsx` é de outro grupo): o título do popup da conta é escrito à mão. A Auditoria
+  (`configuracoes/auditoria/page.tsx`, de outro grupo) ainda mostra a ação "Lacuna de importação" e a categoria crua no detalhe:
+  `fraseDoRegistro` e `detalheDaLacuna` (exportados de `features/tarefa/feed-de-atividade.tsx`) servem lá também.
+- O navegador (a r3): a medida do corte em N linhas no Chrome (U-006, U-011), o alinhamento das Datas e dos rótulos em 1536 e 1920
+  (U-188), a altura do cartão compacto e da linha de metadados (U-034), a hifenização em pt-BR (r2-trabalho-2-1-01) e a reserva do
+  robô na página cheia da conta (U-184). Tudo aqui foi provado no jsdom, com dublês de medida, e as classes novas do Tailwind foram
+  compiladas à parte (o `calc` sai com os espaços).
+
+**O portão neste worktree.** Tipos, lint e tokens verdes. A suíte do `apps/web`: 3.109 de 3.111 casos; os dois que caem são o de
+`contas-volume.test.tsx` acima (de propósito, para a fusão) e o "sem novidade, a aba diz isso e leva às vencidas" de
+`app/(shell)/notificacoes/notificacoes.test.tsx` (de outro grupo), que já caía antes de qualquer mudança deste grupo: a premissa
+dele ("o Thiago do seed tem mais de uma vencida") depende da data de hoje. Depois das correções da revisão (2026-11-26): tipos,
+lint e tokens verdes, e 3.118 de 3.119 casos; o único que cai é o de `contas-volume.test.tsx` acima, de propósito (o de
+`notificacoes.test.tsx` passou nesse dia).

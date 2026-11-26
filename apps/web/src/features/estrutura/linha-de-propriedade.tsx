@@ -59,6 +59,17 @@ export const ACOES_DO_ITEM =
  *  - aberta, a linha alinha o ícone e o rótulo à primeira linha do editor, no
  *    topo do bloco (o "Rastrear tempo" ficava no meio do formulário);
  *  - `acao`: um controle ao fim da linha fechada (o cronômetro do Rastrear tempo).
+ *
+ * Terceira passada · P3-5 (U-188):
+ *  - o mínimo da linha é o token `--controle-h` (a faixa que a linha aberta já
+ *    usa), não 2,25rem fixos: nos degraus maiores a linha de Responsáveis (com o
+ *    avatar) crescia e a de Status não, e os rótulos das duas colunas, centrados
+ *    em alturas diferentes, desencontravam 2 px;
+ *  - `quebra` (as Datas, e toda linha com `linhas` maior que 1): o valor que
+ *    quebra em duas linhas não leva o rótulo para o meio do bloco. A linha alinha
+ *    pelo topo, o ícone e o rótulo ficam na faixa de cima (da altura do controle)
+ *    e o valor ganha o respiro que centra a PRIMEIRA linha dele nessa faixa, em
+ *    qualquer degrau.
  */
 export function LinhaDeProp({
   icone,
@@ -72,6 +83,7 @@ export function LinhaDeProp({
   cor,
   vazio = false,
   linhas = 1,
+  quebra = linhas > 1,
   acao,
 }: {
   readonly icone: LucideIcon;
@@ -93,6 +105,11 @@ export function LinhaDeProp({
   readonly vazio?: boolean;
   /** Um valor em texto pode quebrar em até N linhas (o Campo de texto longo); o padrão corta em uma. */
   readonly linhas?: number;
+  /**
+   * O valor pode quebrar em mais de uma linha (as Datas): fechada, a linha alinha pelo topo e o rótulo fica na altura
+   * da primeira linha do valor (U-188). Toda linha com `linhas` maior que 1 já quebra.
+   */
+  readonly quebra?: boolean;
   /** Um controle ao fim da linha fechada, fora do botão do valor (o cronômetro do Rastrear tempo). */
   readonly acao?: ReactNode;
 }) {
@@ -159,6 +176,10 @@ export function LinhaDeProp({
   const temEditor = editor !== undefined;
   const podeAbrir = editavel && temEditor;
   const corDoValor = vazio ? "var(--texto-4)" : "var(--texto)";
+  // U-188 — aberta (o editor) ou com um valor que quebra, o ícone e o rótulo moram na faixa de cima, da altura do controle.
+  const naFaixaDeCima = aberta || quebra;
+  // O respiro do valor que quebra: a primeira linha (da entrelinha do `app-base`) fica centrada na faixa do rótulo.
+  const respiroDoValor = quebra ? "py-[calc((var(--controle-h)-var(--app-base-lh))/2)]" : "py-1";
   // Um valor que não é texto (as Datas, as Tags) quebra DENTRO da coluna: sem `nowrap`, quem quebra são os filhos.
   const conteudo =
     typeof valor === "string" ? (
@@ -180,7 +201,8 @@ export function LinhaDeProp({
       type="button"
       onClick={() => podeAbrir && setAberta(true)}
       className={cn(
-        "app-base flex min-w-0 max-w-full flex-1 items-center gap-2 overflow-hidden rounded-[var(--r-controle)] px-2 py-1 text-left",
+        "app-base flex min-w-0 max-w-full flex-1 items-center gap-2 overflow-hidden rounded-[var(--r-controle)] px-2 text-left",
+        respiroDoValor,
         podeAbrir ? "hover:bg-[var(--superficie-hover)]" : "cursor-default",
       )}
       style={{ color: corDoValor }}
@@ -199,29 +221,31 @@ export function LinhaDeProp({
     <div
       ref={raiz}
       className={cn(
-        "flex min-h-[2.25rem] min-w-0 gap-3 rounded-[var(--r-controle)] px-2 transition-colors",
-        aberta ? "items-start py-1" : "items-center",
+        // U-188 — o mínimo é o token da altura do controle: em cada degrau, toda linha de uma linha só tem a mesma altura.
+        "flex min-h-[var(--controle-h)] min-w-0 gap-3 rounded-[var(--r-controle)] px-2 transition-colors",
+        aberta ? "items-start py-1" : quebra ? "items-start" : "items-center",
       )}
       style={aberta ? { background: "var(--superficie-2)" } : undefined}
       // O motivo da linha que não abre editor (o texto, o controle) fica no title: o botão desligado o leva na Dica.
       title={!temEditor && motivo ? motivo : undefined}
     >
-      <span className={cn("flex shrink-0 items-center", aberta && "min-h-[var(--controle-h)]")}>
+      <span className={cn("flex shrink-0 items-center", naFaixaDeCima && "min-h-[var(--controle-h)]")}>
         <Icone de={icone} tamanho="xs" style={{ color: cor ?? "var(--texto-4)" }} />
       </span>
       {/*
         O rótulo é filho DIRETO da linha (quem procura a linha pelo rótulo sobe um nível: a jornada do Financeiro e os
         testes). Aberta, a altura da linha do texto é a do controle: o rótulo fica no topo, na altura da 1ª linha do editor.
+        Com um valor que quebra (U-188), também: na altura da 1ª linha do valor.
       */}
       <TextoTruncado
         id={idDoRotulo}
-        className={cn("app-meta w-40 shrink-0", aberta && "leading-[var(--controle-h)]")}
+        className={cn("app-meta w-40 shrink-0", naFaixaDeCima && "leading-[var(--controle-h)]")}
         style={{ color: "var(--texto-3)" }}
       >
         {rotulo}
       </TextoTruncado>
       {controle !== undefined ? (
-        <span className="flex min-w-0 flex-1 items-center gap-2 px-1">
+        <span className={cn("flex min-w-0 flex-1 items-center gap-2 px-1", quebra && "min-h-[var(--controle-h)]")}>
           {controle}
           {obrigatorio ? <span className="app-coluna shrink-0">obrigatório</span> : null}
         </span>
@@ -235,8 +259,8 @@ export function LinhaDeProp({
           </button>
         </>
       ) : !temEditor ? (
-        // U-025 — sem editor não há o que clicar: o valor é texto, fora do Tab.
-        <span className="app-base flex min-w-0 flex-1 items-center gap-2 px-2 py-1" style={{ color: corDoValor }}>
+        // U-025 — sem editor não há o que clicar: o valor é texto, fora do Tab (com o mesmo respiro do botão, U-188).
+        <span className={cn("app-base flex min-w-0 flex-1 items-center gap-2 px-2", respiroDoValor)} style={{ color: corDoValor }}>
           {conteudo}
           {obrigatorio ? <span className="app-coluna shrink-0">obrigatório</span> : null}
         </span>
@@ -252,7 +276,7 @@ export function LinhaDeProp({
       ) : (
         botaoDoValor
       )}
-      {!aberta && acao !== undefined ? <span className="flex shrink-0 items-center">{acao}</span> : null}
+      {!aberta && acao !== undefined ? <span className={cn("flex shrink-0 items-center", quebra && "min-h-[var(--controle-h)]")}>{acao}</span> : null}
     </div>
   );
 }

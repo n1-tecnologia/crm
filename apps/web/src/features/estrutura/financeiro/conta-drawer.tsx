@@ -24,8 +24,10 @@ import { CP } from "@n1/dominio/operations/financeiro";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
-import { BotaoLink, Button, ConfirmDialog, Dica, EmptyState, limparMotivoDoDominio, SidePanel } from "@/features/shell/ui";
+import { BotaoLink, Button, ConfirmDialog, Dica, limparMotivoDoDominio, SidePanel } from "@/features/shell/ui";
 import { TarefaCompleta } from "@/features/estrutura/tarefa-completa";
+import { fraseDeNaoEncontrado } from "@/features/estrutura/nao-encontrado";
+import { MOTIVO_DA_CONTA_NA_LIXEIRA } from "./motivos-da-conta";
 import {
   financeProfileOf,
   fornecedorDaConta,
@@ -161,11 +163,23 @@ export function ResumoDaConta({
 }
 
 /**
- * A conta na lixeira não muda de Status, e o motivo diz a lixeira, não o arquivamento: a faixa da ficha logo acima diz
- * "Esta Tarefa está na lixeira…", e as duas frases não podem se contradizer. Diferente da arquivada, há volta
- * (Restaurar), e o motivo a aponta.
+ * O RESUMO DA CONTA para a página cheia (Terceira passada · P3-5, U-167 e U-169): o mesmo `ResumoDaConta` do popup,
+ * sobre a conta que a página abre. A página o entrega à `TarefaCompleta` por prop (`resumoDaConta`), como faz com a
+ * `AcaoPrincipalDaConta`: este arquivo importa a ficha, e a ficha não pode importá-lo de volta. Fora de uma Lista do
+ * Financeiro, nada.
  */
-export const MOTIVO_DA_CONTA_NA_LIXEIRA = "Esta conta está na lixeira e é somente leitura: restaure-a para mudar o Status.";
+export function ResumoDaContaDaTarefa({ task }: { readonly task: Task }) {
+  const state = useData((data) => data);
+  const profile = financeProfileOf(task.listId);
+  if (!profile) return null;
+  return <ResumoDaConta state={state} profile={profile} task={task} />;
+}
+
+/**
+ * O motivo da conta na lixeira mora em `motivos-da-conta.ts` desde a terceira passada (U-177): a ficha o lê de lá, sem
+ * importar este arquivo. A reexportação fica para quem já o importava daqui.
+ */
+export { MOTIVO_DA_CONTA_NA_LIXEIRA };
 
 /**
  * A AÇÃO PRINCIPAL DA CONTA (U-205): a primeira ação rápida que se aplica a esta conta (Autorizar pagamento, Iniciar
@@ -194,6 +208,20 @@ export function AcaoPrincipalDaConta({ task, report }: { readonly task: Task; re
       : estado === "arquivado"
         ? MOTIVO_DA_CONTA_ARQUIVADA
         : limparMotivoDoDominio(escritaRecusada ?? escolhida.notApplicable(task) ?? statusOptionRefusal(state, memberId, task, escolhida.statusId));
+
+  /*
+    Terceira passada · P3-5 (U-177) — ARQUIVADA, a conta não tem ação: só a frase do motivo, à vista e lida (sem o
+    `aria-hidden`, que só existe ao lado do botão, porque ele já a leva na descrição). O "Marcar como paga" desligado
+    continuava sendo o botão principal do rodapé, e nenhum Status a tira dali (o domínio não desarquiva uma Tarefa). Na
+    lixeira o botão fica, desligado, porque há volta (Restaurar).
+  */
+  if (estado === "arquivado") {
+    return (
+      <span data-motivo-da-acao="" className="app-meta min-w-0 text-right [overflow-wrap:anywhere]">
+        {MOTIVO_DA_CONTA_ARQUIVADA}
+      </span>
+    );
+  }
 
   return (
     <>
@@ -250,10 +278,23 @@ export function ContaDrawer({
       )
     : undefined;
   if (!task) {
+    /*
+      Terceira passada · P3-5 (U-019) — a conta que quem olha não vê (ou que não existe) abre a confirmação compacta,
+      que só informa: a largura de uma confirmação, sem "Ampliar", e o foco no "Fechar" do rodapé. Era o popup inteiro
+      (1093 por 707) para uma linha, com o foco no "Tela cheia". O título diz o que faltou; a frase é a da Tarefa (a conta
+      é uma Tarefa, que o domínio elimina de vez pela lixeira) e não distingue "não existe" de "sem acesso" (B38).
+    */
     return (
-      <SidePanel title="Conta" open={taskId !== null} onClose={onClose}>
-        <EmptyState compact title="Conta não encontrada, ou você não tem permissão para vê-la." />
-      </SidePanel>
+      <ConfirmDialog
+        open={taskId !== null}
+        modo="informativo"
+        semConfirmar
+        cancelLabel="Fechar"
+        title="Conta não encontrada"
+        description={fraseDeNaoEncontrado("Tarefa")}
+        onConfirm={onClose}
+        onCancel={onClose}
+      />
     );
   }
   const profile = financeProfileOf(task.listId) ?? PAGAR_PROFILE;
@@ -263,7 +304,7 @@ export function ContaDrawer({
       title="Conta"
       // O topo diz "Conta"; o leitor de tela ouve QUAL, com o vencimento (os títulos se repetem todo mês, U-185), o
       // mesmo nome das ações da linha. O popup da Tarefa faz igual (`SidePanel.nomeAcessivel`, WP4). A conta que
-      // quem olha não vê fica só "Conta", com o "não encontrada" (acima).
+      // quem olha não vê abre a confirmação compacta "Conta não encontrada" (acima, U-019).
       nomeAcessivel={nomeDaContaNaLinha(task, task.dueDate ? fmt.taskDate(task.dueDate) : undefined)}
       open
       onClose={onClose}

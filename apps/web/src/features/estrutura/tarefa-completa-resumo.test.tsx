@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { montarTarefaConversacional } from "./tarefa-conversacional-de-teste";
 import { PAPEL_DO_VINCULO } from "@n1/dominio/derive-conversacional";
@@ -122,6 +122,29 @@ describe("a ficha da Tarefa conversacional lê o resumo da api", () => {
     montar();
     const link = screen.getAllByText("Abrir na Caixa de Entrada").map((el) => el.closest("a")).find((a) => a !== null);
     expect(link?.getAttribute("href")).toBe("/crm/caixa-de-entrada/cv_nova_9");
+  });
+
+  it("Terceira passada · P3-5 (U-091): o ⋯ da Tarefa conversacional não repete «Abrir na Caixa de Entrada»; o link do bloco é o caminho", () => {
+    state.links.push({
+      id: "lk_conversa_do_menu",
+      fromType: "task",
+      fromId: TAREFA,
+      toType: "conversation",
+      toId: "cv_do_menu_3",
+      role: PAPEL_DO_VINCULO.conversa,
+      createdBy: { kind: "member", id: state.workspace.ownerMemberId },
+      createdAt: "2026-11-04T12:00:00.000Z",
+    });
+    resumo.atual = RESUMO;
+    montar();
+    fireEvent.click(screen.getAllByRole("button", { name: "Ações" })[0] as HTMLElement);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /Abrir na Caixa de Entrada/ })).toBeNull();
+    // Os atos do CRM que só o ⋯ tem continuam lá.
+    expect(within(menu).getByRole("menuitem", { name: /Criar Negócio a partir desta Tarefa/ })).toBeTruthy();
+    // O caminho para a Conversa é o link da linha Conversa, à vista no bloco.
+    const link = screen.getByText("Abrir na Caixa de Entrada").closest("a");
+    expect(link?.getAttribute("href")).toBe("/crm/caixa-de-entrada/cv_do_menu_3");
   });
 
   it("(c) sem Contato no resumo, o aviso aparece e nada do Contato do seed é mostrado (D-01)", () => {

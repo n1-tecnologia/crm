@@ -5,6 +5,8 @@
  * protótipo, e o ResizeObserver é um dublê que guarda o callback.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { estaCortado, TextoTruncado } from "./texto-truncado";
@@ -166,5 +168,75 @@ describe("estaCortado", () => {
     expect(estaCortado(no({ scrollWidth: 100, clientWidth: 100 }), 1)).toBe(false);
     expect(estaCortado(no({ scrollWidth: 500, clientWidth: 100, scrollHeight: 40, clientHeight: 40 }), 2)).toBe(false);
     expect(estaCortado(no({ scrollHeight: 41, clientHeight: 40 }), 3)).toBe(true);
+  });
+});
+
+/* ── Terceira passada · P3-5 ─────────────────────────────────────────────────────────────────────────────────── */
+
+describe("o corte em N linhas que não deixa as linhas cortadas na rolagem (U-006, U-011)", () => {
+  // O Chrome da auditoria: COM o `-webkit-line-clamp`, a altura do conteúdo é a da caixa (40 e 40); sem ele, o texto
+  // inteiro tem 60. O dublê lê o `style` do próprio nó, como o navegador.
+  const semCorte = (no: HTMLElement) => no.style.getPropertyValue("-webkit-line-clamp") === "none";
+  let alturaDoTextoInteiro = 60;
+  let alturaDaCaixa = 40;
+
+  beforeEach(() => {
+    alturaDoTextoInteiro = 60;
+    alturaDaCaixa = 40;
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return semCorte(this) ? alturaDoTextoInteiro : alturaDaCaixa;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => alturaDaCaixa });
+  });
+
+  it("TT10. com as duas alturas iguais, mede de novo sem o corte: o texto passa da caixa, e o title aparece", () => {
+    render(<TextoTruncado linhas={2}>{TEXTO}</TextoTruncado>);
+    expect(screen.getByText(TEXTO).getAttribute("title")).toBe(TEXTO);
+  });
+
+  it("TT11. o style do nó volta como estava: sem o corte solto, com o --linhas", () => {
+    render(<TextoTruncado linhas={3}>{TEXTO}</TextoTruncado>);
+    const texto = screen.getByText(TEXTO);
+    expect(texto.style.getPropertyValue("-webkit-line-clamp")).toBe("");
+    expect(texto.style.getPropertyValue("--linhas")).toBe("3");
+    // Um corte escrito no próprio style (com a prioridade) também volta como era.
+    texto.style.setProperty("-webkit-line-clamp", "4", "important");
+    estaCortado(texto, 4);
+    expect(texto.style.getPropertyValue("-webkit-line-clamp")).toBe("4");
+    expect(texto.style.getPropertyPriority("-webkit-line-clamp")).toBe("important");
+  });
+
+  it("TT12. o texto que cabe nas N linhas, medido sem o corte, continua sem title", () => {
+    alturaDoTextoInteiro = 40;
+    render(<TextoTruncado linhas={2}>{TEXTO}</TextoTruncado>);
+    expect(screen.getByText(TEXTO).hasAttribute("title")).toBe(false);
+  });
+
+  it("TT13. sem medida (a caixa com 0 de altura, como no jsdom): cabe, e o style nem é tocado", () => {
+    alturaDaCaixa = 0;
+    render(<TextoTruncado linhas={2}>{TEXTO}</TextoTruncado>);
+    const texto = screen.getByText(TEXTO);
+    expect(texto.hasAttribute("title")).toBe(false);
+    expect(texto.getAttribute("style")).not.toContain("line-clamp");
+  });
+});
+
+describe("a quebra do texto em N linhas (r2-trabalho-2-1-01)", () => {
+  /** O corpo da regra `.texto-truncado[data-linhas]` de `estilos/tipografia.css`, sem os comentários. */
+  function regraDasLinhas(): string {
+    const css = readFileSync(join(import.meta.dirname, "..", "estilos", "tipografia.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const inicio = css.indexOf(".texto-truncado[data-linhas]");
+    expect(inicio).toBeGreaterThan(-1);
+    return css.slice(css.indexOf("{", inicio) + 1, css.indexOf("}", inicio));
+  }
+
+  it("TT14. só parte a palavra que não cabe sozinha (break-word) e hifeniza em pt-BR; nunca parte em qualquer letra", () => {
+    const corpo = regraDasLinhas();
+    expect(corpo).toMatch(/overflow-wrap:\s*break-word\s*;/);
+    expect(corpo).toMatch(/(^|[\s;])hyphens:\s*auto\s*;/);
+    expect(corpo).not.toMatch(/anywhere/);
   });
 });

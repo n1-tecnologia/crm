@@ -47,6 +47,16 @@
  *   botão (ou do link). É por ele que o quadro devolve o foco ao cartão que o ⋯
  *   levou para outra coluna: o cartão de origem desmonta, e o foco cairia no
  *   `<body>`.
+ *
+ * Terceira passada · P3-5:
+ * - U-006: o valor do rodapé e o do destaque que são TEXTO cortam com o texto
+ *   inteiro no `title` (`TextoTruncado`), não mais com o `truncate` mudo ("Sem
+ *   Responsá…" em 1920); o valor que já vem como nó fica como veio.
+ * - U-034: `compacto`, opt-in: o título em até duas linhas na letra de nome de
+ *   registro, sem o rosto grande, o subtítulo e UMA linha de metadados (o valor,
+ *   os selos com o prazo à frente e o avatar do Responsável no fim). Sem o
+ *   destaque e sem o rodapé. O cartão de Tarefa o usa; o de Negócio e o
+ *   conversacional seguem o quadro padrão.
  */
 
 import Link from "next/link";
@@ -54,7 +64,7 @@ import type { LucideIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { abasQueCabem } from "@/design/transbordo-de-abas";
 import { formatarNumero } from "./contagem";
-import { Icone, Pilula, TextoTruncado } from "./ui";
+import { cn, Icone, Pilula, TextoTruncado } from "./ui";
 
 /* ─────────────────────────────── a coluna ─────────────────────────────── */
 
@@ -172,11 +182,42 @@ export type DestaqueDoCartao = {
   readonly vazio?: boolean;
 };
 
-/** O rosto quando não há foto: o ícone num círculo lavado, do tamanho do avatar grande. */
-export function RostoDeIcone({ icone, cor, lavado }: { readonly icone: LucideIcon; readonly cor: string; readonly lavado: string }) {
+/**
+ * O rosto quando não há foto: o ícone num círculo lavado, do tamanho do avatar grande. `pequeno` (o cartão compacto,
+ * U-034): o círculo da altura de um controle pequeno, ao lado do título.
+ */
+export function RostoDeIcone({
+  icone,
+  cor,
+  lavado,
+  pequeno = false,
+}: {
+  readonly icone: LucideIcon;
+  readonly cor: string;
+  readonly lavado: string;
+  readonly pequeno?: boolean;
+}) {
   return (
-    <span aria-hidden="true" className="grid size-16 shrink-0 place-items-center rounded-full" style={{ background: lavado, color: cor }}>
-      <Icone de={icone} tamanho="md" />
+    <span
+      aria-hidden="true"
+      data-rosto-do-cartao={pequeno ? "pequeno" : "grande"}
+      className={cn("grid shrink-0 place-items-center rounded-full", !pequeno && "size-16")}
+      style={{ background: lavado, color: cor, ...(pequeno ? { width: "var(--controle-h-sm)", height: "var(--controle-h-sm)" } : {}) }}
+    >
+      <Icone de={icone} tamanho={pequeno ? "sm" : "md"} />
+    </span>
+  );
+}
+
+/** Terceira passada · P3-5 (U-006): o valor que é texto corta com o texto inteiro no `title`; o que já é nó fica. */
+function ValorQueCorta({ valor, className, style }: { readonly valor: ReactNode; readonly className: string; readonly style?: React.CSSProperties }) {
+  return typeof valor === "string" ? (
+    <TextoTruncado className={className} {...(style ? { style } : {})}>
+      {valor}
+    </TextoTruncado>
+  ) : (
+    <span className={cn(className, "truncate")} style={style}>
+      {valor}
     </span>
   );
 }
@@ -203,7 +244,18 @@ interface CorteDosSelos {
  * cortado com reticências se for largo demais) e junta o resto num "+N".
  * Sem medida (o jsdom), tudo cabe.
  */
-function SelosEmLinha({ selos, id, reservar }: { readonly selos: readonly SeloDoCartao[]; readonly id: string; readonly reservar: boolean }) {
+function SelosEmLinha({
+  selos,
+  id,
+  reservar,
+  className = "mt-3",
+}: {
+  readonly selos: readonly SeloDoCartao[];
+  readonly id?: string;
+  readonly reservar: boolean;
+  /** Onde a fila mora: no quadro padrão, embaixo do título (`mt-3`); no compacto, no meio da linha de metadados. */
+  readonly className?: string;
+}) {
   const faixa = useRef<HTMLSpanElement>(null);
   const larguras = useRef<{ readonly selos: readonly number[]; readonly mais: number }>({ selos: [], mais: 0 });
   const assinatura = selos.map((s) => `${s.chave}\u0000${s.texto}`).join("\u0001");
@@ -248,11 +300,13 @@ function SelosEmLinha({ selos, id, reservar }: { readonly selos: readonly SeloDo
     <span
       ref={faixa}
       id={id}
-      className="mt-3 flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden"
+      className={cn("flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden", className)}
       style={reservar ? { minHeight: "var(--pilula-h)" } : undefined}
     >
       {selos.map((selo, i) => (
         <span key={selo.chave} data-selo="" className="flex min-w-0 shrink" hidden={i >= visiveis || undefined}>
+          {/* Terceira passada · P3-5: a vírgula entre os selos é do leitor de tela (a descrição do cartão os junta). */}
+          {i > 0 ? <span className="sr-only">, </span> : null}
           {selo.no}
         </span>
       ))}
@@ -292,6 +346,9 @@ export function CartaoDeQuadro({
   menu,
   alinhado = false,
   idDoCartao,
+  compacto = false,
+  valor,
+  responsavel,
 }: {
   /** Com `href`, o cartão é um link (o meio-clique abre noutra aba); sem ele, um botão. */
   readonly href?: string;
@@ -321,16 +378,88 @@ export function CartaoDeQuadro({
   readonly alinhado?: boolean;
   /** O id do que o cartão mostra (`data-cartao`): o quadro acha o cartão por ele para devolver o foco. */
   readonly idDoCartao?: string;
+  /**
+   * Terceira passada · P3-5 (U-034) — o cartão COMPACTO: o título em até duas linhas na letra de nome de registro, o
+   * `rosto` só se vier (o cartão de Tarefa o passa pequeno, e só quando o Tipo não é o padrão da Lista), o subtítulo e
+   * uma linha de metadados: `valor`, os `selos` (o prazo à frente) e o `responsavel` no fim. O `destaque` e o `rodape`
+   * não se desenham nele.
+   */
+  readonly compacto?: boolean;
+  /** No compacto: o valor que abre a linha de metadados (o da conta). */
+  readonly valor?: ReactNode;
+  /** No compacto: o avatar do Responsável, no fim da linha de metadados. */
+  readonly responsavel?: ReactNode;
 }) {
   const ids = useId();
   const idDo = (parte: string) => `${ids}-${parte}`;
+  // No compacto, a linha de metadados é uma só: o valor, os selos e o Responsável.
+  const temMetadados = compacto ? Boolean(valor) || Boolean(selos?.length) || Boolean(responsavel) : Boolean(selos?.length) || Boolean(pilulas);
   // A descrição é o que o nome curto deixou de fora, na ordem da leitura.
   const descricao = nome
-    ? [subtitulo ? idDo("subtitulo") : null, selo ? idDo("selo") : null, selos?.length || pilulas ? idDo("selos") : null, destaque ? idDo("destaque") : null, rodape ? idDo("rodape") : null]
+    ? [
+        subtitulo ? idDo("subtitulo") : null,
+        selo ? idDo("selo") : null,
+        temMetadados ? idDo("selos") : null,
+        destaque && !compacto ? idDo("destaque") : null,
+        rodape && !compacto ? idDo("rodape") : null,
+      ]
         .filter((id): id is string => id !== null)
         .join(" ") || undefined
     : undefined;
-  const conteudo = (
+  const conteudoCompacto = (
+    <>
+      {/* U-034 — o que a coisa é (o título e o subtítulo) e, numa linha, o que importa dela. */}
+      <span className="flex items-start gap-2">
+        {rosto}
+        <span className="min-w-0 flex-1">
+          <span data-titulo-do-cartao="" className="app-md block" style={{ color: "var(--texto)", ...(alinhado ? { minHeight: "calc(2 * var(--app-md-lh))" } : {}) }}>
+            {titulo}
+          </span>
+          {subtitulo ? (
+            <span id={idDo("subtitulo")} className="app-sm block truncate" style={{ color: "var(--texto-3)" }}>
+              {subtitulo}
+            </span>
+          ) : alinhado ? (
+            <span aria-hidden="true" className="app-sm block" style={{ minHeight: "var(--app-sm-lh)" }} />
+          ) : null}
+        </span>
+        {selo ? (
+          <span id={idDo("selo")} className="contents">
+            {selo}
+          </span>
+        ) : null}
+        {/* O canto do ⋯: o título corta antes dele. */}
+        {menu ? <span aria-hidden="true" className="block shrink-0" style={{ width: "var(--controle-h-sm)", height: "var(--controle-h-sm)" }} /> : null}
+      </span>
+      {temMetadados || alinhado ? (
+        // A linha reserva a MAIOR das duas alturas: a da pílula e a do avatar do Responsável (`ActorAvatar`, que mede
+        // `--avatar-sm`, sempre um pouco mais alto que a pílula). Só com a pílula, o cartão com Responsável ficava 2 px
+        // (4 px a partir de 1760) mais alto que o cartão sem ninguém, na mesma coluna (U-216).
+        <span
+          id={idDo("selos")}
+          data-metadados-do-cartao=""
+          className="mt-2 flex min-w-0 items-center gap-2"
+          style={alinhado ? { minHeight: "max(var(--pilula-h), var(--avatar-sm))" } : undefined}
+        >
+          {valor ? (
+            <span className="app-md app-numero shrink-0" style={{ color: "var(--texto)" }}>
+              {valor}
+              {selos?.length || responsavel ? <span className="sr-only">, </span> : null}
+            </span>
+          ) : null}
+          {selos?.length ? <SelosEmLinha selos={selos} reservar={false} className="min-w-0 flex-1" /> : <span aria-hidden="true" className="flex-1" />}
+          {responsavel ? (
+            <span className="flex shrink-0 items-center gap-1">
+              {/* A vírgula antes do Responsável é do leitor de tela, como a dos selos. */}
+              {selos?.length ? <span className="sr-only">, </span> : null}
+              {responsavel}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
+    </>
+  );
+  const conteudo = compacto ? conteudoCompacto : (
     <>
       {/*
         O rosto primeiro, depois o que a coisa é, depois o que importa, depois
@@ -385,7 +514,7 @@ export function CartaoDeQuadro({
           <span className="min-w-0 flex-1">
             <span className="app-meta block">{destaque.rotulo}</span>
             <span className="app-md app-numero flex min-w-0 items-baseline gap-1.5" style={{ color: destaque.vazio ? "var(--texto-3)" : "var(--texto)" }}>
-              <span className="min-w-0 truncate">{destaque.valor}</span>
+              <ValorQueCorta valor={destaque.valor} className="min-w-0" />
               {destaque.complemento ? (
                 <span className="shrink-0" style={{ fontWeight: 400, color: "var(--texto-3)" }}>
                   {destaque.complemento}
@@ -406,9 +535,7 @@ export function CartaoDeQuadro({
               </span>
               <span className="mt-1 flex min-w-0 items-center gap-1.5">
                 {campo.avatar}
-                <span className="app-base min-w-0 truncate" style={{ color: campo.vazio ? "var(--texto-3)" : "var(--texto)" }}>
-                  {campo.valor}
-                </span>
+                <ValorQueCorta valor={campo.valor} className="app-base min-w-0" style={{ color: campo.vazio ? "var(--texto-3)" : "var(--texto)" }} />
               </span>
             </span>
           ))}

@@ -17,17 +17,32 @@
  * Status e mover) fica no canto, fora do botão; os selos ficam numa linha, com
  * os alertas primeiro e "+N" para o que não cabe, e os cartões do quadro têm a
  * mesma altura (U-216). O progresso vazio diz "sem Checklist", não um travessão.
+ *
+ * Terceira passada · P3-5 (U-034, com o aval do dono): o cartão COMPACTO do
+ * quadro (`CartaoDeQuadro.compacto`), sem prop nova para quem chama. O título em
+ * até duas linhas na letra de nome de registro, o código no subtítulo (com o Tipo
+ * só quando ele não é o padrão da Lista), e uma linha só de metadados com o que
+ * está preenchido: o selo do prazo, colorido (vermelho vencida, âmbar vence
+ * hoje, e neutro na fechada, que nunca vence), o bloqueio, a prioridade, as Tags
+ * e o progresso, com o avatar do Responsável no fim. Numa conta, o valor abre
+ * essa linha e a contraparte é o subtítulo. O rosto (pequeno) só aparece quando
+ * o Tipo não é o padrão da Lista, e somem o destaque e o rodapé. Eram 281 por
+ * 262 px, dois cartões por coluna em 1366. A Tarefa de uma Lista conversacional
+ * (a Reunião, a Tarefa à mão) segue no quadro padrão, ao lado do cartão
+ * conversacional, que não muda.
  */
 
 import type { ReactNode } from "react";
 import { CalendarClock, Flag, ListChecks, User as UserIcon, Users, Wallet } from "lucide-react";
-import { checklistProgress, isBlocked, isOverdue, subtaskProgress } from "@n1/dominio/derive";
+import { checklistProgress, isBlocked, isOverdue, isTerminalCategory, statusCategory, subtaskProgress, tipoPadraoDaLista } from "@n1/dominio/derive";
+import { listaConversacional } from "@n1/dominio/derive-conversacional";
+import { diaCivilNoFuso, diaDoVencimento } from "@n1/dominio/recortes-de-tarefas";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import { useResumoDaTarefa } from "@/dados/crm/tarefas-conversacionais";
 import { iconeDoTipoNoQuadro } from "@/features/estrutura/icone-de-tipo";
 import type { FinanceProfile } from "@/features/estrutura/financeiro/lens";
-import { valorDaConta } from "@/features/estrutura/financeiro/lens";
+import { valorDaConta, valorInformado } from "@/features/estrutura/financeiro/lens";
 import { useNomesDosClientes } from "@/features/estrutura/financeiro/use-nomes-dos-clientes";
 import { PRIORITY_LABEL } from "@/features/shell/format";
 import { CartaoDeQuadro, RostoDeIcone, type CampoDoCartao, type SeloDoCartao } from "@/features/shell/quadro";
@@ -138,6 +153,90 @@ export function CartaoDeTarefa({
         : [];
     }),
   ];
+
+  // U-034 — o cartão compacto, fora das Listas conversacionais (lá ele divide a coluna com o cartão conversacional).
+  if (!listaConversacional(state, task.listId)) {
+    const tipoEhOPadrao = tipo !== undefined && tipoPadraoDaLista(state, task.listId) === tipo.id;
+    const fuso = state.workspace.locale.timezone;
+    // "Vence hoje" é só da aberta, como em `vencemHoje` (as `abertas` dos recortes): a concluída ou cancelada, a conta
+    // paga ou negada, nunca vence (Glossário), e o selo dela fica neutro, sem o âmbar e sem o "vence hoje".
+    const aberta = !isTerminalCategory(statusCategory(state, task));
+    const venceHoje = aberta && !vencida && task.dueDate !== undefined && diaDoVencimento(task, fuso) === diaCivilNoFuso(new Date(), fuso);
+    const valor = financeiro ? valorInformado(task) : undefined;
+    // O código abre o subtítulo, e o Tipo só entra quando não é o padrão da Lista (no padrão, todo cartão o repetiria).
+    const codigoETipo = [task.readableId, negocio ? `Reunião · ${negocio.titulo}` : tipoEhOPadrao ? undefined : tipo?.name].filter(Boolean).join(" · ");
+    const subtituloCompacto = (financeiro && contraparte ? contraparte : codigoETipo) || undefined;
+    // O progresso, só quando há o que medir: o vazio ("Sem Checklist") não entra no cartão compacto.
+    const medida = subtarefas
+      ? `Subtarefas ${fmt.number(subtarefas.done)} de ${fmt.number(subtarefas.total)}`
+      : checklist
+        ? `Checklist ${fmt.number(checklist.done)} de ${fmt.number(checklist.total)}`
+        : undefined;
+    const selosCompactos: SeloDoCartao[] = [
+      // O prazo à frente, colorido: a cor diz a urgência, e o texto diz a data (vencida também para o leitor de tela).
+      ...(task.dueDate
+        ? [
+            {
+              chave: "prazo",
+              texto: vencida ? `${prazo}, vencida` : venceHoje ? `${prazo}, vence hoje` : prazo,
+              no: (
+                <Pilula tom={vencida ? "erro" : venceHoje ? "aviso" : "neutro"} className="min-w-0 gap-1">
+                  <Icone de={CalendarClock} tamanho="xs" />
+                  {prazo}
+                  {vencida ? <span className="sr-only">, vencida</span> : venceHoje ? <span className="sr-only">, vence hoje</span> : null}
+                </Pilula>
+              ),
+            },
+          ]
+        : []),
+      ...selos.filter((s) => s.chave !== "vencida"),
+      ...(medida ? [{ chave: "progresso", texto: medida, no: <Pilula tom="neutro" contorno className="min-w-0 gap-1"><Icone de={ListChecks} tamanho="xs" />{medida}</Pilula> }] : []),
+    ];
+    // O avatar do primeiro Responsável (o Membro, ou o Agente); com mais de um, "+N" ao lado.
+    const quem = task.assignees[0];
+    const nomeDeQuem = quem
+      ? quem.kind === "member"
+        ? state.members.find((m) => m.id === quem.id)?.displayName
+        : state.agents.find((a) => a.id === quem.id)?.name
+      : undefined;
+    const foto = quem?.kind === "member" ? state.members.find((m) => m.id === quem.id)?.photoFileId : undefined;
+    const avatar =
+      quem && nomeDeQuem ? (
+        <>
+          <ActorAvatar kind={quem.kind === "agent" ? "agent" : "member"} name={nomeDeQuem} {...(foto ? { photoFileId: foto } : {})} />
+          {task.assignees.length > 1 ? (
+            <span className="app-meta app-numero">
+              <span aria-hidden="true">{`+${task.assignees.length - 1}`}</span>
+              <span className="sr-only">{` e mais ${fmt.contagem(task.assignees.length - 1, "Responsável", "Responsáveis")}`}</span>
+            </span>
+          ) : null}
+        </>
+      ) : undefined;
+    return (
+      <CartaoDeQuadro
+        onOpen={onOpen}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        recente={recente}
+        nome={nomeDoCartaoDeTarefa(task)}
+        {...(menu ? { menu } : {})}
+        idDoCartao={task.id}
+        alinhado
+        compacto
+        {...(tipoEhOPadrao ? {} : { rosto: <RostoDeIcone pequeno icone={doTipo.icone} cor={doTipo.cor} lavado={doTipo.lavado} /> })}
+        titulo={
+          <TextoTruncado linhas={2} titulo={task.title}>
+            {task.title}
+          </TextoTruncado>
+        }
+        subtitulo={subtituloCompacto ? <TextoTruncado>{subtituloCompacto}</TextoTruncado> : undefined}
+        selo={task.lifecycle !== "ativo" ? <StateSeal state={task.lifecycle} genero="feminino" /> : undefined}
+        selos={selosCompactos}
+        {...(valor !== undefined ? { valor: fmt.money({ amount: valor, currency: "BRL" }) } : {})}
+        {...(avatar ? { responsavel: avatar } : {})}
+      />
+    );
+  }
 
   return (
     <CartaoDeQuadro

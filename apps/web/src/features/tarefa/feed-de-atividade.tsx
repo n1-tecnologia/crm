@@ -182,6 +182,62 @@ const PRIORIDADE_COMO_SE_LE: Readonly<Record<string, string>> = Object.fromEntri
 /** O sistema de onde uma Tarefa foi importada, pelo prefixo da origem que o Registro guarda ("clickup:901107637383"). */
 const SISTEMA_DE_ORIGEM: Readonly<Record<string, string>> = { clickup: "ClickUp" };
 
+/**
+ * Terceira passada · P3-5 (U-011) — o que faltou numa importação, em palavras. A "Lacuna de importação" guarda no
+ * detalhe a CATEGORIA que a importação grava (`data_de_criacao_ausente`, `campo_sem_destino`, `sem-cliente`): é código,
+ * não texto de tela. As categorias são as das importações de hoje: as operações do domínio
+ * (`packages/dominio/src/operations/importacao*.ts`), os mapeadores do ClickUp (`apps/api/src/importacao/clickup/`) e a
+ * planilha das Solicitações do Financeiro (`apps/api/src/importacao/financeiro/`). A que leva um id legado depois de
+ * ":" ("parcela-duplicada:868…") se lê pelo começo, sem o id, que não diz nada a ninguém. Um Map, e não um objeto, para
+ * uma categoria com nome de propriedade ("constructor") não achar nada por engano.
+ */
+export const DETALHE_DA_LACUNA: ReadonlyMap<string, string> = new Map([
+  // As operações de importação do domínio.
+  ["data_de_criacao_ausente", "sem a data de criação"],
+  ["status_final_diverge_do_historico", "Status final diferente do histórico"],
+  ["sem-cliente", "sem cliente"],
+  // Contas a pagar, do ClickUp.
+  ["transicao_sem_instante", "mudança de Status sem data"],
+  ["tempo_acumulado_maior_que_o_intervalo", "tempo num Status maior que o intervalo do histórico"],
+  ["vencimento_l_diverge_do_nativo", "vencimento do Campo diferente do da conta"],
+  ["vencimento_ausente", "sem vencimento"],
+  ["campo_sem_destino", "Campo do ClickUp sem lugar aqui"],
+  ["anexo_nao_importado", "anexo não importado"],
+  ["opcao_fora_do_dominio", "opção de Campo que não existe aqui"],
+  ["pessoa_nao_resolvida", "pessoa de um Campo sem Membro correspondente"],
+  ["centro_de_custo_ausente", "sem Centro de Custo"],
+  ["tag_sem_equivalente", "Tag do ClickUp sem equivalente aqui"],
+  ["autoria_nao_resolvida", "criador sem Membro correspondente"],
+  ["responsavel_nao_resolvido", "Responsável sem Membro correspondente"],
+  ["observador_nao_resolvido", "Observador sem Membro correspondente"],
+  ["tarefa_arquivada_na_origem", "arquivada no ClickUp"],
+  // Contas a receber, do ClickUp.
+  ["tipo-inferido", "Tipo de recebimento deduzido do nome"],
+  ["total-de-parcelas-ausente", "sem o total de parcelas"],
+  ["saque-sem-valor", "saque sem valor"],
+  ["data-de-pagamento-por-date-closed", "data de pagamento tirada do fechamento no ClickUp"],
+  ["parcela-duplicada", "parcela duplicada no ClickUp"],
+  ["subtarefa-desamarrada", "era Subtarefa no ClickUp"],
+  ["cliente-nao-encontrado", "cliente não encontrado no CRM"],
+  // As Solicitações de pagamento, da planilha do Financeiro.
+  ["empresa_fora_do_dominio", "Empresa fora das opções do Campo"],
+  ["data_vencimento_so_previsao", "vencimento só como previsão"],
+  ["data_vencimento_formato_inesperado", "vencimento num formato desconhecido"],
+  ["valor_ausente", "sem valor"],
+  ["valor_nao_numerico", "valor que não é número"],
+  ["documento_ausente", "sem documento"],
+  ["documento_formato_inesperado", "documento num formato desconhecido"],
+  ["anexo_ausente", "anexo não encontrado"],
+  ["anexo_hash_divergente", "anexo diferente do original"],
+  ["anexo_multiplos_candidatos", "mais de um anexo possível"],
+]);
+
+/** O detalhe de uma "Lacuna de importação" em palavras; a categoria desconhecida não vai à tela (U-011). */
+export function detalheDaLacuna(categoria: string | undefined): string | undefined {
+  if (categoria === undefined) return undefined;
+  return DETALHE_DA_LACUNA.get(categoria.trim().split(":")[0] ?? "");
+}
+
 /** Uma linha do Registro de Atividade já em palavras de quem usa: a ação, o antes e depois, e o detalhe que ainda diz algo. */
 export interface FraseDoRegistro {
   readonly acao: string;
@@ -210,6 +266,13 @@ export function fraseDoRegistro(record: ActivityRecord, timeZone: string): Frase
     const origem = record.detail ?? (record.actor.id.startsWith("importacao:") ? record.actor.id.slice("importacao:".length) : "");
     const sistema = SISTEMA_DE_ORIGEM[(origem.split(":")[0] ?? "").toLocaleLowerCase("pt-BR")];
     return { acao: sistema ? `Importada do ${sistema}` : "Importada", antesDepois: "", mostraDelegado };
+  }
+  // Terceira passada · P3-5 (U-011): "Lacuna de importação" é o nome que a importação grava (o domínio); a linha diz o que
+  // ele quer dizer, no molde do "Importada do ClickUp". O detalhe (o que faltou, que a Timeline mostra) é a categoria
+  // em palavras (`detalheDaLacuna`), nunca a crua; a categoria desconhecida fica sem detalhe.
+  if (record.action === "Lacuna de importação") {
+    const detalhe = deIntegracao ? undefined : detalheDaLacuna(record.detail);
+    return { acao: "Dados incompletos na importação", antesDepois: "", ...(detalhe ? { detalhe } : {}), mostraDelegado };
   }
   const repeteOStatus = (texto: string | undefined) =>
     texto !== undefined && record.after !== undefined && normalizarBusca(texto.trim()) === normalizarBusca(record.after.trim());

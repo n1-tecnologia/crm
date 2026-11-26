@@ -164,6 +164,21 @@ describe("Visão geral (WP4, trabalho-26)", () => {
     await montar(<EspacosPage />);
     expect(screen.getByRole("columnheader", { name: "Estado" })).toBeTruthy();
   });
+
+  it("Terceira passada · P3-5 (r2-crm-2-04): todo Espaço tem o ponto antes do nome; o sem cor, o neutro da árvore", async () => {
+    const semCor = state.spaces.find((s) => s.id === "spc_ops")!;
+    delete (semCor as { color?: string }).color;
+    await montar(<EspacosPage />);
+    const ponto = (nome: string) => screen.getByText(nome).querySelector("[data-ponto-do-espaco]") as HTMLElement | null;
+    expect(ponto(semCor.name)).not.toBeNull();
+    expect(ponto(semCor.name)?.getAttribute("style")).toContain("background-color: var(--cor-dom-estrutura)");
+    const comCor = state.spaces.find((s) => s.id === "spc_com")!;
+    expect(ponto(comCor.name)?.style.backgroundColor).not.toBe("");
+    expect(ponto(comCor.name)?.getAttribute("style")).not.toContain("--cor-dom-estrutura");
+    // Os nomes alinham: o mesmo ponto, do mesmo tamanho, em toda linha.
+    const pontos = state.spaces.filter((s) => s.lifecycle !== "naLixeira").map((s) => ponto(s.name));
+    expect(pontos.every((p) => p !== null && p.classList.contains("size-2.5"))).toBe(true);
+  });
 });
 
 describe("Calendário mensal (WP4, trabalho-45, trabalho-46)", () => {
@@ -241,6 +256,61 @@ describe("Calendário mensal: o volume (segunda passada, U-166)", () => {
     fireEvent.click(within(faixa).getByRole("button", { name: /^Mostrar mais 5 sem vencimento$/ }));
     expect(within(faixa).getAllByRole("listitem")).toHaveLength(35);
     expect(document.activeElement?.textContent).toContain("Tarefa do volume 30");
+  });
+
+  it("Terceira passada · P3-5 (U-010): numa Lista de contas o chip mostra o valor sob o nome, o title o leva, e o «+N» também", async () => {
+    const hoje = hojeDoTeste();
+    const molde = state.tasks.find((t) => t.listId === CP.listId && t.parentTaskId === undefined && t.lifecycle === "ativo")!;
+    const contas = Array.from({ length: 4 }, (_, i) => {
+      const nova = {
+        ...molde,
+        id: `tsk_cal_${i}`,
+        title: `Conta do dia ${i}`,
+        dueDate: i === 3 ? { form: "instant" as const, value: `${hoje}T17:30:00.000Z` } : { form: "civilDay" as const, value: hoje },
+        fieldValues: i === 0 ? [] : [{ definitionId: CP.fields.valor, value: 8000 + i, state: "ativo" as const }],
+      } as Task;
+      state.tasks.push(nova);
+      return nova;
+    });
+    await montar(<CalendarioMensal state={state} tasks={contas} openTask={() => {}} editavel report={() => {}} financeiro={PAGAR_PROFILE} />);
+    const dia = screen.getByRole("group", { name: /: 4 contas$/ });
+    // À vista, na ordem do dia: a de hora primeiro (a 3), depois a 0 e a 1; a 2 fica no "+1".
+    const chip = within(dia).getByRole("button", { name: /Conta do dia 1/ });
+    const valor = chip.querySelector("[data-valor-da-conta]") as HTMLElement;
+    expect(valor.textContent).toMatch(/^R\$\s?8\.001,00$/);
+    const classes = (no: Element) => no.className.split(/\s+/);
+    // O valor desce para uma linha só dele, sob o nome: o chip quebra (`flex-wrap`), o valor ocupa a linha inteira
+    // (`basis-full`), recuado até o nome, e os dois cortam dentro da célula (`min-w-0 truncate`). Na mesma linha, o valor
+    // fixo (`shrink-0`, uns 108 px com o ponto e os vãos) deixava o nome com 25 px em 1366 e, num dia estreito, escrevia
+    // por cima do dia vizinho: a única peça que não encolhe é o ponto.
+    expect(classes(chip)).toEqual(expect.arrayContaining(["flex", "flex-wrap", "min-w-0"]));
+    expect(classes(valor)).toEqual(expect.arrayContaining(["app-numero", "basis-full", "min-w-0", "truncate", "pl-3.5"]));
+    const nome = valor.previousElementSibling as HTMLElement;
+    expect(nome.textContent).toContain("Conta do dia 1");
+    expect(classes(nome)).toEqual(expect.arrayContaining(["min-w-0", "flex-1", "truncate"]));
+    expect([...chip.querySelectorAll(".shrink-0")]).toEqual([chip.firstElementChild]);
+    expect(classes(chip.firstElementChild!)).toEqual(expect.arrayContaining(["size-2", "rounded-full"]));
+    expect(chip.getAttribute("title")).toMatch(/^Conta do dia 1 · R\$\s?8\.001,00\. Arraste para outro dia\.$/);
+    // Sem valor informado, nada (nunca um R$ 0,00).
+    const semValor = within(dia).getByRole("button", { name: /Conta do dia 0/ });
+    expect(semValor.querySelector("[data-valor-da-conta]")).toBeNull();
+    expect(semValor.getAttribute("title")).toBe("Conta do dia 0. Arraste para outro dia.");
+    // O "+N": cada item com o valor no detalhe, e a hora antes dele quando há.
+    fireEvent.click(within(dia).getByRole("button", { name: /^\+1: 4 contas em / }));
+    const itens = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(itens).toHaveLength(4);
+    const doItem = (titulo: string) => itens.find((item) => item.textContent?.includes(titulo))!;
+    expect(doItem("Conta do dia 2").textContent).toMatch(/R\$\s?8\.002,00/);
+    expect(doItem("Conta do dia 3").textContent).toMatch(/\d{2}:\d{2} · R\$\s?8\.003,00/);
+    expect(doItem("Conta do dia 0").textContent).not.toMatch(/R\$/);
+  });
+
+  it("Terceira passada · P3-5 (U-010): numa Lista comum o chip continua só com o título", async () => {
+    const tarefa = tarefaQueVenceHoje();
+    await montar(<CalendarioMensal state={state} tasks={[tarefa]} openTask={() => {}} editavel report={() => {}} />);
+    const chip = screen.getAllByRole("button", { name: new RegExp(tarefa.title) })[0]!;
+    expect(chip.querySelector("[data-valor-da-conta]")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/R\$/);
   });
 
   it("numa Lista financeira, soltar a conta noutro dia pergunta antes de mudar o vencimento", async () => {
