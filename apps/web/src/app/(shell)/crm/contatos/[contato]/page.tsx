@@ -40,7 +40,8 @@ export default function ContatoPage({ params }: { params: Promise<{ contato: str
   if (error instanceof ErroDeApi && error.status === 404) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Contato" />
+        {/* Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só o tipo. */}
+        <PageHeader title="Contato não encontrado" />
         <CorpoDeTela>
           <EmptyState
             title="Contato não encontrado."

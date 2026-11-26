@@ -14,7 +14,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { AcoesDoCabecalho, AvisosFlutuantes, RecordPanel, RecordRow, Toast } from "@/features/shell/ui";
-import { oQueSeApagaDoFunil, useCicloDeVidaDoRegistro, type ConferenciaDaExclusao, type OpcoesDoCicloDeVida } from "./ciclo-de-vida";
+import {
+  fraseUmaVezNoMenu,
+  oQueSeApagaDoFunil,
+  useCicloDeVidaDoRegistro,
+  type ConferenciaDaExclusao,
+  type OpcoesDoCicloDeVida,
+} from "./ciclo-de-vida";
 
 const { redirecionar } = vi.hoisted(() => ({ redirecionar: vi.fn() }));
 
@@ -103,6 +109,55 @@ describe("useCicloDeVidaDoRegistro — as peças do cabeçalho", () => {
     const menu = abrirMenu();
     expect(within(menu).getByRole("menuitem", { name: "Arquivar" }).getAttribute("title")).toBe("O Funil padrão não pode ser arquivado.");
     expect(within(menu).getByRole("menuitem", { name: "Excluir" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("Terceira passada · P3-3 (r2-crm-2-01): a mesma frase no Arquivar e no Excluir fica à vista uma vez (sob o Excluir); o Arquivar a guarda no title e na descrição", () => {
+    const frase = "O Funil padrão não pode ser arquivado nem ir para a lixeira. Defina outro Funil como padrão antes.";
+    const aVista = (menu: HTMLElement, texto: string) => within(menu).getAllByText(texto).filter((no) => !no.hasAttribute("hidden"));
+    const { unmount } = render(<Cabecalho estado="ativo" motivoParaNaoArquivar={frase} motivoParaNaoEnviarParaLixeira={frase} />);
+    const menu = abrirMenu();
+    const arquivar = within(menu).getByRole("menuitem", { name: "Arquivar" });
+    const excluir = within(menu).getByRole("menuitem", { name: "Excluir" });
+    expect(arquivar.getAttribute("title")).toBe(frase);
+    expect(excluir.getAttribute("title")).toBe(frase);
+    expect(document.getElementById(arquivar.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frase);
+    expect(aVista(menu, frase)).toHaveLength(1);
+    expect(excluir.contains(aVista(menu, frase)[0] ?? null)).toBe(true);
+    unmount();
+
+    // O Papel que não deixa nada: a frase dele também aparece uma vez entre os dois.
+    const papel = "Peça editar a quem administra o CRM.";
+    const segundo = render(<Cabecalho estado="ativo" motivoSemPermissao={papel} />);
+    expect(aVista(abrirMenu(), papel)).toHaveLength(1);
+    segundo.unmount();
+
+    // Frases diferentes: cada item diz a sua, à vista.
+    render(<Cabecalho estado="ativo" motivoParaNaoArquivar="Há Negócios abertos neste Funil." motivoParaNaoEnviarParaLixeira="Há Negócios neste Funil." />);
+    const outro = abrirMenu();
+    expect(aVista(outro, "Há Negócios abertos neste Funil.")).toHaveLength(1);
+    expect(aVista(outro, "Há Negócios neste Funil.")).toHaveLength(1);
+  });
+
+  it("Terceira passada · P3-3 (r2-crm-2-01): fraseUmaVezNoMenu leva à dica a frase de todo item igual à de uma destrutiva (os itens da ficha também), e deixa as outras à vista", () => {
+    const papel = "Peça editar a quem administra o CRM.";
+    const itens = fraseUmaVezNoMenu(
+      [
+        { label: "Definir como padrão", onSelect: vi.fn(), disabledReason: papel },
+        { label: "Migrar Negócios", onSelect: vi.fn(), disabledReason: "Este Funil não tem Negócios." },
+        { label: "Mesclar com…", onSelect: vi.fn() },
+        { label: "Arquivar", onSelect: vi.fn(), disabledReason: papel },
+      ],
+      [{ label: "Excluir", onSelect: vi.fn(), disabledReason: papel }],
+    );
+    expect(itens.map((item) => [item.label, item.motivoNaDica === true])).toEqual([
+      ["Definir como padrão", true],
+      ["Migrar Negócios", false],
+      ["Mesclar com…", false],
+      ["Arquivar", true],
+    ]);
+    // A destrutiva ligada não tem frase à vista: nenhum item a esconde.
+    const soltos = [{ label: "Arquivar", onSelect: vi.fn(), disabledReason: papel }];
+    expect(fraseUmaVezNoMenu(soltos, [{ label: "Excluir", onSelect: vi.fn() }])).toEqual(soltos);
   });
 });
 

@@ -27,9 +27,13 @@ type CanalComSelos = Pick<Canal, "tipo" | "provedor"> & {
   readonly relational?: boolean;
 };
 
+/*
+  Terceira passada · P3-3 (U-108): "não oficial" no tom neutro, como "IMAP/SMTP": é atributo do provedor, não estado. O
+  laranja (aviso) fica para o que pede atenção agora, a conexão "desconectada" (e a "conexão simulada", abaixo). Vale em
+  toda tela que usa o selo: os cartões das Configurações da Caixa, a ficha do Canal e o bloco do CRM da Tarefa.
+*/
 const TOM_DO_SELO: Readonly<Record<string, TomPilula>> = {
   oficial: "info",
-  "não oficial": "aviso",
 };
 
 export function SeloDoProvedor({ canal }: { readonly canal: CanalComSelos }) {

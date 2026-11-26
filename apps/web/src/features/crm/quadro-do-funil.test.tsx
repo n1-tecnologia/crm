@@ -559,13 +559,23 @@ describe("Negócios — pente fino (WP5)", () => {
     navegacao.busca = "meus=1";
     rotas["GET /negocios?estado=ativo&funilId=f2&proprietarioId=mem_julia&limite=200&deslocamento=0"] = () =>
       resposta(200, { ok: true, itens: NEGOCIOS, total: NEGOCIOS.length });
-    await abrirQuadro();
+    rotear();
+    const { rerender } = render(provedores(<NegociosPage />, "mem_julia"));
+    await screen.findByText("Contrato Ana", undefined, { timeout: 3000 });
     const meus = screen.getByRole("button", { name: "Meus" });
     expect(meus.getAttribute("aria-pressed")).toBe("true");
     expect(meus.querySelector("svg")).not.toBeNull();
     expect(screen.getByText("Mostrando só os Negócios em que você é o Proprietário.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Mostrar todos" }));
     expect(navegacao.replace).toHaveBeenLastCalledWith("/crm/negocios", { scroll: false });
+    // Terceira passada · P3-3 (r2-crm-2-03): a faixa some com o "Mostrar todos" focado; o foco vai ao Meus, que fica.
+    expect(document.activeElement).toBe(meus);
+    // O endereço muda (o roteador de verdade): a faixa sai e o foco continua no Meus, agora desligado.
+    navegacao.busca = "";
+    rerender(provedores(<NegociosPage />, "mem_julia"));
+    await waitFor(() => expect(screen.queryByText("Mostrando só os Negócios em que você é o Proprietário.")).toBeNull());
+    expect(document.activeElement).toBe(meus);
+    expect(meus.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("escritor-C-09: o título do cartão quebra em até duas linhas (e ganha o title só quando corta)", async () => {

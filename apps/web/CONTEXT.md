@@ -3298,3 +3298,173 @@ faixa e a trilha no app de verdade (com o Inter, nas telas do Quadro e dos formu
 redesenha no alt+tab dentro do mesmo minuto; o foco nas fichas de Contato abertas pela lista em 1366; o balão no fim depois dos
 chips; o robô nas listas da lente; e a tarefa longa do clique no build de produção (U-095), que fica para a r3. Isso foi provado
 no jsdom e na leitura do CSS e dos tokens.
+
+<!-- Terceira passada · P3-3 (CRM: Caixa de Entrada, Conversa, Configurações da Caixa, fichas do Contato e do Funil e os 404). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-3: Caixa de Entrada, Conversa, Configurações da Caixa, fichas do Contato e do Funil e os 404
+
+**O que é.** Os 15 itens do grupo P3-3 do plano da terceira passada (parte 1), só em `apps/web`, conferidos contra o
+diagnóstico antes de mudar: as causas apontadas batiam com o código, e nenhuma precisou ser trocada. Uma nuance do U-083: o
+diagnóstico previa que os casos do fio que digitam no campo do oficial (cnv_wpp e cnv_comercial, janela fechada e sem modelo)
+quebrariam; no jsdom eles seguiam passando (o `fireEvent.change` escreve num campo desligado e o campo só se desliga depois
+de os modelos chegarem), e foram revistos mesmo assim, para provar o que dizem. Cada correção tem teste que cai sem ela:
+checagem de mutação com 28 trocas, uma por correção, e todas derrubaram os testes delas, com os arquivos de volta como
+estavam. Nenhuma peça nova no barril, nenhum token e nenhuma regra de CSS (o "Salvo" do card Funil reusa `.etapa-salva`), e
+nada nos arquivos compartilhados além deste bloco. A revisão do grupo achou cinco pontos, todos tratados abaixo: o verbo
+"reabrir" com dois sentidos na Conversa (U-083 com U-107), as pílulas do U-098 sem corte, ramos de `filtrosDaLinha` sem
+teste, a frase do Papel repetida no ⋯ das fichas (r2-crm-2-01) e a Conversa de Grupo, que ficou fora (só registrada). As
+correções da revisão passaram por mais 14 trocas na checagem de mutação, e todas derrubaram os testes delas.
+
+**Caixa de Entrada e fio.**
+- **U-083 (só o campo).** `conversation-thread.tsx`: o campo de escrever se desliga também numa Conversa que JÁ existe
+  quando o Canal impede o envio (`campoLigado = Boolean(canal) && avisoDoCompositor === undefined`): a janela fechada do
+  Instagram, que só o Contato reabre, e o WhatsApp oficial sem Mensagem de modelo aprovada. Sem Conversa é a conta de antes
+  (`semComoComecar`). O placeholder diz o porquê em poucas palavras ("Só o Contato pode começar esta Conversa", "Aguardando o
+  Contato escrever", "Sem Mensagem de modelo aprovada para enviar"). O do meio, o da Conversa que já existe e que só o
+  Contato destrava (o Instagram), não usa o verbo "reabrir" (revisão): na Conversa resolvida com a janela fechada, o
+  "Reabrir" do cabeçalho (U-107) reabre o ATENDIMENTO e fica ligado, e um "Só o Contato pode reabrir esta Conversa" logo
+  abaixo dele o contradizia. A frase do aviso vem do domínio (`fraseDaJanelaBloqueada`, em `packages/dominio`: "…só ele
+  pode reabrir a conversa.") e continua com o verbo: trocá-lo é do dono do domínio. O aviso acima do campo continua a
+  descrevê-lo (`aria-describedby`), a tecla do compositor não o alcança nem é anunciada nele, e o rascunho guardado do par
+  Contato × Canal fica no campo desligado e volta a valer quando o Contato escrever. Onde só sai Mensagem de modelo
+  (`exigeModelo`), o texto livre nunca sai: o campo também fica desligado enquanto os modelos carregam ("Carregando as
+  Mensagens de modelo…") e depois vira o seletor ou continua desligado, em vez de se desligar com o foco dentro quando a lista
+  chega vazia (um passo além do diagnóstico, que só pedia `avisoDoCompositor === undefined`). O Enviar neutro é do P3-1.
+  Testes: (64), que também confere o placeholder sem "reabr", e os novos (64b) e (64c) de `conversation-thread.test.tsx`; o
+  (12) e o (4) do 7.3.5 deixaram de digitar no campo e conferem o desligado; o (69) passou a usar o Comercial não oficial (no
+  oficial sem modelo, provaria o foco num campo que não recebe texto). O (73) e o (F7) continuam.
+- **U-095 (só a parte 1).** `design/dica.tsx`: o `BotaoDeIcone` de link ganhou `aoNavegar?`, repassada ao `onNavigate` do
+  `Link` interno (o externo, uma aba nova, não a usa); a variante de botão e a `Dica` não mudaram. A engrenagem
+  "Configurações da Caixa de Entrada" passa `aoNavegar={() => marcarSeMuda(...)}`: a barra de rota acende como nos cartões.
+  `design/dica.test.tsx` ganhou um dublê do `next/link` que só vale para o link com `onNavigate` (o `Link` de verdade só o
+  chama dentro do App Router); todo outro link do arquivo segue sendo o `Link` de verdade. Testes: D14b e o caso novo de
+  `caixa-marca-navegacao.test.tsx`.
+- **U-098.** `inbox-columns.tsx`: `filtrosDaLinha` (exportada) dá o Estado (o rótulo de `STATES`), o Canal (o nome, com
+  "Canal: nome · provedor" no `title`) e a Fila (o nome, ou "Sem Fila") que valem; cada um é uma `Pilula` neutra na linha do
+  resumo, antes do "Limpar filtros", sem × (as saídas seguem sendo o "Limpar filtros" e o diálogo Filtros). O vazio com filtro
+  diz quais ("Filtros: Canal Suporte · Sem Fila"). O escopo não entra: o título da barra já o diz. O Canal sem a lista ainda
+  diz "Canal: carregando…", a lista que falhou "Canal: não foi possível ler agora" (os dois dizem só "Canal" na frase do
+  vazio), o id fora da lista dos ativos "Canal não encontrado", e a Fila que o Espaço não tem, "Fila não encontrada". Sem
+  filtro, a linha é a de antes ("2 Conversas · mais antigas primeiro"). A pílula não passa da linha (revisão): o nome do
+  Canal e o da Fila vão a 200 caracteres e a coluna tem 24rem, então a fileira e cada pílula levam `min-w-0 max-w-full` e o
+  rótulo mora num `TextoTruncado` (do barril, com a entrelinha `--app-xs-lh` para o corte não comer acento), que corta com
+  reticências e põe o rótulo inteiro na dica, com o provedor no Canal, como o cartão da mesma lista já cortava o nome.
+  Testes, no fim de `inbox-columns.test.tsx`: os dois casos da linha e do vazio; os ramos sem nome, direto na função
+  exportada (a lista a caminho, a lista que falhou e a Fila que o Espaço não tem); a frase do vazio com a lista dos Canais
+  ainda a caminho ("Filtros: Canal · Sem Fila", e o nome quando ela chega); e o nome longo, com a medida simulada (o jsdom
+  não mede) e a dica com o rótulo inteiro.
+- **U-099.** `inbox-columns.tsx`: `ListaDaCaixaEmErroContext` e `useListaDaCaixaEmErro()`. O `InboxColumns` guarda o
+  estado, a `ListaDaCaixa` o informa por efeito quando mostra o estado de erro (`emErro && !lista.carregada`) e o provedor
+  envolve só a terceira coluna (sem caixa nova no DOM). `caixa-de-entrada/page.tsx`: o título fica só com o recorte também
+  com a lista em erro, como já ficava com as contagens em erro. Fora da Caixa o contexto é `false`. Teste: o (22c), com uma
+  sonda das duas contagens no mesmo cache (prova que elas chegaram e que, sem a regra, o título diria "21 Conversas
+  aguardando resposta").
+- **U-125.** `avatar-do-contato.tsx`: `decorativo?` (a raiz `aria-hidden`, sem o nome em `sr-only` nem o `title`); o cartão
+  da lista o passa. O rosto do Grupo, o "?", o cabeçalho da Conversa e o painel do Contato não mudaram (a prop serve lá se a
+  reauditoria pedir). Testes: `avatar-do-contato.test.tsx` e o U-125 de `inbox-columns.test.tsx` (o nome do Contato uma vez
+  no nome do link; no jsdom, sem CSS, os pedaços inline do cartão se juntam sem espaço, e o teste conta o nome, não a
+  separação).
+- **r2-crm-1-05.** `coluna-do-contato.tsx`, só classes: `ul` com `gap-x-2 gap-y-1`, `li` com `min-w-0` (sem
+  `justify-items-center`), a ação (o link, o `a`, o botão e o `span` da indisponível) com `w-full min-w-0`, e o rótulo sem
+  `truncate`, centrado e quebrando no espaço (`break-words` só como rede para a palavra que não cabe). Nada de transform.
+  Teste das classes em `caixa-marca-navegacao.test.tsx`; a medida a 1366 e 1920 px é da r3.
+
+**A página da Conversa.**
+- **U-107.** `[conversa]/page.tsx`: Resolver (ou Reabrir, na resolvida) saiu do ⋯ e é a secundária do cabeçalho
+  (`AcaoDoCabecalho`, ícones `CircleCheck` e `RotateCcw`), com os mesmos motivos de antes (a lixeira, o Papel) e o mesmo
+  `agir`: a ordem é Atribuído, Dados do Contato, Resolver e o ⋯. Secundária, não primária: o sólido da tela é o Enviar do
+  compositor. O ⋯ ficou com Criar Negócio…, Criar Tarefa…, Criar Tarefa avulsa…, Mover… e, depois do separador, Enviar à
+  lixeira. `design/acoes-do-cabecalho.tsx` ganhou duas props opcionais, sem mudar quem não as passa (o P3-4 usa a API de
+  hoje): `menuClassName?` no componente, repassada ao `ActionMenu` (a Conversa pede `min-w-60`, a largura do Ordenar da
+  lista), e `chave?` na `AcaoDoCabecalho`, a chave estável da secundária cujo rótulo troca com o estado. A Conversa dá a mesma
+  chave a Resolver e a Reabrir: quando a leitura nova chega, o botão que tinha o foco só troca de rótulo (com a chave pelo
+  rótulo ele remontaria, e o foco cairia no `<body>`; no ⋯, o menu devolvia o foco ao gatilho). Testes: (2), (3), (5) e (17)
+  de `pagina-da-conversa.test.tsx` passaram ao botão do cabeçalho; os casos novos (17b), a ordem, a variante e o desligado na
+  lixeira, e (17c), o foco que fica no botão; o AC10 e o AC11 de `acoes-do-cabecalho.test.tsx`.
+
+**Configurações da Caixa e a Fila.**
+- **U-108.** `configuracoes/page.tsx`: o cartão do Canal ARQUIVADO (só mora na seção "Canais arquivados") não repete o selo
+  "arquivado" nem a conexão "desconectada", que a seção já diz: a linha do provedor diz "arquivado em {data e hora}"
+  (`fmt.instant(arquivadoEm)`; sem a data guardada, só "arquivado", nunca uma data inventada), o que separa os arquivados de
+  mesmo nome e conta. O ativo ficou como estava. `selo-do-provedor.tsx`: "não oficial" no tom neutro, como "IMAP/SMTP", em
+  toda tela que usa o selo (os cartões das Configurações da Caixa, a ficha do Canal, a página de conectar, o bloco do CRM da
+  Tarefa, a tabela da Lista e o cartão conversacional); o laranja fica para "desconectada" (e para a "conexão simulada", que
+  é alerta e não mudou). Teste novo em `configuracoes-da-caixa.test.tsx`; o (6) continua, e `ficha-do-canal.test.tsx` (do
+  P3-1) rodou sem edição.
+- **U-019 (a Fila).** `filas/[fila]/page.tsx`: a Fila não encontrada tem a trilha da ficha (Caixa de Entrada ›
+  Configurações, `TrilhaDaFila`, a mesma nas duas) e "Voltar para Configurações". Teste: o (4) de
+  `configuracoes-da-caixa.test.tsx`.
+
+**As fichas e os 404.**
+- **U-112.** `consentimentos-do-contato.tsx`: abrir "Registrar consentimento" leva o foco ao primeiro combobox do formulário,
+  a Finalidade (um ref no `div` do formulário e um efeito em `registrando`, no molde do Identificador da ficha). Cancelar e
+  Registrar continuam devolvendo o foco ao botão. Teste: o (t) do crm-43 de `ficha-de-contato.test.tsx`.
+- **r2-crm-2-01.** `ciclo-de-vida.tsx` (`useCicloDeVidaDoRegistro`, as quatro fichas): quando o Arquivar e a destrutiva estão
+  desligados pela MESMA frase (o Funil padrão, o Papel que não deixa), o Arquivar leva `motivoNaDica`: a frase fica à vista
+  uma vez, sob a destrutiva, que é o último item, e o Arquivar a guarda no `title` e na descrição. Com frases diferentes,
+  cada item diz a sua. A largura de 240 px que a auditoria sugeria ficou dispensável. A regra mora em `fraseUmaVezNoMenu`
+  (exportada de `ciclo-de-vida.tsx`), que o gancho aplica ao Arquivar e as duas fichas que põem itens próprios no ⋯ aplicam
+  a eles também (revisão): "Definir como padrão" e "Migrar Negócios" no Funil, "Mesclar com…" no Contato. Sem isso, para
+  quem não tem o Papel, a frase dele seguia à vista três vezes no ⋯ do Funil e duas no do Contato. O Negócio e a Empresa só
+  usam os itens do gancho. O `menuDesligadoPor` no ⋯ inteiro foi descartado: esconderia os itens, e a D-14 pede tudo
+  desligado com o motivo, nunca escondido. Testes: em `ciclo-de-vida.test.tsx` (o gancho e a função), em
+  `ficha-de-funil.test.tsx` (o Funil padrão e o Funil aberto pelo Membro sem o Papel) e em `ficha-de-contato.test.tsx` (o
+  Convidado).
+- **U-089 e r2-crm-2-02.** `ficha-de-funil.tsx`, a escolha (a): o `PainelDoFunil` não tem mais rascunho com botões. O Nome
+  grava no blur e no Enter, a Descrição no blur, só o que mudou (aparado), e o Nome só se `validarNomeDeFunil` aceita; o
+  `FUNIL_NOME_EM_USO` continua erro do campo, e a recusa no campo segura o blur seguinte até a pessoa mudar o nome. Esc volta
+  ao valor salvo sem gravar e sem sair do campo (o Esc só fica no campo quando havia o que desistir). "Nome salvo" ou
+  "Descrição salva" aparece por `--dur-aviso` (`lerDuracao(…, { medidor: true })`) numa linha sob a Descrição, com
+  `.etapa-salva`. A base do "mudou?" é o que o servidor tem ou o que o painel acabou de gravar (`gravado`): o blur que segue
+  um Enter não repete o PATCH enquanto a leitura nova não chega, e o mesmo valor não sai duas vezes em voo. Os campos
+  acompanham o servidor sem remontar, como a linha de Etapa, e saiu a `key` que remontava o painel: o foco fica no campo. O
+  sucesso não abre mais o aviso "Alterações salvas." (o "Salvo" está no lugar dele). Testes: o (n) reescrito e o novo (n2).
+- **r2-crm-2-03.** `negocios/page.tsx`: o "Mostrar todos" da faixa desliga o filtro e leva o foco ao botão Meus (ref), que
+  fica no cabeçalho, desligado. Teste: o crm-47 de `quadro-do-funil.test.tsx`, com a troca do endereço simulada.
+- **U-004 (só a parte b).** `ficha-de-contato.tsx` e `ficha-de-funil.tsx`: `path` com o link "Contatos" (`/crm/contatos`) e
+  "Funis" (`/crm/funis`), no molde do Negócio. O foco no `h1` (a parte a) é do P3-2. Testes nos arquivos de teste das duas
+  fichas.
+- **U-019 (os 404 do CRM).** O `PageHeader` do 404 diz o mesmo que o corpo: "Negócio não encontrado", "Funil não
+  encontrado", "Contato não encontrado", "Empresa não encontrada" (era só o tipo). Testes: o 404 de
+  `ficha-de-negocio.test.tsx`, o (l) de `ficha-de-funil.test.tsx`, `paginas-de-contato.test.tsx` e
+  `paginas-de-empresa.test.tsx`.
+
+**Decisões para o dono vetar.**
+- U-089 (a): o card Funil grava ao sair do campo, como as Etapas e as chaves (a recomendada). Desfazer é voltar ao rascunho
+  com Salvar e Descartar, e aí o foco do r2-crm-2-02 volta a ser um problema a resolver à parte.
+- r2-crm-2-02: sai junto com o U-089 (a), sem Descartar nem a remontagem do painel.
+- U-108: "não oficial" no tom neutro em toda tela; o laranja fica só para "desconectada" (a recomendada). A "conexão
+  simulada" continuou em aviso, por ser alerta e não atributo.
+- U-112: mantida a D-04 nesta rodada (a ficha do Contato segue sem Conversas, Tarefas e Reuniões).
+- Da implementação: o "Salvo" do card Funil numa linha só, sob a Descrição, dizendo qual campo gravou ("Nome salvo",
+  "Descrição salva"), em vez de um "Salvo" ao lado de cada campo; o sucesso do card sem o aviso "Alterações salvas."; os
+  placeholders do campo desligado; o campo desligado também enquanto os modelos do oficial carregam; o vazio com filtro
+  dizendo "Filtros: …" sem ponto final; o Canal ainda sem a lista dito "Canal: carregando…"; o arquivado sem a data dito só
+  "arquivado"; Resolver e Reabrir com ícone e com a mesma chave (o mesmo botão nos dois estados).
+- Da revisão: "Aguardando o Contato escrever" no lugar de "Só o Contato pode reabrir esta Conversa" (a outra saída sugerida
+  era "Só o Contato pode retomar esta Conversa", que ainda lia como o Reabrir); a dica da pílula do Canal com o rótulo inteiro
+  ("Canal: Suporte · WhatsApp não oficial", era "Suporte · WhatsApp não oficial"); o nome longo da pílula cortado com
+  reticências em vez de quebrar a linha, como no cartão.
+
+**Fora deste grupo, ou do backend.** O Enviar neutro do U-083 (P3-1: o CSS e o layout do CRM); a parte 2 do U-095, quem
+redesenha na marcação (P3-2); o foco no `h1` do U-004 (P3-2); o U-019 do Canal (P3-1), da Sessão de Chat e do Chat aceso
+(P3-2) e da Tarefa e da conta (P3-5). Nada deste grupo pediu backend. O verbo "reabrir" da frase do aviso do Instagram
+(`fraseDaJanelaBloqueada`) é do domínio (`packages/dominio`), fora desta camada: fica com o dono. A Conversa de Grupo
+(`ConversaDeGrupoNaCaixa`, em `features/crm/conversa-de-grupo-na-caixa.tsx`, fora da lista do P3-3 e não editada), que a
+mesma rota `/crm/caixa-de-entrada/[conversa]` abre, ficou com Resolver e Reabrir dentro do ⋯ "Ações da Conversa", enquanto
+a Conversa 1:1 os tem à vista no cabeçalho desde o U-107: o mesmo gesto mora em dois lugares conforme o tipo de Conversa. A
+próxima passada leva a ela o mesmo `AcoesDoCabecalho`, com a secundária Resolver/Reabrir e a `chave` estável.
+
+**Sem prova no navegador.** Nada foi aberto num navegador: o campo desligado, as pílulas, o painel sem número, o rosto
+decorativo, a largura do ⋯ da Conversa e o foco na Finalidade, no campo do Funil e no Meus foram provados no jsdom. Ficam
+para a r3: a fileira das ações rápidas a 1366 e 1920 px (r2-crm-1-05), a barra de rota da engrenagem no build de produção
+(U-095), o corte da pílula de nome longo na coluna de 24rem (U-098: o jsdom não mede, e o teste simula a medida) e a
+reauditoria do CRM com o Enviar neutro do P3-1. No jsdom, um campo que se desliga com o foco dentro não perde o
+foco (o navegador o tira): é por isso que o (69) do fio passou a usar o Canal não oficial.
+
+**O teste que já caía antes deste grupo.** `app/(shell)/notificacoes/notificacoes.test.tsx` ("sem novidade, a aba diz isso e
+leva às vencidas") cai no worktree desde antes das mudanças daqui, também rodado sozinho: a conta do teste depende da data de
+hoje (`esperado.vencidas.length` dá 1 e o caso pede mais de uma). O arquivo é do P3-2, que o ajusta pelo plano, e não foi
+editado aqui. O `conta-salvando.test.tsx` estourou o prazo de 5 s uma vez, com a máquina carregada, e passa sozinho. Depois
+das correções da revisão, a suíte inteira deu 3081 de 3082: o único vermelho segue sendo esse caso, cuja conta
+(`notificacoesDoMembro` com `new Date()` sobre o seed) cai antes de montar a tela e não lê nada que este grupo mudou.

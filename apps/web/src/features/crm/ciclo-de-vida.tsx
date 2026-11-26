@@ -641,7 +641,25 @@ export function useCicloDeVidaDoRegistro(opcoes: OpcoesDoCicloDeVida): CicloDeVi
       />
     ) : null;
 
-  return { primaria, menu, destrutivas, dialogos };
+  // Terceira passada · P3-3 (r2-crm-2-01): o Arquivar desligado pela mesma frase da destrutiva a guarda só na dica.
+  return { primaria, menu: fraseUmaVezNoMenu(menu, destrutivas), destrutivas, dialogos };
+}
+
+/**
+ * Terceira passada · P3-3 (r2-crm-2-01): o item do ⋯ desligado pela MESMA frase de uma destrutiva (o Funil padrão, o
+ * Papel que não deixa) a guarda no `title` e na descrição (`motivoNaDica`), e a frase fica à vista uma vez só, sob a
+ * destrutiva, que é o último item. Com frases diferentes, cada item diz a sua. É a regra do Arquivar do gancho, e a
+ * ficha a aplica também aos itens que põe antes dele ("Definir como padrão" e "Migrar Negócios" no Funil, "Mesclar
+ * com…" no Contato): com o Papel que não deixa nada, eram três cópias da frase no ⋯ do Funil e duas no do Contato.
+ */
+export function fraseUmaVezNoMenu(
+  itens: readonly ItemDeMenu[],
+  destrutivas: readonly Omit<ItemDeMenu, "destructive">[],
+): ItemDeMenu[] {
+  const daDestrutiva = new Set(destrutivas.flatMap((item) => (item.disabledReason !== undefined ? [item.disabledReason] : [])));
+  return itens.map((item) =>
+    item.disabledReason !== undefined && daDestrutiva.has(item.disabledReason) ? { ...item, motivoNaDica: true } : item,
+  );
 }
 
 // ── As linhas da Lixeira (a lista) ──────────────────────────────────────────

@@ -455,6 +455,11 @@ export type PropsDoBotaoDeIcone = BaseDoBotaoDeIcone &
         /** target="_blank" rel="noreferrer". */
         readonly externo?: boolean;
         readonly onClick?: undefined;
+        /**
+         * Terceira passada · P3-3 (U-095): o `onNavigate` do `Link` interno (o externo é uma aba nova e não o chama). É
+         * onde a tela marca a navegação (`marcarSeMuda`), para a barra de rota acender enquanto a tela seguinte carrega.
+         */
+        readonly aoNavegar?: () => void;
       }
   );
 
@@ -472,7 +477,7 @@ export function BotaoDeIcone(props: PropsDoBotaoDeIcone): ReactNode {
   const daDica = { texto: rotulo, textoEhONome: true, ...(ladoDaDica ? { lado: ladoDaDica } : {}), ...(atalho ? { atalho } : {}) };
 
   if (props.href !== undefined) {
-    const { href, externo = false } = props;
+    const { href, externo = false, aoNavegar } = props;
     return (
       <Dica {...daDica}>
         {externo ? (
@@ -480,7 +485,14 @@ export function BotaoDeIcone(props: PropsDoBotaoDeIcone): ReactNode {
             {desenho}
           </a>
         ) : (
-          <Link href={href} aria-label={rotulo} aria-keyshortcuts={teclas} data-perigo={perigo || undefined} className={classe}>
+          <Link
+            href={href}
+            {...(aoNavegar ? { onNavigate: () => aoNavegar() } : {})}
+            aria-label={rotulo}
+            aria-keyshortcuts={teclas}
+            data-perigo={perigo || undefined}
+            className={classe}
+          >
             {desenho}
           </Link>
         )}

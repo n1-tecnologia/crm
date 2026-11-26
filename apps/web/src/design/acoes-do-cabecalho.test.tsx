@@ -150,4 +150,31 @@ describe("AcoesDoCabecalho", () => {
     fireEvent.click(acoes);
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("AC10. Terceira passada · P3-3 (U-107): menuClassName chega à lista do ⋯ (a largura de quem chama); sem ela, a de sempre", () => {
+    const { unmount } = render(<Cabecalho menuClassName="min-w-60" />);
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
+    expect(screen.getByRole("menu", { name: "Ações" }).className).toContain("min-w-60");
+    unmount();
+
+    render(<Cabecalho />);
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
+    const menu = screen.getByRole("menu", { name: "Ações" });
+    expect(menu.className).toContain("min-w-48");
+    expect(menu.className).not.toContain("min-w-60");
+  });
+
+  it("AC11. Terceira passada · P3-3 (U-107): com a mesma chave, a secundária que troca de rótulo é o mesmo botão, e o foco fica nele", () => {
+    const acao = (rotulo: string) => ({ chave: "situacao", rotulo, onClick: () => {} });
+    const { rerender } = render(<Cabecalho secundarias={[acao("Resolver")]} />);
+    const resolver = screen.getByRole("button", { name: "Resolver" });
+    resolver.focus();
+    rerender(<Cabecalho secundarias={[acao("Reabrir")]} />);
+    const reabrir = screen.getByRole("button", { name: "Reabrir" });
+    expect(reabrir).toBe(resolver);
+    expect(document.activeElement).toBe(reabrir);
+    // Sem a chave, a de sempre: o rótulo é a chave, e o botão é outro.
+    rerender(<Cabecalho secundarias={[{ rotulo: "Resolver", onClick: () => {} }]} />);
+    expect(screen.getByRole("button", { name: "Resolver" })).not.toBe(reabrir);
+  });
 });

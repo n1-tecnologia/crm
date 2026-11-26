@@ -734,11 +734,12 @@ describe("ConversationThread — o fio por Canal", () => {
     montar({ canalPreferidoId: "chn_comercial" });
     await waitFor(() => expect(screen.getByText("cnv_comercial mensagem 1")).toBeTruthy());
     // Canal oficial e recebida há mais de 24 h: a janela fechou e só Mensagem de modelo sairia.
-    fireEvent.change(compositor(), { target: { value: "fora da janela" } });
-    expect(screen.getByRole("button", { name: "Enviar" }).getAttribute("aria-disabled")).toBe("true");
     // A regra é dita UMA vez (crm-16, crm-26): o aviso acima do campo diz o que falta; a linha de regra fica só com o
     // horário da janela, sem o tom de alerta e sem repetir o "só Mensagem de modelo".
     await waitFor(() => expect(document.querySelector("[data-aviso-do-compositor]")?.textContent).toContain("A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada"));
+    // Terceira passada · P3-3 (U-083): sem modelo para enviar, o campo se desliga (aceitava a resposta inteira que não ia sair).
+    expect(compositor().hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Enviar" }).getAttribute("aria-disabled")).toBe("true");
     expect(document.querySelector("[data-regra-do-canal]")?.textContent).toContain("Janela expirada");
     expect(document.querySelector("[data-regra-do-canal]")?.textContent).not.toContain("modelo");
     expect(document.querySelector("[data-regra-do-canal]")?.getAttribute("data-em-alerta")).toBeNull();
@@ -1588,12 +1589,14 @@ describe("ConversationThread — Mensagem de modelo no WhatsApp oficial (7.3.5)"
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([expect.stringContaining("pedido_saiu")]);
   });
 
-  it("(4) janela fechada SEM modelo enviável: o texto fica, o envio se desliga e diz que falta sincronizar ou aprovar modelos na Meta", async () => {
+  it("(4) janela fechada SEM modelo enviável: o campo fica (desligado), o envio se desliga e diz que falta sincronizar ou aprovar modelos na Meta", async () => {
     modelosDaApi.chn_comercial = [modelo("m2", "com_imagem", { enviavel: false })];
     await noComercialComJanelaFechada();
     await waitFor(() => expect(document.body.textContent).toContain("Sincronize os modelos na ficha do Canal ou aprove um na Meta."));
     expect(seletor()).toBeNull();
-    fireEvent.change(compositor(), { target: { value: "fora da janela" } });
+    // Terceira passada · P3-3 (U-083): o campo continua no lugar (não vira o seletor), mas desligado: o texto não sairia.
+    expect(compositor().hasAttribute("disabled")).toBe(true);
+    expect(compositor().getAttribute("placeholder")).toBe("Sem Mensagem de modelo aprovada para enviar");
     expect(botaoEnviar().getAttribute("aria-disabled")).toBe("true");
     expect(document.body.textContent).toContain("A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada");
   });
@@ -2191,6 +2194,15 @@ describe("ConversationThread — ler, enviar e o desenho do WP3", () => {
     const enviar = screen.getByRole("button", { name: "Enviar" });
     expect(enviar.getAttribute("aria-disabled")).toBe("true");
     expect(document.getElementById(enviar.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frase);
+    // Terceira passada · P3-3 (U-083): o campo também se desliga (aceitava texto livre que não ia sair), descrito pelo
+    // aviso, e diz por dentro o que falta; a tecla do compositor não o alcança nem é anunciada nele.
+    const campo = compositor();
+    expect(campo.hasAttribute("disabled")).toBe(true);
+    // Sem o verbo "reabrir": na Conversa resolvida, o "Reabrir" do cabeçalho (U-107) reabre o atendimento e fica ligado.
+    expect(campo.getAttribute("placeholder")).toBe("Aguardando o Contato escrever");
+    expect(campo.getAttribute("placeholder")).not.toMatch(/reabr/i);
+    expect(document.getElementById(campo.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frase);
+    expect(campo.hasAttribute("aria-keyshortcuts")).toBe(false);
     // crm-16: a linha da janela não fala de modelo, que o Instagram não tem; e o aviso de consentimento não existe aqui.
     const regra = document.querySelector("[data-regra-do-canal]")?.textContent ?? "";
     expect(regra).toContain("Janela expirada");
@@ -2199,6 +2211,57 @@ describe("ConversationThread — ler, enviar e o desenho do WP3", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
     expect(screen.getByLabelText("Nota interna")).toBeTruthy();
     expect(document.querySelector("[data-aviso-do-compositor]")).toBeNull();
+  });
+
+  it("(64b) Terceira passada · P3-3 (U-083): no WhatsApp oficial com a janela fechada e sem modelo, numa Conversa que já existe, o campo se desliga e guarda o rascunho", async () => {
+    // Com a janela aberta (a recebida de há uma hora), a pessoa começa a resposta e sai da Conversa.
+    const recente = new Date(Date.now() - 3_600_000).toISOString();
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_comercial" ? { ...c, ultimaRecebidaEm: recente } : c));
+    montar({ conversaId: "cnv_comercial" });
+    await fioPronto("cnv_comercial mensagem");
+    expect(compositor().hasAttribute("disabled")).toBe(false);
+    fireEvent.change(compositor(), { target: { value: "resposta pela metade" } });
+    cleanup();
+
+    // Ao voltar, a janela fechou (a recebida é de outubro) e o Canal não tem Mensagem de modelo aprovada.
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_comercial" ? { ...c, ultimaRecebidaEm: "2026-10-10T10:00:00.000Z" } : c));
+    montar({ conversaId: "cnv_comercial" });
+    await fioPronto("cnv_comercial mensagem");
+    await waitFor(() => expect(document.querySelector("[data-aviso-do-compositor]")?.textContent).toContain("A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada"));
+    const campo = compositor() as HTMLTextAreaElement;
+    expect(campo.hasAttribute("disabled")).toBe(true);
+    expect(campo.getAttribute("placeholder")).toBe("Sem Mensagem de modelo aprovada para enviar");
+    expect(document.getElementById(campo.getAttribute("aria-describedby") ?? "")?.hasAttribute("data-aviso-do-compositor")).toBe(true);
+    expect(campo.hasAttribute("aria-keyshortcuts")).toBe(false);
+    // O que se escreveu não se perde: fica no campo desligado e volta a valer quando o Contato escrever.
+    expect(campo.value).toBe("resposta pela metade");
+    expect(screen.getByRole("button", { name: "Enviar" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("(64c) Terceira passada · P3-3 (U-083): onde só sai Mensagem de modelo, o campo fica desligado enquanto os modelos carregam, e não se desliga depois com o foco dentro", async () => {
+    let soltarModelos: (() => void) | undefined;
+    const modelosSegurados = new Promise<void>((resolve) => {
+      soltarModelos = resolve;
+    });
+    const padrao = rotaPadrao;
+    rotaPadrao = async (url, init) => {
+      if (/\/canais\/chn_comercial\/modelos$/.test(new URL(url).pathname)) await modelosSegurados;
+      return padrao(url, init);
+    };
+    montar({ conversaId: "cnv_comercial" });
+    await fioPronto("cnv_comercial mensagem");
+    // A janela do oficial fechou e os modelos ainda não chegaram: o texto livre não sairia de jeito nenhum.
+    expect(compositor().hasAttribute("disabled")).toBe(true);
+    expect(compositor().getAttribute("placeholder")).toBe("Carregando as Mensagens de modelo…");
+    expect(document.querySelector("[data-aviso-do-compositor]")).toBeNull();
+
+    // Sem modelo enviável: continua desligado, agora com o porquê.
+    await act(async () => {
+      soltarModelos?.();
+      await modelosSegurados;
+    });
+    await waitFor(() => expect(compositor().getAttribute("placeholder")).toBe("Sem Mensagem de modelo aprovada para enviar"));
+    expect(compositor().hasAttribute("disabled")).toBe(true);
   });
 
   it("(65) CHANNEL_ICON continua exportado do fio: um desenho por tipo de Canal, no traço 1,5 do sistema", () => {
@@ -2311,12 +2374,16 @@ describe("ConversationThread — a revisão do WP3", () => {
   });
 
   it("(69) escolher no 'Responder por' leva o foco ao campo de escrever do Canal escolhido", async () => {
+    // Terceira passada · P3-3 (U-083): o Comercial é o não oficial aqui. No oficial com a janela fechada e sem modelo o
+    // campo se desliga (a tecla e o foco o pulam), e o caso provaria o foco num campo que não recebe texto.
+    canaisDaApi = canaisDaApi.map((c) => (c.id === "chn_comercial" ? { ...c, provedor: "whatsapp-nao-oficial" as const } : c));
     montar();
     await fioPronto("cnv_suporte mensagem");
     fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
-    await waitFor(() => expect(abaDe("Comercial · WhatsApp oficial").getAttribute("aria-selected")).toBe("true"));
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp não oficial") as HTMLElement);
+    await waitFor(() => expect(abaDe("Comercial · WhatsApp não oficial").getAttribute("aria-selected")).toBe("true"));
     await waitFor(() => expect(document.activeElement).toBe(compositor()));
+    expect(compositor().hasAttribute("disabled")).toBe(false);
   });
 
   it("(70) o pedido de foco da tela (a ação rápida do Canal atual) volta da nota a Mensagem, fecha a Reunião e põe o foco no campo", async () => {

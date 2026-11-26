@@ -33,7 +33,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowUpDown, Search, Settings, SlidersHorizontal, Star, Users } from "lucide-react";
 import { useCanais } from "@/dados/crm/canais";
 import {
@@ -174,12 +174,91 @@ export function conferirEco(pedidos: readonly string[], confirmada: string): { r
   return posicao >= 0 ? { eco: true, pedidos: pedidos.slice(posicao + 1) } : { eco: false, pedidos: [] };
 }
 
+/*
+  Terceira passada · P3-3 (U-099): a lista no estado de erro (a leitura dela falhou sem resposta própria). O painel da
+  direita conta as aguardando com consultas próprias, só com o escopo; com `?estado=` ou `?fila=` que a api recusa, a
+  lista caía e as contagens davam certo: "21 Conversas aguardando resposta" ao lado de "Não conseguimos carregar". O
+  `InboxColumns` guarda o estado, a `ListaDaCaixa` o informa por efeito e a terceira coluna o lê por este contexto. Fora
+  da Caixa (sem o provedor) é `false`: nada muda.
+*/
+const ListaDaCaixaEmErroContext = createContext(false);
+
+/** A lista da Caixa está no estado de erro: quem conta ao lado dela não afirma número. */
+export function useListaDaCaixaEmErro(): boolean {
+  return useContext(ListaDaCaixaEmErroContext);
+}
+
+/**
+ * Terceira passada · P3-3 (U-098): um filtro que vale, já com o nome, para a linha do resumo (a pílula) e para a dica do
+ * vazio (a frase). O escopo não entra: o título da barra já o diz (`scopeTitle`). Antes só o ícone Filtros acendia, e
+ * a lista recortada por um Canal não dizia qual.
+ */
+export interface FiltroDaLinha {
+  readonly chave: "estado" | "canal" | "fila";
+  /** A pílula: "Estado: Pendente", "Canal: Suporte", "Fila: Comercial", "Sem Fila". */
+  readonly rotulo: string;
+  /** O mesmo filtro numa frase: "Estado Pendente", "Canal Suporte", "Fila Comercial", "Sem Fila". */
+  readonly naFrase: string;
+  /**
+   * O rótulo inteiro com o provedor do Canal ("Canal: Suporte · WhatsApp não oficial"), no `title` da pílula e no do
+   * nome que corta. Sem ele, o nome cortado leva o próprio rótulo na dica.
+   */
+  readonly titulo?: string;
+}
+
+/**
+ * Os filtros que valem, na ordem do diálogo (Estado, Canal, Fila). O Canal da lista que ainda não chegou diz
+ * "carregando…", e o que falhou, "não foi possível ler agora" (a política do vazio); o id que a lista dos ativos não
+ * tem é "Canal não encontrado", e o da Fila que o Espaço não tem, "Fila não encontrada".
+ */
+export function filtrosDaLinha(
+  atuais: { readonly estado: string; readonly canal: string; readonly fila: string },
+  canais: { readonly itens: readonly Canal[] | undefined; readonly falhou: boolean },
+  filas: readonly { readonly id: string; readonly name: string }[],
+): readonly FiltroDaLinha[] {
+  const filtros: FiltroDaLinha[] = [];
+  if (atuais.estado !== SEM_FILTRO.estado) {
+    const estado = STATES.find((opcao) => opcao.value === atuais.estado)?.label ?? atuais.estado;
+    filtros.push({ chave: "estado", rotulo: `Estado: ${estado}`, naFrase: `Estado ${estado}` });
+  }
+  if (atuais.canal !== SEM_FILTRO.canal) {
+    const canal = canais.itens?.find((c) => c.id === atuais.canal);
+    if (canal) {
+      filtros.push({
+        chave: "canal",
+        rotulo: `Canal: ${canal.nome}`,
+        naFrase: `Canal ${canal.nome}`,
+        titulo: `Canal: ${rotuloDoCanal({ name: canal.nome, channelType: canal.tipo, provider: canal.provedor })}`,
+      });
+    } else if (canais.itens !== undefined) {
+      filtros.push({ chave: "canal", rotulo: "Canal não encontrado", naFrase: "Canal não encontrado" });
+    } else {
+      filtros.push({ chave: "canal", rotulo: canais.falhou ? "Canal: não foi possível ler agora" : "Canal: carregando…", naFrase: "Canal" });
+    }
+  }
+  if (atuais.fila !== SEM_FILTRO.fila) {
+    if (atuais.fila === "semFila") {
+      filtros.push({ chave: "fila", rotulo: "Sem Fila", naFrase: "Sem Fila" });
+    } else {
+      const fila = filas.find((q) => q.id === atuais.fila);
+      filtros.push(
+        fila
+          ? { chave: "fila", rotulo: `Fila: ${fila.name}`, naFrase: `Fila ${fila.name}` }
+          : { chave: "fila", rotulo: "Fila não encontrada", naFrase: "Fila não encontrada" },
+      );
+    }
+  }
+  return filtros;
+}
+
 export function InboxColumns({ children }: { readonly children: ReactNode }) {
   const filas = useData((data) => data.queues);
   const canais = useCanais({ limite: LIMITES_CRM.paginaMaxima });
   const router = useRouter();
   const pathname = usePathname();
   const query = useSearchParams();
+  // U-099: a lista no estado de erro, para a terceira coluna (a página sem Conversa aberta) não afirmar um número.
+  const [listaEmErro, setListaEmErro] = useState(false);
 
   const aba = abaDoEndereco(query.get("aba"));
   const ordem = (ORDENS.some((o) => o.value === query.get("ordem")) ? query.get("ordem") : "recentes") as Ordem;
@@ -191,6 +270,12 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
   /** Há recorte além da aba: é o que acende o botão de filtros e oferece "Limpar filtros". */
   const temFiltro =
     query.has("escopo") || query.has("estado") || query.has("canal") || query.has("fila");
+  // U-098: o recorte dito pelo nome, na linha do resumo e no vazio (o escopo já está no título da barra).
+  const filtrosAtivos = filtrosDaLinha(
+    atuais,
+    { itens: canais.data?.itens, falhou: canais.data === undefined && canais.error !== undefined },
+    filas,
+  );
   /*
     O rascunho do diálogo de Filtros (crm-07): o que a pessoa escolhe ali só vale
     ao Aplicar; Cancelar, o X e o Esc descartam. `null` = o diálogo está fechado.
@@ -358,12 +443,17 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
               items={itensDaOrdem}
               menuClassName="min-w-60"
             />
-            {/* Fase 8: o único caminho para Canais e Filas é esta página; sem o atalho ela não existe para quem navega. */}
+            {/*
+              Fase 8: o único caminho para Canais e Filas é esta página; sem o atalho ela não existe para quem navega.
+              Terceira passada · P3-3 (U-095): a engrenagem marca a navegação, como os cartões da lista: a barra de rota
+              acende enquanto as Configurações carregam (era o único link da Caixa que deixava a tela parada).
+            */}
             <BotaoDeIcone
               rotulo="Configurações da Caixa de Entrada"
               icone={Settings}
               ladoDaDica="baixo"
               href="/crm/caixa-de-entrada/configuracoes"
+              aoNavegar={() => marcarSeMuda("/crm/caixa-de-entrada/configuracoes")}
             />
           </div>
           {/* U-102: a busca da lista, logo abaixo da barra. O ícone centra por flex (nada de transform em repouso). */}
@@ -403,8 +493,10 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
           busca={busca}
           aoLimparBusca={limparBusca}
           temFiltro={temFiltro}
+          filtrosAtivos={filtrosAtivos}
           aoLimparFiltros={limparFiltros}
           aoTrocarAba={(chave) => setFilter("aba", chave, "naoLidos")}
+          aoMudarErro={setListaEmErro}
         />
       </div>
 
@@ -488,8 +580,10 @@ export function InboxColumns({ children }: { readonly children: ReactNode }) {
         </div>
       </ConfirmDialog>
 
-      {/* Coluna 3 — a Conversa aberta */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      {/* Coluna 3 — a Conversa aberta (U-099: ela sabe quando a lista está em erro) */}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <ListaDaCaixaEmErroContext value={listaEmErro}>{children}</ListaDaCaixaEmErroContext>
+      </div>
     </div>
   );
 }
@@ -513,8 +607,12 @@ interface PropsDaLista {
   readonly aoLimparBusca: () => void;
   /** Há escopo, estado, Canal ou Fila no endereço (a aba não conta). */
   readonly temFiltro: boolean;
+  /** U-098: o Estado, o Canal e a Fila que valem, já com o nome (o escopo está no título da barra). */
+  readonly filtrosAtivos: readonly FiltroDaLinha[];
   readonly aoLimparFiltros: () => void;
   readonly aoTrocarAba: (chave: string) => void;
+  /** U-099: a lista entrou ou saiu do estado de erro (sem resposta própria da chave dela). */
+  readonly aoMudarErro: (emErro: boolean) => void;
 }
 
 /**
@@ -735,12 +833,14 @@ function VazioDaCaixa({
   busca,
   aoLimparBusca,
   temFiltro,
+  filtrosAtivos,
   aoLimparFiltros,
 }: {
   readonly aba: Aba;
   readonly busca: string;
   readonly aoLimparBusca: () => void;
   readonly temFiltro: boolean;
+  readonly filtrosAtivos: readonly FiltroDaLinha[];
   readonly aoLimparFiltros: () => void;
 }) {
   if (busca !== "") {
@@ -758,6 +858,8 @@ function VazioDaCaixa({
     return (
       <EmptyState
         title="Nenhuma Conversa com estes filtros."
+        // U-098: quais filtros, pelo nome ("Filtros: Canal Suporte · Fila Comercial"); só o escopo já está no título.
+        {...(filtrosAtivos.length > 0 ? { hint: `Filtros: ${filtrosAtivos.map((filtro) => filtro.naFrase).join(" · ")}` } : {})}
         action={
           <Button size="sm" onClick={aoLimparFiltros}>
             Limpar filtros
@@ -796,8 +898,10 @@ function ListaDaCaixa({
   busca,
   aoLimparBusca,
   temFiltro,
+  filtrosAtivos,
   aoLimparFiltros,
   aoTrocarAba,
+  aoMudarErro,
 }: PropsDaLista) {
   const { memberId } = useSession();
   const run = useRun();
@@ -853,6 +957,14 @@ function ListaDaCaixa({
     velho ao lado de "não conseguimos carregar" afirma o que a tela não sabe.
   */
   const emErro = lista.erro !== undefined;
+  /*
+    U-099: o estado de erro (a leitura que falhou sem resposta própria da chave) é o que a lista mostra no lugar das
+    Conversas; o painel ao lado fica sabendo, por efeito, e não afirma número enquanto ele durar.
+  */
+  const mostraOErro = emErro && !lista.carregada;
+  useEffect(() => {
+    aoMudarErro(mostraOErro);
+  }, [mostraOErro, aoMudarErro]);
   const contagemDaAba = (qual: Aba): number | undefined => {
     if (emErro) return undefined;
     const contagem = qual === "naoLidos" ? naoLidosNoRecorte : qual === "marcados" ? marcadosNoRecorte : undefined;
@@ -928,7 +1040,28 @@ function ListaDaCaixa({
             data-resumo-da-lista=""
           >
             <span>{resumo}</span>
-            <SaidasDoRecorte busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} variante="link" />
+            {/*
+              U-098: os filtros que valem, uma Pilula neutra cada, antes do "Limpar filtros" (sem × por pílula: o
+              "Limpar filtros" e o diálogo Filtros são as saídas). Sem filtro, nada muda na linha.
+              O nome do Canal e o da Fila vão a 200 caracteres e a coluna tem 24rem: a pílula não passa da linha
+              (`min-w-0 max-w-full`, aqui e na fileira) e o nome corta com reticências, com o rótulo inteiro na dica
+              (e o provedor, no Canal), como o cartão logo abaixo corta o mesmo nome. A entrelinha da letra pequena:
+              com a `line-height: 1` da pílula, o corte comeria acento e cedilha.
+            */}
+            {filtrosAtivos.length > 0 ? (
+              <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1" data-filtros-da-lista="">
+                {filtrosAtivos.map((filtro) => (
+                  <Pilula key={filtro.chave} className="min-w-0 max-w-full" {...(filtro.titulo ? { title: filtro.titulo } : {})}>
+                    <TextoTruncado {...(filtro.titulo ? { titulo: filtro.titulo } : {})} style={{ lineHeight: "var(--app-xs-lh)" }}>
+                      {filtro.rotulo}
+                    </TextoTruncado>
+                  </Pilula>
+                ))}
+                <SaidasDoRecorte busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} variante="link" />
+              </span>
+            ) : (
+              <SaidasDoRecorte busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} variante="link" />
+            )}
           </p>
         ) : null}
       </div>
@@ -937,7 +1070,7 @@ function ListaDaCaixa({
         filtro recém-escolhidos) é o estado de erro, com "Tentar de novo": nunca a
         lista do recorte de antes, que `keepPreviousData` ainda segura.
       */}
-      {emErro && !lista.carregada ? (
+      {mostraOErro ? (
         <div className="p-3">
           <EmptyState
             title="Não conseguimos carregar as Conversas agora."
@@ -951,7 +1084,14 @@ function ListaDaCaixa({
         </div>
       ) : lista.carregada && !emErro && itens.length === 0 ? (
         <div className="p-3">
-          <VazioDaCaixa aba={aba} busca={busca} aoLimparBusca={aoLimparBusca} temFiltro={temFiltro} aoLimparFiltros={aoLimparFiltros} />
+          <VazioDaCaixa
+            aba={aba}
+            busca={busca}
+            aoLimparBusca={aoLimparBusca}
+            temFiltro={temFiltro}
+            filtrosAtivos={filtrosAtivos}
+            aoLimparFiltros={aoLimparFiltros}
+          />
         </div>
       ) : (
         <>
@@ -1002,10 +1142,13 @@ function ListaDaCaixa({
                     aria-describedby={janelaExpirada ? idDaJanela : undefined}
                     className="flex min-w-0 flex-1 gap-2"
                   >
-                    {/* O rosto, sem selo: o Canal é dito uma vez só, na linha de baixo (crm-04, crm-05). */}
+                    {/*
+                      O rosto, sem selo: o Canal é dito uma vez só, na linha de baixo (crm-04, crm-05). U-125: decorativo,
+                      porque o nome vem escrito ao lado (o link se chamava pelo nome duas vezes).
+                    */}
                     <span className="shrink-0">
                       {item.rosto === "contato" ? (
-                        <AvatarDoContato nome={item.nome} />
+                        <AvatarDoContato nome={item.nome} decorativo />
                       ) : item.rosto === "grupo" ? (
                         // Conversa de grupo (INV-GRP-05): quem fala é o Grupo, não um Contato por resolver.
                         <span

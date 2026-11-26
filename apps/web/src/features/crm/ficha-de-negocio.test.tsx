@@ -514,6 +514,8 @@ describe("página /crm/negocios/[negocio] — não encontrado, sem recuo para a 
     await montarPagina("nao-existe");
     await vi.waitFor(() => expect(texto()).toContain("Negócio não encontrado."), { timeout: 3000 });
     expect(texto()).toContain("Ele pode ter sido excluído permanentemente.");
+    // Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só "Negócio".
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Negócio não encontrado");
   });
 
   it("404 da api para um id que existe no modelo antigo também mostra Negócio não encontrado (sem recuo)", async () => {

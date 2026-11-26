@@ -406,22 +406,21 @@ describe("página da Conversa pelo CRM novo — gestos por REST (3.4.1, UCR-05)"
   it("(2) resolver chama POST /conversas/:id/resolver e nada vai a /operacoes nem ao transporte", async () => {
     await montarPagina();
     await paginaPronta();
-    escolherNoMenu("Resolver");
+    // Terceira passada · P3-3 (U-107): Resolver mora no cabeçalho, à vista (era um item no meio do ⋯).
+    fireEvent.click(screen.getByRole("button", { name: "Resolver" }));
     await waitFor(() => expect(screen.getByText("Conversa resolvida.")).toBeTruthy());
     expect(gravacoes()).toEqual([{ caminho: `/conversas/${CONVERSA_ID}/resolver`, metodo: "POST", corpo: undefined }]);
     expect(transporte.gravar).not.toHaveBeenCalled();
-    // A leitura foi revalidada: o menu agora oferece Reabrir.
-    await waitFor(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Ações da Conversa" }));
-      expect(screen.getByRole("menuitem", { name: "Reabrir" })).toBeTruthy();
-    });
+    // A leitura foi revalidada: o cabeçalho agora oferece Reabrir.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Resolver" })).toBeNull();
   });
 
   it("(3) reabrir e enviar à lixeira chamam as rotas próprias", async () => {
     conversaDaApi = conversaDeTeste({ situacao: "resolvida", resolvidaEm: "2026-10-02T10:00:00.000Z" });
     await montarPagina();
     await paginaPronta();
-    escolherNoMenu("Reabrir");
+    fireEvent.click(screen.getByRole("button", { name: "Reabrir" }));
     await waitFor(() => expect(screen.getByText("Conversa reaberta.")).toBeTruthy());
     expect(gravacoes().map((g) => g.caminho)).toEqual([`/conversas/${CONVERSA_ID}/reabrir`]);
 
@@ -430,10 +429,8 @@ describe("página da Conversa pelo CRM novo — gestos por REST (3.4.1, UCR-05)"
     await act(async () => {
       await revalidador.revalidar?.("/conversas");
     });
-    await waitFor(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Ações da Conversa" }));
-      expect(screen.getByRole("menuitem", { name: "Reabrir" })).toBeTruthy();
-    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Ações da Conversa" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Enviar à lixeira" }));
     const dialogo = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar à lixeira" }));
@@ -469,14 +466,11 @@ describe("página da Conversa pelo CRM novo — gestos por REST (3.4.1, UCR-05)"
     // Outra aba resolveu primeiro: a página ainda acha que está aberta.
     conversaDaApi = conversaDeTeste({ situacao: "resolvida", resolvidaEm: "2026-10-02T10:00:00.000Z" });
     responderGesto = () => resposta(409, { ok: false, error: "A Conversa já está resolvida.", codigo: "TRANSICAO_INVALIDA" });
-    escolherNoMenu("Resolver");
+    fireEvent.click(screen.getByRole("button", { name: "Resolver" }));
     await waitFor(() => expect(screen.getByText("A Conversa já está resolvida.")).toBeTruthy());
     expect(screen.queryByText("Conversa resolvida.")).toBeNull();
-    // Depois da revalidação o menu mostra o estado real.
-    await waitFor(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Ações da Conversa" }));
-      expect(screen.getByRole("menuitem", { name: "Reabrir" })).toBeTruthy();
-    });
+    // Depois da revalidação o cabeçalho mostra o estado real.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy());
     expect(gravacoes()).toHaveLength(1);
     expect(transporte.gravar).not.toHaveBeenCalled();
   });
@@ -691,17 +685,17 @@ describe("mover a Conversa para outro Contato (3.2.5)", () => {
 });
 
 describe("WP3 — o cabeçalho da Conversa, o ⋯ e a linha de detalhes", () => {
-  it("(17) o ⋯ 'Ações da Conversa' traz Criar Negócio…, Criar Tarefa…, Resolver, Mover… e, depois do separador, Enviar à lixeira em vermelho", async () => {
+  it("(17) o ⋯ 'Ações da Conversa' traz Criar Negócio…, Criar Tarefa…, Mover… e, depois do separador, Enviar à lixeira em vermelho", async () => {
     await montarPagina();
     await paginaPronta();
     fireEvent.click(screen.getByRole("button", { name: "Ações da Conversa" }));
     const menu = screen.getByRole("menu", { name: "Ações da Conversa" });
     const itens = within(menu).getAllByRole("menuitem");
+    // Terceira passada · P3-3 (U-107): Resolver saiu do ⋯ para o cabeçalho.
     expect(itens.map((item) => item.querySelector("span > span")?.textContent)).toEqual([
       "Criar Negócio…",
       "Criar Tarefa…",
       "Criar Tarefa avulsa…",
-      "Resolver",
       "Mover…",
       "Enviar à lixeira",
     ]);
@@ -709,13 +703,52 @@ describe("WP3 — o cabeçalho da Conversa, o ⋯ e a linha de detalhes", () => 
     // desligada com o motivo.
     expect(itens[1]?.textContent).toContain("Com o Contato e o Canal");
     expect(itens[2]?.textContent).toContain("Numa Lista operacional");
-    expect(itens[4]?.textContent).toContain("Para outro Contato");
+    expect(itens[3]?.textContent).toContain("Para outro Contato");
     const separadores = within(menu).getAllByRole("separator");
     expect(separadores).toHaveLength(1);
     expect(separadores[0]?.nextElementSibling?.textContent).toContain("Enviar à lixeira");
-    expect(itens[5]?.getAttribute("data-destrutivo")).toBe("true");
-    expect(itens[5]?.getAttribute("aria-disabled")).toBe("true");
-    expect(itens[5]?.textContent).toContain("Só uma Conversa resolvida pode ir para a lixeira.");
+    expect(itens[4]?.getAttribute("data-destrutivo")).toBe("true");
+    expect(itens[4]?.getAttribute("aria-disabled")).toBe("true");
+    expect(itens[4]?.textContent).toContain("Só uma Conversa resolvida pode ir para a lixeira.");
+    // U-107: o ⋯ tem a largura do Ordenar da lista (era 192 px, e o motivo da lixeira quebrava em várias linhas).
+    expect(menu.className).toContain("min-w-60");
+  });
+
+  it("(17b) Terceira passada · P3-3 (U-107): Resolver é a secundária do cabeçalho, entre Dados do Contato e o ⋯; na lixeira, desligado dizendo por quê", async () => {
+    await montarPagina();
+    await paginaPronta();
+    const atribuido = screen.getByRole("combobox", { name: "Atribuído" });
+    const dados = screen.getByRole("button", { name: "Dados do Contato" });
+    const resolver = screen.getByRole("button", { name: "Resolver" });
+    const menu = screen.getByRole("button", { name: "Ações da Conversa" });
+    const antes = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(antes(atribuido, dados) && antes(dados, resolver) && antes(resolver, menu)).toBe(true);
+    expect(resolver.closest("header")).not.toBeNull();
+    // Secundária, não primária: o sólido da tela é o Enviar do compositor.
+    expect(resolver.className).toContain("btn-fantasma");
+    expect(resolver.className).not.toContain("btn-solido");
+    cleanup();
+
+    conversaDaApi = conversaDeTeste({ estado: "na_lixeira", situacao: "resolvida", resolvidaEm: "2026-10-02T10:00:00.000Z" });
+    await montarPagina();
+    await paginaPronta();
+    const reabrir = screen.getByRole("button", { name: "Reabrir" });
+    expect(reabrir.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(reabrir.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Esta Conversa está na lixeira.");
+    fireEvent.click(reabrir);
+    expect(gravacoes()).toEqual([]);
+  });
+
+  it("(17c) Terceira passada · P3-3 (U-107): resolver pelo teclado deixa o foco no botão, que passa a dizer Reabrir (o mesmo botão)", async () => {
+    await montarPagina();
+    await paginaPronta();
+    const resolver = screen.getByRole("button", { name: "Resolver" });
+    act(() => resolver.focus());
+    fireEvent.click(resolver);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy());
+    // A leitura nova trocou o rótulo no mesmo botão: o foco não caiu no <body>.
+    expect(screen.getByRole("button", { name: "Reabrir" })).toBe(resolver);
+    expect(document.activeElement).toBe(resolver);
   });
 
   it("(18) o cabeçalho tem a barra de 44 px: o rosto pequeno, o atalho Dados do Contato como alternador e a situação só fora de 'aberta'", async () => {

@@ -19,6 +19,7 @@ import {
   matchesScope,
   recorteNoCliente,
   scopeTitle,
+  useListaDaCaixaEmErro,
   useRecorte,
 } from "@/features/crm/inbox-columns";
 import { CorpoDeTela, EmptyState } from "@/features/shell/ui";
@@ -42,7 +43,10 @@ export default function CaixaDeEntradaPage() {
   const unresolved = abertas.total + pendentes.total + grupos;
   const carregada = abertas.carregada && pendentes.carregada;
   // Uma contagem que não chegou (erro da api) não vira número: o título fica só com o recorte.
-  const emErro = abertas.erro !== undefined || pendentes.erro !== undefined;
+  // Terceira passada · P3-3 (U-099): a lista ao lado em erro também não (as contagens daqui só levam o escopo, e davam
+  // certo com `?estado=` ou `?fila=` que a lista não conseguia ler: "21 aguardando" ao lado de "Não conseguimos carregar").
+  const listaEmErro = useListaDaCaixaEmErro();
+  const emErro = abertas.erro !== undefined || pendentes.erro !== undefined || listaEmErro;
 
   // A terceira coluna já é a coluna de tela: só o corpo, centrado.
   return (

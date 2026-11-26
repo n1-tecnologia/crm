@@ -81,7 +81,7 @@ import {
 import { encerrarVinculo, useEmpresa, vincularContatoAEmpresa } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
-import { ConfirmacaoComRecusa, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
+import { ConfirmacaoComRecusa, fraseUmaVezNoMenu, MensagemDeRecusa, seloDoEstado, useCicloDeVidaDoRegistro } from "@/features/crm/ciclo-de-vida";
 import { ConferenciaDoContato, NOTA_DA_MESCLAGEM } from "@/features/crm/conferencia-de-exclusao";
 import { civilParaDataDigitada } from "@/features/crm/data-digitada";
 import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
@@ -893,6 +893,12 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
   return (
     <div className="flex h-full flex-col">
       <PageHeader
+        // Terceira passada · P3-3 (U-004, parte b): a trilha de volta à lista, no molde do Negócio.
+        path={
+          <Link href="/crm/contatos" className="hover:underline">
+            Contatos
+          </Link>
+        }
         title={nome}
         seal={<StateSeal state={seloDoEstado(contato.estado)} genero="masculino" />}
         meta={`Proprietário: ${nomeDoMembro(contato.proprietarioId)}`}
@@ -902,7 +908,12 @@ export function FichaDeContato({ contatoId, detalhado }: { readonly contatoId: s
             // destrutivo (Mesclar, e no fim Arquivar e Excluir). Morava na régua "Dados", depois do ⋯ na ordem do Tab.
             secundarias={ativo ? [{ rotulo: "Editar", onClick: () => setEditando(true), ...(motivoDeEscrita ? { desligadoPor: motivoDeEscrita } : {}) }] : []}
             {...(ciclo.primaria ? { primaria: ciclo.primaria } : {})}
-            menu={[{ label: "Mesclar com…", onSelect: () => setMesclando(true), ...(motivoDeMesclar ? { disabledReason: motivoDeMesclar } : {}) }, ...ciclo.menu]}
+            // Terceira passada · P3-3 (r2-crm-2-01): a frase do Papel, que também desliga o Excluir, fica à vista uma vez,
+            // sob ele; "Mesclar com…" e "Arquivar" a guardam na dica.
+            menu={fraseUmaVezNoMenu(
+              [{ label: "Mesclar com…", onSelect: () => setMesclando(true), ...(motivoDeMesclar ? { disabledReason: motivoDeMesclar } : {}) }, ...ciclo.menu],
+              ciclo.destrutivas,
+            )}
             destrutivas={ciclo.destrutivas}
             rotuloDoMenu={`Ações de ${nome}`}
           />
