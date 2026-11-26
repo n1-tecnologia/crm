@@ -11,6 +11,10 @@
  * escopo e vale em toda tela (a mesma peça `Abas` está na Caixa de Entrada, em
  * Minhas Tarefas, na Lista, nas Configurações dos contêineres e no CRM), no fim de
  * `componentes.css`, também fora de camada.
+ *
+ * Terceira passada · P3-1 (U-083): a área do CRM entrou no escopo (o Enviar desligado da Caixa de Entrada sem o roxo
+ * a 40 %), pelo quarto invólucro, o layout de `/crm`. É decisão aplicada, vetável pelo dono: desfazer é tirar a área
+ * do `:is()` da regra e este layout.
  */
 
 import { readFileSync } from "node:fs";
@@ -19,7 +23,7 @@ import { describe, expect, it } from "vitest";
 const ler = (caminho: string): string => readFileSync(new URL(caminho, import.meta.url), "utf8");
 const semComentarios = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
-const ESCOPO = ':is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"])';
+const ESCOPO = ':is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"], [data-area="crm"])';
 
 /** O bloco do pacote: do comentário que o abre até o fim do arquivo (ele é acrescentado no fim). */
 function blocoDoPacote(): string {
@@ -43,15 +47,25 @@ describe("o CSS do WP6a fica nas telas do pacote", () => {
     expect(blocoDoPacote()).toContain(`${ESCOPO} .btn.btn-solido:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"])`);
   });
 
-  it("os três layouts marcam a área num invólucro sem caixa", () => {
+  it("os quatro layouts marcam a área num invólucro sem caixa", () => {
     for (const [arquivo, area] of [
       ["../../app/(shell)/ia/layout.tsx", "ia"],
       ["../../app/(shell)/ferramentas/layout.tsx", "ferramentas"],
       ["../../app/(shell)/paineis/layout.tsx", "paineis"],
+      // Terceira passada · P3-1 (U-083): o CRM inteiro, pelo layout de `/crm`.
+      ["../../app/(shell)/crm/layout.tsx", "crm"],
     ] as const) {
       const fonte = ler(arquivo);
       expect(fonte, arquivo).toContain(`<div className="contents" data-area="${area}">`);
     }
+  });
+
+  it("Terceira passada · P3-1 (U-083): o invólucro do CRM não prende diálogo fixo (Lei 2) nem é componente cliente", () => {
+    const fonte = semComentarios(ler("../../app/(shell)/crm/layout.tsx"));
+    // Sem caixa e sem nada que vire bloco de contenção de um `fixed`: só o `contents` e a marca da área.
+    expect(fonte).not.toMatch(/transform|overflow|container|filter|contain|will-change/);
+    expect(fonte).not.toContain('"use client"');
+    expect(fonte.match(/className=/g) ?? []).toHaveLength(1);
   });
 });
 

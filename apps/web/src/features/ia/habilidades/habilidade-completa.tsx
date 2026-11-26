@@ -310,7 +310,8 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
             </RecordPanel>
 
             <RecordPanel
-              title="Agentes com Concessão"
+              // Terceira passada · P3-1 (U-138): o painel diz quem tem a Habilidade; "Concessão" fica nos diálogos e no ⋯.
+              title="Agentes com esta Habilidade"
               count={concessoes.length}
               action={
                 <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "conceder" })} disabled={recusaConceder !== undefined} {...(recusaConceder ? { disabledReason: recusaConceder } : {})}>

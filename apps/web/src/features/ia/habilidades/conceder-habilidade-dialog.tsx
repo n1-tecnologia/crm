@@ -238,7 +238,8 @@ export function ConcederHabilidadeDialog({
         {/* U-025 — sem Habilidade escolhida, o porquê de a Versão estar desligada é a ajuda à vista do campo (era só a dica do ponteiro). */}
         <Field
           label="Versão"
-          hint={skill ? "Seguir a corrente acompanha cada publicação; fixar prende a Concessão a uma Versão publicada." : "Escolha a Habilidade antes: as Versões são as dela."}
+          // Terceira passada · P3-1 (U-138): o efeito para o Agente, sem a Concessão no meio da explicação.
+          hint={skill ? "Seguir a corrente usa sempre a Versão publicada mais nova; fixar mantém o Agente numa Versão publicada." : "Escolha a Habilidade antes: as Versões são as dela."}
         >
           {(id) => (
             <Select

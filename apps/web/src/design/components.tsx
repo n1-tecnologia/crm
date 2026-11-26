@@ -458,6 +458,10 @@ function MarcaDaOpcao({ marca }: { readonly marca: NonNullable<Option["marca"]> 
  * filho focaria antes de o pai mostrar o popover, e o foco falharia em
  * silêncio. Quem foca é o `useFlutuanteAncorado`, pelo `focoInicialRef` (este
  * `campoRef`).
+ *
+ * Terceira passada · P3-1 (r2-ia-2-01): o hairline é a classe `.busca-de-opcoes` (controles.css), não um `style`:
+ * com a lista aberta PARA CIMA, a busca desce para junto do gatilho (o painel vira `column-reverse`) e o hairline
+ * passa para cima dela, entre a busca e a lista.
  */
 function BuscaDeOpcoes({
   query,
@@ -481,7 +485,7 @@ function BuscaDeOpcoes({
   readonly ativaId?: string;
 }) {
   return (
-    <div className="relative" style={{ borderBottom: "1px solid var(--linha)" }}>
+    <div className="busca-de-opcoes relative">
       <Icone de={Search} tamanho="xs" className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--texto-4)" }} />
       <input
         ref={campoRef}
@@ -508,12 +512,35 @@ function textoDaListaVazia(semOpcoes: string | undefined, totalDeOpcoes: number,
 }
 
 /**
- * WP6a — o detalhe de uma opção encolhe PRIMEIRO, até 45 % da linha, e corta com o texto inteiro no `title`: o
- * nome nunca é a parte escondida ("v1 · escrita irreversível · da plataforma" levava o nome da Habilidade às
- * reticências, e pelo teclado não havia como lê-lo).
+ * WP6a — o detalhe de uma opção nunca esconde o nome ("v1 · escrita irreversível · da plataforma" levava o nome da
+ * Habilidade às reticências, e pelo teclado não havia como lê-lo), e corta com o texto inteiro no `title`.
+ *
+ * Terceira passada · P3-1 (U-129): sem o teto de 45 % da linha. O teto dividia a largura: numa lista estreita (o
+ * Tipo da Nova Fonte, uns 182 px) o nome e o detalhe cortavam JUNTOS ("Endere…"). Agora o detalhe vai ao lado do
+ * nome quando os dois cabem e desce inteiro para a linha de baixo quando não cabem (`TextoDaOpcao`); só corta quando
+ * sozinho passa da linha.
  */
 function DetalheDaOpcao({ children }: { readonly children: string }) {
-  return <TextoTruncado className="app-meta min-w-0 max-w-[45%] truncate">{children}</TextoTruncado>;
+  return <TextoTruncado className="app-meta min-w-0 max-w-full truncate">{children}</TextoTruncado>;
+}
+
+/**
+ * Terceira passada · P3-1 (U-129, U-135): o miolo de uma opção do `Select` e do `MultiSelect`. O nome (com a marca) e o
+ * detalhe numa caixa que quebra linha: o detalhe fica ao lado do nome quando os dois cabem e desce INTEIRO para a linha
+ * de baixo quando não cabem; o nome só corta quando, sozinho, passa da linha, nunca para dar lugar ao detalhe. O texto e
+ * a ordem (o nome, depois o detalhe) são os de antes: o nome acessível da opção não muda (a jornada do Financeiro e os
+ * testes acham a opção pelo nome exato). O ponto de cor, a caixa de seleção e o visto ficam fora, no botão.
+ */
+function TextoDaOpcao({ option }: { readonly option: Option }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+      <span className="flex min-w-0 max-w-full items-center gap-2">
+        <TextoTruncado className="min-w-0 truncate">{option.label}</TextoTruncado>
+        {option.marca ? <MarcaDaOpcao marca={option.marca} /> : null}
+      </span>
+      {option.detail ? <DetalheDaOpcao>{option.detail}</DetalheDaOpcao> : null}
+    </span>
+  );
 }
 
 export function Select({
@@ -529,6 +556,7 @@ export function Select({
   required = false,
   semOpcoes,
   larguraDaLista,
+  nomeAcessivel,
 }: {
   readonly id?: string;
   readonly value: string;
@@ -538,6 +566,13 @@ export function Select({
   readonly searchable?: boolean;
   readonly disabled?: boolean;
   readonly disabledReason?: string;
+  /**
+   * Terceira passada · P3-1 (U-080): o nome do combobox quando NÃO há rótulo de `Field` em volta (a linha
+   * "rótulo → valor" de uma ficha, cujo `<dt>` não aponta o controle): sem ele, o nome saía do valor ("Nenhum").
+   * Dentro de um `Field` com o mesmo id, quem nomeia continua sendo o rótulo (`aria-labelledby`), e esta prop é
+   * ignorada. Use o mesmo texto do rótulo à vista.
+   */
+  readonly nomeAcessivel?: string;
   /** O texto da lista quando NÃO há opção nenhuma («Nenhum destino disponível.»); com busca sem resultado, vale o texto da busca. */
   readonly semOpcoes?: string;
   /** Numa barra de filtros todo controle tem a altura pequena; fora dela, a cheia. */
@@ -623,6 +658,7 @@ export function Select({
         role="combobox"
         aria-haspopup="listbox"
         aria-labelledby={rotuloDoCampo}
+        aria-label={rotuloDoCampo ? undefined : nomeAcessivel}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={ativaId}
@@ -674,12 +710,12 @@ export function Select({
                     data-highlighted={index === activeIndex ? "" : undefined}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => choose(index)}
-                    className="item-menu w-full"
+                    // Terceira passada · P3-1 (U-129): `py-1` é o respiro da opção de duas linhas (o detalhe que desceu);
+                    // numa linha, o `min-height` do `.item-menu` continua mandando.
+                    className="item-menu w-full py-1"
                   >
                     {option.color ? <span aria-hidden="true" className="pilula-ponto" style={{ background: option.color }} /> : null}
-                    <TextoTruncado className="min-w-0 flex-1 truncate">{option.label}</TextoTruncado>
-                    {option.marca ? <MarcaDaOpcao marca={option.marca} /> : null}
-                    {option.detail ? <DetalheDaOpcao>{option.detail}</DetalheDaOpcao> : null}
+                    <TextoDaOpcao option={option} />
                     {option.value === value ? <Icone de={Check} tamanho="xs" style={{ color: "var(--acento)" }} /> : null}
                   </button>
                 </li>
@@ -869,13 +905,13 @@ export function MultiSelect({
                       data-highlighted={index === activeIndex ? "" : undefined}
                       onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => toggle(option.value)}
-                      className="item-menu w-full"
+                      // Terceira passada · P3-1 (U-129): o mesmo miolo e o mesmo respiro da opção do `Select`.
+                      className="item-menu w-full py-1"
                     >
                       <span aria-hidden="true" className="caixa" data-state={marcada ? "checked" : undefined}>
                         {marcada ? <Icone de={Check} tamanho="xs" /> : null}
                       </span>
-                      <TextoTruncado className="min-w-0 flex-1 truncate">{option.label}</TextoTruncado>
-                      {option.detail ? <DetalheDaOpcao>{option.detail}</DetalheDaOpcao> : null}
+                      <TextoDaOpcao option={option} />
                     </button>
                   </li>
                 );
@@ -1420,13 +1456,21 @@ export function EmptyState({
   action,
   icon,
   compact = false,
+  nivelDoTitulo,
 }: {
   readonly title: string;
   readonly hint?: string;
   readonly action?: ReactNode;
   readonly icon?: ReactNode;
   readonly compact?: boolean;
+  /**
+   * Terceira passada · P3-1 (r2-trabalho-1-2-01): o vazio que É a página (o link público que não abre mais) tem o
+   * título como cabeçalho: `<h1>`, `<h2>` ou `<h3>`, com as mesmas classes (a base zera o tamanho e o peso do
+   * cabeçalho). Sem a prop, o título continua um `<p>`, como em todo vazio dentro de uma tela que já tem o seu `h1`.
+   */
+  readonly nivelDoTitulo?: 1 | 2 | 3;
 }) {
+  const Titulo = nivelDoTitulo === undefined ? "p" : (`h${nivelDoTitulo}` as const);
   return (
     <div className={cn("estado-vazio flex flex-col items-center justify-center text-center", compact ? "gap-1.5 py-6" : "gap-2 py-10")}>
       {icon ? (
@@ -1434,9 +1478,9 @@ export function EmptyState({
           {icon}
         </span>
       ) : null}
-      <p className={compact ? "app-base" : "app-md"} style={{ color: "var(--texto-1)" }}>
+      <Titulo className={compact ? "app-base" : "app-md"} style={{ color: "var(--texto-1)" }}>
         {title}
-      </p>
+      </Titulo>
       {hint ? (
         <p className="app-meta" style={{ maxWidth: "28rem" }}>
           {hint}
@@ -1976,6 +2020,18 @@ export function StatusPicker({
   const { activeIndex, setActiveIndex, onKeyDown } = useListKeys(open, options.length, choose, (index) =>
     garantirVisivel(lista.current, document.getElementById(`${listId}-${index}`)),
   );
+  /*
+   * Terceira passada · P3-1 (U-207): o motivo das opções desligadas fica à vista. Quando todas dizem o MESMO motivo
+   * (o requisito de saída do Status atual trava as sete da conta a pagar), ele aparece UMA vez, no alto da lista, e
+   * cada desligada aponta para ele (`aria-describedby`); com motivos diferentes, cada uma aponta para o seu, num nó
+   * escondido fora do botão (o nome da opção não muda: a jornada do Financeiro a acha pelo começo do nome). A
+   * desligada leva o cadeado, e o `title` de antes fica (o `.item-menu` desligado não recebe o ponteiro, mas os testes
+   * da ficha leem o motivo por ele). A regra de quem trava (liberar "negado") é do domínio e da Lista, não daqui.
+   */
+  const motivos = options.map((option) => reasonOf(option));
+  const desligados = motivos.filter((motivo): motivo is string => motivo !== undefined);
+  const motivoComum = desligados.length > 0 && desligados.every((motivo) => motivo === desligados[0]) ? desligados[0] : undefined;
+  const idDoMotivoComum = `${listId}-motivo`;
 
   return (
     <div ref={root} className="relative inline-block">
@@ -2012,10 +2068,19 @@ export function StatusPicker({
           className={cn("flutuante surgir-rapido overflow-hidden", naCamadaDoTopo ? "flutuante-ancorado" : "absolute left-0 z-20 mt-1")}
           style={{ minWidth: "16rem" }}
         >
+          {motivoComum !== undefined ? (
+            // `w-0 min-w-full`: a nota não entra na largura do painel, que encolhe para caber (uma frase de 85
+            // caracteres o levava de 256 a 527 px, medido no Chrome sem janela numa réplica com as regras do painel, no
+            // caminho da camada do topo e no da reserva); a lista dá a largura, e a nota quebra linha nela.
+            <p id={idDoMotivoComum} className="app-meta w-0 min-w-full shrink-0 px-3 pb-1 pt-2" data-motivo-comum="">
+              {motivoComum}
+            </p>
+          ) : null}
           <ul ref={lista} id={listId} role="listbox" className="relative max-h-72 overflow-y-auto p-1">
             {options.map((option, index) => {
-              const reason = reasonOf(option);
+              const reason = motivos[index];
               const selected = option.id === value;
+              const idDoMotivo = reason === undefined ? undefined : motivoComum !== undefined ? idDoMotivoComum : `${listId}-${index}-motivo`;
               return (
                 <li key={option.id} role="none">
                   <button
@@ -2025,6 +2090,7 @@ export function StatusPicker({
                     tabIndex={-1}
                     aria-selected={selected}
                     aria-disabled={reason !== undefined}
+                    aria-describedby={idDoMotivo}
                     title={reason}
                     data-highlighted={index === activeIndex ? "" : undefined}
                     onMouseEnter={() => setActiveIndex(index)}
@@ -2034,7 +2100,13 @@ export function StatusPicker({
                     <Pilula cor={option.color}>{option.name}</Pilula>
                     <TextoTruncado className="app-meta min-w-0 flex-1 truncate">{CATEGORY_LABEL[option.category]}</TextoTruncado>
                     {selected ? <Icone de={Check} tamanho="xs" style={{ color: "var(--acento)" }} /> : null}
+                    {reason !== undefined ? <Icone de={Lock} tamanho="xs" data-cadeado="" style={{ color: "var(--texto-4)" }} /> : null}
                   </button>
+                  {reason !== undefined && motivoComum === undefined ? (
+                    <span id={idDoMotivo} hidden>
+                      {reason}
+                    </span>
+                  ) : null}
                 </li>
               );
             })}
@@ -2143,6 +2215,11 @@ function useModal(
     const onKey = (event: KeyboardEvent) => {
       if (!noTopo()) return;
       if (event.key === "Escape") {
+        // Terceira passada · P3-1 (U-088): o Esc que um filho já tratou (`preventDefault`: a lista do seletor de
+        // registro que fecha, a busca que se apaga, a menção que some) é dele, e o diálogo fica. O `stopPropagation`
+        // do filho não segura este ouvinte: no navegador o React escuta no MESMO `document` (o App Router hidrata
+        // na raiz), e o ouvinte dele, registrado antes, roda primeiro. Sem `preventDefault`, tudo como antes.
+        if (event.defaultPrevented) return;
         fechar.current();
         return;
       }

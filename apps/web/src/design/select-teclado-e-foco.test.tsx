@@ -151,14 +151,79 @@ describe("Select — lista vazia não é busca vazia (U-139)", () => {
 });
 
 describe("Select — o detalhe não esconde o nome", () => {
-  it("o detalhe longo é quem corta (até 45 % da linha), com o texto inteiro à mão", () => {
+  it("Terceira passada · P3-1 (U-129): sem o teto de 45 %, o detalhe mora na caixa que quebra linha com o nome, e desce inteiro quando não cabe ao lado", () => {
     render(<SeletorComBusca opcoes={[{ value: "h", label: "Triagem de mensagem recebida", detail: "v1 · escrita irreversível · da plataforma" }]} />);
     abrir();
     const detalhe = screen.getByText("v1 · escrita irreversível · da plataforma");
-    expect(detalhe.className).toContain("max-w-[45%]");
+    // Corta só quando, sozinho, passa da linha (com o texto inteiro no `title`); nunca divide a largura com o nome.
+    expect(detalhe.className).toContain("max-w-full");
     expect(detalhe.className).toContain("truncate");
+    expect(detalhe.className).not.toContain("max-w-[45%]");
     expect(detalhe.className).not.toContain("shrink-0");
-    expect(screen.getByText("Triagem de mensagem recebida").className).toContain("flex-1");
+    // A caixa do detalhe é a do nome, e quebra linha: o detalhe vai para baixo do nome em vez de espremê-lo.
+    const caixa = detalhe.parentElement as HTMLElement;
+    const nome = screen.getByText("Triagem de mensagem recebida");
+    expect(caixa.contains(nome)).toBe(true);
+    expect(caixa.className).toContain("flex-wrap");
+    expect(caixa.className).toContain("flex-1");
+    // O nome ocupa no máximo a linha inteira: só corta quando passa dela.
+    expect(nome.parentElement?.className).toContain("max-w-full");
+    expect(nome.className).not.toContain("flex-1");
+    // O respiro da opção de duas linhas; o texto e a ordem (o nome, depois o detalhe) são os de antes.
+    const opcao = screen.getByRole("option", { name: /^Triagem de mensagem recebida/ });
+    expect(opcao.className).toContain("py-1");
+    expect(opcao.textContent).toBe("Triagem de mensagem recebidav1 · escrita irreversível · da plataforma");
+  });
+
+  it("Terceira passada · P3-1 (U-129): no MultiSelect, o mesmo miolo, com a caixa de seleção fora da caixa que quebra linha", () => {
+    render(
+      <MultiSelect
+        values={["ler"]}
+        onChange={() => {}}
+        options={[
+          { value: "ler", label: "Ler documentos da Coleção", detail: "v2 · leitura · da plataforma" },
+          { value: "b", label: "Beta" },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("combobox", { name: "Abrir opções" }));
+    const detalhe = screen.getByText("v2 · leitura · da plataforma");
+    expect(detalhe.className).toContain("max-w-full");
+    expect(detalhe.className).not.toContain("max-w-[45%]");
+    const caixa = detalhe.parentElement as HTMLElement;
+    expect(caixa.className).toContain("flex-wrap");
+    expect(caixa.contains(screen.getByText("Ler documentos da Coleção", { selector: '[role="option"] span' }))).toBe(true);
+    const opcao = screen.getByRole("option", { name: /^Ler documentos da Coleção/ });
+    expect(caixa.parentElement).toBe(opcao);
+    expect(opcao.querySelector(".caixa")?.parentElement).toBe(opcao);
+    expect(opcao.className).toContain("py-1");
+    expect(opcao.textContent).toBe("Ler documentos da Coleçãov2 · leitura · da plataforma");
+  });
+});
+
+describe("Terceira passada · P3-1 (U-080): o Select com nome fora de um Field", () => {
+  it("fora de um Field, `nomeAcessivel` dá o nome ao combobox (sem ele, o nome saía do valor, “Nenhum”)", () => {
+    render(<Select value="" onChange={() => {}} placeholder="Nenhum" options={OPCOES} nomeAcessivel="Setor (Fila padrão)" />);
+    const gatilho = screen.getByRole("combobox", { name: "Setor (Fila padrão)" });
+    expect(gatilho.getAttribute("aria-label")).toBe("Setor (Fila padrão)");
+    expect(gatilho.hasAttribute("aria-labelledby")).toBe(false);
+  });
+
+  it("dentro do Field, com o id dele, o rótulo continua nomeando (aria-labelledby) e a prop fica de fora", () => {
+    render(
+      <Field label="Ancorar em">
+        {(id) => <Select id={id} value="a" onChange={() => {}} options={OPCOES} nomeAcessivel="Outro nome" />}
+      </Field>,
+    );
+    const gatilho = screen.getByRole("combobox", { name: "Ancorar em" });
+    expect(gatilho.hasAttribute("aria-label")).toBe(false);
+    expect(document.getElementById(gatilho.getAttribute("aria-labelledby") ?? "")?.tagName).toBe("LABEL");
+    expect(screen.queryByRole("combobox", { name: "Outro nome" })).toBeNull();
+  });
+
+  it("sem a prop, nada muda: nenhum aria-label", () => {
+    render(<Select value="" onChange={() => {}} options={OPCOES} />);
+    expect(screen.getByRole("combobox").hasAttribute("aria-label")).toBe(false);
   });
 });
 

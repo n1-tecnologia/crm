@@ -29,6 +29,8 @@ import { resumoDoGatilho } from "./automacoes/automacao-spec";
 import { EditorDeAutomacao } from "./automacoes/editor-de-automacao";
 import { CompositorDoChat } from "./compositor-do-chat";
 import { REPRESENTACAO_LABEL, tamanhoDoArquivo } from "./conhecimento/rotulos";
+import { ConcederHabilidadeDialog } from "./habilidades/conceder-habilidade-dialog";
+import { HabilidadeCompleta } from "./habilidades/habilidade-completa";
 import { fraseDoImpacto } from "./integracoes/integracao-menu";
 import { contarProblemas } from "./lista-de-problemas";
 import { ENTRADA_DO_MODELO_LABEL, MARCADOR_DA_REFERENCIA_LABEL, RESULTADO_DO_PASSO_LABEL } from "./rotulos";
@@ -308,6 +310,40 @@ describe("a Execução diz o código do domínio por extenso", () => {
     await montar(<ExecucaoPage params={Promise.resolve({ execucao: "exe_3" })} />);
     expect(screen.getByText("Resumo da reunião (B12): 2 item(ns) pendentes.")).toBeTruthy();
   });
+
+  it("Terceira passada · P3-1 (U-138): Quem agiu, Composição do Contexto e Custo dizem o efeito, sem a língua da especificação", async () => {
+    const SEM_ESPECIFICACAO = ["interseção", "delegante", "efêmero", "nunca do Agente", "guardado em conteúdo"];
+    const semEspecificacao = () => {
+      const texto = document.body.textContent ?? "";
+      for (const termo of SEM_ESPECIFICACAO) expect(texto, termo).not.toContain(termo);
+    };
+
+    // exe_2: em nome de um Membro.
+    await montar(<ExecucaoPage params={Promise.resolve({ execucao: "exe_2" })} />);
+    expect(screen.getByText("O Agente só pôde fazer o que ele e este Membro têm permissão para fazer.")).toBeTruthy();
+    expect(screen.getByText("A Execução guarda só o que o Agente leu (as referências), nunca o conteúdo lido.")).toBeTruthy();
+    expect(screen.getByText("Estes números são só desta Execução.")).toBeTruthy();
+    semEspecificacao();
+    cleanup();
+
+    // exe_1: ninguém delegou (a Caixa de Entrada invocou, sem delegante).
+    state = buildSeed();
+    await montar(<ExecucaoPage params={Promise.resolve({ execucao: "exe_1" })} />);
+    expect(screen.getByText("Ninguém delegou: o Agente agiu só com as próprias permissões.")).toBeTruthy();
+    semEspecificacao();
+    cleanup();
+
+    // exe_3: em nome de uma Automação, que não entra na conta. "Ninguém delegou" desmentiria o "Em nome de" acima.
+    state = buildSeed();
+    prepararExe3();
+    await montar(<ExecucaoPage params={Promise.resolve({ execucao: "exe_3" })} />);
+    expect(screen.getByText("Em nome de")).toBeTruthy();
+    // "As próprias permissões": um segundo "dele" depois de "em nome dele" se leria como as permissões do Membro.
+    expect(screen.getByText("Só um Membro limita o que o Agente faz em nome dele: aqui, o Agente agiu só com as próprias permissões.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("permissões dele");
+    expect(screen.queryByText(/^Ninguém delegou/)).toBeNull();
+    semEspecificacao();
+  });
 });
 
 describe("a ficha do Agente não mostra o id do Modelo", () => {
@@ -473,5 +509,53 @@ describe("o Conhecimento consultado na Sessão do Chat nunca aparece pelo id", (
     await montar(<SessaoPage params={Promise.resolve({ sessao: "cht_2" })} />);
     expect(screen.getAllByRole("link", { name: "Playbook de qualificação" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "doc_9" })).toBeNull();
+  });
+});
+
+// ── Terceira passada · P3-1 (U-138): o que sobrou da língua da especificação ───────────────────────────────────
+
+describe("Terceira passada · P3-1 (U-138): a IA diz o efeito, não a regra", () => {
+  it("o compositor: o Modelo do Agente diz «<Agente> usa <Modelo>.», sem o «O que» sem artigo", async () => {
+    Object.assign(state, { models: [...state.models, MODELO_DE_VOZ] });
+    await montar(<Compositor ajustes={{ folderId: "", skillId: "", modelId: MODELO_DE_VOZ.id, agentId: "" }} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Modelo: Modelo de voz" }));
+    });
+    // O Agente que responde sem escolha é o padrão do Espaço; o Modelo é o da Versão corrente dele.
+    const agente = state.agents.find((a) => a.id === state.workspace.defaultAgentId);
+    const versao = agente ? versaoCorrenteDoAgente(agente) : undefined;
+    if (!agente || !versao) throw new Error("o seed mudou: falta o Agente padrão com Versão");
+    const modelo = versao.modelId === "padraoDaPlataforma" ? "o Modelo padrão da plataforma" : state.models.find((m) => m.id === versao.modelId)?.name;
+    expect(modelo, "o Modelo do Agente padrão").toBeDefined();
+    const item = screen.getByRole("menuitemradio", { name: /^Modelo do Agente/ });
+    expect(item.textContent).toContain(`${agente.name} usa ${modelo}.`);
+    expect(item.textContent).not.toContain("O que");
+  });
+
+  it("a ficha do Agente: a Configuração diz o que o Papel faz, e o vazio do Conhecimento diz o que fazer, sem «Concessão»", async () => {
+    const agente = state.agents.find((a) => a.id === "agt_sdr");
+    const corrente = agente ? versaoCorrenteDoAgente(agente) : undefined;
+    if (!agente || !corrente) throw new Error("o seed mudou: falta o agt_sdr com Versão");
+    // Sem Coleção nenhuma: nem acesso concedido nem base declarada no Construtor.
+    state.collectionGrants = state.collectionGrants.filter((g) => g.agentId !== agente.id);
+    Object.assign(corrente, { knowledgeSources: [] });
+    await montar(<AgenteCompleto agentId="agt_sdr" />);
+    expect(
+      screen.getByText("O Papel limita o que o Agente alcança. Todo Agente nasce Convidado: só vê aquilo a que receber acesso e nunca herda o acesso do Proprietário."),
+    ).toBeTruthy();
+    expect(screen.getByText("Dê acesso a uma Coleção para o Agente consultar os Documentos dela.")).toBeTruthy();
+    expect(screen.queryByText(/Sem Concessão/)).toBeNull();
+  });
+
+  it("a ficha da Habilidade: o painel se chama «Agentes com esta Habilidade»", async () => {
+    await montar(<HabilidadeCompleta skillId="skl_qualificar" />);
+    expect(screen.getAllByText("Agentes com esta Habilidade").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Agentes com Concessão")).toBeNull();
+  });
+
+  it("Conceder uma Habilidade: a ajuda da Versão diz o efeito para o Agente, sem «Concessão» (que fica no título e no ⋯)", async () => {
+    await montar(<ConcederHabilidadeDialog skillId="skl_qualificar" open onClose={() => undefined} onDone={() => undefined} />);
+    expect(screen.getByText("Seguir a corrente usa sempre a Versão publicada mais nova; fixar mantém o Agente numa Versão publicada.")).toBeTruthy();
+    expect(screen.queryByText(/prende a Concessão/)).toBeNull();
   });
 });

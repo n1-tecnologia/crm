@@ -493,6 +493,27 @@ describe("A Âncora: o que a lista mostra e o que ainda carrega", () => {
     expect(within(screen.getByRole("listbox")).getByText("Carregando…")).toBeTruthy();
     expect(screen.queryByText("Nenhum registro deste tipo.")).toBeNull();
   });
+
+  it("Terceira passada · P3-1 (U-135): o Registro ocupa a linha inteira do diálogo, e o código e a Lista da Tarefa moram na caixa que quebra linha com o nome", async () => {
+    await montar(<HospedeDaAncora />);
+    await escolherTipo("Tarefa");
+    const registro = screen.getByLabelText("Registro");
+    // As duas colunas do diálogo: o Registro numa fileira só dele (era a primeira coluna da segunda fileira).
+    expect(registro.closest(".sm\\:col-span-2")).not.toBeNull();
+    expect(screen.getByLabelText("Buscar registro").closest(".sm\\:col-span-2")).toBeNull();
+    fireEvent.click(registro);
+    const opcoes = within(screen.getByRole("listbox")).getAllByRole("option");
+    const comCodigo = opcoes.find((opcao) => /[A-Z]+-\d+ · /.test(opcao.textContent ?? ""));
+    expect(comCodigo, "uma Tarefa com o código e a Lista").toBeDefined();
+    const detalhe = Array.from(comCodigo?.querySelectorAll<HTMLElement>(".app-meta") ?? []).find((el) => /^[A-Z]+-\d+ · /.test(el.textContent ?? ""));
+    expect(detalhe).toBeDefined();
+    // O detalhe vai ao lado do nome quando cabe e desce para baixo dele quando não cabe: a mesma caixa, que quebra linha.
+    const caixa = detalhe?.parentElement;
+    expect(caixa?.className).toContain("flex-wrap");
+    expect(caixa?.firstElementChild?.textContent).toBe(comCodigo?.textContent?.replace(detalhe?.textContent ?? "", ""));
+    // A busca, o "Mostrando N de M" e o resto ficam como eram.
+    expect(screen.getByRole("textbox", { name: /Buscar registro/ })).toBeTruthy();
+  });
 });
 
 // ── O compositor do Chat ────────────────────────────────────────────────────────────────────────

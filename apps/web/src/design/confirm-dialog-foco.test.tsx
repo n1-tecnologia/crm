@@ -6,8 +6,8 @@
  */
 
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ConfirmDialog } from "./components";
 
 afterEach(() => cleanup());
@@ -64,5 +64,47 @@ describe("ConfirmDialog, o destrutivo sem volta (segunda passada, U-264)", () =>
     const contornado = screen.getByRole("button", { name: "Enviar à lixeira" });
     expect(contornado.classList.contains("btn-perigo")).toBe(true);
     expect(contornado.classList.contains("btn-perigo-forte")).toBe(false);
+  });
+});
+
+/**
+ * Terceira passada · P3-1 (U-088): o Esc em camadas. No navegador o React escuta no MESMO `document` que o `useModal` (o
+ * App Router hidrata na raiz), e o `stopPropagation` de um filho não segura outro ouvinte do mesmo nó: o Esc que fechava
+ * a lista de "Empresa matriz" abria também "Descartar as alterações?". O filho que trata o Esc marca a tecla com
+ * `preventDefault`, e o diálogo respeita a marca. Aqui o campo marca sem parar a propagação, que é o que o `document`
+ * vê no navegador (no jsdom a raiz do React é um `div`, e o `stopPropagation` a esconderia).
+ */
+describe("ConfirmDialog, o Esc que um filho já tratou (U-088)", () => {
+  function EditarEmpresa({ aoCancelar }: { readonly aoCancelar: () => void }) {
+    return (
+      <ConfirmDialog modo="formulario" open title="Editar Empresa" description="Os dados da Empresa." onConfirm={() => {}} onCancel={aoCancelar}>
+        <input
+          aria-label="Empresa matriz"
+          onKeyDown={(evento) => {
+            // A lista do seletor aberta: o Esc é dela.
+            if (evento.key === "Escape") evento.preventDefault();
+          }}
+        />
+        <input aria-label="Razão social" />
+      </ConfirmDialog>
+    );
+  }
+
+  it("CF6. o Esc com preventDefault num campo do corpo não fecha o diálogo; sem preventDefault, fecha", () => {
+    const aoCancelar = vi.fn();
+    render(<EditarEmpresa aoCancelar={aoCancelar} />);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Empresa matriz" }), { key: "Escape" });
+    expect(aoCancelar).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Editar Empresa" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Razão social" }), { key: "Escape" });
+    expect(aoCancelar).toHaveBeenCalledTimes(1);
+  });
+
+  it("CF7. a guarda é só do Esc: o Tab continua preso no diálogo", () => {
+    render(<EditarEmpresa aoCancelar={() => {}} />);
+    const ultimo = screen.getByRole("button", { name: "Confirmar" });
+    ultimo.focus();
+    fireEvent.keyDown(ultimo, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Fechar" }));
   });
 });

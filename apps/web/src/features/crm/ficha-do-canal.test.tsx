@@ -163,9 +163,11 @@ describe("08-09 — a ficha do Canal relacional", () => {
     await montar("uuid-1", canalRelacional());
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    // No cabeçalho e na linha do painel: o selo do provedor aparece nos dois. U-128: o selo "cadastrado" saiu.
-    expect(screen.getAllByText("não oficial").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("WhatsApp não oficial", { selector: "span" })).toBeTruthy();
+    // Terceira passada · P3-1 (r2-crm-1-01): o provedor é dito UMA vez, na linha Provedor ("WhatsApp não oficial"). O
+    // selo saiu da faixa do cabeçalho e, aqui, também da linha: "não oficial" só repetiria o rótulo. U-128: o selo
+    // "cadastrado" saiu.
+    expect(screen.getAllByText("WhatsApp não oficial", { selector: "span" })).toHaveLength(1);
+    expect(screen.queryAllByText("não oficial")).toHaveLength(0);
     expect(screen.queryByText("cadastrado")).toBeNull();
     const botao = screen.getByRole("button", { name: "Simular conexão" });
     expect(screen.queryByRole("button", { name: "Desconectar" })).toBeNull();
@@ -284,7 +286,8 @@ describe("08-09 — a ficha do Canal relacional", () => {
     await montar("uuid-1", canalRelacional());
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("combobox")[0]!);
+    // Terceira passada · P3-1 (U-080): o seletor se acha pelo nome do rótulo da linha, não pela posição.
+    fireEvent.click(screen.getByRole("combobox", { name: "Setor (Fila padrão)" }));
     fireEvent.click(await screen.findByRole("option", { name: "Comercial" }));
 
     // O mesmo endereço também é o GET da ficha: o PATCH é a chamada com método próprio.
@@ -946,5 +949,91 @@ describe("Fechamento · Frente D2 (U-064): a redação da ficha do Canal", () =>
     expect(screen.getByRole("status").textContent).toContain("1 de um tipo que o CRM ainda não conhece ficou de fora.");
     expect(screen.getByText("1 de 1 enviável pelo CRM.")).toBeTruthy();
     expect(within(document.querySelector("[data-modelo=\"pedido_saiu\"]") as HTMLElement).getByText(/1 variável$/)).toBeTruthy();
+  });
+});
+
+/**
+ * Terceira passada · P3-1 (r2-crm-1-01, U-080, U-019): a faixa do cabeçalho só com o que pede atenção, o selo do
+ * provedor só na linha Provedor e só quando acrescenta ao rótulo, os seletores da Configuração com o nome do rótulo
+ * da linha e o Canal não encontrado com a trilha e a volta às Configurações da Caixa.
+ */
+describe("Terceira passada · P3-1: o cabeçalho, os seletores e o não encontrado da ficha do Canal", () => {
+  /** A faixa de baixo do cabeçalho (os `details` do PageHeader): o que vem logo depois do `<header>` da tela. */
+  const faixa = (): HTMLElement | null => (document.querySelector("header.cabecalho-de-tela")?.nextElementSibling as HTMLElement | null) ?? null;
+  /** O valor da linha Provedor do painel Configuração. */
+  const linhaDoProvedor = (): HTMLElement => screen.getByText("Provedor", { selector: "dt" }).nextElementSibling as HTMLElement;
+
+  it("(r2-crm-1-01) o Canal ativo e conectado de verdade não tem a faixa; o selo do provedor mora só na linha Provedor, e só quando acrescenta ao rótulo", async () => {
+    // WhatsApp não oficial: o rótulo já diz o selo, e nada o repete.
+    await montar("uuid-1", canalRelacional({ conexao: "conectada", ligadoAoProvedor: true }));
+    expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
+    expect(faixa()).toBeNull();
+    expect(linhaDoProvedor().textContent).toBe("WhatsApp não oficial");
+    expect(screen.queryAllByText("não oficial")).toHaveLength(0);
+    cleanup();
+
+    // Instagram: "oficial" acrescenta ao rótulo e aparece uma vez, na linha Provedor.
+    await montar(
+      "uuid-1",
+      canalRelacional({ nome: "Instagram da loja", tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "loja.n1", conexao: "conectada", ligadoAoProvedor: true }),
+    );
+    expect(await screen.findByRole("heading", { name: /Instagram da loja/ })).toBeTruthy();
+    expect(faixa()).toBeNull();
+    expect(within(linhaDoProvedor()).getByText("oficial")).toBeTruthy();
+    expect(screen.getAllByText("oficial")).toHaveLength(1);
+    cleanup();
+
+    // E-mail: "IMAP/SMTP" acrescenta e aparece uma vez, na linha Provedor.
+    await montar(
+      "uuid-1",
+      canalRelacional({ nome: "Caixa do suporte", tipo: "email", provedor: "email-imap-smtp", identificadorExterno: "suporte@empresa.com.br", conexao: "conectada", ligadoAoProvedor: true }),
+    );
+    expect(await screen.findByRole("heading", { name: /Caixa do suporte/ })).toBeTruthy();
+    expect(faixa()).toBeNull();
+    expect(within(linhaDoProvedor()).getByText("IMAP/SMTP")).toBeTruthy();
+    expect(screen.getAllByText("IMAP/SMTP")).toHaveLength(1);
+  });
+
+  it("(r2-crm-1-01) com erro, desconectado, simulado ou arquivado, a faixa existe e traz só o estado, nunca o selo do provedor", async () => {
+    const casos: ReadonlyArray<readonly [Partial<CanalNaFicha>, readonly string[]]> = [
+      [{ conexao: "com_erro", ligadoAoProvedor: true }, ["com erro"]],
+      [{ conexao: "desconectada" }, ["desconectada"]],
+      [{ conexao: "conectada", conexaoSimulada: true }, ["conexão simulada"]],
+      [{ estado: "arquivado", conexao: "desconectada" }, ["arquivado", "desconectada"]],
+    ];
+    for (const [sobre, esperado] of casos) {
+      await montar("uuid-1", canalRelacional(sobre));
+      expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
+      const daFaixa = faixa();
+      expect(daFaixa, JSON.stringify(sobre)).not.toBeNull();
+      for (const texto of esperado) expect(within(daFaixa as HTMLElement).getByText(texto)).toBeTruthy();
+      expect(within(daFaixa as HTMLElement).queryByText("não oficial")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("(U-080) Setor e Origem se chamam pelo rótulo da linha, também desligados para o Membro", async () => {
+    await montar("uuid-1", canalRelacional());
+    expect(await screen.findByRole("combobox", { name: "Setor (Fila padrão)" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Origem padrão" })).toBeTruthy();
+    cleanup();
+
+    await montar("uuid-1", canalRelacional(), "mem_julia");
+    const setor = await screen.findByRole("combobox", { name: "Setor (Fila padrão)" });
+    const origem = screen.getByRole("combobox", { name: "Origem padrão" });
+    for (const seletor of [setor, origem]) {
+      expect(seletor.getAttribute("aria-disabled")).toBe("true");
+      // O motivo do desligado continua no `title`; o nome é o rótulo, não o valor nem o motivo.
+      expect(seletor.getAttribute("title")).toBeTruthy();
+    }
+  });
+
+  it("(U-019) o Canal não encontrado tem a trilha da ficha e volta às Configurações da Caixa", async () => {
+    await montar("chn_inexistente", null);
+    expect(await screen.findByText("Canal não encontrado.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Canal não encontrado" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Caixa de Entrada" }).getAttribute("href")).toBe("/crm/caixa-de-entrada");
+    expect(screen.getByRole("link", { name: "Configurações" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
+    expect(screen.getByRole("link", { name: "Voltar para Configurações" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
   });
 });

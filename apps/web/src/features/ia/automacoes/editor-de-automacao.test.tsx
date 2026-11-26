@@ -65,11 +65,11 @@ const TRANSPORTE: Transporte = {
   hidratar: async () => ({ tipo: "falha", erro: "sem servidor neste teste." }),
 };
 
-async function montarEditor(id = "aut_revisao") {
+async function montarEditor(id = "aut_revisao", estado = buildSeed()) {
   await act(async () => {
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <StoreProvider sessao={{ memberId: "mem_thiago" }} estadoInicial={{ data: buildSeed(), revisao: 1, ordens: {} }} transporte={TRANSPORTE}>
+        <StoreProvider sessao={{ memberId: "mem_thiago" }} estadoInicial={{ data: estado, revisao: 1, ordens: {} }} transporte={TRANSPORTE}>
           <Suspense fallback="carregando">
             <EditorDeAutomacao automationId={id} />
           </Suspense>
@@ -170,5 +170,42 @@ describe("Enviar à lixeira: a frase segue o domínio", () => {
     expect(fraseDaLixeiraDaAutomacao("rascunho")).toBe(`${comeco}volta em rascunho.`);
     expect(fraseDaLixeiraDaAutomacao("arquivado")).toBe(`${comeco}volta arquivada.`);
     for (const estado of ["ativo", "pausado", "rascunho", "arquivado"] as const) expect(fraseDaLixeiraDaAutomacao(estado)).not.toMatch(/elimina/);
+  });
+});
+
+/* ── Terceira passada · P3-1 (r2-ia-1-01): o cabeçalho do Gatilho tem a altura dos vizinhos ─────────────────── */
+
+describe("EditorDeAutomacao: o cabeçalho do Gatilho alinha com Condições e Ações (r2-ia-1-01)", () => {
+  /** A ação do cabeçalho de um painel: o irmão do `h2` do título, no `CabecalhoDePainel`. */
+  function acaoDoCabecalho(titulo: string): HTMLElement | null {
+    const h2 = screen.getAllByRole("heading", { level: 2 }).find((h) => h.firstChild?.textContent === titulo);
+    return (h2?.nextElementSibling as HTMLElement | null) ?? null;
+  }
+
+  it("com Gatilho, a pílula mora num invólucro com a altura do botão pequeno dos vizinhos", async () => {
+    await montarEditor("aut_revisao");
+    const acao = acaoDoCabecalho("Gatilho");
+    expect(acao?.tagName).toBe("SPAN");
+    expect(acao?.className).toContain("min-h-[var(--controle-h-sm)]");
+    expect(acao?.className).toContain("inline-flex");
+    expect(acao?.className).toContain("items-center");
+    // A pílula do que o Gatilho executa continua ali dentro.
+    expect(acao?.textContent).not.toBe("");
+    // Os vizinhos têm o botão pequeno, cuja altura é o mesmo token (`.btn-sm`).
+    expect(acaoDoCabecalho("Condições")?.className).toContain("btn-sm");
+    expect(acaoDoCabecalho("Ações")?.className).toContain("btn-sm");
+  });
+
+  it("sem Gatilho (um rascunho a completar), o invólucro vazio reserva a mesma altura", async () => {
+    const estado = buildSeed();
+    const rascunho = estado.automations.find((a) => a.id === "aut_rascunho");
+    const versao = rascunho?.versions.find((v) => v.state === "rascunho");
+    if (!versao) throw new Error("o seed mudou: falta o rascunho da aut_rascunho");
+    Reflect.deleteProperty(versao, "trigger");
+    await montarEditor("aut_rascunho", estado);
+    const acao = acaoDoCabecalho("Gatilho");
+    expect(acao?.tagName).toBe("SPAN");
+    expect(acao?.className).toContain("min-h-[var(--controle-h-sm)]");
+    expect(acao?.textContent).toBe("");
   });
 });

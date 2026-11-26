@@ -231,6 +231,26 @@ describe("FormularioPublico — componente", () => {
     }
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
+
+  it("Terceira passada · P3-1 (U-045): o título de cada seção é título de seção (ed-subtitulo), não o rótulo dos campos; a Revisão fica como era", () => {
+    const { container } = renderizar();
+    const legendas = [...container.querySelectorAll("fieldset > legend")];
+    expect(legendas.map((l) => l.textContent)).toEqual(["Sobre a solicitação", "Solicitante", "Classificação", "Fornecedor", "Documento e datas", "Pagamento"]);
+    for (const legenda of legendas) {
+      expect(legenda.classList.contains("ed-subtitulo"), legenda.textContent ?? "").toBe(true);
+      expect(legenda.classList.contains("mb-2")).toBe(true);
+      expect(legenda.classList.contains("rotulo")).toBe(false);
+    }
+    // O rótulo do campo continua o `.rotulo`: a seção Fornecedor e o campo Fornecedor já não medem igual.
+    const rotuloDoCampo = container.querySelector(`label[for="${campo("Fornecedor").id}"]`);
+    expect(rotuloDoCampo?.classList.contains("ed-subtitulo")).toBe(false);
+
+    // A Revisão (com resposta, depois das seções) segue com o rótulo miúdo.
+    fireEvent.change(campo("O que deve ser pago?"), { target: { value: "Licença do software" } });
+    const revisao = [...container.querySelectorAll("fieldset > legend")].find((l) => l.textContent === "Revisão");
+    expect(revisao?.classList.contains("rotulo")).toBe(true);
+    expect(revisao?.classList.contains("ed-subtitulo")).toBe(false);
+  });
 });
 
 describe("FormularioPublico — o Formulário como dado (checklist 1.2–1.4)", () => {
@@ -272,6 +292,37 @@ describe("FormularioPublico — o Formulário como dado (checklist 1.2–1.4)", 
     renderizar();
     abrirEEscolher("Forma de pagamento", "Chave Pix");
     expect(screen.getByText("Necessário para seguir à aprovação.")).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-1 (U-045): a ajuda que chega com o código de regra aparece sem ele, e o resto do texto é o do Formulário", () => {
+    const formulario = montarFormulario();
+    // A descrição do Campo Centro de Custo, como o domínio a grava (solicitacao-de-pagamento.ts).
+    const comCodigo = { ...formulario, questions: formulario.questions.map((q) => (q.id === "q_cc" ? { ...q, help: "Quem paga (RN-SP-01: único obrigatório)." } : q)) };
+    renderizar(comCodigo);
+    expect(screen.getByText("Quem paga (único obrigatório).")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("RN-SP-01");
+    // A ajuda sem código chega igual, byte a byte.
+    abrirEEscolher("Forma de pagamento", "Chave Pix");
+    expect(screen.getByText("Necessário para seguir à aprovação.")).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-1 (U-045): a ajuda do autor sem código de regra chega igual, byte a byte, com o código curto ou a seção entre parênteses no fim", () => {
+    const formulario = montarFormulario();
+    // O que o autor digita no campo de ajuda do editor. O sanitizador tiraria cada um destes parênteses, porque fecham a
+    // frase ("Informe a sala (B12)." viraria "Informe a sala."); sem código de regra, a ajuda nem passa por ele.
+    const doAutor: Readonly<Record<string, string>> = {
+      q_titulo: "Informe a sala (B12).",
+      q_descricao: "Código do centro de custo (C10).",
+      q_valor: "Versão do contrato (7.5).",
+    };
+    renderizar({
+      ...formulario,
+      questions: formulario.questions.map((q) => {
+        const help = doAutor[q.id];
+        return help === undefined ? q : { ...q, help };
+      }),
+    });
+    for (const ajuda of Object.values(doAutor)) expect(screen.getByText(ajuda).textContent).toBe(ajuda);
   });
 });
 

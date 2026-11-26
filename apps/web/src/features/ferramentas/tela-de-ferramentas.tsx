@@ -82,6 +82,12 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   };
 
   const grupos = state.grupos.filter((g) => g.lifecycle !== "naLixeira").length;
+  // Terceira passada · P3-1 (U-158): um filtro dos Grupos no endereço (o Canal, a Comunidade ou a Situação: um link
+  // salvo, ou o último Grupo que foi para a lixeira com o filtro ligado). Sem Grupo, a aba esconde a barra de filtros,
+  // mas o filtro continua valendo, e o vazio dela troca o "Importar do Canal" por "Nenhum Grupo passa por estes
+  // filtros.": aí o ⋯ do cabeçalho é o único caminho para importar. É a mesma URL que a aba lê (`aba-grupos.tsx`); um
+  // id que ela não reconhece também conta aqui, e o pior caso é o ⋯ repetir o botão do vazio, nunca faltar.
+  const filtroNaUrl = Boolean(get("canal") || get("com") || get("marca"));
   // A mesma frase do "Novo Link" da seção dos Links (`links-de-captacao.tsx`).
   const semGrupoParaLink = !state.grupos.some((g) => g.lifecycle === "ativo") ? "Crie um Grupo primeiro: o Link manda cada clique para um Grupo." : undefined;
   const comunidades = state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length;
@@ -121,14 +127,20 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
           Novo Grupo
         </Button>
         {/* WP6a (U-158): o "Novo Link" da seção dos Links fica no fim da página, depois de todos os Grupos: o ⋯ do
-            topo é o atalho, desligado com o mesmo motivo quando não há Grupo para onde mandar o clique. */}
-        <ActionMenu
-          items={[
-            { label: "Novo Link de Captação…", onSelect: () => set({ criar: "link" }), ...(semGrupoParaLink ? { disabledReason: semGrupoParaLink } : {}) },
-            { label: "Importar do Canal…", onSelect: () => set({ criar: "importar" }) },
-            { label: "Sincronizar tudo", onSelect: sincronizarTudo, ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : {}) },
-          ]}
-        />
+            topo é o atalho, desligado com o mesmo motivo quando nenhum Grupo está ativo para receber o clique.
+            Terceira passada · P3-1 (U-158): sem Grupo nenhum fora da lixeira, o ⋯ não existe. Ele só repetiria o que a
+            página já mostra (o "Novo Link" desligado da seção dos Links e o "Importar do Canal" do vazio) e um
+            "Sincronizar tudo" sem nada a sincronizar; o cabeçalho fica só com "Novo Grupo". Com filtro no endereço
+            (`filtroNaUrl`), o vazio perde o "Importar do Canal", e o ⋯ fica: sem ele, a tela não teria como importar. */}
+        {grupos === 0 && !filtroNaUrl ? null : (
+          <ActionMenu
+            items={[
+              { label: "Novo Link de Captação…", onSelect: () => set({ criar: "link" }), ...(semGrupoParaLink ? { disabledReason: semGrupoParaLink } : {}) },
+              { label: "Importar do Canal…", onSelect: () => set({ criar: "importar" }) },
+              { label: "Sincronizar tudo", onSelect: sincronizarTudo, ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : {}) },
+            ]}
+          />
+        )}
       </>
     ) : aba === "comunidades" ? (
       <>

@@ -13,18 +13,24 @@
  * `EstadoPublico`, que recebe o NOME do ícone (uma função não atravessa a
  * fronteira para o componente cliente). E a Tarefa em si (U-220) não lê mais o
  * store, que não existe fora da casca.
+ *
+ * Terceira passada · P3-1 (r2-trabalho-1-2-01): o título de cada estado é o `h1`
+ * da página e vai à aba ("Link indisponível · N1 Digital"), pelas mesmas
+ * constantes de `frases-publicas.ts`.
  */
 
 import type { Metadata } from "next";
 import { transportePublico } from "@/dados/transporte-publico";
 import { TarefaPublicaView } from "@/features/tarefa-publica/tarefa-publica";
 import { EstadoPublico } from "../../estado-publico";
-import { FRASE_DA_FALHA, FRASE_DO_LINK_INDISPONIVEL } from "../../frases-publicas";
+import { FRASE_DA_FALHA, FRASE_DO_LINK_INDISPONIVEL, TITULO_DA_FALHA_DA_TAREFA, TITULO_DO_LINK_INDISPONIVEL, tituloDaAbaPublica } from "../../frases-publicas";
 
+/** O título da aba é o nome da Tarefa; sem ela, o título do estado (o mesmo do `h1`) com a marca, e na falha "Tarefa · N1 Digital". */
 export async function generateMetadata({ params }: { params: Promise<{ segredo: string }> }): Promise<Metadata> {
   const { segredo } = await params;
   const resultado = await transportePublico.obterTarefaPublica(segredo);
-  return { title: resultado.tipo === "ok" ? resultado.tarefa.title : "Tarefa" };
+  if (resultado.tipo === "ok") return { title: resultado.tarefa.title };
+  return { title: tituloDaAbaPublica(resultado.tipo === "indisponivel" ? TITULO_DO_LINK_INDISPONIVEL : "Tarefa") };
 }
 
 export default async function TarefaPublicaPage({ params }: { params: Promise<{ segredo: string }> }) {
@@ -32,14 +38,14 @@ export default async function TarefaPublicaPage({ params }: { params: Promise<{ 
   const resultado = await transportePublico.obterTarefaPublica(segredo);
 
   if (resultado.tipo === "indisponivel") {
-    return <EstadoPublico icone="link-indisponivel" titulo="Link indisponível" dica={FRASE_DO_LINK_INDISPONIVEL} />;
+    return <EstadoPublico icone="link-indisponivel" titulo={TITULO_DO_LINK_INDISPONIVEL} dica={FRASE_DO_LINK_INDISPONIVEL} />;
   }
 
   if (resultado.tipo === "falha") {
     return (
       <EstadoPublico
         icone="sem-conexao"
-        titulo="Não foi possível carregar a Tarefa."
+        titulo={TITULO_DA_FALHA_DA_TAREFA}
         dica={FRASE_DA_FALHA}
         tentarDeNovoEm={`/p/${segredo}`}
       />

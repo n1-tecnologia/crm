@@ -11,6 +11,10 @@
  * Client Components"), e quem abria um link revogado via "Algo deu errado".
  * Agora a página manda só o NOME do ícone (texto), e o desenho mora aqui, do
  * lado do cliente.
+ *
+ * Terceira passada · P3-1 (r2-trabalho-1-2-01): o estado É a página, e o título
+ * dele é o `h1` (`EmptyState nivelDoTitulo={1}`): o leitor de tela que anda por
+ * cabeçalhos achava nada. O texto do título é o mesmo da aba (`frases-publicas.ts`).
  */
 
 import { FilePen, FileX, Link2Off, WifiOff } from "lucide-react";
@@ -42,6 +46,7 @@ export function EstadoPublico({
       <div className="w-full max-w-lg">
         <Painel solido className="p-6">
           <EmptyState
+            nivelDoTitulo={1}
             icon={<Icone de={ICONES[icone]} tamanho="lg" />}
             title={titulo}
             hint={dica}

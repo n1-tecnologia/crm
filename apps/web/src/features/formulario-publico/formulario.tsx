@@ -22,7 +22,7 @@ import { ehGatilho, invalidadasPor, perguntasVisiveis, secoesDoFormulario, temRe
 import { Confirmacao } from "./confirmacao";
 import { textosDoFormulario } from "./textos";
 import { COPY_AGUARDE_UPLOAD, UploadDeArquivos, type ArquivoDeUpload } from "./upload-de-arquivos";
-import { Button, ConfirmDialog, Field, formatarNumero, MultiSelect, Painel, RecordRow, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { Button, ConfirmDialog, Field, formatarNumero, limparTextoDoDominio, MultiSelect, Painel, RecordRow, Select, TextArea, TextInput } from "@/features/shell/ui";
 
 /** A máscara de apresentação — vem do Campo, pelo DTO (`mask`), nunca do rótulo (checklist 1.3). */
 type TipoDeMascara = NonNullable<PerguntaPublica["mask"]>;
@@ -103,6 +103,15 @@ function valorExibido(pergunta: PerguntaPublica, bruto: string): string {
 function ancoraDoCampo(id: string): string {
   return `campo-${id}`;
 }
+
+/**
+ * Terceira passada · P3-1 (U-045): o código de regra que só o domínio escreve ("RN-SP-01", "INV-…", "DO-…"). A ajuda
+ * de uma pergunta é texto do autor do Formulário (o campo de ajuda no editor) ou a descrição do Campo, e só a que traz
+ * um desses passa por `limparTextoDoDominio`: o sanitizador também tira o código curto e a seção entre parênteses que
+ * fecham a frase, e na ajuda do autor eles são dado ("Informe a sala (B12)." viraria "Informe a sala."). Sem `g`, o
+ * `test` não guarda posição entre uma pergunta e outra.
+ */
+const CODIGO_DE_REGRA = /\b(?:RN|INV|DO)-[A-Z]+-\d+/u;
 
 interface TrocaPendente {
   readonly pergunta: PerguntaPublica;
@@ -263,8 +272,13 @@ export function FormularioPublico({
   function ajudaDe(pergunta: PerguntaPublica): string | undefined {
     // O upload desenha sua própria ajuda de formato (`UploadDeArquivos`) — não duplicar aqui.
     if (pergunta.kind === "file") return undefined;
-    // A ajuda é dado do Formulário (a da pergunta, ou a descrição do Campo) — checklist 1.2.
-    return pergunta.help;
+    // A ajuda é dado do Formulário (a da pergunta, ou a descrição do Campo) — checklist 1.2. Terceira passada · P3-1
+    // (U-045): sem o código de regra de quem a escreveu ("Quem paga (RN-SP-01: único obrigatório)." chegava à página
+    // pública), pelo mesmo sanitizador do resto da interface, e só quando ela traz um (`CODIGO_DE_REGRA`): a ajuda
+    // sem código chega igual, byte a byte. O texto em si é do Formulário e não se reescreve aqui.
+    const ajuda = pergunta.help;
+    if (ajuda === undefined) return undefined;
+    return CODIGO_DE_REGRA.test(ajuda) ? limparTextoDoDominio(ajuda) : ajuda;
   }
 
   async function aoSubmeter(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -478,7 +492,10 @@ export function FormularioPublico({
             if (aMostra.length === 0) return null;
             return (
               <fieldset key={`${secao.titulo ?? "sem-secao"}-${indice}`} className="grid gap-3">
-                {secao.titulo ? <legend className="rotulo">{secao.titulo}</legend> : null}
+                {/* Terceira passada · P3-1 (U-045): o título da seção é título de seção (18 px, peso 600), não rótulo de
+                    campo: com o `.rotulo` dos campos, a seção Fornecedor seguida do campo Fornecedor parecia um rótulo
+                    repetido. O `mb-2` é a margem que o `.rotulo` dava. A Revisão, abaixo, fica como está. */}
+                {secao.titulo ? <legend className="ed-subtitulo mb-2">{secao.titulo}</legend> : null}
                 <div className="grid gap-3 sm:grid-cols-2">
                   {aMostra.map((pergunta) => {
                     const larga = pergunta.kind === "longText" || pergunta.kind === "file";

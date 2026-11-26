@@ -675,4 +675,44 @@ describe("camada do topo (com dublês)", () => {
     expect(coberto.style.maxHeight).toBe("");
     expect(coberto.hasAttribute("data-apertado")).toBe(false);
   });
+
+  /* ── Terceira passada · P3-1 (r2-ia-2-01): depois de aberto, o lado preferido é o atual ─────────────────────── */
+
+  /** Um Select com busca cujo gatilho mora perto do pé da janela do jsdom (768 px): embaixo sobram 236 px. */
+  function abrirSelectPertoDoPe() {
+    ancora = { top: 500, left: 100, width: 240, height: 32 };
+    natural = { width: 240, height: 300 };
+    render(<Select value="" onChange={() => {}} options={OPCOES} searchable />);
+    fireEvent.click(screen.getByRole("combobox"));
+    return screen.getByRole("listbox", { hidden: true }).parentElement as HTMLElement;
+  }
+
+  it("T18. aberto para cima, a lista que encolhe com a busca fica em cima, com o pé no gatilho (não pula para baixo)", () => {
+    const painel = abrirSelectPertoDoPe();
+    // 300 px não cabem nos 236 de baixo e cabem nos 500 de cima: abre para cima, encostado no gatilho.
+    expect(painel.getAttribute("data-lado")).toBe("cima");
+    expect(painel.style.top).toBe("200px");
+    // A busca filtrou e a lista encolheu: agora caberia embaixo, mas fica do lado em que está, com o pé no gatilho.
+    natural = { width: 240, height: 100 };
+    redimensionou();
+    quadro();
+    expect(painel.getAttribute("data-lado")).toBe("cima");
+    expect(painel.style.top).toBe("400px");
+  });
+
+  it("T19. aberto para cima, quando em cima deixa de caber e embaixo cabe, vira: a virada por necessidade continua", () => {
+    const painel = abrirSelectPertoDoPe();
+    expect(painel.getAttribute("data-lado")).toBe("cima");
+    // O gatilho rolou para o alto: em cima sobram 50 px, embaixo 686.
+    ancora = { ...ancora, top: 50 };
+    fireEvent.scroll(document.body);
+    quadro();
+    expect(painel.getAttribute("data-lado")).toBe("baixo");
+    expect(painel.style.top).toBe("82px");
+    // De volta ao pé, embaixo deixa de caber: vira de novo, para cima (de novo por necessidade).
+    ancora = { ...ancora, top: 500 };
+    fireEvent.scroll(document.body);
+    quadro();
+    expect(painel.getAttribute("data-lado")).toBe("cima");
+  });
 });

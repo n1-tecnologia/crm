@@ -325,10 +325,17 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
                 {record.delegate ? (
                   <ActorLine label="Em nome de" actor={record.delegate} state={state} />
                 ) : null}
+                {/* Terceira passada · P3-1 (U-138): o efeito, não a língua da especificação ("interseção", "delegante").
+                    Três casos, e não dois: o delegante pode ser uma Automação ou um Agente (DO-AUT-15, o seed tem a
+                    `aut_proposta`), que não entra na conta (A9.3). Ali "Ninguém delegou" desmentiria o "Em nome de"
+                    logo acima. "As próprias permissões", e não "as permissões dele": na frase do meio, "dele" já é o
+                    Membro, e o segundo "dele" se leria como as permissões do Membro, o contrário do que aconteceu. */}
                 <p className="app-meta">
                   {record.delegate?.kind === "member"
-                    ? "A permissão efetiva é a interseção entre o Agente e este Membro."
-                    : "Sem delegante Membro: o Agente age só com as próprias permissões."}
+                    ? "O Agente só pôde fazer o que ele e este Membro têm permissão para fazer."
+                    : record.delegate
+                      ? "Só um Membro limita o que o Agente faz em nome dele: aqui, o Agente agiu só com as próprias permissões."
+                      : "Ninguém delegou: o Agente agiu só com as próprias permissões."}
                 </p>
               </div>
             </RecordPanel>
@@ -365,7 +372,7 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
                 <RecordRow label="Itens de Memória">{fmt.number(record.contextComposition.memoryItemIds.length)}</RecordRow>
                 <RecordRow label="Mensagens de Chat">{fmt.number(record.contextComposition.chatMessageIds.length)}</RecordRow>
               </dl>
-              <p className="app-meta mt-2">Só as referências: o Contexto é efêmero e nunca é guardado em conteúdo.</p>
+              <p className="app-meta mt-2">A Execução guarda só o que o Agente leu (as referências), nunca o conteúdo lido.</p>
             </RecordPanel>
 
             <RecordPanel title="Custo">
@@ -375,7 +382,7 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
                 <RecordRow label="Execuções filhas">{fmt.number(record.cost.childExecutions)}</RecordRow>
                 <RecordRow label="Duração">{fmt.number(Math.round(record.cost.durationMs / 100) / 10)} s</RecordRow>
               </dl>
-              <p className="app-meta mt-2">O Custo é da Execução, nunca do Agente.</p>
+              <p className="app-meta mt-2">Estes números são só desta Execução.</p>
             </RecordPanel>
 
             <RecordPanel title="Solicitações de Aprovação" count={approvals.length}>

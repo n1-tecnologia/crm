@@ -238,6 +238,18 @@ describe("Novo Flow espera o servidor (U-227)", () => {
     });
     await waitFor(() => expect(aoCriar).toHaveBeenCalledTimes(1));
   });
+
+  it("Terceira passada · P3-1 (U-159): Categoria e Canal publicador ficam cada um na sua linha, sem a grade de duas colunas", async () => {
+    await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />);
+    const dialogo = screen.getByRole("dialog", { name: "Novo Flow" });
+    const categoria = within(dialogo).getByRole("combobox", { name: /^Categoria/ });
+    const canal = within(dialogo).getByRole("combobox", { name: /^Canal publicador/ });
+    // Lado a lado, num diálogo estreito, "Formulário de cadastro" cortava no gatilho e na lista (que tem a largura dele).
+    expect(categoria.closest(".sm\\:grid-cols-2")).toBeNull();
+    expect(canal.closest(".sm\\:grid-cols-2")).toBeNull();
+    // O nome e o valor de antes ficam: o "Categoria *" e a opção com maiúscula.
+    expect(categoria.textContent).toContain("Formulário de cadastro");
+  });
 });
 
 // ── A ficha do Flow ─────────────────────────────────────────────────────────────────────────────
@@ -513,12 +525,54 @@ describe("Novo Flow cancelado durante o “Criando…” (C7)", () => {
 // ── Os atalhos e as chaves das listas ───────────────────────────────────────────────────────────
 
 describe("Os atalhos e as chaves das listas de Ferramentas", () => {
-  it("o ⋯ do topo dos Grupos tem o Novo Link de Captação, desligado com o caminho quando não há Grupo", async () => {
+  /** O cabeçalho da tela (o `<header>` do PageHeader, achado pelo h1 da aba): os ⋯ das linhas dos Links ficam fora. */
+  const cabecalhoDosGrupos = (): HTMLElement => screen.getByRole("heading", { level: 1, name: /Grupos/ }).closest("header") as HTMLElement;
+
+  it("Terceira passada · P3-1 (U-158): sem Grupo, o cabeçalho dos Grupos fica só com “Novo Grupo”, sem o ⋯", async () => {
     nav.pathname = "/ferramentas/grupos";
     state.grupos.splice(0, state.grupos.length);
     await montar(<TelaDeFerramentas aba="grupos" />);
-    // O ⋯ do cabeçalho vem antes dos das linhas dos Links.
-    fireEvent.click(screen.getAllByRole("button", { name: "Ações" })[0] as HTMLElement);
+    expect(within(cabecalhoDosGrupos()).getByRole("button", { name: "Novo Grupo" })).toBeTruthy();
+    // O ⋯ só repetiria o que a página mostra: o "Novo Link" desligado da seção e o "Importar do Canal" do vazio.
+    expect(within(cabecalhoDosGrupos()).queryByRole("button", { name: "Ações" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Novo Link" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("button", { name: "Importar do Canal" })).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-1 (U-158): sem Grupo e com filtro no endereço, o ⋯ fica, porque o vazio perde o “Importar do Canal”", async () => {
+    // Um link salvo com a Situação, ou o último Grupo enviado à lixeira com o filtro ligado.
+    nav.pathname = "/ferramentas/grupos";
+    nav.query = "marca=cheios";
+    state.grupos.splice(0, state.grupos.length);
+    await montar(<TelaDeFerramentas aba="grupos" />);
+    // O vazio da aba diz que nada passa pelo filtro, sem o botão de importar (e sem a barra para limpar o filtro).
+    expect(screen.getByText("Nenhum Grupo passa por estes filtros.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Importar do Canal" })).toBeNull();
+    expect(screen.queryByLabelText("Situação")).toBeNull();
+    // O ⋯ do cabeçalho é o caminho: o "Importar do Canal…" está ligado e abre o diálogo pela URL, com o filtro mantido.
+    fireEvent.click(within(cabecalhoDosGrupos()).getByRole("button", { name: "Ações" }));
+    const importar = screen.getByRole("menuitem", { name: /^Importar do Canal…/ });
+    expect(importar.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(importar);
+    expect(nav.replace).toHaveBeenCalledWith("/ferramentas/grupos?marca=cheios&criar=importar", { scroll: false });
+  });
+
+  it("Terceira passada · P3-1 (U-158): com Grupos, o ⋯ do cabeçalho tem o Novo Link de Captação (o atalho do WP6a), o Importar e o Sincronizar", async () => {
+    nav.pathname = "/ferramentas/grupos";
+    expect(state.grupos.some((g) => g.lifecycle === "ativo"), "o seed tem Grupo ativo").toBe(true);
+    await montar(<TelaDeFerramentas aba="grupos" />);
+    fireEvent.click(within(cabecalhoDosGrupos()).getByRole("button", { name: "Ações" }));
+    const novoLink = screen.getByRole("menuitem", { name: /^Novo Link de Captação…/ });
+    expect(novoLink.getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.getByRole("menuitem", { name: /^Importar do Canal…/ })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /^Sincronizar tudo/ })).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-1 (U-158): com Grupos só arquivados, o ⋯ fica, e o Novo Link de Captação desliga com o caminho", async () => {
+    nav.pathname = "/ferramentas/grupos";
+    for (const grupo of state.grupos) grupo.lifecycle = "arquivado";
+    await montar(<TelaDeFerramentas aba="grupos" />);
+    fireEvent.click(within(cabecalhoDosGrupos()).getByRole("button", { name: "Ações" }));
     const novoLink = screen.getByRole("menuitem", { name: /^Novo Link de Captação…/ });
     expect(novoLink.getAttribute("aria-disabled")).toBe("true");
     expect(novoLink.textContent).toContain("Crie um Grupo primeiro: o Link manda cada clique para um Grupo.");

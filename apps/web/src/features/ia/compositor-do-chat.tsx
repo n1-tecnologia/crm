@@ -247,7 +247,8 @@ export function CompositorDoChat({
     {
       icone: Cpu,
       label: "Modelo do Agente",
-      ...(modeloDoAgente ? { detalhe: `O que ${agenteEfetivo?.name ?? "o Agente"} usa: ${modeloDoAgente}.` } : {}),
+      // Terceira passada · P3-1 (U-138): "Assistente padrão usa …" (era "O que Assistente padrão usa: …", sem o artigo).
+      ...(modeloDoAgente ? { detalhe: `${agenteEfetivo?.name ?? "O Agente"} usa ${modeloDoAgente}.` } : {}),
       selecionado: ajustes.modelId === "",
       onSelect: () => aoAjustar({ modelId: "" }),
     },

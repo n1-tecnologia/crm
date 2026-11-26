@@ -122,4 +122,25 @@ describe("o CSS do flutuante na camada do topo", () => {
     expect(fonte).not.toContain("autoFocus");
     expect(fonte.match(/data-flutuante="menu"/g) ?? []).toHaveLength(4);
   });
+
+  it("C6. Terceira passada · P3-1 (r2-ia-2-01): aberta para cima, a coluna inverte (a busca junto do gatilho), sem display; o hairline da busca troca de lado", () => {
+    const coluna = controles.find((r) => r.seletor === '.flutuante-ancorado:popover-open:has(> [role="listbox"])');
+    const paraCima = controles.find((r) => r.seletor === '.flutuante-ancorado:popover-open[data-lado="cima"]:has(> [role="listbox"])');
+    expect(paraCima, "a regra da lista aberta para cima").toBeDefined();
+    const d = declaracoes(paraCima?.corpo ?? "");
+    expect(d.get("flex-direction")).toBe("column-reverse");
+    // O display mora na regra da coluna, com :popover-open (C2); esta só inverte a ordem.
+    expect(d.has("display")).toBe(false);
+    // Na mesma camada da regra da coluna, e depois dela (vence pela ordem, com a mesma camada).
+    expect(paraCima?.profundidade).toBe(coluna?.profundidade);
+    expect((paraCima?.posicao ?? 0) > (coluna?.posicao ?? Infinity)).toBe(true);
+
+    const busca = declaracoes(controles.find((r) => r.seletor === ".busca-de-opcoes")?.corpo ?? "");
+    expect(busca.get("border-bottom")).toBe("1px solid var(--linha)");
+    const buscaEmCima = declaracoes(controles.find((r) => r.seletor === '.flutuante-ancorado[data-lado="cima"] > .busca-de-opcoes')?.corpo ?? "");
+    expect(buscaEmCima.get("border-bottom")).toBe("0");
+    expect(buscaEmCima.get("border-top")).toBe("1px solid var(--linha)");
+    // O hairline saiu do `style` do componente para a classe (o `style` venceria a troca de lado).
+    expect(ler("components.tsx")).toContain('className="busca-de-opcoes relative"');
+  });
 });

@@ -505,6 +505,23 @@
     display: flex;
     flex-direction: column;
   }
+  /* Terceira passada · P3-1 (r2-ia-2-01): aberta PARA CIMA, a busca (e a nota do motivo do StatusPicker, o que vem
+     antes da lista) fica colada no gatilho e não anda enquanto se digita: só a lista, acima dela, encolhe. Só a ordem
+     visual muda (a do DOM, a do Tab e a do leitor de tela continuam busca, lista). Sem display aqui (regra 3 do
+     CONTEXT: o display mora na regra de cima, com :popover-open). A reserva sem camada do topo não tem data-lado e
+     fica como era. */
+  .flutuante-ancorado:popover-open[data-lado="cima"]:has(> [role="listbox"]) {
+    flex-direction: column-reverse;
+  }
+  /* O hairline entre a busca e a lista (era um style do componente): embaixo da busca quando a lista desce, em cima
+     dela quando a lista sobe. */
+  .busca-de-opcoes {
+    border-bottom: 1px solid var(--linha);
+  }
+  .flutuante-ancorado[data-lado="cima"] > .busca-de-opcoes {
+    border-bottom: 0;
+    border-top: 1px solid var(--linha);
+  }
   .flutuante-ancorado > [role="listbox"] {
     min-height: 0;
     flex: 1 1 auto;
@@ -1169,6 +1186,11 @@
    marcam a área (`data-area`, num invólucro `display: contents`, sem caixa e
    sem nada que prenda um diálogo fixo, Lei 2). As outras telas foram revisadas
    com o desenho de antes, e levar isto a elas é decisão do dono.
+   Terceira passada · P3-1 (U-083): a decisão aplicada (vetável pelo dono) leva
+   o desenho ao CRM inteiro. O layout de `/crm` marca a área do mesmo jeito
+   (`data-area="crm"`), e o Enviar desligado da Caixa de Entrada (a janela de
+   24 h fechada) deixa de ser o roxo a 40 %. Pede a reauditoria das telas do
+   CRM. Continua uma regra só.
    O botão sólido DESLIGADO não leva o degradê da marca: a 40 % ele ainda era o
    roxo da tela, e o destaque ia para o que não se pode fazer (U-130: os dois
    "Publicar v1" desligados dos editores). Fica neutro, legível, com o motivo de
@@ -1177,7 +1199,7 @@
    (A segunda regra do pacote, o anel de foco e o sublinhado das abas que rolam,
    corrige um corte, não muda o desenho: desde a fusão vale em toda tela, no
    bloco "As abas da fileira que rola", no fim de `componentes.css`.) */
-:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"]) .btn.btn-solido:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+:is([data-area="ia"], [data-area="ferramentas"], [data-area="paineis"], [data-area="crm"]) .btn.btn-solido:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
   background: var(--superficie-3);
   color: var(--texto-3);
   box-shadow: none;

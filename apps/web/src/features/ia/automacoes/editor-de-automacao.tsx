@@ -547,7 +547,13 @@ function PainelDoGatilho({
   const executa = executaGatilho(automation.scopeType, trigger);
   return (
     <Painel className="min-w-0">
-      <CabecalhoDePainel titulo="Gatilho" acao={trigger ? <PilulaExecuta executa={executa} /> : undefined} />
+      {/* Terceira passada · P3-1 (r2-ia-1-01): a ação do cabeçalho reserva a altura do botão pequeno dos vizinhos
+          (Condições e Ações têm o "Adicionar"), com ou sem Gatilho: os três cabeçalhos da fileira medem o mesmo, e os
+          títulos e as divisórias alinham. O token cresce junto com o `.btn-sm` nos degraus de tela. */}
+      <CabecalhoDePainel
+        titulo="Gatilho"
+        acao={<span className="inline-flex min-h-[var(--controle-h-sm)] items-center">{trigger ? <PilulaExecuta executa={executa} /> : null}</span>}
+      />
       <div className="grid gap-3 p-3">
         {editavel && (aberto || !trigger) ? (
           <FormularioDoGatilho key={`${trigger?.kind ?? ""}-${String(aberto)}`} automation={automation} trigger={trigger} onFechar={onFechar} report={report} />

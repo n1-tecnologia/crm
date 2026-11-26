@@ -259,7 +259,8 @@ interface Escrito {
   readonly top: string;
   readonly left: string;
   readonly maxHeight: string;
-  readonly lado: string;
+  /** O lado em que o flutuante está: depois da abertura, é ele a preferência (Terceira passada · P3-1, r2-ia-2-01). */
+  readonly lado: LadoDoFlutuante;
   readonly alinhado: string;
   readonly apertado: boolean;
 }
@@ -334,6 +335,12 @@ export function useFlutuanteAncorado(
     };
 
     // Uma leitura de layout: o retângulo atual do gatilho (o natural já está guardado).
+    //
+    // Terceira passada · P3-1 (r2-ia-2-01): o lado pedido (`opcoes.lado`) só vale na ABERTURA (o primeiro medir, sem
+    // nada escrito; o `medir` seguinte guarda o lado). Depois, a preferência é o lado em que o flutuante já está: ele
+    // só vira quando ali deixa de caber e do outro lado cabe (a conta de `calcularPosicao`, que não muda), nunca de
+    // volta por preferência. Antes, a lista aberta para cima por falta de espaço embaixo, ao encolher com a busca,
+    // voltava a caber embaixo e pulava de lado com o cursor dentro da busca (uns 340 px na Nova Automação).
     const posicionar = (retanguloDaAncora: Caixa = ancora.getBoundingClientRect()): void => {
       const atuais = vivoRef.current;
       escrever(
@@ -344,7 +351,7 @@ export function useFlutuanteAncorado(
           margem: medidas.margem,
           folga: medidas.folga,
           alturaMinima: medidas.alturaMinima,
-          lado: atuais.lado ?? "baixo",
+          lado: escrito?.lado ?? atuais.lado ?? "baixo",
           alinhar: atuais.alinhar ?? "inicio",
         }),
       );

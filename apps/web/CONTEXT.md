@@ -2875,3 +2875,212 @@ mesma Lista, sem navegar, e ler depois de 2 s, a 1366 e a 1920 px.
 **O ambiente do portão.** O `node_modules` da raiz dos worktrees sumiu durante as frentes. O portão rodou com uma junção
 temporária fora do worktree, no rascunho da sessão, apontando para o `node_modules` do repositório principal, cujo
 `packages/dominio` é igual ao do worktree (só o `tsconfig.tsbuildinfo` difere), e a apagou no fim.
+
+<!-- Terceira passada · P3-1 (peças do design, IA, Ferramentas, ficha do Canal e páginas públicas). Bloco acrescentado no fim; nada acima mudou. -->
+
+## Terceira passada · P3-1: seletores, flutuante, diálogo, Status e vazio, IA, Ferramentas, ficha do Canal e páginas públicas
+
+**As peças do design** (`design/components.tsx`, só os componentes do grupo; `design/posicao-flutuante.ts`). Props novas são
+opcionais: quem não as passa fica como era.
+
+- **U-129, a opção do `Select` e do `MultiSelect`.** O miolo da opção é a peça local `TextoDaOpcao` (não exportada): o nome (com a
+  marca) e o detalhe numa caixa `flex-wrap`. O detalhe fica ao lado do nome quando os dois cabem e desce INTEIRO para a linha de
+  baixo quando não cabem; o nome só corta quando, sozinho, passa da linha. O `DetalheDaOpcao` perdeu o teto de 45 % (`max-w-full`):
+  o teto dividia a largura, e numa lista estreita os dois cortavam juntos ("Endere…" no Tipo da Nova Fonte). O botão da opção ganhou
+  `py-1` (o respiro da opção de duas linhas; numa linha manda o `min-height` do `.item-menu`). O texto e a ordem (o nome, depois o
+  detalhe) são os de antes, então o nome acessível de toda opção é o mesmo: a jornada do Financeiro e os testes que acham a opção
+  pelo nome exato não mudam. O `MultiSelect` passou a mostrar a marca da opção, como o `Select` (nenhum chamador de hoje passa marca
+  a ele). Consequência visual para a r3: a lista com detalhe longo fica mais alta e mistura opções de uma e de duas linhas.
+- **r2-ia-2-01, o flutuante que pulava de lado ao filtrar.** Em `posicionar`, o lado pedido (`opcoes.lado`) só vale na ABERTURA;
+  depois, a preferência é o lado em que o flutuante já está (`escrito?.lado ?? atuais.lado ?? "baixo"`, com `Escrito.lado` tipado
+  como `LadoDoFlutuante`). `calcularPosicao` não mudou: ele só vira quando onde está deixa de caber e do outro lado cabe, nunca de
+  volta por preferência. Vale para todo flutuante (menus, seletores, Dicas): antes, o que tinha virado por falta de espaço voltava
+  ao lado pedido quando o espaço voltava. E, aberta PARA CIMA, a lista põe a busca junto do gatilho: em `controles.css`, logo depois
+  da regra da coluna (`.flutuante-ancorado:popover-open:has(> [role="listbox"])`, na mesma camada), a regra com `[data-lado="cima"]`
+  só inverte a coluna (`column-reverse`, sem `display`: a regra 3); o hairline da busca saiu do `style` e virou `.busca-de-opcoes`
+  (embaixo da busca; aberta para cima, em cima dela). Só a ordem visual muda: a do DOM, a do Tab e a do leitor de tela continuam
+  busca e depois lista. A reserva sem camada do topo não tem `data-lado` e fica como era. O que vem antes da lista no painel do
+  `StatusPicker` (a nota do motivo, abaixo) também desce para junto do gatilho quando a lista abre para cima.
+- **U-080, `Select.nomeAcessivel`.** O nome do combobox quando NÃO há rótulo de `Field` em volta (a linha "rótulo e valor" de uma
+  ficha, cujo `<dt>` não aponta o controle): vira `aria-label` só sem o `aria-labelledby` do `Field`; dentro de um `Field` com o
+  mesmo id, o rótulo continua nomeando e a prop é ignorada. O molde é o `MultiSelect.nomeAcessivel` do G5.
+- **U-088, o Esc que um filho já tratou.** No `useModal`, o Esc com `defaultPrevented` não fecha o diálogo. Conferido no código:
+  o App Router hidrata na raiz `document` (`node_modules/next/dist/client/app-index.js`, `appElement = document` e
+  `hydrateRoot(appElement, …)`), então o React escuta no MESMO nó que o `useModal`, antes dele, e o `stopPropagation` de um filho
+  não segura outro ouvinte do mesmo nó. O `preventDefault` que o seletor de registro já fazia nas duas primeiras camadas passa a
+  segurar o diálogo; sem `preventDefault` (o campo vazio), o Esc pergunta antes de descartar, como antes. Os outros que marcam o
+  Esc (o `CampoQueGrava` da IA, as menções do comentário, a edição da tabela plana, o painel de Filtros da barra) são Esc em
+  camadas, que é o que se quer. No jsdom a raiz do React é um `div`, e por isso o teste do G3 passava sem a guarda.
+- **U-207, o motivo das opções desligadas do `StatusPicker`.** Quando todas as desligadas têm o MESMO motivo (o requisito de saída
+  de "para pagar" trava as sete da conta a pagar), ele aparece uma vez, num `<p>` antes da lista (`data-motivo-comum`), e cada
+  desligada aponta para ele (`aria-describedby`); com motivos diferentes, cada desligada aponta para o seu, num nó `hidden` FORA do
+  botão (o nome da opção não muda: a jornada do Financeiro acha a opção pelo começo do nome). A desligada leva o cadeado (`Lock`,
+  `xs`, `data-cadeado`). O `title` de cada desligada fica (o `.item-menu` desligado nem recebe o ponteiro, mas
+  `tarefa-completa-gestos.test.tsx` e `tarefa-completa-conta.test.tsx` leem o motivo por ele) e o gatilho segue "Mudar o Status".
+  A nota é `w-0 min-w-full`: o painel do `StatusPicker` encolhe para caber, e a frase da conta a pagar (85 caracteres) o levava de
+  256 a 527 px de largura; assim a lista dá a largura e a nota quebra linha nela (medido no Chrome sem janela, numa réplica com as
+  regras do painel, na camada do topo e na reserva `absolute`; não no app). A regra que trava "negado" não muda aqui: é do domínio e
+  da configuração da Lista (o `fora` do plano).
+- **r2-trabalho-1-2-01, `EmptyState.nivelDoTitulo`** (1, 2 ou 3): o vazio que É a página tem o título como cabeçalho, com as
+  mesmas classes; sem a prop, o `<p>` de sempre.
+
+**IA.**
+
+- **U-135.** No "Ancorar a Sessão", o Field "Registro" mora num `sm:col-span-2`: o seletor e a lista ocupam a linha inteira do
+  diálogo (era a primeira coluna da segunda fileira, com a da direita vazia), e o código e a Lista da Tarefa descem para baixo do
+  nome quando não cabem ao lado (a `TextoDaOpcao`). A busca, o "Mostrando 30 de 41" e o `title` ficam como eram.
+- **U-138, a redação de cinco telas.** Execução: "O Agente só pôde fazer o que ele e este Membro têm permissão para fazer.", "A
+  Execução guarda só o que o Agente leu (as referências), nunca o conteúdo lido." e "Estes números são só desta Execução."; o
+  compositor diz "Assistente padrão usa …" no Modelo do Agente; a ficha do Agente explica o Papel depois da Configuração ("O Papel
+  limita o que o Agente alcança. Todo Agente nasce Convidado: só vê aquilo a que receber acesso e nunca herda o acesso do
+  Proprietário.", com a preposição: quem recebe acesso recebe acesso a algo, e "só vê o que receber acesso" fazia da coisa quem
+  recebe) e o vazio do Conhecimento diz o que fazer ("Dê acesso a uma Coleção para o Agente consultar os Documentos dela."); a
+  Habilidade tem o painel "Agentes com esta Habilidade"; o Conceder diz "Seguir a corrente usa sempre a Versão publicada mais nova;
+  fixar mantém o Agente numa Versão publicada.". **Desvio do diagnóstico:** ele dava dois casos ao "Quem agiu" ("Ninguém delegou"
+  para tudo que não fosse Membro), mas o delegante pode ser uma Automação ou um Agente (DO-AUT-15; a `exe_3` do seed é em nome da
+  `aut_proposta`), que não entra na conta (A9.3), e ali "Ninguém delegou" desmentiria o "Em nome de" logo acima. São três: Membro;
+  outro delegante ("Só um Membro limita o que o Agente faz em nome dele: aqui, o Agente agiu só com as próprias permissões.");
+  ninguém ("Ninguém delegou: o Agente agiu só com as próprias permissões."). "As próprias", e não "as permissões dele": depois de
+  "em nome dele" (o Membro), um segundo "dele" se leria como as permissões do Membro, o contrário do que aconteceu; o caso sem
+  delegante ficou na mesma forma. A frase do Papel também se afastou um pouco da do diagnóstico ("nunca o que o Proprietário vê"
+  afirmaria que o Agente nunca vê o mesmo que o dono): ficou a regra B76 do domínio, "nunca herda".
+- **r2-ia-1-01.** O cabeçalho do Gatilho, no editor de Automação, põe a ação num `span` `inline-flex min-h-[var(--controle-h-sm)]
+  items-center`, com ou sem Gatilho: a altura do botão pequeno dos vizinhos (Condições e Ações), então os três cabeçalhos da fileira
+  medem o mesmo e títulos e divisórias alinham. O `CabecalhoDePainel` do sistema não mudou, e a linha do import da
+  `ReservaFixaDoRobo` ficou como estava.
+
+**Ferramentas.**
+
+- **U-158.** O ⋯ do cabeçalho dos Grupos só existe com algum Grupo fora da lixeira (a contagem do cabeçalho) ou com filtro dos
+  Grupos no endereço. Sem Grupo, o cabeçalho fica só com "Novo Grupo": o ⋯ repetia o "Novo Link" desligado da seção dos Links e o
+  "Importar do Canal" do vazio, e trazia um "Sincronizar tudo" sem nada a sincronizar. Com Grupos (mesmo só arquivados), fica como o
+  WP6a deixou, com o atalho do "Novo Link de Captação…" desligado quando nenhum está ativo. **A exceção do filtro** (da revisão):
+  sem Grupo, a `AbaGrupos` esconde a barra de filtros (`nenhumGrupo`), mas o `filtrando` dela continua valendo, e o vazio troca o
+  "Importar do Canal" por "Nenhum Grupo passa por estes filtros.". É o link salvo com `?marca=`, `?canal=` ou `?com=`, ou o último
+  Grupo enviado à lixeira com a Situação ligada: sem o ⋯, a tela ficava sem caminho para importar (limpar o filtro continua só pela
+  barra, que volta com o primeiro Grupo). Por isso `filtroNaUrl` (`tela-de-ferramentas.tsx`) segura o ⋯ inteiro quando um dos três
+  está no endereço. Ele lê a mesma URL sem conferir o id (a aba ignora o Canal ou a Comunidade que não reconhece): o pior caso é o
+  ⋯ repetir o botão do vazio, nunca faltar. A causa é da `aba-grupos.tsx:82`, que não é de grupo nenhum desta passada (ver "Para a
+  fusão").
+- **U-159.** No Novo Flow, Categoria e Canal publicador saíram da grade de duas colunas e são filhos diretos da grade do diálogo: cada
+  um na sua linha, com o gatilho e a lista na largura do diálogo ("Formulário de cadastro" cortava nos dois).
+
+**CRM.**
+
+- **r2-crm-1-01, a ficha do Canal.** A faixa de baixo do cabeçalho só existe quando há o que pedir atenção (o Canal fora de ativo, a
+  conexão simulada, com erro ou desconectada) e traz só o estado; o selo do provedor saiu dela. Na linha Provedor, o selo só
+  aparece quando acrescenta ao rótulo ("IMAP/SMTP" no E-mail, "oficial" no Instagram); "WhatsApp oficial" e "WhatsApp não oficial" já
+  o dizem e ficam só com o rótulo (o opcional do diagnóstico, que o plano mandou fazer). Por isso o caso (1) de
+  `ficha-do-canal.test.tsx` passou a esperar "não oficial" uma vez, DENTRO do rótulo "WhatsApp não oficial" da linha, e nenhum selo
+  solto: com o opcional, o selo "uma vez na linha" que o diagnóstico previa seria a repetição do rótulo. O tom do selo "não oficial"
+  (U-108) é do P3-3, em `selo-do-provedor.tsx`, que este grupo não tocou.
+- **U-080 (o uso).** Setor (Fila padrão) e Origem padrão passam `nomeAcessivel` com o texto do rótulo da linha; o caso (5) acha o
+  seletor por esse nome, não pela posição.
+- **U-019 (só o Canal).** O Canal não encontrado tem a trilha da ficha (Caixa de Entrada › Configurações, um `TrilhaDoCanal` da
+  página) e "Voltar para Configurações" no vazio, como o Negócio e o Funil não encontrados. A trilha também entrou no cabeçalho do
+  "Carregando o Canal…" e da falha ao abrir (o mesmo cabeçalho da página; sem ela, a trilha aparecia e sumia na troca de estado). A
+  Fila e os 404 do Negócio, do Funil, do Contato e da Empresa são do P3-3; a Sessão de Chat, do P3-2; a Tarefa e a conta, do P3-5.
+- **U-142.** `canais/conectar/[provedor]/not-found.tsx`, Server Component: o `notFound()` da página do segmento cai nele (no Next 16
+  o `not-found` do segmento fica entre o `loading` e o `page`, `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/not-found.md`).
+  Trilha até Conectar Canal, título "Provedor não suportado", a frase com os quatro provedores (`PROVEDORES_DE_CANAL` e
+  `PROVEDORES[p].rotulo` por `Intl.ListFormat`) e "Ver os provedores". O arquivo não recebe `params`: a frase não repete o slug.
+- **U-083 (só o Enviar neutro).** `app/(shell)/crm/layout.tsx` marca a área (`<div className="contents" data-area="crm">`, Server
+  Component, sem caixa, transform, overflow nem container: a Lei 2), e `[data-area="crm"]` entrou no `:is()` da regra única do bloco
+  WP6a de `controles.css` (o bloco continua com uma regra só, no fim; o comentário dele diz isso). O botão sólido desligado do CRM
+  inteiro fica neutro, sem o degradê roxo a 40 %: o Enviar da Caixa com a janela fechada é o caso que levou à decisão. O campo
+  desligado e o placeholder do compositor são do P3-3 (`conversation-thread.tsx`).
+
+**Páginas públicas.**
+
+- **r2-trabalho-1-2-01.** O `EstadoPublico` passa `nivelDoTitulo={1}`: os estados indisponível, em revisão e falha de `/f` e `/p` têm
+  um `h1`. Os títulos moram em `app/(publico)/frases-publicas.ts` (`TITULO_DO_FORMULARIO_INDISPONIVEL`,
+  `TITULO_DO_FORMULARIO_EM_REVISAO`, `TITULO_DA_FALHA_DO_FORMULARIO`, `TITULO_DO_LINK_INDISPONIVEL`, `TITULO_DA_FALHA_DA_TAREFA` e
+  `tituloDaAbaPublica`, com a `MARCA` de `features/shell/titulo-da-aba.ts`, só leitura, um módulo puro que só importa um tipo), e a
+  página e o `generateMetadata` usam as mesmas constantes: a aba diz "Formulário indisponível · N1 Digital", "Formulário em revisão ·
+  N1 Digital" e "Link indisponível · N1 Digital"; na falha, "Formulário · N1 Digital" e "Tarefa · N1 Digital". O caso bom continua
+  com o nome do Formulário ou da Tarefa, sem a marca (o título raiz é uma string, sem `template`, então não há marca duplicada).
+- **U-045, o Formulário público.** O `legend` de cada seção é `ed-subtitulo mb-2` (18 px, peso 600), não o `.rotulo` dos campos; a
+  Revisão fica com o rótulo miúdo. A ajuda que traz um código de regra forte (`CODIGO_DE_REGRA` em `formulario.tsx`, RN-, INV- e
+  DO-, que só o domínio escreve) passa por `limparTextoDoDominio` do barril ("Quem paga (RN-SP-01: único obrigatório)." chega "Quem
+  paga (único obrigatório)."); a que não traz chega igual, byte a byte. A ajuda é texto do autor (o campo de ajuda de cada pergunta,
+  em `features/estrutura/forms-editor.tsx`) ou a descrição do Campo, e o sanitizador também tira o código curto e a seção entre
+  parênteses que fecham a frase: passada a toda ajuda, "Informe a sala (B12).", "Código do centro de custo (C10)." e "Versão do
+  contrato (7.5)." perdiam o parêntese na página pública, e o editor mostrava o texto inteiro (achado da revisão). Os textos do
+  Formulário da Solicitação de pagamento são do domínio e não se reescrevem na tela.
+
+**Testes.** Novos: `design/status-picker-motivo.test.tsx` (SP1 a SP4) e `design/estado-vazio-nivel.test.tsx` (EV1, EV2). Casos novos
+ou reescritos: `select-teclado-e-foco.test.tsx` (o detalhe na caixa que quebra linha, no `Select` e no `MultiSelect`, e o
+`nomeAcessivel` dentro e fora do `Field`), `flutuante-ancorado.test.tsx` (T18, a lista que encolhe fica em cima; T19, a virada por
+necessidade continua), `flutuante-css.test.ts` (C6), `confirm-dialog-foco.test.tsx` (CF6, CF7), `ficha-do-canal.test.tsx` (o (1), o
+(5) e quatro casos novos: a faixa, o selo, os nomes dos seletores e o não encontrado), `conectar-provedor.test.tsx` (o not-found; o
+(q) ficou), `wp6a-editores.test.tsx` (a Âncora), `redacao-u064.test.tsx` (a Execução nos três casos, com "as próprias permissões" e
+sem "permissões dele", o compositor, o Agente, a Habilidade e o Conceder), `wp6a-ferramentas.test.tsx` (o ⋯ dos Grupos com e sem
+Grupo, sem Grupo com `?marca=cheios` no endereço, em que o "Importar do Canal…" do ⋯ está ligado e leva a `criar=importar` com o
+filtro mantido, e o Novo Flow; o caso do `AbaGrupos` sem Grupo ficou), `editor-de-automacao.test.tsx` (o cabeçalho do Gatilho com e
+sem Gatilho), `paginas-publicas.test.tsx` (o `h1` e a aba) e `formulario.test.tsx` (o `legend`, a ajuda sem o código de regra e a
+ajuda do autor, "Informe a sala (B12).", "Código do centro de custo (C10)." e "Versão do contrato (7.5).", igual byte a byte).
+`features/ia/wp6a-estilos.test.ts`: o `ESCOPO` com a área do CRM, os quatro invólucros e um caso do layout do CRM (sem nada que
+prenda um `fixed`, sem "use client"). **Mutação:** 30 trocas, uma por correção (inclusive tirar o `not-found.tsx` e o layout do
+CRM, e a largura da nota do `StatusPicker`), e mais 7 depois da revisão (toda ajuda pelo sanitizador, nenhuma ajuda por ele, o ⋯ sem
+a exceção do filtro, o filtro sempre contando, as duas frases do "Quem agiu" com "as permissões dele" e a nota do Papel sem a
+preposição); todas derrubaram o teste delas, e os arquivos voltaram idênticos (sha1).
+
+**Arquivos compartilhados.** `estilos/controles.css` só no miolo (as duas regras e o hairline da busca, logo depois da regra da
+coluna do flutuante, na mesma camada) e o `:is()` da regra do WP6a com o comentário dela; nada no fim do arquivo, porque
+`wp6a-estilos.test.ts` lê do comentário do WP6a até o fim e exige uma regra só. Nada em `tokens.css`, `componentes.css` nem
+`features/shell/ui.tsx`. Deste arquivo, só este bloco, no fim.
+
+**Para a fusão.** O P3-3 roda `ficha-do-canal.test.tsx` sem editar: nenhum caso dele depende do tom do selo do provedor (o (1) não
+espera selo nenhum no WhatsApp não oficial; o do Instagram e o do E-mail procuram o texto, não o tom). O P3-3 também acha a Fila não
+encontrada e o compositor; este grupo não tocou nos arquivos dele. `dica.test.tsx`, `dica-atravessavel.test.tsx` e `casca-wp2.test.tsx`
+rodaram sem edição e passam com o lado de agora como preferência; `tarefa-completa-gestos.test.tsx` e `tarefa-completa-conta.test.tsx`
+passam com a nota e o cadeado do `StatusPicker` (o `title` ficou). A causa da exceção do U-158 mora em
+`features/ferramentas/aba-grupos.tsx:82`, fora da lista de todos os grupos desta passada: com o `filtrando` valendo só quando há
+Grupo (`!nenhumGrupo && (…)`, o mesmo teste de hoje dentro dos parênteses), o vazio sem Grupo volta a oferecer o "Importar do
+Canal" mesmo com filtro no endereço, e aí o `filtroNaUrl` de `tela-de-ferramentas.tsx` pode sair (sem ele, o ⋯ deixa de repetir o
+botão do vazio). Até lá, os dois ficam como estão.
+
+**Decisões para o dono vetar.**
+
+- U-083: o sólido desligado neutro no CRM inteiro, pelo layout de `/crm`. Pede a reauditoria das telas do CRM na r3. Desfazer é tirar
+  `[data-area="crm"]` do `:is()` e o `app/(shell)/crm/layout.tsx` (e o caso dos quatro invólucros de `wp6a-estilos.test.ts`). Fora de
+  `/crm`, o fio da ficha da Tarefa conversacional fica com o desenho antigo (o último parágrafo deste bloco).
+- U-207: o motivo comum uma vez no alto da lista e o cadeado nas desligadas, sem esperar a regra. Com UMA desligada só, ela também ganha
+  a nota no alto (o motivo deixa de ficar só no `title`, que o ponteiro nem alcança). Liberar "negado" fica com o dono e o domínio.
+- U-138: "Concessão" fica nos títulos e nos itens do ⋯ ("Revogar a Concessão?", "Concessão revogada.", o glossário da Frente D); a
+  descrição do Assistente padrão e o nome "Agente do pipeline" são dado e não mudaram; o terceiro caso do "Quem agiu" e a frase do Papel
+  pela regra B76 ("nunca herda o acesso do Proprietário"); "as próprias permissões" nos dois casos sem Membro.
+- U-158: com Grupos, o "Novo Link de Captação…" continua no ⋯; sem Grupo, o cabeçalho fica só com "Novo Grupo", salvo com filtro dos
+  Grupos no endereço, em que o ⋯ inteiro fica (é o único caminho para importar enquanto a `aba-grupos.tsx` não muda).
+- U-045: os textos do Formulário da Solicitação de pagamento ficam como o domínio os grava; a tela só tira o código de regra, e só da
+  ajuda que traz um código de regra forte (RN-, INV-, DO-): a ajuda do autor chega como ele a escreveu.
+- r2-ia-2-01: o lado de agora como preferência vale para todo flutuante, inclusive as Dicas; e a busca embaixo da lista em toda lista
+  aberta para cima (também no `MultiSelect abrirParaCima` do compositor), com a primeira opção no alto, longe da busca.
+- r2-crm-1-01: o selo do provedor só quando acrescenta ao rótulo; a faixa só com estado que pede atenção.
+- U-019: a trilha também no carregando e na falha do Canal.
+
+**Fica para a r3, no navegador.** As medidas que o jsdom não faz: o nome sem reticências e o detalhe na segunda linha no Tipo da Nova
+Fonte, no De modelo, na Lista da Nova Automação e na Ferramenta da Ação (U-129) e no Registro da Âncora (U-135), a 1366x768 e a
+1920x1080; a caixa de busca parada ao digitar "TESTE" na Lista da Nova Automação e "Mesclar" no Permitir Ferramenta (r2-ia-2-01); o
+"Formulário de cadastro" inteiro no gatilho e na lista (U-159); os três cabeçalhos do editor de Automação com a mesma altura em
+`/ia/automacoes/aut_cp_a2` (r2-ia-1-01); `/crm/caixa-de-entrada/configuracoes/canais/conectar/inexistente` mostrando o não suportado
+com o app rodando (U-142); e a reauditoria do CRM com o Enviar neutro (U-083), que olha também o Enviar do fio na ficha da Tarefa
+conversacional, fora de `/crm` e ainda roxo a 40 % com a janela fechada (o último parágrafo deste bloco). O app não foi aberto num
+navegador nem num leitor de tela real nesta passada; a única medida em navegador é a da largura da nota do `StatusPicker`, numa
+réplica (acima).
+
+**O ambiente do portão.** A suíte da base (antes de qualquer edição) tinha uma falha: `app/(shell)/notificacoes/notificacoes.test.tsx`,
+"sem novidade, a aba diz isso e leva às vencidas" (`expected 1 to be greater than 1`). Ela depende da hora: o seed ancora as datas às
+09:00 UTC do dia (`BASE` em `packages/dominio/src/seed.ts`), e antes disso uma das vencidas do Thiago ainda não venceu. Com o relógio
+do processo adiantado 6 h, o arquivo passa inteiro (conferido). O arquivo é do P3-2 e não foi editado aqui. Depois das correções da
+revisão, a suíte inteira foi rodada de novo depois das 09:00 UTC, sem relógio adiantado: 251 arquivos e 3.095 testes, todos verdes.
+
+**Depois da revisão: o Enviar fora do CRM (U-083).** O Enviar neutro vale pela rota (o invólucro de `app/(shell)/crm/layout.tsx`),
+não pelo componente. O mesmo `ConversationThread` é também o fio da ficha da Tarefa conversacional (`features/estrutura/tarefa-completa.tsx`,
+o import da linha 98), que abre em `/estrutura/listas/<lista>?tarefa=<id>` (o `TaskPanel`) e em `/estrutura/tarefas/<tarefa>`, fora
+do invólucro: com a janela de 24 h fechada, o mesmo Enviar fica cinza na Caixa de Entrada e segue roxo a 40 % na Tarefa. Fica assim
+nesta passada, como decisão para o dono e nota para a fusão, e a reauditoria do U-083 na r3 olha as duas telas. Se o dono quiser o
+mesmo desenho na Tarefa, quem fecha é o P3-3, dono de `features/crm/conversation-thread.tsx`: um invólucro `display: contents` com
+`data-area="crm"` na raiz do `ConversationThread` (sem caixa, transform, overflow nem container: a Lei 2), e não este grupo. O resto do
+que a revisão achou está nos itens de cima: U-045 (a ajuda do autor), U-158 (a exceção do filtro) e U-138 (as duas frases do "Quem
+agiu" e a nota do Papel).
