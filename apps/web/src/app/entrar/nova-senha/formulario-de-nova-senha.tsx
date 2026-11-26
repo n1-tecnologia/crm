@@ -11,6 +11,11 @@
  * ela ficava embaixo do campo; na troca, no subtítulo) e há saída: "Voltar para
  * o Início". Com outra sessão aberta no navegador, a pessoa via "Boas-vindas" e
  * trocava o nome e a senha de uma conta sem saber de quem era.
+ *
+ * Terceira passada · P3-6 (U-044): `conviteJaAceito` é a troca de senha de quem
+ * abriu o link do convite já sendo Membro ativo (a página pergunta à api). A tela
+ * diz isso no lugar do subtítulo, sem "Seu nome" nem "Boas-vindas", e grava só a
+ * senha: o `tipo` que vai ao servidor é o da troca, e o aceite não é pedido.
  */
 
 import Link from "next/link";
@@ -25,14 +30,19 @@ export function FormularioDeNovaSenha({
   tipo,
   email,
   nomeAtual,
+  conviteJaAceito = false,
 }: {
   readonly tipo: "invite" | "recovery";
   /** O e-mail da conta da sessão, que o link do e-mail abriu. */
   readonly email?: string;
   /** O nome que a conta já tem, quando tem. */
   readonly nomeAtual?: string;
+  /** O link era de convite, e o convite desta conta já foi aceito: a tela é a troca de senha e diz isso. */
+  readonly conviteJaAceito?: boolean;
 }) {
-  const convite = tipo === "invite";
+  // Com o convite já aceito não há o que aceitar: vale a troca de senha, mesmo que o chamador mande `invite`.
+  const convite = tipo === "invite" && !conviteJaAceito;
+  const tipoEnviado = convite ? "invite" : "recovery";
   const [estado, acao, pendente] = useActionState(definirSenha, inicial);
 
   return (
@@ -46,11 +56,15 @@ export function FormularioDeNovaSenha({
             </p>
           ) : null}
           <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>
-            {convite ? "Para aceitar o convite, diga o seu nome e crie a senha da sua conta." : "Escolha a senha que esta conta vai usar para entrar."}
+            {convite
+              ? "Para aceitar o convite, diga o seu nome e crie a senha da sua conta."
+              : conviteJaAceito
+                ? "O convite desta conta já foi aceito. Aqui você só troca a senha."
+                : "Escolha a senha que esta conta vai usar para entrar."}
           </p>
 
           <form action={acao} className="mt-6 flex flex-col gap-4">
-            <input type="hidden" name="tipo" value={tipo} />
+            <input type="hidden" name="tipo" value={tipoEnviado} />
 
             {convite ? (
               <Field label="Seu nome">

@@ -42,9 +42,10 @@ type Tela = {
  *
  * Cada tela tem um ícone só dela (WP2): o Resumo é o medidor (a grade de
  * painel é dos Painéis) e os Workflows, a rota (o fluxo é dos Flows das
- * Ferramentas). "Workflows" e "Extratos do Marcos" seguem com o nome do
- * sistema de antes, que é o que o Financeiro conhece (D4-13): renomear é
- * decisão do dono, junto com o título das duas telas.
+ * Ferramentas). "Workflows" segue com o nome do sistema de antes, que é o
+ * que o Financeiro conhece (D4-13): renomear é decisão do dono (U-211). Os
+ * Extratos ganharam o nome completo de quem é dono das contas na Terceira
+ * passada (U-189, decisão do plano, para o dono vetar).
  */
 /**
  * A raiz do assunto. O mesmo nome no painel, na aba do navegador (`TELAS_DO_TITULO`, na casca) e no título da própria
@@ -52,12 +53,20 @@ type Tela = {
  */
 export const RESUMO_DO_FINANCEIRO: Tela = { href: "/financeiro", rotulo: "Resumo", icone: Gauge };
 
+/**
+ * Terceira passada · P3-6 (U-189): os Extratos de Marcos Paulo. Um nome só no menu, na aba do navegador
+ * (`TELAS_DO_TITULO`, na casca) e no título da tela (`app/(shell)/financeiro/extratos/page.tsx`), como o Resumo: era
+ * "Extratos do Marcos", o nome do sistema de antes, que não dizia de quem são as contas para quem não sabe quem é o
+ * Marcos. A linha que diz o que a tela faz continua embaixo do título.
+ */
+export const EXTRATOS_DO_FINANCEIRO: Tela = { href: "/financeiro/extratos", rotulo: "Extratos de Marcos Paulo", icone: Upload, prefixo: true };
+
 export const TELAS_DO_FINANCEIRO: ReadonlyArray<Tela> = [
   RESUMO_DO_FINANCEIRO,
   { href: "/financeiro/notas-fiscais", rotulo: "Notas fiscais", icone: Receipt, prefixo: true },
   { href: "/financeiro/produtos", rotulo: "Produtos", icone: Package, prefixo: true },
   { href: "/financeiro/plano-contas", rotulo: "Plano de contas", icone: ListTree, prefixo: true },
-  { href: "/financeiro/extratos", rotulo: "Extratos do Marcos", icone: Upload, prefixo: true },
+  EXTRATOS_DO_FINANCEIRO,
   { href: "/financeiro/workflows", rotulo: "Workflows", icone: Route, prefixo: true },
   { href: "/financeiro/problemas", rotulo: "Problemas", icone: AlertTriangle, prefixo: true },
   { href: "/financeiro/aprovacoes-pendentes", rotulo: "Aprovações pendentes", icone: ClipboardCheck, prefixo: true },

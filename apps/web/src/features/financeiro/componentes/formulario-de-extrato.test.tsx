@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Pente fino de 2026-11-24 — Extratos do Marcos.
+ * Pente fino de 2026-11-24 — Extratos de Marcos Paulo (era "Extratos do Marcos" até a Terceira passada, U-189).
  *
  * U-172: escolher o arquivo NÃO envia; a tela mostra Origem, nome e tamanho e
  * só "Enviar extrato" sobe; dá para cancelar durante o envio; o aviso de

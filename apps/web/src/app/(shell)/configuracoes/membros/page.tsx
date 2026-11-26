@@ -20,7 +20,7 @@ import { inviteMember, previewSuccession, removeMember } from "@n1/dominio/opera
 import { useFormat } from "@/features/shell/use-format";
 import {
   AcoesDoCabecalho,
-  BotaoDeIcone,
+  ActionMenu,
   Button,
   CabecalhoDePainel,
   concordar,
@@ -493,25 +493,33 @@ export default function MembrosPage() {
                       )}
                     </td>
                     <td className="text-right">
-                      {/* U-201 e U-185: a ação destrutiva da linha é um ícone em cor de perigo, e o nome diz de quem é; desligado, a dica diz por quê. */}
-                      <BotaoDeIcone
-                        rotulo={`Encerrar a participação de ${member.displayName}`}
-                        icone={UserMinus}
-                        perigo
-                        onClick={() => {
-                          setRemoving(member.id);
-                          setSuccessorId("");
-                          setError(null);
-                        }}
-                        {...(!mayGovern || isOwner || member.id === memberId
-                          ? {
-                              desligadoPor: isOwner
-                                ? "Transfira a propriedade do Espaço de Trabalho antes de encerrar esta participação: use “Transferir propriedade” no menu do cabeçalho."
-                                : member.id === memberId
-                                  ? "Você não encerra a própria participação por aqui."
-                                  : "Só um Administrador ou o Proprietário encerra uma participação.",
-                            }
-                          : {})}
+                      {/* Terceira passada · P3-6 (U-201, decisão do plano, para o dono vetar): o encerramento sai da vista e
+                          mora no ⋯ da linha, "Ações de {nome}", em vermelho, no padrão de Papéis, Equipes, Lixeira e
+                          Acessos. O WP6b o tinha deixado como ícone à vista em toda linha. O nome do ⋯ diz de quem é
+                          (U-185); desligado, o item diz por quê. O diálogo de sucessão e o ?remover-membro= não mudam. */}
+                      <ActionMenu
+                        label={`Ações de ${member.displayName}`}
+                        items={[
+                          {
+                            label: "Encerrar a participação…",
+                            icone: UserMinus,
+                            destructive: true,
+                            onSelect: () => {
+                              setRemoving(member.id);
+                              setSuccessorId("");
+                              setError(null);
+                            },
+                            ...(!mayGovern || isOwner || member.id === memberId
+                              ? {
+                                  disabledReason: isOwner
+                                    ? "Transfira a propriedade do Espaço de Trabalho antes de encerrar esta participação: use “Transferir propriedade” no menu do cabeçalho."
+                                    : member.id === memberId
+                                      ? "Você não encerra a própria participação por aqui."
+                                      : "Só um Administrador ou o Proprietário encerra uma participação.",
+                                }
+                              : {}),
+                          },
+                        ]}
                       />
                     </td>
                   </tr>

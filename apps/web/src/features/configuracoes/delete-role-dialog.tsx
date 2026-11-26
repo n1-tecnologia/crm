@@ -27,18 +27,26 @@ export function useDeleteRoleDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  /*
+   * Terceira passada · P3-6 (r2-fin-1-02): o caminho é lido NA HORA do gesto, não no render (o molde do WP4 e do
+   * N-crm-01, `useCreateContainerDialog` e `caminhoAgora` do CRM). Logo depois de uma navegação suave a página rende
+   * antes de o App Router gravar o endereço novo, e Papéis, sem leitura assíncrona, não rende de novo: o caminho lido
+   * no render ficava o da tela ANTERIOR. O "Excluir…" de um Papel aberto vindo de Tags mandava para
+   * `/configuracoes/tags?excluir-papel=…`, onde ninguém monta o diálogo, e nada abria.
+   */
+  const caminhoAgora = () => (typeof window === "undefined" ? "" : window.location.pathname);
 
   return {
     deletingRoleId: query.get(DELETE_ROLE_PARAM),
     openDeleteRole: (roleId) => {
       const next = new URLSearchParams(query.toString());
       next.set(DELETE_ROLE_PARAM, roleId);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeDeleteRole: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(DELETE_ROLE_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
@@ -175,9 +183,10 @@ export function DeleteRoleDialog({
                 {nonHuman.map((holder) => holder.name).join(", ")}
               </p>
             </Painel>
+            {/* Terceira passada · P3-6 (U-182): sem o termo "titular", como o resto do diálogo. */}
             <Field
               label="Papel de destino dos Agentes"
-              hint="Proprietário e Administrador não aparecem: um Agente nunca é titular deles."
+              hint="Proprietário e Administrador não aparecem: um Agente nunca tem esses Papéis."
             >
               {(id) => (
                 <Select

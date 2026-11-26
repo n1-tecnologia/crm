@@ -160,7 +160,11 @@ export default function CamposPage() {
                   <span className="app-meta block">{definition.options.join(" · ")}</span>
                 ) : null}
               </td>
-              <td>{FIELD_TYPE_LABEL[definition.type] ?? definition.type}</td>
+              {/* Terceira passada · P3-6 (U-199): o Tipo e o número do Preenchido não quebram (o mesmo utilitário da coluna
+                  Quando da Auditoria): com a lista de opções pedindo a largura, "seleção única" e "3.802 registros"
+                  quebravam em duas linhas em toda linha, e CNPJ e CPF ficavam com altura dobrada. A largura que falta sai
+                  da coluna Campo, cuja lista de opções já quebra; a linha dos valores arquivados continua quebrando. */}
+              <td className="whitespace-nowrap">{FIELD_TYPE_LABEL[definition.type] ?? definition.type}</td>
               <td>
                 {showContainer ? (
                   <Link href={containerHref(definition)} className="hover:underline" style={{ color: "var(--texto)" }}>
@@ -175,7 +179,7 @@ export default function CamposPage() {
                   <span className="app-meta">O uso no CRM não aparece aqui.</span>
                 ) : (
                   <>
-                    <span className="app-numero">{fmt.contagem(usage.filled, "registro", "registros")}</span>
+                    <span className="app-numero whitespace-nowrap">{fmt.contagem(usage.filled, "registro", "registros")}</span>
                     {usage.archived > 0 ? (
                       <span className="app-meta app-numero block" style={{ color: "var(--aviso)" }}>
                         {fmt.contagem(usage.archived, "valor arquivado", "valores arquivados")} fora do alcance

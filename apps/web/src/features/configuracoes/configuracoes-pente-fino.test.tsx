@@ -21,10 +21,11 @@ import type { Grant } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 
-const navegacao = vi.hoisted(() => ({ pathname: "/configuracoes/papeis" }));
+// Terceira passada · P3-6: o `replace` é o mesmo em todo render (o teste do ⋯ de Membros confere o `?remover-membro=`).
+const navegacao = vi.hoisted(() => ({ pathname: "/configuracoes/papeis", replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => navegacao.pathname,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: navegacao.replace, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/dados/crm/sucessao", () => ({
@@ -36,6 +37,7 @@ vi.mock("@/dados/crm/funis", () => ({ useFunis: () => ({ data: undefined }) }));
 vi.mock("@/dados/crm/contatos", () => ({ useContatos: () => ({ data: undefined }) }));
 
 import { SECOES_DAS_CONFIGURACOES } from "./secoes-das-configuracoes";
+import { DeleteRoleDialog } from "./delete-role-dialog";
 import { EFFECT_CLASS_LABEL, O_QUE_A_FERRAMENTA_FAZ } from "@/features/shell/format";
 import { TextoRecolhivel } from "./texto-recolhivel";
 import { fraseDaConcessao } from "@/features/membros/concessao";
@@ -60,6 +62,7 @@ beforeEach(() => {
   );
   state = buildSeed();
   navegacao.pathname = "/configuracoes/papeis";
+  navegacao.replace.mockReset();
 });
 
 afterEach(() => {
@@ -125,13 +128,30 @@ describe("Membros (U-201, U-218, U-185)", () => {
     expect(screen.getByText(new RegExp(`^${ativos} Membros · limite do plano: ${state.workspace.limits.members}`))).toBeTruthy();
   });
 
-  it("a ação de encerrar de cada linha diz de quem é; a da Proprietária fica desligada", () => {
+  it("Terceira passada · P3-6 (U-201): encerrar mora no ⋯ da linha, que diz de quem é, em vermelho; o da Proprietária fica desligado com o motivo", () => {
     comLoja(<MembrosPage />);
     const dono = state.members.find((m) => m.id === state.workspace.ownerMemberId)!;
     const outro = state.members.find((m) => m.state === "ativo" && m.id !== dono.id)!;
-    expect(screen.getByRole("button", { name: `Encerrar a participação de ${outro.displayName}` }).getAttribute("aria-disabled")).toBeNull();
-    expect(screen.getByRole("button", { name: `Encerrar a participação de ${dono.displayName}` }).getAttribute("aria-disabled")).toBe("true");
-    expect(screen.queryByRole("button", { name: "Encerrar" })).toBeNull();
+    // Nenhuma ação destrutiva à vista na linha: nem o ícone do WP6b, nem um "Encerrar" solto.
+    expect(screen.queryByRole("button", { name: /^Encerrar/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${outro.displayName}` }));
+    const doOutro = within(screen.getByRole("menu", { name: `Ações de ${outro.displayName}` })).getAllByRole("menuitem");
+    expect(doOutro.map((item) => item.textContent)).toEqual(["Encerrar a participação…"]);
+    expect(doOutro[0]!.getAttribute("data-destrutivo")).toBe("true");
+    expect(doOutro[0]!.getAttribute("aria-disabled")).toBeNull();
+    expect(doOutro[0]!.querySelector("svg")).not.toBeNull();
+    // Escolher abre a sucessão pelo endereço, como antes (D04): o diálogo e o ?remover-membro= não mudam.
+    fireEvent.click(doOutro[0]!);
+    expect(navegacao.replace).toHaveBeenLastCalledWith(`?remover-membro=${outro.id}`, { scroll: false });
+
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${dono.displayName}` }));
+    const daDona = within(screen.getByRole("menu", { name: `Ações de ${dono.displayName}` })).getByRole("menuitem", { name: /^Encerrar a participação…/ });
+    expect(daDona.getAttribute("aria-disabled")).toBe("true");
+    const motivo = document.getElementById(daDona.getAttribute("aria-describedby") ?? "");
+    expect(motivo?.textContent).toMatch(/^Transfira a propriedade do Espaço de Trabalho antes de encerrar esta participação/);
+    fireEvent.click(daDona);
+    expect(navegacao.replace).not.toHaveBeenCalledWith(`?remover-membro=${dono.id}`, { scroll: false });
   });
 });
 
@@ -154,6 +174,34 @@ describe("Papéis (U-182, U-222, U-185)", () => {
     expect(itens.at(-1)).toMatch(/^Excluir/);
     // O Papel sem todos os módulos mostra o que falta.
     expect(screen.getByText("todos, menos")).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-6 (U-182): a regra do teto é dita uma vez, no alto dos personalizados, e o selo de cada cartão fica", () => {
+    comLoja(<PapeisPage />);
+    // Nenhum cartão repete o que o selo "teto …" ao lado do nome já diz.
+    expect(screen.queryByText(/Nunca pode mais do que o Papel/)).toBeNull();
+    expect(screen.queryByText(/que é a base dele/)).toBeNull();
+    expect(screen.getAllByText(/nunca pode mais do que ele/)).toHaveLength(1);
+    expect(screen.getByText("teto Membro")).toBeTruthy();
+    // Os Papéis de sistema continuam com a descrição da base.
+    expect(screen.getByText("Governa o Espaço de Trabalho: Membros, Papéis, Integrações e a lixeira.")).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-6 (U-182): o nome de cada Papel é um título de nível 2, logo abaixo do h1, e a tela não tem nível 3", () => {
+    comLoja(<PapeisPage />);
+    const titulos = screen.getAllByRole("heading", { level: 2 }).map((titulo) => titulo.textContent ?? "");
+    for (const papel of state.roles) expect(titulos.some((titulo) => titulo.startsWith(papel.name))).toBe(true);
+    expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+    expect(screen.getByRole("heading", { level: 1, name: /^Papéis/ })).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-6 (U-182): no Excluir de um Papel que um Agente tem, a dica do destino dos Agentes não fala em «titular»", () => {
+    const papel = state.roles.find((r) => !r.system)!;
+    state.agents[0] = { ...state.agents[0]!, roleId: papel.id };
+    comLoja(<DeleteRoleDialog roleId={papel.id} onClose={() => {}} onDone={() => {}} />);
+    const dialogo = screen.getByRole("alertdialog", { name: `Excluir o Papel “${papel.name}”` });
+    expect(within(dialogo).getByText("Proprietário e Administrador não aparecem: um Agente nunca tem esses Papéis.")).toBeTruthy();
+    expect(dialogo.textContent ?? "").not.toMatch(/titular/);
   });
 });
 
@@ -354,6 +402,22 @@ describe("Campos e Catálogos (U-199, U-200, U-208)", () => {
     expect(screen.getByText("Resumo do perfil")).toBeTruthy();
     // A contagem do cabeçalho usa o termo do glossário.
     expect(screen.getByText(/ de \d+ Campos$/)).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-6 (U-199): o Tipo e o número do Preenchido não quebram; a linha dos valores arquivados continua podendo quebrar", () => {
+    navegacao.pathname = "/configuracoes/campos";
+    comLoja(<CamposPage />);
+    // Sentinela de classe: o jsdom não mede, e a altura da tabela em 1366 (CNPJ numa linha só) é da r3.
+    const tabela = screen.getAllByRole("table")[0]!;
+    const linhas = within(tabela).getAllByRole("row").slice(1);
+    expect(linhas.length).toBeGreaterThan(0);
+    for (const linha of linhas) {
+      const celulas = within(linha).getAllByRole("cell");
+      expect(celulas[1]!.classList.contains("whitespace-nowrap")).toBe(true);
+      const numero = celulas[3]!.querySelector(".app-numero");
+      if (numero) expect(numero.classList.contains("whitespace-nowrap")).toBe(true);
+    }
+    expect(document.querySelector(".app-numero.block.whitespace-nowrap")).toBeNull();
   });
 
   it("a seção vazia de Catálogos diz só que está vazia: o cabeçalho já diz que os itens não se criam aqui", () => {

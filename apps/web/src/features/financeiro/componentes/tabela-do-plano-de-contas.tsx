@@ -244,16 +244,13 @@ export function TabelaDoPlanoDeContas({
               disabled={importacaoDesabilitada}
               onChange={(event) => void aoEscolherArquivo(event)}
             />
-            {/* O que o botão aceita fica na dica dele, não fixo sobre a lista (U-209). O motivo de desligado é do
-                próprio Button (`disabledReason`, que ele soma à descrição): repeti-lo na dica o faria ser lido duas vezes. */}
-            <Dica texto="Importa um arquivo .csv; planilha .xlsx ainda não é aceita">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={abrirSeletorDeArquivo}
-                disabled={importacaoDesabilitada}
-                disabledReason={MOTIVO_SEM_FILTRO}
-              >
+            {/* O que o botão aceita fica na dica dele, não fixo sobre a lista (U-209). Terceira passada · P3-6 (U-179): o
+                motivo do desligado é o DETALHE da dica (a segunda linha apagada que o sistema guarda para isso), só com o
+                botão desligado, e sai do `disabledReason` do Button: antes o balão mostrava só a nota e o motivo ficava no
+                title nativo. A dica o diz ao leitor de tela uma vez só, junto da nota (`juntarFrases`), como o
+                `desligadoPor` do BotaoDeIcone. O `disabled` fica: o botão segue focável, com o clique engolido. */}
+            <Dica texto="Importa um arquivo .csv; planilha .xlsx ainda não é aceita" {...(importacaoDesabilitada ? { detalhe: MOTIVO_SEM_FILTRO } : {})}>
+              <Button variant="primary" size="sm" onClick={abrirSeletorDeArquivo} disabled={importacaoDesabilitada}>
                 Importar CSV
               </Button>
             </Dica>

@@ -228,6 +228,55 @@ export function StatusSetEditor({
     <div className="grid gap-3">
       {dialogoDeModo}
       <ReadOnlyNote reason={bloqueio} />
+      {/* Terceira passada · P3-6 (U-021, decisão do plano, para o dono vetar): criar mora no topo da aba, depois da nota de
+          somente leitura, como o "Novo Campo neste nível" e o "Novo Tipo de Tarefa neste nível": no fim da lista, com
+          muitos itens, o gesto ficava a telas de distância do topo. O formulário e o bloqueio são os de antes. */}
+      <form
+        className="grid gap-2 rounded-[var(--r-controle)] border border-dashed border-[var(--linha-forte)] p-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const result = run((data, me) => addStatus(data, me, containerType, containerId, novo));
+          report(result, "Status criado.");
+          if (result.ok) setNovo({ ...novo, name: "" });
+        }}
+      >
+        <Field label="Novo Status">
+          {(id) => <TextInput id={id} value={novo.name} onChange={(name) => setNovo({ ...novo, name })} placeholder="Ex.: Em revisão" disabled={bloqueio !== undefined} />}
+        </Field>
+        <Field label="Categoria">
+          {(id) => (
+            <Select
+              id={id}
+              value={novo.category}
+              onChange={(category) => setNovo({ ...novo, category: category as StatusCategory })}
+              options={CATEGORIAS.map((c) => ({ value: c, label: STATUS_CATEGORY_LABEL[c] ?? c }))}
+              disabled={bloqueio !== undefined}
+            />
+          )}
+        </Field>
+        <Field label="Cor">
+          {(id) => (
+            <input
+              id={id}
+              type="color"
+              value={novo.color}
+              disabled={bloqueio !== undefined}
+              title={bloqueio ?? "Cor do novo Status"}
+              onChange={(event) => setNovo({ ...novo, color: event.target.value })}
+              className="h-[var(--controle-h)] w-12 cursor-pointer rounded-[var(--r-controle)] border border-[var(--linha-forte)] bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-45"
+            />
+          )}
+        </Field>
+        <Button
+          type="submit"
+          variant="primary"
+          icon={<Icone de={Plus} tamanho="sm" />}
+          disabled={novo.name.trim() === "" || bloqueio !== undefined}
+          disabledReason={bloqueio ?? "Dê um nome ao Status."}
+        >
+          Adicionar
+        </Button>
+      </form>
       <ConfirmDialog
         modo="confirmacao"
         open={removendo !== null}
@@ -460,53 +509,6 @@ export function StatusSetEditor({
         })}
       </ul>
 
-      <form
-        className="grid gap-2 rounded-[var(--r-controle)] border border-dashed border-[var(--linha-forte)] p-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const result = run((data, me) => addStatus(data, me, containerType, containerId, novo));
-          report(result, "Status criado.");
-          if (result.ok) setNovo({ ...novo, name: "" });
-        }}
-      >
-        <Field label="Novo Status">
-          {(id) => <TextInput id={id} value={novo.name} onChange={(name) => setNovo({ ...novo, name })} placeholder="Ex.: Em revisão" disabled={bloqueio !== undefined} />}
-        </Field>
-        <Field label="Categoria">
-          {(id) => (
-            <Select
-              id={id}
-              value={novo.category}
-              onChange={(category) => setNovo({ ...novo, category: category as StatusCategory })}
-              options={CATEGORIAS.map((c) => ({ value: c, label: STATUS_CATEGORY_LABEL[c] ?? c }))}
-              disabled={bloqueio !== undefined}
-            />
-          )}
-        </Field>
-        <Field label="Cor">
-          {(id) => (
-            <input
-              id={id}
-              type="color"
-              value={novo.color}
-              disabled={bloqueio !== undefined}
-              title={bloqueio ?? "Cor do novo Status"}
-              onChange={(event) => setNovo({ ...novo, color: event.target.value })}
-              className="h-[var(--controle-h)] w-12 cursor-pointer rounded-[var(--r-controle)] border border-[var(--linha-forte)] bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-45"
-            />
-          )}
-        </Field>
-        <Button
-          type="submit"
-          variant="primary"
-          icon={<Icone de={Plus} tamanho="sm" />}
-          disabled={novo.name.trim() === "" || bloqueio !== undefined}
-          disabledReason={bloqueio ?? "Dê um nome ao Status."}
-        >
-          Adicionar
-        </Button>
-      </form>
-
       {containerType !== "space" ? (
         <span>
           <Button onClick={() => setConfirmando("herdar")} disabled={bloqueio !== undefined} disabledReason={bloqueio ?? ""}>
@@ -598,6 +600,79 @@ export function FieldDefinitionsEditor({
       />
 
       <ReadOnlyNote reason={bloqueio} />
+
+      {/* Terceira passada · P3-6 (U-021): o "Novo Campo neste nível" (e o formulário que ele abre) no topo da aba, logo
+          embaixo da linha da contagem: depois da lista, com 21 Campos, ficava a uns 1.650 px do topo. O formulário e o
+          bloqueio são os de antes; o Campo criado entra na lista, embaixo. */}
+      {aberto ? (
+        <form
+          className="grid gap-2 rounded-[var(--r-controle)] border border-dashed border-[var(--linha-forte)] p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const result = run((data, me) =>
+              createFieldDefinition(data, me, {
+                name: novo.name,
+                type: novo.type,
+                ...(selecao ? { options: separar(novo.options) } : {}),
+                required: novo.required,
+                description: novo.description,
+                definedAtType: containerType,
+                definedAtId: containerId,
+              }),
+            );
+            report(result, "Campo criado.");
+            if (result.ok) {
+              setNovo(CAMPO_VAZIO);
+              setAberto(false);
+            }
+          }}
+        >
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Field label="Nome">
+              {(id) => <TextInput id={id} value={novo.name} onChange={(name) => setNovo({ ...novo, name })} placeholder="Ex.: Sprint" />}
+            </Field>
+            <Field label="Tipo">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={novo.type}
+                  onChange={(type) => setNovo({ ...novo, type: type as FieldType })}
+                  options={TIPOS.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] ?? t }))}
+                />
+              )}
+            </Field>
+          </div>
+          {selecao ? (
+            <Field label="Opções" hint="Uma por linha ou separadas por vírgula.">
+              {(id) => <textarea id={id} value={novo.options} onChange={(event) => setNovo({ ...novo, options: event.target.value })} rows={3} className={TEXTAREA} />}
+            </Field>
+          ) : null}
+          <Field label="Descrição" hint="A pergunta que o Campo responde. Aparece abaixo do rótulo na Tarefa.">
+            {(id) => <TextInput id={id} value={novo.description} onChange={(description) => setNovo({ ...novo, description })} />}
+          </Field>
+          <label className="app-base flex items-center gap-2" style={{ color: "var(--texto)" }}>
+            <input type="checkbox" checked={novo.required} onChange={(event) => setNovo({ ...novo, required: event.target.checked })} className="size-4 accent-[var(--acento)]" />
+            Obrigatório
+          </label>
+          <span className="flex justify-end gap-2">
+            <Button onClick={() => setAberto(false)}>Cancelar</Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={novo.name.trim() === "" || (selecao && separar(novo.options).length === 0)}
+              disabledReason={novo.name.trim() === "" ? "Dê um nome ao Campo." : "Informe as opções."}
+            >
+              Criar Campo
+            </Button>
+          </span>
+        </form>
+      ) : (
+        <span>
+          <Button onClick={() => setAberto(true)} icon={<Icone de={Plus} tamanho="sm" />} disabled={(bloqueio ?? bloqueadoAcima) !== undefined} disabledReason={bloqueio ?? bloqueadoAcima ?? ""}>
+            Novo Campo neste nível
+          </Button>
+        </span>
+      )}
 
       {proprias.length === 0 ? (
         <EmptyState compact title="Nenhum Campo definido neste nível." hint={temHerdados ? "Os que vêm de cima estão em Campos herdados, logo abaixo." : "Campos criados num nível de cima também aparecem aqui."} />
@@ -696,76 +771,6 @@ export function FieldDefinitionsEditor({
           {bloqueio}
         </span>
       ) : null}
-
-      {aberto ? (
-        <form
-          className="grid gap-2 rounded-[var(--r-controle)] border border-dashed border-[var(--linha-forte)] p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const result = run((data, me) =>
-              createFieldDefinition(data, me, {
-                name: novo.name,
-                type: novo.type,
-                ...(selecao ? { options: separar(novo.options) } : {}),
-                required: novo.required,
-                description: novo.description,
-                definedAtType: containerType,
-                definedAtId: containerId,
-              }),
-            );
-            report(result, "Campo criado.");
-            if (result.ok) {
-              setNovo(CAMPO_VAZIO);
-              setAberto(false);
-            }
-          }}
-        >
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Field label="Nome">
-              {(id) => <TextInput id={id} value={novo.name} onChange={(name) => setNovo({ ...novo, name })} placeholder="Ex.: Sprint" />}
-            </Field>
-            <Field label="Tipo">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={novo.type}
-                  onChange={(type) => setNovo({ ...novo, type: type as FieldType })}
-                  options={TIPOS.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] ?? t }))}
-                />
-              )}
-            </Field>
-          </div>
-          {selecao ? (
-            <Field label="Opções" hint="Uma por linha ou separadas por vírgula.">
-              {(id) => <textarea id={id} value={novo.options} onChange={(event) => setNovo({ ...novo, options: event.target.value })} rows={3} className={TEXTAREA} />}
-            </Field>
-          ) : null}
-          <Field label="Descrição" hint="A pergunta que o Campo responde. Aparece abaixo do rótulo na Tarefa.">
-            {(id) => <TextInput id={id} value={novo.description} onChange={(description) => setNovo({ ...novo, description })} />}
-          </Field>
-          <label className="app-base flex items-center gap-2" style={{ color: "var(--texto)" }}>
-            <input type="checkbox" checked={novo.required} onChange={(event) => setNovo({ ...novo, required: event.target.checked })} className="size-4 accent-[var(--acento)]" />
-            Obrigatório
-          </label>
-          <span className="flex justify-end gap-2">
-            <Button onClick={() => setAberto(false)}>Cancelar</Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={novo.name.trim() === "" || (selecao && separar(novo.options).length === 0)}
-              disabledReason={novo.name.trim() === "" ? "Dê um nome ao Campo." : "Informe as opções."}
-            >
-              Criar Campo
-            </Button>
-          </span>
-        </form>
-      ) : (
-        <span>
-          <Button onClick={() => setAberto(true)} icon={<Icone de={Plus} tamanho="sm" />} disabled={(bloqueio ?? bloqueadoAcima) !== undefined} disabledReason={bloqueio ?? bloqueadoAcima ?? ""}>
-            Novo Campo neste nível
-          </Button>
-        </span>
-      )}
 
       <CamposHerdados containerType={containerType} containerId={containerId} report={report} />
     </div>
@@ -908,6 +913,33 @@ export function TaskTypesEditor({
       />
       <ReadOnlyNote reason={bloqueio} />
 
+      {/* Terceira passada · P3-6 (U-021): o "Novo Tipo de Tarefa neste nível" no topo da aba, como o "Novo Campo neste
+          nível" e o "Novo Status". O formulário e o bloqueio são os de antes. */}
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const result = run((data, me) => createTaskType(data, me, { name: nome, icon: "circle", definedAtType: containerType, definedAtId: containerId }));
+          report(result, "Tipo de Tarefa criado.");
+          if (result.ok) setNome("");
+        }}
+      >
+        <span className="min-w-56 flex-1">
+          <Field label="Novo Tipo de Tarefa neste nível">
+            {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Ex.: Bug, Épico, Chamado" disabled={(bloqueio ?? bloqueadoAcima) !== undefined} />}
+          </Field>
+        </span>
+        <Button
+          type="submit"
+          variant="primary"
+          icon={<Icone de={Plus} tamanho="sm" />}
+          disabled={nome.trim() === "" || (bloqueio ?? bloqueadoAcima) !== undefined}
+          disabledReason={bloqueio ?? bloqueadoAcima ?? "Dê um nome ao Tipo."}
+        >
+          Criar
+        </Button>
+      </form>
+
       {proprios.length === 0 ? (
         <EmptyState compact title="Nenhum Tipo definido neste nível." hint={herdados.length > 0 ? "Os que vêm de cima estão em Tipos herdados, logo abaixo." : "Tipos criados num nível de cima também aparecem aqui."} />
       ) : (
@@ -978,31 +1010,6 @@ export function TaskTypesEditor({
           })}
         </ul>
       )}
-
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const result = run((data, me) => createTaskType(data, me, { name: nome, icon: "circle", definedAtType: containerType, definedAtId: containerId }));
-          report(result, "Tipo de Tarefa criado.");
-          if (result.ok) setNome("");
-        }}
-      >
-        <span className="min-w-56 flex-1">
-          <Field label="Novo Tipo de Tarefa neste nível">
-            {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="Ex.: Bug, Épico, Chamado" disabled={(bloqueio ?? bloqueadoAcima) !== undefined} />}
-          </Field>
-        </span>
-        <Button
-          type="submit"
-          variant="primary"
-          icon={<Icone de={Plus} tamanho="sm" />}
-          disabled={nome.trim() === "" || (bloqueio ?? bloqueadoAcima) !== undefined}
-          disabledReason={bloqueio ?? bloqueadoAcima ?? "Dê um nome ao Tipo."}
-        >
-          Criar
-        </Button>
-      </form>
 
       {herdados.length > 0 ? (
         <section aria-labelledby={`tipos-herdados-${containerId}`} className="grid gap-2">

@@ -111,6 +111,7 @@ export function InterruptorDeBloqueio({
   const motivoId = useId();
   const listaId = useId();
   const dicaId = useId();
+  const impedimentoId = useId();
   const [gravando, setGravando] = useState(false);
   // "Já definido em": os primeiros e um "Ver mais", que abre na própria página (WP4, trabalho-34). A caixa
   // de rolagem própria escondia metade dos nomes sem barra à vista.
@@ -160,21 +161,36 @@ export function InterruptorDeBloqueio({
   };
 
   const desligado = gravando || motivoDePermissao !== undefined || bloqueadoAcima || impedidoPorDescendentes;
-  const descricaoId = impedidoPorDescendentes ? listaId : mostraDicaDoAcumulado ? dicaId : motivoDePermissao ? motivoId : undefined;
+  /*
+   * Terceira passada · P3-6 (U-020): o porquê do interruptor desligado mora JUNTO dele, embaixo do rótulo, e não no fim
+   * da lista "Já definido em", que ocupa a largura toda embaixo (a frase ficava uns 230 px abaixo e 700 px ao lado do
+   * interruptor, ligada só pelo `aria-describedby`). O número é o dos níveis listados, em pt-BR, e um só diz "no nível
+   * abaixo". O interruptor é descrito pelas duas peças: a frase e a lista.
+   */
+  const fraseDoImpedimento = `Volte a herdar ${abaixo.length === 1 ? "no nível abaixo" : `nos ${fmt.contagem(abaixo.length, "nível", "níveis")} abaixo`} para poder bloquear.`;
+  const descricaoId = impedidoPorDescendentes ? `${impedimentoId} ${listaId}` : mostraDicaDoAcumulado ? dicaId : motivoDePermissao ? motivoId : undefined;
 
   return (
     <>
-      <div className="ml-auto flex items-center gap-2">
-        <span id={rotuloId} className="app-base" style={{ color: "var(--texto-2)" }}>
-          Bloquear para os níveis abaixo
-        </span>
-        <Toggle
-          checked={ligado}
-          onChange={alternar}
-          labelledBy={rotuloId}
-          {...(descricaoId ? { describedBy: descricaoId } : {})}
-          disabled={desligado}
-        />
+      <div className="ml-auto flex flex-col items-end gap-1">
+        <div className="flex items-center gap-2">
+          <span id={rotuloId} className="app-base" style={{ color: "var(--texto-2)" }}>
+            Bloquear para os níveis abaixo
+          </span>
+          <Toggle
+            checked={ligado}
+            onChange={alternar}
+            labelledBy={rotuloId}
+            {...(descricaoId ? { describedBy: descricaoId } : {})}
+            disabled={desligado}
+          />
+        </div>
+        {impedidoPorDescendentes ? (
+          // `data-impedimento`: a linha de origem alinha pelo topo enquanto a frase existe (`CabecalhoDoAspecto`).
+          <p id={impedimentoId} data-impedimento="" className="app-meta text-right">
+            {fraseDoImpedimento}
+          </p>
+        ) : null}
       </div>
       {mostraDicaDoAcumulado ? (
         <p id={dicaId} className="app-meta basis-full">
@@ -210,7 +226,6 @@ export function InterruptorDeBloqueio({
               </button>
             </span>
           ) : null}
-          <p className="app-meta">Volte a herdar neles para poder bloquear.</p>
         </div>
       ) : null}
       {motivoDePermissao ? (
@@ -322,11 +337,13 @@ export function CabecalhoDoAspecto({
     else if (lida.aqui === 0) origem = lida.de.length === 0 ? selo("Padrão da plataforma", "neutro") : selo(`Herdadas ${outras}`, "neutro");
     else {
       const frase = `${fmt.number(lida.aqui)} de ${fmt.number(lida.total)} ${lida.aqui === 1 ? "definida" : "definidas"} ${nivel}`;
+      // Terceira passada · P3-6 (U-020): o selo e a frase ao lado num grupo só, centrados entre si, também quando a
+      // linha alinha pelo topo (com a frase do impedimento embaixo do interruptor).
       origem = (
-        <>
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           {selo(frase, "info")}
           <span className="app-meta">{`as outras, ${lida.de.length === 0 ? "do padrão da plataforma" : `herdadas ${outras}`}`}</span>
-        </>
+        </span>
       );
     }
   } else if (aspecto === "statusSet" || aspecto === "defaultViews") {
@@ -355,7 +372,9 @@ export function CabecalhoDoAspecto({
   const mostraOrigem = bloqueio === undefined || defineAqui;
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
+    // Terceira passada · P3-6 (U-020): com a frase do impedimento embaixo do interruptor, a coluna da direita tem duas
+    // linhas e a linha alinha pelo topo, para o selo ficar na altura do interruptor (e não no meio das duas linhas).
+    <div className="mb-3 flex flex-wrap items-center gap-2 has-[[data-impedimento]]:items-start">
       {bloqueio ? (
         <Pilula tom="aviso" className="max-w-full">
           <Icone de={Lock} tamanho="xs" />

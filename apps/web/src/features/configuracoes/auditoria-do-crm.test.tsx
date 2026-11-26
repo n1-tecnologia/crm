@@ -212,4 +212,49 @@ describe("Auditoria — as palavras do glossário (pente fino, U-197)", () => {
     expect(acoes()).toEqual(["Grupo editadoO grupo no provedor não muda.", "Agente liberadoSucessor escolhido."]);
     expect(document.body.textContent ?? "").not.toMatch(/\((?:RN-[A-Z]+-\d+|B\d{1,3})\)/);
   });
+
+  it("Terceira passada · P3-6 (U-197): o verbo cru «criar» da importação vira o particípio que concorda, e o código do tipo do Campo, palavras", () => {
+    definirEstado([
+      atividade("act_imp_campo", "2026-11-18T10:03:00.000Z", { action: "criar", objectType: "fieldDefinition", objectName: "Centro de custo", detail: "longText" }),
+      atividade("act_imp_status", "2026-11-18T10:02:00.000Z", { action: "criar", objectType: "status", objectName: "Em cobrança" }),
+      atividade("act_imp_grant", "2026-11-18T10:01:00.000Z", { action: "criar", objectType: "grant", objectName: "Financeiro" }),
+      // A operação normal já grava a frase pronta: fica como está.
+      atividade("act_normal", "2026-11-18T10:00:00.000Z", { action: "Definição de Campo criada", objectType: "fieldDefinition", objectName: "Sprint", detail: "Em Lista Vigentes" }),
+    ]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    expect(acoes()).toEqual([
+      "Definição de Campo criadaTipo: texto longo",
+      "Status criado",
+      "Concessão criada",
+      "Definição de Campo criadaEm Lista Vigentes",
+    ]);
+    const corpo = document.body.textContent ?? "";
+    expect(corpo).not.toMatch(/\bcriar\b/);
+    expect(corpo).not.toContain("longText");
+    expect(corpo).not.toMatch(/\bgrant\b/);
+  });
+
+  it("Terceira passada · P3-6 (U-197): rascunho e pausado são estados do ciclo de vida; «ok → nok» de um Campo continua como foi escrito", () => {
+    definirEstado([
+      atividade("act_lixo_aut", "2026-11-04T10:00:00.000Z", { action: "Automação enviada à lixeira", objectType: "automation", before: "rascunho", after: "naLixeira" }),
+      atividade("act_volta_aut", "2026-11-03T10:00:00.000Z", { action: "Automação restaurada", objectType: "automation", before: "naLixeira", after: "pausado" }),
+      atividade("act_campo", "2026-11-01T10:00:00.000Z", { action: "Campo alterado", objectType: "task", before: "ok", after: "nok" }),
+    ]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    expect(mudancas()).toEqual(["rascunho → na lixeira", "na lixeira → pausado", "ok → nok"]);
+    expect(document.body.textContent ?? "").not.toContain("naLixeira");
+  });
+
+  it("Terceira passada · P3-6 (U-197): a busca acha o texto que a tela mostra, inclusive o «criada» que veio do verbo cru", () => {
+    definirEstado([
+      atividade("act_imp_campo", "2026-11-18T10:03:00.000Z", { action: "criar", objectType: "fieldDefinition", objectName: "Centro de custo", detail: "longText" }),
+      atividade("act_outra", "2026-11-18T10:00:00.000Z", { action: "Tarefa editada", objectType: "task", objectName: "Fechar o mês" }),
+    ]);
+    crm.usar = () => ({ data: { ok: true, itens: [] } });
+    render(<AuditoriaPage />);
+    fireEvent.change(screen.getByPlaceholderText("Buscar na ação ou no objeto"), { target: { value: "campo criada" } });
+    expect(acoes()).toEqual(["Definição de Campo criadaTipo: texto longo"]);
+  });
 });

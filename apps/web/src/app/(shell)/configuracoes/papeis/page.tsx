@@ -26,7 +26,7 @@ import type { Role } from "@n1/dominio";
 import { MODULOS, ROTULO_DO_MODULO, modulosDoPapel } from "@n1/dominio/derive-modulos";
 import { useData, useSession } from "@/dados/store";
 import { DeleteRoleDialog, useDeleteRoleDialog } from "@/features/configuracoes/delete-role-dialog";
-import { nomeDaBase, tetoDoPapel } from "@/features/configuracoes/nome-da-base";
+import { tetoDoPapel } from "@/features/configuracoes/nome-da-base";
 import { PapelDialog } from "@/features/configuracoes/papel-dialog";
 import { RESOURCE_TYPE_LABEL } from "@/features/shell/format";
 import { useRecente } from "@/features/shell/recente";
@@ -126,15 +126,21 @@ export default function PapeisPage() {
             style={{ borderBottom: "1px solid var(--linha)" }}
           >
             <div className="min-w-0">
-              <h3 className="app-md flex flex-wrap items-center gap-2" style={{ color: "var(--texto)" }}>
+              {/* Terceira passada · P3-6 (U-182): o nome do Papel é o título do cartão, no nível logo abaixo do h1 da tela
+                  (a régua da seção não é título), como o `CabecalhoDePainel` dos cartões de Equipe: era um h3 depois do
+                  h1, e o axe acusava a ordem. */}
+              <h2 className="app-md flex flex-wrap items-center gap-2" style={{ color: "var(--texto)" }}>
                 {role.name}
                 {role.system ? <Pilula tom="neutro">sistema</Pilula> : <Pilula tom="info">{tetoDoPapel(role.base)}</Pilula>}
-              </h3>
-              <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
-                {role.system
-                  ? (BASE_DESCRIPTION[role.base] ?? "")
-                  : `Nunca pode mais do que o Papel ${nomeDaBase(role.base)}, que é a base dele.`}
-              </p>
+              </h2>
+              {/* A descrição só no Papel de sistema. No personalizado, "Nunca pode mais do que o Papel Membro, que é a
+                  base dele." repetia o selo "teto Membro" ao lado do nome, em todo cartão: a regra do teto é dita uma
+                  vez, no alto da seção (U-182). */}
+              {role.system ? (
+                <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
+                  {BASE_DESCRIPTION[role.base] ?? ""}
+                </p>
+              ) : null}
             </div>
             <span className="flex shrink-0 items-center gap-3">
               <span className="app-meta app-numero">{`${fmt.contagem(titulares, "Membro", "Membros")} com este Papel`}</span>
@@ -240,7 +246,13 @@ export default function PapeisPage() {
               hint="Um Papel personalizado declara um Papel de sistema como base e nunca ultrapassa o que essa base permite."
             />
           ) : (
-            <ul className="grid gap-3">{custom.map(renderRole)}</ul>
+            <>
+              {/* Terceira passada · P3-6 (U-182): a regra do teto uma vez, no molde da linha dos Papéis de sistema. */}
+              <p className="app-meta mb-2 px-1">
+                Cada um tem como base um Papel de sistema e nunca pode mais do que ele: o teto, no selo ao lado do nome.
+              </p>
+              <ul className="grid gap-3">{custom.map(renderRole)}</ul>
+            </>
           )}
         </Section>
       </CorpoDeTela>

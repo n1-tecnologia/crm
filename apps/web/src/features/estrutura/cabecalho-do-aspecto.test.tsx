@@ -70,6 +70,13 @@ function montar(
 
 const interruptor = () => screen.getByRole("switch", { name: "Bloquear para os níveis abaixo" }) as HTMLButtonElement;
 
+/** Terceira passada · P3-6 (U-020): as peças que descrevem o interruptor, uma por id do `aria-describedby`, na ordem. */
+const descricoesDoInterruptor = (): HTMLElement[] =>
+  (interruptor().getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => document.getElementById(id) as HTMLElement);
+
 describe("InterruptorDeBloqueio — o traçador (EST-10)", () => {
   it("Espaço sem sobrescrita abaixo, aba Status: o interruptor está habilitado e desligado", () => {
     const { estado, espacoId } = cadeia();
@@ -168,23 +175,49 @@ describe("InterruptorDeBloqueio — aspecto que substitui com sobrescrita abaixo
     const link = screen.getByRole("link", { name: "Abrir as Configurações de Pasta Clientes" });
     expect(link.getAttribute("href")).toBe(`/estrutura/pastas/${clientes.value.id}/configuracoes?aba=status`);
     expect(link.textContent).toBe("Pasta Clientes");
-    expect(screen.getByText("Volte a herdar neles para poder bloquear.")).toBeTruthy();
+    // Terceira passada · P3-6 (U-020): um nível só, no singular.
+    expect(screen.getByText("Volte a herdar no nível abaixo para poder bloquear.")).toBeTruthy();
   });
 
-  it("o describedBy do interruptor aponta para a lista, que não rola por dentro (WP4, trabalho-34)", () => {
+  it("o describedBy do interruptor são a frase e a lista, lidas uma a uma; a lista não rola por dentro (WP4, trabalho-34; U-020)", () => {
     const { estado, dono, espacoId } = cadeia();
     const clientes = createFolder(estado, dono, { name: "Clientes", parentType: "space", parentId: espacoId });
     if (!clientes.ok) throw new Error(clientes.error);
     expect(overrideStatusSet(estado, dono, "folder", clientes.value.id).ok).toBe(true);
     montar({ tipo: "space", id: espacoId, aspecto: "statusSet" }, estado);
 
-    const descricao = document.getElementById(interruptor().getAttribute("aria-describedby") ?? "");
+    const [frase, descricao] = descricoesDoInterruptor();
+    expect(descricoesDoInterruptor()).toHaveLength(2);
+    expect(frase?.textContent).toBe("Volte a herdar no nível abaixo para poder bloquear.");
     expect(descricao?.textContent).toContain("Já definido em:");
-    expect(descricao?.textContent).toContain("Volte a herdar neles para poder bloquear.");
+    expect(descricao?.textContent).toContain("Pasta Clientes");
+    // A frase saiu do fim da lista: o leitor de tela não a ouve duas vezes.
+    expect(descricao?.textContent).not.toContain("Volte a herdar");
     const lista = within(descricao as HTMLElement).getByRole("list");
     // A caixa de rolagem própria escondia metade dos nomes sem barra à vista: agora a lista cresce na página.
     expect(lista.className).not.toContain("max-h-48");
     expect(lista.className).not.toContain("overflow-y-auto");
+  });
+
+  it("Terceira passada · P3-6 (U-020): a frase mora junto do interruptor, no grupo do rótulo, e diz quantos níveis no plural", () => {
+    const { estado, dono, espacoId } = cadeia();
+    for (let i = 1; i <= 7; i++) {
+      const lista = createList(estado, dono, { name: `Lista ${String(i).padStart(2, "0")}`, parentType: "space", parentId: espacoId });
+      if (!lista.ok) throw new Error(lista.error);
+      expect(overrideStatusSet(estado, dono, "list", lista.value.id).ok).toBe(true);
+    }
+    montar({ tipo: "space", id: espacoId, aspecto: "statusSet" }, estado);
+
+    const frase = screen.getByText("Volte a herdar nos 7 níveis abaixo para poder bloquear.");
+    const grupo = frase.parentElement as HTMLElement;
+    // O mesmo grupo do rótulo e do interruptor, e fora do bloco "Já definido em", que fica embaixo, na largura toda.
+    expect(grupo.contains(screen.getByText("Bloquear para os níveis abaixo"))).toBe(true);
+    expect(grupo.contains(interruptor())).toBe(true);
+    expect(grupo.contains(screen.getByText("Já definido em:"))).toBe(false);
+    expect(screen.getAllByText(/Volte a herdar/)).toHaveLength(1);
+    // A linha de origem alinha pelo topo enquanto a frase existe (o selo na altura do interruptor).
+    expect(frase.hasAttribute("data-impedimento")).toBe(true);
+    expect(frase.closest("div.mb-3")?.className).toContain("has-[[data-impedimento]]:items-start");
   });
 
   it("com mais de cinco abaixo, mostra os cinco primeiros e um «Ver mais» que abre o resto na própria página", () => {
@@ -196,7 +229,8 @@ describe("InterruptorDeBloqueio — aspecto que substitui com sobrescrita abaixo
     }
     montar({ tipo: "space", id: espacoId, aspecto: "statusSet" }, estado);
 
-    const descricao = document.getElementById(interruptor().getAttribute("aria-describedby") ?? "") as HTMLElement;
+    // Terceira passada · P3-6 (U-020): a lista é a segunda peça da descrição; a primeira é a frase junto do interruptor.
+    const descricao = descricoesDoInterruptor()[1] as HTMLElement;
     expect(within(descricao).getAllByRole("link")).toHaveLength(5);
     const verMais = within(descricao).getByRole("button", { name: "Ver mais 2" });
     expect(verMais.getAttribute("aria-expanded")).toBe("false");
@@ -248,8 +282,10 @@ describe("InterruptorDeBloqueio — aspecto que substitui com sobrescrita abaixo
     montar({ tipo: "space", id: espacoId, aspecto: "statusSet" }, estado);
 
     expect(screen.queryByText("Já definido em:")).toBeNull();
-    expect(screen.queryByText("Volte a herdar neles para poder bloquear.")).toBeNull();
+    expect(screen.queryByText(/Volte a herdar/)).toBeNull();
     expect(interruptor().disabled).toBe(false);
+    // Sem impedimento, a descrição não aponta para nada que não existe.
+    expect(interruptor().hasAttribute("aria-describedby")).toBe(false);
   });
 });
 
