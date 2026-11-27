@@ -41,6 +41,12 @@ vi.mock("@/dados/crm/atividades", () => ({
   },
 }));
 
+// A terceira fonte da Auditoria (a Atividade de Tarefa, 18-18) tem teste próprio em `dados/tarefas/consultas-raras.test.tsx`:
+// aqui ela não responde nada, e a prova segue sendo a das duas fontes antigas.
+vi.mock("@/dados/tarefas/consultas-raras", () => ({
+  useAtividadeDeTarefas: () => ({ itens: undefined, erro: undefined }),
+}));
+
 import AuditoriaPage from "../../app/(shell)/configuracoes/auditoria/page";
 
 const LOCALE = { timezone: "America/Sao_Paulo", currency: "BRL", language: "pt-BR" };

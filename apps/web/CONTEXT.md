@@ -368,6 +368,18 @@ quando cortadas; o Início monta a fila de "Suas Tarefas" com `filaDoInicio` sob
 ao começo). Em modo `inteiro` os três hooks calculam com as mesmas funções do domínio sobre o store, sem rede. Uma tela
 nova que precise de "todas as Tarefas do Membro" pede uma destas rotas, nunca soma `state.tasks`.
 
+**As telas raras pedem quando abrem (18-18, D-18-07).** O que olhava as Tarefas de várias Listas só para CONTAR ou LISTAR
+vem de `dados/tarefas/consultas-raras.ts`, no mesmo molde (chave de SWR em tupla com a revisão, `undefined` até a resposta,
+modo inteiro pelo domínio sem rede): `useUsosDaConfiguracao()` (`GET /tarefas/usos`: Tags e Campos em Configurações, os
+editores de Conjunto de Status, Campo e Tipo, e o Agente; o gesto que depende do número, como arquivar um Campo ou remover um
+Tipo, fica desligado com "Conferindo o uso…" até ele chegar, e a coluna mostra esqueleto, nunca um 0), `useAtividadeDeTarefas`
+(`GET /tarefas/atividade`: a Auditoria e a ficha do Membro, com o cursor composto `(at, id)`; a rota devolve só o array,
+então a tela pede `limite + 1` e a linha a mais é o aviso de que há mais) e `useSucessaoNasTarefas` (`GET /tarefas/sucessao`:
+a prévia da remoção, na ficha e na lista de Membros; o diálogo de remover só abre com ela). A Auditoria junta três fontes por
+id (a estrutura em `state.activity`, as Tarefas e o CRM) e o "Mostrar mais" avança o cursor de cada fonte que ainda tem mais.
+Compartilhadas comigo não tem mais cópia da regra: `compartilhadas-comigo.tsx` reexporta `tarefasCompartilhadasCom` de
+`@n1/dominio/fatias-do-estado`, a mesma que monta a estrutura no servidor.
+
 ## Quem vê o quê na tela
 
 `GET /estado` hidrata o Espaço de Trabalho **inteiro**, sem filtro de

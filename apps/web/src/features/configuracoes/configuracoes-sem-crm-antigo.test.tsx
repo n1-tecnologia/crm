@@ -36,6 +36,25 @@ vi.mock("@/dados/crm/contatos", () => ({
   useContatos: () => contatos.atual,
 }));
 
+// O uso em Tarefas vem do servidor (`GET /tarefas/usos`, 18-18; teste próprio em `dados/tarefas/consultas-raras.test.tsx`).
+// Aqui o hook responde na hora com a conta das Tarefas do estado falso, para provar que o uso do CRM não aparece.
+vi.mock("@/dados/tarefas/consultas-raras", () => ({
+  useUsosDaConfiguracao: () => {
+    const tarefas = (estado.atual as unknown as { tasks?: Array<{ tagIds?: string[]; fieldValues?: Array<{ definitionId: string; state: string }> }> }).tasks ?? [];
+    const tags: Record<string, number> = {};
+    const campos: Record<string, { filled: number; archived: number }> = {};
+    for (const tarefa of tarefas) {
+      for (const tagId of tarefa.tagIds ?? []) tags[tagId] = (tags[tagId] ?? 0) + 1;
+      for (const valor of tarefa.fieldValues ?? []) {
+        const conta = (campos[valor.definitionId] ??= { filled: 0, archived: 0 });
+        if (valor.state === "arquivado") conta.archived += 1;
+        else conta.filled += 1;
+      }
+    }
+    return { tags, campos, tipos: {}, statusPorLista: {}, agentes: {} };
+  },
+}));
+
 import ConfiguracoesPage from "../../app/(shell)/configuracoes/page";
 import CamposPage from "../../app/(shell)/configuracoes/campos/page";
 import TagsPage from "../../app/(shell)/configuracoes/tags/page";
