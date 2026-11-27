@@ -11,6 +11,7 @@ import { CP } from "@n1/dominio/operations";
 import { membroVeArquivo } from "@n1/dominio/derive-visibilidade";
 import type { WorkspaceFile } from "@n1/dominio";
 import { buildApp } from "../app";
+import { opcoesDoLogger } from "../observabilidade/log";
 import { cacheDoEspaco } from "../persistencia/cache-do-espaco";
 import { pool } from "../persistencia/conexao";
 import { lerEspaco, sqlDeHidratarSeMudou } from "../persistencia/leitura-do-espaco";
@@ -192,5 +193,70 @@ describeComBanco("GET /estado pelo cache por revisão — contra o banco real", 
     }
     expect(cacheDoEspaco().consultar(espaco.workspaceId).entrada).toBeDefined();
     await app.close();
+  });
+
+  describe("a linha \"leitura medida\" (D-18-13)", () => {
+    const CHAVES = ["cache", "idasEVoltas", "sqlMs", "hidratarMs", "visibilidadeMs", "serializarMs", "bytes", "linhasLidas", "totalMs"];
+
+    /** Um app com o log capturado num array, como `operacoes-medicao.test.ts`. */
+    function appComLog() {
+      const linhas: string[] = [];
+      const app = appDoEspaco(espaco, { logger: opcoesDoLogger({ LOG_LEVEL: "info" }, { write: (linha: string) => void linhas.push(linha) }) });
+      const medidas = () =>
+        linhas
+          .map((linha) => JSON.parse(linha) as { msg?: string; rota?: string; medicao?: Record<string, unknown> })
+          .filter((l) => l.msg === "leitura medida");
+      return { app, linhas, medidas };
+    }
+
+    it("cada GET /estado escreve UMA linha com a rota e as nove medidas, e bytes é o tamanho do corpo enviado", async () => {
+      const { app, medidas } = appComLog();
+      const resposta = await estado(app, TOKENS_DE_VAZAMENTO.proprietario);
+      expect(resposta.statusCode).toBe(200);
+      const achadas = medidas();
+      expect(achadas).toHaveLength(1);
+      expect(achadas[0]!.rota).toBe("GET /estado");
+      expect(Object.keys(achadas[0]!.medicao!).sort()).toEqual([...CHAVES].sort());
+      for (const chave of CHAVES.filter((c) => c !== "cache")) expect(typeof achadas[0]!.medicao![chave], chave).toBe("number");
+      expect(achadas[0]!.medicao!.cache).toBe("miss");
+      expect(achadas[0]!.medicao!.bytes).toBe(Buffer.byteLength(resposta.body));
+      await app.close();
+    });
+
+    it("no 2º GET /estado sem gravação: cache hit, 0 linhas lidas e visibilidadeMs 0", async () => {
+      const { app, medidas } = appComLog();
+      await estado(app, TOKENS_DE_VAZAMENTO.proprietario);
+      await estado(app, TOKENS_DE_VAZAMENTO.proprietario);
+      const [primeira, segunda] = medidas();
+      expect(primeira!.medicao!.cache).toBe("miss");
+      expect(segunda!.medicao).toMatchObject({ cache: "hit", linhasLidas: 0, visibilidadeMs: 0, idasEVoltas: 1 });
+      await app.close();
+    });
+
+    it("nem o corpo nem os cabeçalhos da resposta carregam a medição, o Server-Timing ou o motivo do cache", async () => {
+      const { app } = appComLog();
+      for (let i = 0; i < 2; i += 1) {
+        const resposta = await estado(app, TOKENS_DE_VAZAMENTO.proprietario);
+        expect(Object.keys(resposta.json())).toEqual(["data", "revisao", "ordens", "sequencia", "sessao"]);
+        expect(resposta.body).not.toContain("medicao");
+        expect(resposta.body).not.toContain("idasEVoltas");
+        expect(resposta.headers["server-timing"]).toBeUndefined();
+        expect(Object.keys(resposta.headers).filter((h) => /medi|timing|cache/i.test(h))).toEqual([]);
+        expect(resposta.headers["content-type"]).toBe("application/json; charset=utf-8");
+      }
+      await app.close();
+    });
+
+    it("a linha não tem título, nome, e-mail nem valor: só números, a rota e o motivo do cache", async () => {
+      const { app, linhas, medidas } = appComLog();
+      await estado(app, TOKENS_DE_VAZAMENTO.a);
+      const [medida] = medidas();
+      expect(medida, "a linha existe").toBeDefined();
+      const json = JSON.stringify(medida);
+      for (const tarefa of espaco.estado.tasks.slice(0, 20)) expect(json).not.toContain(tarefa.title);
+      for (const membro of espaco.estado.members.slice(0, 20)) expect(json).not.toContain(membro.displayName);
+      for (const frase of espaco.frases.a) expect(linhas.join("\n")).not.toContain(frase);
+      await app.close();
+    });
   });
 });
