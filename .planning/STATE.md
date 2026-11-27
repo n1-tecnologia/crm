@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-11-PLAN.md
-last_updated: "2026-11-27T11:48:52.094Z"
+stopped_at: Completed 18-10-PLAN.md
+last_updated: "2026-11-27T12:06:38.197Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: f3578b8ad4f7c60a23d69fbe9170b3872b1c6eea
+state_head: 988a8c8c2fbe77a765c368064c23e9a9f5c6a86a
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 315
+  completed_plans: 316
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 11 of 20
+Plan: 12 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -534,6 +534,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P08 | 11 min | 3 tasks | 12 files |
 | Phase 18 P09 | 16 min | 3 tasks | 8 files |
 | Phase 18 P11 | 17 min | 3 tasks | 8 files |
+| Phase 18 P10 | 10 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -924,6 +925,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-09: toda rota de Tarefa por recurso parte de lerEspacoParaMembro (o cache de GET /estado) e fatia só depois de visibilidadePara do estado inteiro; Lista e Tarefa ocultas dão o mesmo 404 do inexistente, e por-ids responde igual com ou sem os ids que faltam
 - [Phase 18]: 18-11: FatiasCarregadas ganha compartilhadas e estruturaObsoleta; as Tarefas da estrutura são avulsas e uma fatia mais nova faz a próxima pergunta da revisão reler a estrutura
 - [Phase 18]: 18-11: o teto de Listas guardadas vale para toda Lista com dados que não é a aberta, aplicado ao abrir, fechar e carregar; a mescla de fatia é uma passada, sem aplicarDiferenca por registro
+- [Phase 18]: 18-10: o digesto é lembrado por Membro, revisão e minuto; a Busca parte do estado ativo (visível com inativos só com incluirArquivadas) e a lixeira só sai por /estado/inativos
 
 ### Pending Todos
 
@@ -985,6 +987,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T11:48:51.773Z
-Stopped at: Completed 18-11-PLAN.md
+Last session: 2026-11-27T12:06:37.859Z
+Stopped at: Completed 18-10-PLAN.md
 Resume file: None
