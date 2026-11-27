@@ -16,11 +16,13 @@
 import type { PoolClient } from "pg";
 import type { DataState } from "@n1/dominio";
 import {
+  contagensPorLista,
   estruturaDoEstado,
   fatiaDaLista,
   fatiaDaTarefa,
   fatiaPorIds,
   ordensDaFatia,
+  type ContagemDaLista,
   type FatiaDeColecoes,
   type FatiaDoEstado,
 } from "@n1/dominio/fatias-do-estado";
@@ -56,6 +58,12 @@ export interface CorpoDeFatia {
   readonly revisao: number;
   readonly sequencia: number;
   readonly fatia: FatiaDoEstado;
+}
+
+export interface CorpoDeContagens {
+  readonly ok: true;
+  readonly revisao: number;
+  readonly contagens: Readonly<Record<string, ContagemDaLista>>;
 }
 
 export interface DependenciasDaLeitura {
@@ -125,6 +133,16 @@ export function criarLeituraDeTarefas(deps: DependenciasDaLeitura = { conectar: 
         },
         medicao: leitura.medicao,
       });
+    },
+
+    /**
+     * D-18-06: as contagens de cada Lista que o Membro alcança (`total`, `abertas` — a conta de `abertasEm` das páginas —
+     * e `todas`), sobre o estado visível COM os inativos. Memoizada por Membro com a entrada do cache.
+     */
+    async contagens(membro: MembroQueLe): Promise<LeituraMedida<CorpoDeContagens>> {
+      const leitura = await ler(membro);
+      const contagens = lembrado(leitura, membro, "contagens", () => contagensPorLista(leitura.visivel));
+      return { corpo: { ok: true, revisao: leitura.revisao, contagens }, medicao: leitura.medicao };
     },
 
     /**

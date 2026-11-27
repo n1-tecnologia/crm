@@ -7,7 +7,8 @@ HTTP ↔ serviço. Um arquivo por recurso. Sem regra de negócio e sem acesso a 
 Os arquivos deste diretório, desde o Plan 01-04 (`esquemas-de-argumentos.ts` chegou no Plan 01-11; a pasta `esquemas/` nos Plans 01-12..01-16):
 
 - `operacoes.ts` — `POST /operacoes/:nome`, genérica sobre `OPERACOES` (o registro explícito de `@n1/dominio`, uma entrada por operação de domínio alcançável por HTTP).
-- `estado.ts` — `GET /estado`, a carga inicial do Espaço de Trabalho (sem os inativos, Fase 18), e `GET /estado/inativos`, o que saiu dela sob demanda.
+- `estado.ts` — `GET /estado`, a carga inicial do Espaço de Trabalho (sem os inativos, Fase 18), e `GET /estado/inativos`, o que saiu dela sob demanda; e `GET /estado/estrutura`, o Espaço sem Tarefas (Degrau 2 da Fase 18).
+- `tarefas.ts` — as rotas por recurso das Tarefas (Fase 18, Degrau 2): `GET /listas/:listId/tarefas`, `GET /listas/contagens`, `GET /tarefas/:taskId` e `POST /tarefas/por-ids`, sobre `../servicos/tarefas/leitura.ts`.
 - `gesto-no-crm/` — as tabelas do gesto misto de `POST /operacoes/:nome` (Fase 15, 15-01): `LER_DO_CRM` (o que a operação confere contra as tabelas do CRM antes de decidir) e `AO_CONFIRMAR` (o que grava nelas no mesmo commit), um arquivo por módulo (`estrutura.ts`, `membros.ts`, `ferramentas.ts`, `ia.ts`, `financeiro.ts`), compostas em `index.ts`, que lança se uma operação aparece em dois módulos. É o mapa de leituras do CRM: `operacoes.ts` só o consome.
 - `esquemas-de-argumentos.ts` — compõe `esquemas/<modulo>.ts` (um por módulo do domínio) sob `satisfies EsquemasCompletos`: toda operação de `OPERACOES` tem schema; a rota valida antes de `executar()`, forma errada é 400, regra de negócio continua no domínio (recusa em 200).
 - `esquemas/` — a FORMA dos `args` por operação (tipos espelhados da assinatura do domínio, não regras), um arquivo por módulo — ver [`esquemas/CONTEXT.md`](esquemas/CONTEXT.md).
@@ -412,6 +413,38 @@ rotas desde os planos 14-15 e 14-16, que sobem com o corte da Fase 15 (`15-CORTE
 No mesmo deploy, o 14-17 tirou de `POST /operacoes/:nome` as quatro operações antigas (`criarTarefaConversacional` e
 as outras três): daí em diante a Tarefa conversacional só nasce e muda por estas rotas
 e `POST /operacoes/criarTarefaConversacional` responde 404.
+
+## Rotas por recurso das Tarefas (Fase 18)
+
+Parte do Degrau 2 (D-18-01, D-18-06, D-18-07, D-18-08): em vez de hidratar o Espaço inteiro por `GET /estado`, a tela lê a
+estrutura e, de cada Lista, só as Tarefas que abre. `GET /estado` **continua no ar e igual**: a web do Degrau 1 segue funcionando
+com a api do Degrau 2 (D-18-11), e a web nova só troca de rota depois que a api nova está publicada.
+
+**Um caminho só.** Toda rota lê por `lerEspacoParaMembro` (`../persistencia/leitura-do-espaco.ts`), o MESMO cache por revisão de
+`GET /estado`: sem SQL por Lista no caminho quente, sem uma segunda verdade. **O recorte sai de `visibilidadePara` do estado
+inteiro e só depois é fatiado** (as funções de `@n1/dominio/fatias-do-estado`): nunca `visibilidadePara` sobre estado parcial
+(T-18-23), e o serviço (`../servicos/tarefas/leitura.ts`) não recorta nada por conta própria. O Espaço e o Membro vêm só de
+`request.membro`; toda `querystring` é `.strict()` (chave desconhecida é 400 antes do serviço, e o 400 sai do tratador global,
+sem `codigo`); `listId` e `taskId` têm no máximo 64 caracteres. Sem SQL e sem regra nas rotas. Cada resposta escreve a linha
+`"leitura medida"` com a `rota` dela (D-18-13), só números e o motivo do cache.
+
+| Rota | Resposta | Notas |
+|---|---|---|
+| `GET /estado/estrutura` (em `estado.ts`) | 200 `{ data, revisao, ordens, sequencia, sessao: { memberId }, fatiado: true }` | `data` é o estado ATIVO do Membro sem Tarefas além das compartilhadas com ele (D-18-07) e sem Atividade de Tarefa; `sequencia` é a do Espaço inteiro e `ordens` só traz os registros que vieram. Lembrada por Membro com a entrada do cache. |
+| `GET /listas/:listId/tarefas` | 200 `{ ok: true, revisao, sequencia, fatia: { colecoes: { tasks, activity }, ordens } }` | As Tarefas ativas da Lista, as relacionadas de fora (dependência, pai, raiz) e a Atividade `Status alterado` delas. Lista visível e inativa: 200 sem Tarefas ativas. |
+| `GET /listas/contagens` | 200 `{ ok: true, revisao, contagens: { [listId]: { total, abertas, todas } } }` | A conta de `abertasEm` das páginas de Espaço, Pasta e Sprint, só das Listas que o Membro alcança. Lembrada por Membro com a entrada do cache. Não colide com `:listId`: a rota das Tarefas tem o sufixo `/tarefas`. |
+| `GET /tarefas/:taskId` | 200 com a mesma forma de `fatia` | A Tarefa com descendentes, ancestrais, relacionadas e a Atividade COMPLETA dela e das descendentes. Parte do estado visível COM os inativos: abrir uma Tarefa arquivada ou na lixeira é permitido a quem a vê. O mesmo `:taskId` das rotas de anexo (`/tarefas/:taskId/anexos/...`). |
+| `POST /tarefas/por-ids` `{ ids }` | 200 com a mesma forma de `fatia`, só `tasks` | 1 a 200 ids (`.strict()`), cada um com até 64 caracteres. Só as visíveis, mais as relacionadas; não diz quais faltaram. `POST` porque a lista não cabe numa query (precedente: `POST /tarefas-conversacionais/resumo`); é leitura. |
+
+**404 uniforme (T-18-26/T-18-27).** Lista e Tarefa que o Membro não alcança e as que não existem respondem o MESMO 404, com corpo
+idêntico: `{ ok: false, error: "Lista não encontrada.", codigo: "NAO_ENCONTRADO" }` e `{ ok: false, error: "Tarefa não
+encontrada.", codigo: "NAO_ENCONTRADO" }`. `POST /tarefas/por-ids` responde 200 com as visíveis e a resposta é a mesma com ou sem
+os ids ocultos e inexistentes. O segredo do link público (`publicShare.secret`) chega como `recortarRegistro` daria: vazio para
+quem não administra a Lista (T-18-28). Os testes provam a paridade por sete perfis (Proprietário, Administrador, A, B, Convidado,
+concessão direta numa Tarefa e nomeado por Campo `person`): a união das Tarefas da estrutura, das Listas e de `GET
+/estado/inativos?parte=tudo` é exatamente o que `visibilidadePara` entrega, com o cache desligado e ligado
+(`estado-estrutura.test.ts`, `tarefas-por-id.test.ts`, `tarefas-contagens.test.ts`). O Membro suspenso e o pendente recebem 403
+como em toda rota, e rota nova com JWT é coberta sozinha pelo inventário de rotas.
 
 ## Rotas REST da Caixa de Entrada (Fase 8)
 

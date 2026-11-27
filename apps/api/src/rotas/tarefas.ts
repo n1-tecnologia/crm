@@ -4,8 +4,9 @@
  *   GET  /listas/:listId/tarefas   as Tarefas ativas de uma Lista (e as relacionadas), com a Atividade `Status alterado`
  *   GET  /tarefas/:taskId          uma Tarefa com descendentes, ancestrais, Atividade completa e relacionadas
  *   POST /tarefas/por-ids          as Tarefas pedidas por id que o Membro vê (1 a 200 ids), sem dizer quais faltaram
+ *   GET  /listas/contagens         `total`, `abertas` e `todas` de cada Lista que o Membro alcança, sem baixar Tarefa
  *
- * (`GET /estado/estrutura` mora em `estado.ts`, ao lado de `GET /estado`; as contagens entram na Task seguinte.)
+ * (`GET /estado/estrutura` mora em `estado.ts`, ao lado de `GET /estado`.)
  *
  * Só leem, e leem do MESMO cache de `GET /estado`: o recorte sai de `visibilidadePara` sobre o estado inteiro e só depois
  * é fatiado (`servicos/tarefas/leitura.ts`). O `querystring` é `.strict()` e o Espaço e o Membro vêm só de
@@ -36,6 +37,14 @@ export interface OpcoesDeTarefas {
 export async function rotasDeTarefas(app: FastifyInstance, opcoes: OpcoesDeTarefas = {}): Promise<void> {
   const rotas = app.withTypeProvider<ZodTypeProvider>();
   const leitura = opcoes.leitura ?? criarLeituraDeTarefas();
+
+  // `contagens` não colide com `:listId`: a rota das Tarefas de uma Lista tem o sufixo `/tarefas`, e o Fastify prefere o caminho
+  // estático. `GET /listas/contagens/tarefas` é só uma Lista chamada `contagens` que não existe (404).
+  rotas.get("/listas/contagens", { schema: { querystring: SEM_QUERY } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { corpo, medicao } = await leitura.contagens(request.membro);
+    return responderComMedida(request, reply, "GET /listas/contagens", corpo, medicao, inicio);
+  });
 
   rotas.get("/listas/:listId/tarefas", { schema: { params: PARAMS_DA_LISTA, querystring: SEM_QUERY } }, async (request, reply) => {
     const inicio = performance.now();
