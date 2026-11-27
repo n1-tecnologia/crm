@@ -6,7 +6,8 @@
  * Funções puras, sem React: `agora` vem de fora, para o teste fixar o relógio.
  */
 
-import { effectiveLifecycleOfTask, isOverdue, isTerminalCategory, memberSeesTask, statusCategory, tarefasAbertasDoMembro } from "./derive";
+import { cicloDeVidaIndexado } from "./ciclo-de-vida";
+import { isOverdue, isTerminalCategory, memberSeesTaskRecord, statusCategory, tarefasAbertasDoMembro } from "./derive";
 import type { DataState } from "./state";
 import type { Id, Task } from "./types";
 
@@ -70,9 +71,12 @@ export function recortesDeTarefas(state: DataState, memberId: Id, agora: Date): 
 
   // GET /estado hidrata o Espaço inteiro, sem filtro de visibilidade: quem enumera
   // decide, e esta é a linha que decide para as abas de Tarefas e para o Início.
+  // D-18-11: o digesto roda isto no servidor a cada revisão; ciclo de vida e acesso saem de índices, não de um `find` por Tarefa.
+  const ciclo = cicloDeVidaIndexado(state);
+  const alcanceDaLista = new Map<Id, boolean>();
   const ativas = state.tasks
-    .filter((task) => effectiveLifecycleOfTask(state, task.id) === "ativo")
-    .filter((task) => memberSeesTask(state, memberId, task.id));
+    .filter((task) => ciclo.daTarefa(task.id) === "ativo")
+    .filter((task) => memberSeesTaskRecord(state, memberId, task, alcanceDaLista));
   const minhas = ativas.filter((task) => task.assignees.some((a) => a.kind === "member" && a.id === memberId));
   const vencidas = minhas.filter((task) => isOverdue(state, task, agora));
 

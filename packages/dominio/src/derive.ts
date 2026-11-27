@@ -7,6 +7,7 @@ import type { ContatoResumo } from "./crm/contatos";
 import type { ConversaNaLista } from "./crm/conversas";
 import type { Etapa, Funil } from "./crm/funis";
 import type { NegocioResumo } from "./crm/negocios";
+import { cicloDeVidaIndexado } from "./ciclo-de-vida";
 import { ACAO_DESCRICAO_ALTERADA, membrosMencionadosNaDescricao, trechoDaMencao } from "./descricao-da-tarefa";
 import { ACTOR_KIND_LABEL } from "./rotulos";
 import type { DataState } from "./state";
@@ -1324,9 +1325,13 @@ export type MencaoPendente =
 export function pendingMentions(state: DataState, memberId: Id): MencaoPendente[] {
   const found: Array<{ item: MencaoPendente; at: string }> = [];
   const nomeDoMembro = state.members.find((m) => m.id === memberId)?.displayName;
+  // D-18-11: roda no servidor a cada revisão. Ciclo de vida e acesso saem de índices e do alcance de cada Lista lido
+  // uma vez, não de um `find` por Tarefa (a mesma decisão de `effectiveLifecycleOfTask` e `memberSeesTask`).
+  const ciclo = cicloDeVidaIndexado(state);
+  const alcanceDaLista = new Map<Id, boolean>();
   for (const task of state.tasks) {
-    if (effectiveLifecycleOfTask(state, task.id) !== "ativo") continue;
-    if (!memberSeesTask(state, memberId, task.id)) continue;
+    if (ciclo.daTarefa(task.id) !== "ativo") continue;
+    if (!memberSeesTaskRecord(state, memberId, task, alcanceDaLista)) continue;
     for (const comment of task.comments) {
       if (comment.deletedAt) continue;
       if (!comment.mentions.some((m) => m.type === "member" && m.id === memberId)) continue;
@@ -1364,10 +1369,12 @@ export function pendingMentions(state: DataState, memberId: Id): MencaoPendente[
  */
 export function comentariosObservados(state: DataState, memberId: Id, excetoComentarios: ReadonlySet<Id> = new Set()): Array<{ readonly task: Task; readonly comment: Comment }> {
   const found: Array<{ task: Task; comment: Comment }> = [];
+  const ciclo = cicloDeVidaIndexado(state);
+  const alcanceDaLista = new Map<Id, boolean>();
   for (const task of state.tasks) {
     if (!task.observerMemberIds.includes(memberId)) continue;
-    if (effectiveLifecycleOfTask(state, task.id) !== "ativo") continue;
-    if (!memberSeesTask(state, memberId, task.id)) continue;
+    if (ciclo.daTarefa(task.id) !== "ativo") continue;
+    if (!memberSeesTaskRecord(state, memberId, task, alcanceDaLista)) continue;
     for (const comment of task.comments) {
       if (comment.deletedAt || excetoComentarios.has(comment.id)) continue;
       if (comment.author.kind === "member" && comment.author.id === memberId) continue;
@@ -1385,9 +1392,10 @@ export function comentariosObservados(state: DataState, memberId: Id, excetoCome
  * cada um por si — agora um lugar só, para os três números baterem.
  */
 export function tarefasAbertasDoMembro(state: DataState, memberId: Id): Task[] {
+  const ciclo = cicloDeVidaIndexado(state);
   return state.tasks
     .filter((task) => task.assignees.some((a) => a.kind === "member" && a.id === memberId))
-    .filter((task) => effectiveLifecycleOfTask(state, task.id) === "ativo")
+    .filter((task) => ciclo.daTarefa(task.id) === "ativo")
     .filter((task) => !isTerminalCategory(statusCategory(state, task)));
 }
 
