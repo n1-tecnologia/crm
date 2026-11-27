@@ -5,21 +5,19 @@ import { carregarEstadoInicial } from "@/dados/estado-inicial";
 import { SessaoProvider } from "@/dados/sessao-provider";
 import { EsqueletoDaCasca } from "@/design/esqueletos";
 import { AppShell } from "@/features/shell/app-shell";
-import { Painel } from "@/features/shell/ui";
 
 /**
  * Every route inside this group renders within the shell (MAPA §2).
  *
- * É um Server Component: lê quem está autenticado (`usuarioAtual`, que valida
- * o token com o servidor) e carrega o estado inicial do `apps/api` antes de a
- * casca subir. Sem sessão, `/entrar` — o `proxy.ts` já barra antes, mas o
- * layout não confia nele: a verificação de verdade fica perto de quem
- * renderiza.
+ * É um Server Component, e a casca NÃO espera o estado (Fase 18, D-18-01): ele só
+ * lê quem está autenticado (`usuarioAtual`, que valida o token com o servidor, e
+ * sem sessão manda para `/entrar`; o `proxy.ts` já barra antes, mas o layout não
+ * confia nele) e começa a carga da estrutura do Espaço (`carregarEstadoInicial`,
+ * `GET /estado/estrutura` do `apps/api`) sem `await`. A `Promise` vai ao
+ * `SessaoProvider`, que a desembrulha com `use()`: o `EsqueletoDaCasca` aparece
+ * antes do dado, em vez de a tela inteira esperar a resposta do Espaço.
  *
- * A resolução Usuário → Membro agora é do `apps/api` (`GET /estado` devolve
- * `sessao.memberId`); a casca passa o estado inicial já hidratado para o
- * store — o HTML do servidor sai com os dados certos desde o primeiro byte,
- * não com um seed em memória.
+ * A resolução Usuário → Membro é do `apps/api` (a resposta traz `sessao.memberId`).
  *
  * O `<Suspense>` não é decoração: as telas e os quinze diálogos leem o endereço
  * com `useSearchParams()`, e sem uma fronteira acima delas o Next recusa a
@@ -28,43 +26,27 @@ import { Painel } from "@/features/shell/ui";
  * nenhum.
  */
 export default async function ShellLayout({ children }: { readonly children: ReactNode }) {
+  // Valida o token com o servidor ANTES de qualquer `<Suspense>`: este `redirect` é HTTP de verdade.
   const usuario = await usuarioAtual();
   if (!usuario) redirect("/entrar");
 
-  const inicial = await carregarEstadoInicial();
-
-  // O token do cookie não serviu ao `apps/api` (expirou entre `usuarioAtual()`
-  // e esta chamada, por exemplo) — mesmo destino de não estar autenticado.
-  if (inicial.tipo === "semSessao") redirect("/entrar");
-
-  if (inicial.tipo === "indisponivel") {
-    return (
-      <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
-        <Painel solido className="w-full max-w-md p-6">
-          <h1 className="ed-titulo">Servidor indisponível</h1>
-          <p className="app-base mt-2" style={{ color: "var(--texto-2)" }}>
-            A interface não conseguiu falar com o servidor da plataforma. Tente de novo em instantes.
-          </p>
-          <form action="/sair" method="post" className="mt-6">
-            <button type="submit" className="btn alvo-toque">Sair</button>
-          </form>
-        </Painel>
-      </main>
-    );
-  }
+  // SEM `await` (D-18-01): a estrutura do Espaço vem pela `Promise`, e a casca sobe com o esqueleto enquanto ela
+  // não chega. `semSessao`, `semAcesso` e `indisponivel` são tratados dentro do `SessaoProvider`.
+  const inicial = carregarEstadoInicial();
 
   /**
    * A fronteira envolve o SHELL INTEIRO, não só o conteúdo: a barra lateral
    * também lê o endereço (o "+" de criar contêiner vive nela), e uma fronteira
    * abaixo dela não a cobre — o build recusa a página e, em desenvolvimento, a
-   * árvore cliente não hidrata.
+   * árvore cliente não hidrata. O `SessaoProvider` fica DENTRO dela porque o
+   * `use()` da promessa suspende ali: o fallback é o esqueleto da casca.
    */
   return (
-    <SessaoProvider userId={usuario.id} inicial={inicial}>
-      <Suspense fallback={<EsqueletoDaCasca />}>
+    <Suspense fallback={<EsqueletoDaCasca />}>
+      <SessaoProvider userId={usuario.id} inicialPromise={inicial}>
         <AppShell>{children}</AppShell>
-      </Suspense>
-    </SessaoProvider>
+      </SessaoProvider>
+    </Suspense>
   );
 }
 

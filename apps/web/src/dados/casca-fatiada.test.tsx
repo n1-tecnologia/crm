@@ -12,7 +12,7 @@
 
 import { Component, Suspense, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, type RenderResult } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { maiorIdDe } from "@n1/dominio/operations";
 import { visibilidadePara } from "@n1/dominio/derive-visibilidade";
@@ -145,8 +145,20 @@ function ModoDoStore() {
   return <div data-testid="modo">{modo}</div>;
 }
 
+/**
+ * `use()` suspende numa promessa nativa e só retoma quando o React a vê resolvida: dentro de `act` assíncrono o
+ * teste espera esse retorno em vez de adivinhar o tempo.
+ */
+async function montar(ui: ReactNode): Promise<RenderResult> {
+  let resultado: RenderResult | undefined;
+  await act(async () => {
+    resultado = render(ui);
+  });
+  return resultado!;
+}
+
 function montarProvider(inicialPromise: Promise<EstadoInicial>, filhos: ReactNode = <ModoDoStore />) {
-  return render(
+  return montar(
     <Fronteira>
       <Suspense fallback={<div data-testid="esqueleto">ESQUELETO</div>}>
         <SessaoProvider userId="usr_1" inicialPromise={inicialPromise}>
@@ -163,35 +175,37 @@ describe("SessaoProvider com a promessa da estrutura (D-18-01)", () => {
     const pendente = new Promise<EstadoInicial>((resolve) => {
       resolver = resolve;
     });
-    montarProvider(pendente);
+    await montarProvider(pendente);
     expect(screen.getByTestId("esqueleto").textContent).toBe("ESQUELETO");
     expect(screen.queryByTestId("modo")).toBeNull();
 
-    resolver(estadoOk());
+    await act(async () => {
+      resolver(estadoOk());
+    });
     await waitFor(() => expect(screen.getByTestId("modo").textContent).toBe("fatiado"));
     expect(screen.queryByTestId("esqueleto")).toBeNull();
   });
 
   it("`semAcesso` com CONVITE_PENDENTE mostra o aceite do convite", async () => {
-    montarProvider(Promise.resolve({ tipo: "semAcesso", motivo: "Convite pendente.", codigo: "CONVITE_PENDENTE" }));
+    await montarProvider(Promise.resolve({ tipo: "semAcesso", motivo: "Convite pendente.", codigo: "CONVITE_PENDENTE" }));
     await screen.findByText("aceite-do-convite");
   });
 
   it("`semAcesso` sem código mostra a frase da api e o botão Sair", async () => {
-    montarProvider(Promise.resolve({ tipo: "semAcesso", motivo: "Seu acesso foi suspenso." }));
+    await montarProvider(Promise.resolve({ tipo: "semAcesso", motivo: "Seu acesso foi suspenso." }));
     await screen.findByText("Sem acesso");
     expect(screen.getByText("Seu acesso foi suspenso.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
   });
 
   it("`indisponivel` mostra \"Servidor indisponível\" e o botão Sair", async () => {
-    montarProvider(Promise.resolve({ tipo: "indisponivel", erro: "rede" }));
+    await montarProvider(Promise.resolve({ tipo: "indisponivel", erro: "rede" }));
     await screen.findByText("Servidor indisponível");
     expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
   });
 
   it("`semSessao` redireciona para /entrar", async () => {
-    montarProvider(Promise.resolve({ tipo: "semSessao" }));
+    await montarProvider(Promise.resolve({ tipo: "semSessao" }));
     await screen.findByTestId("lancou");
     expect(ambiente.redirect).toHaveBeenCalledWith("/entrar");
   });
@@ -282,7 +296,7 @@ describe("a página da Lista com o store fatiado (D-18-02)", () => {
       return fatiaDe(fatiaDaLista(ativoDoServidor(), listId));
     });
 
-    render(arvore(ATIVACAO, Promise.resolve(estadoOk())));
+    await montar(arvore(ATIVACAO, Promise.resolve(estadoOk())));
 
     // A estrutura trouxe a Lista: o título e as abas aparecem sem esperar as Tarefas.
     await screen.findByRole("heading", { name: nomeDaLista(ATIVACAO) });
@@ -301,15 +315,15 @@ describe("a página da Lista com o store fatiado (D-18-02)", () => {
   it("voltar a uma Lista guardada mostra as Tarefas na hora, sem esqueleto, e não pede de novo se ela está pronta", async () => {
     const inicial = Promise.resolve(estadoOk());
     const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
-    const { rerender } = render(arvore(ATIVACAO, inicial));
+    const { rerender } = await montar(arvore(ATIVACAO, inicial));
     await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
 
-    rerender(arvore(PROPOSTAS, inicial));
+    await act(async () => rerender(arvore(PROPOSTAS, inicial)));
     await screen.findByRole("heading", { name: nomeDaLista(PROPOSTAS) });
     await waitFor(() => expect(screen.queryByText("Carregando a tela…")).toBeNull());
     fatiaDaListaMock.mockClear();
 
-    rerender(arvore(ATIVACAO, inicial));
+    await act(async () => rerender(arvore(ATIVACAO, inicial)));
     await screen.findByRole("heading", { name: nomeDaLista(ATIVACAO) });
     // Guardada e pronta: as linhas estão lá e nenhum esqueleto foi desenhado, nem pedido ao servidor.
     expect(screen.getAllByText(primeira).length).toBeGreaterThan(0);
@@ -319,7 +333,7 @@ describe("a página da Lista com o store fatiado (D-18-02)", () => {
 
   it("uma Lista que o servidor recusa mostra o aviso de erro e \"Tentar de novo\" pede a fatia outra vez", async () => {
     fatiaDaListaMock.mockResolvedValueOnce({ tipo: "falha", erro: "O servidor respondeu 500." });
-    render(arvore(ATIVACAO, Promise.resolve(estadoOk())));
+    await montar(arvore(ATIVACAO, Promise.resolve(estadoOk())));
     await screen.findByText("O servidor respondeu 500.");
     const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
 

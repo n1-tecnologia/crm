@@ -1,8 +1,18 @@
 import "server-only";
 
 /**
- * A carga inicial do store, resolvida no servidor (D-04): `GET /estado` com
- * o token do cookie da sessão. `usuarioAtual()` (`autenticacao/sessao.ts`) já
+ * A carga inicial do store, resolvida no servidor (D-04): `GET /estado/estrutura`
+ * (Fase 18, D-18-01) com o token do cookie da sessão. É a estrutura do Espaço
+ * (o `DataState` sem as Tarefas, que chegam por Lista); o corpo traz `fatiado`
+ * e o store nasce em modo fatiado. A api de antes do corte não conhece a rota
+ * (404): aí a carga é `GET /estado`, o Espaço inteiro, e o store nasce inteiro
+ * (D-18-11: a web pode subir antes da api).
+ *
+ * O layout NÃO espera esta função (D-18-01): ele a chama sem `await` e entrega a
+ * `Promise` ao `SessaoProvider`, que a desembrulha com `use()` dentro da
+ * `<Suspense>` da casca — o esqueleto aparece antes do dado.
+ *
+ * Token do cookie: `usuarioAtual()` (`autenticacao/sessao.ts`) já
  * validou QUEM está autenticado antes de a casca decidir se sobe — esta
  * função só pega o token para o `apps/api` decidir O QUE esse Usuário pode
  * ver. `getSession()` (não `getUser()`) porque aqui não estamos validando
@@ -42,12 +52,17 @@ export const carregarEstadoInicial = cache(async (): Promise<EstadoInicial> => {
   const apiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL;
   if (!apiUrl) throw new Error("NEXT_PUBLIC_API_URL não definida");
 
-  let resposta: Response;
-  try {
-    resposta = await fetch(`${apiUrl}/estado`, {
+  const ler = (rota: string): Promise<Response> =>
+    fetch(`${apiUrl}${rota}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });
+
+  let resposta: Response;
+  try {
+    resposta = await ler("/estado/estrutura");
+    // A api de antes do corte não tem a estrutura: o Espaço inteiro, como sempre foi.
+    if (resposta.status === 404) resposta = await ler("/estado");
   } catch (erro) {
     return { tipo: "indisponivel", erro: erro instanceof Error ? erro.message : "Sem conexão com o servidor." };
   }
@@ -61,7 +76,7 @@ export const carregarEstadoInicial = cache(async (): Promise<EstadoInicial> => {
     return { tipo: "indisponivel", erro: (await corpoDeErro(resposta)).error ?? `O servidor respondeu ${resposta.status}.` };
   }
 
-  const corpo = (await resposta.json()) as { data: EstadoDoServidor["data"]; revisao: number; ordens: EstadoDoServidor["ordens"]; sessao: { memberId: EstadoDoServidor["memberId"] }; sequencia?: number };
+  const corpo = (await resposta.json()) as { data: EstadoDoServidor["data"]; revisao: number; ordens: EstadoDoServidor["ordens"]; sessao: { memberId: EstadoDoServidor["memberId"] }; sequencia?: number; fatiado?: boolean };
   return {
     tipo: "ok",
     estado: {
@@ -70,6 +85,7 @@ export const carregarEstadoInicial = cache(async (): Promise<EstadoInicial> => {
       ordens: corpo.ordens,
       memberId: corpo.sessao.memberId,
       ...(typeof corpo.sequencia === "number" ? { sequencia: corpo.sequencia } : {}),
+      ...(corpo.fatiado === true ? { fatiado: true as const } : {}),
     },
   };
 });

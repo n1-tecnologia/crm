@@ -11,7 +11,8 @@
 import Link from "next/link";
 import { BookOpen, Link2, MessageSquare } from "lucide-react";
 import { use, useState } from "react";
-import { useData, useIdsNaoConfirmados, useRunConfirmado, useSession } from "@/dados/store";
+import { useAcoesDeFatias, useData, useIdsNaoConfirmados, useRunConfirmado, useSession } from "@/dados/store";
+import { useEstadoDaLista } from "@/dados/tarefas/fatias";
 import { useInativos } from "@/dados/inativos";
 import { EsqueletoDeTela } from "@/design/esqueletos";
 import {
@@ -216,6 +217,15 @@ export default function ListaPage({
   const listaInativa = list !== undefined && effectiveLifecycleOfList(state, list.id) !== "ativo";
   const procurandoNosInativos = useInativos("conteineres", undefined, list === undefined || listaInativa);
   const arquivadasDaLista = useInativos("lista", lista, mostrarArquivadas || listaInativa);
+  /*
+    Fase 18 (D-18-01, D-18-02, D-18-03): as Tarefas da Lista não vêm na estrutura do Espaço; `useEstadoDaLista`
+    abre a Lista no store e pede a fatia dela. O título, as abas, a barra e os filtros saem da estrutura e
+    aparecem na hora; o lugar das linhas mostra o esqueleto enquanto a fatia não chega. Uma Lista já vista volta
+    `pronta` (ou `atualizando`, e relê em silêncio) sem esqueleto. No modo inteiro (rotas públicas) é sempre `pronta`.
+  */
+  const fatia = useEstadoDaLista(lista);
+  const { carregarLista } = useAcoesDeFatias();
+  const carregandoAsTarefas = fatia.situacao === "carregando";
 
   if (!list || !config) {
     if (procurandoNosInativos.carregando) return <EsqueletoDeTela forma="lista" />;
@@ -535,17 +545,20 @@ export default function ListaPage({
             }
           : {})}
         seal={<StateSeal state={effective} />}
-        meta={
-          lente
-            ? `${todas.length} ${todas.length === 1 ? "conta" : "contas"}`
-            : conversacional
-              ? (() => {
-                  // Quantas pessoas, não quantos Vínculos: duas Tarefas do mesmo Contato contam um. Pelos ids dos Vínculos, sem chamar a api.
-                  const contatos = new Set(todas.map((t) => vinculosDoCrmDaTarefa(state, t).contatoId).filter(Boolean)).size;
-                  return `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"} · ${contatos} ${contatos === 1 ? "Contato" : "Contatos"}`;
-                })()
-              : `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"}`
-        }
+        {...(carregandoAsTarefas
+          ? {}
+          : {
+              // Sem a fatia a contagem seria "0 Tarefas": não se afirma o que ainda não chegou.
+              meta: lente
+                ? `${todas.length} ${todas.length === 1 ? "conta" : "contas"}`
+                : conversacional
+                  ? (() => {
+                      // Quantas pessoas, não quantos Vínculos: duas Tarefas do mesmo Contato contam um. Pelos ids dos Vínculos, sem chamar a api.
+                      const contatos = new Set(todas.map((t) => vinculosDoCrmDaTarefa(state, t).contatoId).filter(Boolean)).size;
+                      return `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"} · ${contatos} ${contatos === 1 ? "Contato" : "Contatos"}`;
+                    })()
+                  : `${todas.length} ${todas.length === 1 ? "Tarefa" : "Tarefas"}`,
+            })}
         {...(conversacional || list.plannedPeriod?.start
           ? {
               details: <DetalhesDaLista list={list} conversacional={conversacional} canais={canais} />,
@@ -653,7 +666,7 @@ export default function ListaPage({
         </p>
       ) : null}
 
-      {lente ? (
+      {lente && !carregandoAsTarefas ? (
         <div className="shrink-0 px-4 pb-2 pt-3">
           <FinanceIndicators
             state={state}
@@ -798,7 +811,17 @@ export default function ListaPage({
         ) : null}
 
         <div key={view} className="aparecer">
-        {tasks.length === 0 && (!financeira || todas.length === 0) ? (
+        {carregandoAsTarefas ? (
+          // D-18-02: o lugar das linhas, na forma da Visualização, até a fatia da Lista chegar.
+          <EsqueletoDeTela forma={view === "quadro" ? "quadro" : "tabela"} />
+        ) : fatia.situacao === "erro" ? (
+          <div role="alert" className={`${respiroAntes}app-base flex flex-wrap items-center gap-3 rounded-[var(--r-controle)] px-3 py-2`} style={{ background: "var(--erro-lavado)", color: "var(--erro)" }}>
+            <span>{fatia.erro}</span>
+            <button type="button" className="btn btn-contorno btn-sm" onClick={() => void carregarLista(lista).catch(() => undefined)}>
+              Tentar de novo
+            </button>
+          </div>
+        ) : tasks.length === 0 && (!financeira || todas.length === 0) ? (
           filtrando ? (
             <EmptyState
               title="Nenhuma Tarefa passa por este filtro."
