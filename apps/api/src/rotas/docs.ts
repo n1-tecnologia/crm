@@ -30,6 +30,9 @@ export async function rotasDeDocs(app: FastifyInstance, opcoes: OpcoesDeDocs = {
 
   rotas.get("/docs/:docId/corpo", { schema: { params: PARAMS_DO_DOC, querystring: SEM_QUERY } }, async (request, reply) => {
     const inicio = performance.now();
+    // O texto privado do Documento, por Membro: nunca vai a cache do navegador nem de proxy (o autosave lê a versão-base
+    // daqui e precisa dela fresca). Vale na 200 e na 404, como em `GET /mensagens/:id/corpo`.
+    reply.header("Cache-Control", "no-store");
     const resultado = await leitura.corpo(request.membro, request.params.docId);
     if (!resultado.ok) return responder(reply, resultado);
     return responderComMedida(request, reply, "GET /docs/:docId/corpo", resultado.valor.corpo, resultado.valor.medicao, inicio);

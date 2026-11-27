@@ -162,6 +162,21 @@ describe("GET /docs/:docId/corpo — o 404 uniforme e o que não vaza", () => {
     }
   });
 
+  it("WR-04: a 200 e a 404 mandam Cache-Control: no-store", async () => {
+    const c = cenario();
+    const app = montar(c);
+    try {
+      const ok = await pedir(app, `/docs/${c.visivel}/corpo`);
+      const oculto = await pedir(app, `/docs/${c.oculto}/corpo`);
+      expect(ok.statusCode).toBe(200);
+      expect(oculto.statusCode).toBe(404);
+      expect(ok.headers["cache-control"]).toBe("no-store");
+      expect(oculto.headers["cache-control"]).toBe("no-store");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("docId de 65 caracteres e querystring extra respondem 400", async () => {
     const c = cenario();
     const app = montar(c);
