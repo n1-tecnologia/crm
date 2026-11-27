@@ -92,6 +92,7 @@ import {
   tarefasDaFicha,
   obsoletasExceto,
   removerTarefas,
+  semCorposDeDoc,
   semLista,
   type FatiaDaLista,
   type FatiasCarregadas,
@@ -865,7 +866,9 @@ export function criarStore(opcoes: {
               // Fase 18 (H3): no modo fatiado a diferença só entra no que o store tem (T-18-36); sem salto de revisão,
               // toda Lista `pronta` acompanha a revisão nova.
               const fatiado = get().fatias.modo === "fatiado";
-              const diferenca = fatiado ? diferencaDasFatias(resposta.diferenca, get().fatias, get().confirmado) : resposta.diferenca;
+              // D-19-03: nos dois modos o corpo do Documento fica de fora do `confirmado` (`diferencaDasFatias` já o corta; o
+              // modo inteiro não passa por ela).
+              const diferenca = semCorposDeDoc(fatiado ? diferencaDasFatias(resposta.diferenca, get().fatias, get().confirmado) : resposta.diferenca);
               aplicarDiferenca(get().confirmado, get().ordens, diferenca);
               set((estado) => ({
                 revisaoDoServidor: resposta.revisao,
@@ -1491,6 +1494,14 @@ export { operations };
 const NENHUM_ID: ReadonlySet<Id> = new Set<Id>();
 
 /**
+ * Pitfall 3 (Fase 19): coleções cujos registros NUNCA contam como pendentes. O corpo do Documento só existe na cópia otimista
+ * (D-19-03: ele nunca entra no `confirmado`) e tem o id do Documento; sem esta isenção, cada autosave faria a linha do
+ * Documento virar "Salvando…" na árvore e a guarda de navegação cancelaria os cliques até a resposta. O Documento NOVO, esse
+ * sim pendente, é visto pela coleção `docs`.
+ */
+const COLECOES_QUE_NAO_PENDEM: ReadonlySet<string> = new Set(["corposDeDoc"]);
+
+/**
  * D-15 — "pendente" é DERIVADO, nunca guardado: o id que está em `data` e ainda
  * não está em `confirmado` (o servidor ainda não devolveu o registro). Vale para
  * toda coleção-array do estado, então serve a qualquer registro, não só aos da
@@ -1506,7 +1517,7 @@ export function idsNaoConfirmados(data: DataState, confirmado: DataState): Reado
   const pendentes = new Set<Id>();
   const doConfirmado = confirmado as unknown as Record<string, unknown>;
   for (const [colecao, valor] of Object.entries(data)) {
-    if (!Array.isArray(valor)) continue;
+    if (!Array.isArray(valor) || COLECOES_QUE_NAO_PENDEM.has(colecao)) continue;
     const confirmados = new Set<unknown>();
     const outra = doConfirmado[colecao];
     if (Array.isArray(outra)) {

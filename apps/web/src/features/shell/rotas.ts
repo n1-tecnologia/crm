@@ -21,6 +21,7 @@ export function formaDe(pathname: string): Forma {
   if (/^\/paineis\/[^/]+/.test(pathname)) return "painel";
   if (/^\/crm\/(?:contatos|empresas|negocios)\/[^/]+/.test(pathname)) return "registro";
   if (/^\/estrutura\/tarefas\/[^/]+/.test(pathname)) return "registro";
+  if (/^\/estrutura\/documentos\/[^/]+/.test(pathname)) return "registro";
   if (pathname === "/minha-conta") return "registro";
   if (pathname.startsWith("/f/") || pathname.startsWith("/p/")) return "formulario";
   if (pathname === "/financeiro/extratos") return "formulario";

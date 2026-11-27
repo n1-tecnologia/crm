@@ -82,15 +82,29 @@ function ehAtividadeDeTarefa(registro: unknown): registro is ActivityRecord {
 }
 
 /**
+ * D-19-03 — o corpo do Documento nunca entra no estado confirmado da tela: ele só existe na cópia otimista de quem está
+ * digitando, e quem o lê é `GET /docs/:docId/corpo`. O servidor já o corta da resposta de gravação (19-04); esta é a defesa
+ * do lado da tela, para uma api que não corte e para os dois modos do store. Tira de `gravados` e de `removidos` os registros de
+ * `corposDeDoc`, não muta a entrada e devolve o MESMO objeto quando não há nada a tirar.
+ */
+export function semCorposDeDoc(diferenca: Diferenca): Diferenca {
+  const sobra = (r: { readonly colecao: string }): boolean => r.colecao !== "corposDeDoc";
+  if (diferenca.gravados.every(sobra) && diferenca.removidos.every(sobra)) return diferenca;
+  return { gravados: diferenca.gravados.filter(sobra), removidos: diferenca.removidos.filter(sobra) };
+}
+
+/**
  * H3 — a diferença do servidor, recortada pelo que o store tem:
  *   - Tarefa gravada só entra se a Lista dela está carregada ou se ela é avulsa;
  *   - Tarefa que o estado já tem, gravada com `listId` de Lista não carregada (e não avulsa), SAI do estado (vira
  *     remoção local, com a Atividade dela): foi movida para uma Lista que a tela não tem;
  *   - Atividade de Tarefa só entra se a Tarefa está no estado;
  *   - o resto entra sempre, e as remoções também.
- * Não muta a entrada; no modo `inteiro` devolve a diferença como veio.
+ * O corpo do Documento (`corposDeDoc`) nunca passa (D-19-03). Não muta a entrada; no modo `inteiro` devolve a diferença como veio
+ * (sem o corpo).
  */
-export function diferencaDasFatias(diferenca: Diferenca, fatias: FatiasCarregadas, confirmado: DataState): Diferenca {
+export function diferencaDasFatias(entrada: Diferenca, fatias: FatiasCarregadas, confirmado: DataState): Diferenca {
+  const diferenca = semCorposDeDoc(entrada);
   if (fatias.modo === "inteiro") return diferenca;
   const mexeEmTarefa = diferenca.gravados.some((g) => g.colecao === "tasks" || g.colecao === "activity");
   if (!mexeEmTarefa) return diferenca;

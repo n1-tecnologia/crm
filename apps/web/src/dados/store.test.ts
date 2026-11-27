@@ -10,12 +10,12 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
-import { addTaskComment, changeTaskStatus, CP, createChatSession, createForm, createList, createTask, resetIdSequence, sendChatMessage, syncIdSequence, updateContainer } from "@n1/dominio/operations";
+import { addTaskComment, changeTaskStatus, CP, createChatSession, createDoc, createForm, createList, createTask, resetIdSequence, sendChatMessage, syncIdSequence, updateContainer, updateDoc } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
 import { DIFERENCA_VAZIA, type Diferenca, type Ordens } from "@n1/dominio";
 import type { PedidoDeGravacao, RespostaDeGravacao, Transporte } from "./transporte";
-import { criarStore, deveAvisarAoSair } from "./store";
+import { criarStore, deveAvisarAoSair, idsNaoConfirmados } from "./store";
 
 function achar(estado: DataState, id: Id): Task {
   const t = estado.tasks.find((x) => x.id === id);
@@ -1057,4 +1057,80 @@ describe("deveAvisarAoSair — fechar a aba com gravação pendente pede confirm
     expect(deveAvisarAoSair(1)).toBe(true);
     expect(deveAvisarAoSair(3)).toBe(true);
   });
+});
+
+describe("o corpo do Documento fora do confirmado e dos pendentes (D-19-03, Pitfall 3 e 4)", () => {
+  const ATOR = "mem_thiago";
+  const ESPACO = "spc_com";
+
+  function umDocNoEstado() {
+    const base = buildSeed();
+    const criado = createDoc(base, ATOR, { title: "Ata", parentType: "space", parentId: ESPACO });
+    if (!criado.ok) throw new Error(criado.error);
+    return { base, doc: criado.value };
+  }
+
+  it("idsNaoConfirmados: o corpo só existente na cópia otimista não faz o Documento virar pendente", () => {
+    const { base, doc } = umDocNoEstado();
+    const confirmado = structuredClone(base);
+    const data = structuredClone(base);
+    data.corposDeDoc.push({ id: doc.id, text: "texto digitado" });
+
+    expect(idsNaoConfirmados(data, confirmado).has(doc.id)).toBe(false);
+  });
+
+  it("idsNaoConfirmados: um Documento NOVO em `docs` que o confirmado não tem continua pendente", () => {
+    const { base, doc } = umDocNoEstado();
+    const confirmado = structuredClone(base);
+    confirmado.docs = [];
+    const data = structuredClone(base);
+    data.corposDeDoc.push({ id: doc.id, text: "texto" });
+
+    expect(idsNaoConfirmados(data, confirmado).has(doc.id)).toBe(true);
+  });
+
+  it.each([{ fatiado: false }, { fatiado: true }])(
+    "salvar o corpo (fatiado=$fatiado): sem \"Salvando…\" fantasma e o `confirmado.corposDeDoc` fica vazio depois da resposta que trazia o corpo",
+    async ({ fatiado }) => {
+      const { base, doc } = umDocNoEstado();
+      const armazem = criarStore({
+        sessao: { memberId: ATOR },
+        estadoInicial: { data: base, revisao: 7, ordens: ordensDeTodasAsColecoes(base), ...(fatiado ? { fatiado: true } : {}) },
+        transporte,
+      });
+      let soltar: (r: RespostaDeGravacao) => void = () => undefined;
+      transporte.gravarMock.mockImplementationOnce(
+        () => new Promise<RespostaDeGravacao>((resolver) => { soltar = resolver; }),
+      );
+
+      const { local, confirmado } = armazem.getState().runConfirmado((d, m) => updateDoc(d, m, doc.id, { body: "texto novo", baseUpdatedAt: doc.updatedAt }));
+      expect(local.ok).toBe(true);
+      // Em voo: a cópia otimista tem o corpo, o confirmado não, e a tela NÃO trata o Documento como não confirmado.
+      expect(armazem.getState().data.corposDeDoc.find((c) => c.id === doc.id)?.text).toBe("texto novo");
+      expect(idsNaoConfirmados(armazem.getState().data, armazem.getState().confirmado).has(doc.id)).toBe(false);
+
+      const doServidor = { ...doc, updatedAt: new Date(Date.parse(doc.updatedAt) + 1000).toISOString() };
+      soltar({
+        tipo: "diferenca",
+        resultado: { ok: true, value: doServidor },
+        diferenca: {
+          gravados: [
+            { colecao: "docs", id: doc.id, dados: doServidor, ordem: 0 },
+            { colecao: "corposDeDoc", id: doc.id, dados: { id: doc.id, text: "texto novo" }, ordem: 0 },
+          ],
+          removidos: [],
+        },
+        revisao: 8,
+        revisaoAnterior: 7,
+      });
+      const resposta = await confirmado;
+
+      expect(resposta.ok).toBe(true);
+      expect(armazem.getState().confirmado.corposDeDoc).toEqual([]);
+      expect(armazem.getState().data.corposDeDoc).toEqual([]);
+      // O registro do Doc entrou: a versão nova é a do servidor.
+      expect(armazem.getState().confirmado.docs.find((d) => d.id === doc.id)?.updatedAt).toBe(doServidor.updatedAt);
+      expect(armazem.getState().revisaoDoServidor).toBe(8);
+    },
+  );
 });

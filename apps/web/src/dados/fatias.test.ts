@@ -30,6 +30,7 @@ import {
   mesclarFatiaDaLista,
   obsoletasExceto,
   removerTarefas,
+  semCorposDeDoc,
   semLista,
   type FatiaDaLista,
   type FatiasCarregadas,
@@ -407,5 +408,42 @@ describe("transições de FatiasCarregadas", () => {
     expect(nova.listas.get("a")?.revisao).toBe(9);
     expect(nova.listas.get("b")?.revisao).toBe(0);
     expect(comRevisaoNasProntas(nova, 9)).toBe(nova);
+  });
+});
+
+describe("semCorposDeDoc (D-19-03): o corpo do Documento nunca entra no estado confirmado", () => {
+  const gravar = (colecao: string, id: string, dados: unknown = { id }) => ({ colecao, id, dados, ordem: 0 });
+
+  it("tira de gravados e de removidos os registros de corposDeDoc e deixa o resto", () => {
+    const diferenca: Diferenca = {
+      gravados: [gravar("docs", "dcm_1"), gravar("corposDeDoc", "dcm_1", { id: "dcm_1", text: "texto" })],
+      removidos: [{ colecao: "corposDeDoc", id: "dcm_2" }, { colecao: "docs", id: "dcm_2" }],
+    };
+    const limpa = semCorposDeDoc(diferenca);
+    expect(limpa.gravados.map((g) => g.colecao)).toEqual(["docs"]);
+    expect(limpa.removidos).toEqual([{ colecao: "docs", id: "dcm_2" }]);
+    // Não muta a entrada.
+    expect(diferenca.gravados).toHaveLength(2);
+  });
+
+  it("devolve o MESMO objeto quando não há nada a tirar", () => {
+    const diferenca: Diferenca = { gravados: [gravar("docs", "dcm_1")], removidos: [{ colecao: "docs", id: "dcm_2" }] };
+    expect(semCorposDeDoc(diferenca)).toBe(diferenca);
+  });
+
+  it("diferencaDasFatias nunca deixa passar corposDeDoc: no modo fatiado, com e sem Tarefa na diferença", () => {
+    const { ativo } = cenario();
+    const comCorpo = gravar("corposDeDoc", "dcm_1", { id: "dcm_1", text: "texto" });
+    const soDoc: Diferenca = { gravados: [gravar("docs", "dcm_1"), comCorpo], removidos: [] };
+    expect(diferencaDasFatias(soDoc, fatiasIniciais("fatiado"), ativo).gravados.map((g) => g.colecao)).toEqual(["docs"]);
+
+    const comTarefa: Diferenca = { gravados: [comCorpo, gravar("activity", "act_x", { id: "act_x", objectType: "doc", objectId: "dcm_1" })], removidos: [] };
+    expect(diferencaDasFatias(comTarefa, fatiasIniciais("fatiado"), ativo).gravados.map((g) => g.colecao)).toEqual(["activity"]);
+  });
+
+  it("no modo inteiro a função também corta o corpo (a defesa vale nos dois modos)", () => {
+    const { ativo } = cenario();
+    const diferenca: Diferenca = { gravados: [gravar("corposDeDoc", "dcm_1")], removidos: [] };
+    expect(diferencaDasFatias(diferenca, fatiasIniciais("inteiro"), ativo).gravados).toEqual([]);
   });
 });

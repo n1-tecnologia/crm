@@ -14,6 +14,8 @@ describe("rotas — a família da tela", () => {
     expect(formaDe("/crm/negocios/deal_1")).toBe("registro");
     expect(formaDe("/crm/contatos/cnt_1")).toBe("registro");
     expect(formaDe("/estrutura/tarefas/tsk_1")).toBe("registro");
+    expect(formaDe("/estrutura/documentos/dcm_000001")).toBe("registro");
+    expect(formaDe("/estrutura/listas/x")).toBe("lista");
     expect(formaDe("/minha-conta")).toBe("registro");
     expect(formaDe("/paineis/pnl_1")).toBe("painel");
     expect(formaDe("/paineis")).toBe("tabela");
