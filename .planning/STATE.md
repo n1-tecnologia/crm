@@ -5,10 +5,10 @@ current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
 stopped_at: Phase 19 context gathered
-last_updated: "2026-11-27T21:22:21.940Z"
+last_updated: "2026-11-27T21:35:47.957Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 18 execution started
-state_head: d8f210b7be3ac5e5b2224a1afe193138e0b0d28e
+state_head: 55e1e224059716bd3a56f82955dd2d62e214bc5b
 progress:
   total_phases: 19
   completed_phases: 6
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
 Plan: 20 of 20
 Status: Ready to execute
-Last activity: 2026-11-27 - Completed quick task 261127-kc0: Barra lateral com largura ajustável e nome completo ao passar o mouse (bug do time, Bug 3)
+Last activity: 2026-11-27 - Completed quick task 261127-pd7: Ficha do Membro com campo Nome (renomearMembro, pedido do dono sobre a conta ferramentas@)
 
 > Nota: `phase.complete` apontou a Fase 2 como "próxima" por ela estar sem `[x]` no ROADMAP; corrigido à mão para a Fase 16 (que declara `Depends on: Phase 15`). As Fases 2, 4 e 8 seguem abertas no ROADMAP e não foram tocadas.
 
@@ -989,6 +989,7 @@ Nenhum em `.planning/todos/` ainda. Decisões com prazo (ver ROADMAP.md "Decisõ
 |---|-------------|------|--------|-----------|
 | 261127-jxk | Busca perde letras ao digitar: campo com estado local e uma pausa só (bug do time, item 4) | 2026-11-27 | 5268eba | [261127-jxk-busca-perde-letras-ao-digitar-estado-loc](./quick/261127-jxk-busca-perde-letras-ao-digitar-estado-loc/) |
 | 261127-kc0 | Barra lateral: largura ajustável arrastando a borda e nome completo ao passar o mouse (bug do time, Bug 3) | 2026-11-27 | 27407ee | [261127-kc0-barra-lateral-nomes-de-pastas-e-listas-c](./quick/261127-kc0-barra-lateral-nomes-de-pastas-e-listas-c/) |
+| 261127-pd7 | Ficha do Membro: editar o nome de um Membro existente (renomearMembro; conta ferramentas@ sem nome) | 2026-11-27 | 55e1e22 | [261127-pd7-ficha-do-membro-editar-o-nome-de-um-memb](./quick/261127-pd7-ficha-do-membro-editar-o-nome-de-um-memb/) |
 
 ## Deferred Items
 
