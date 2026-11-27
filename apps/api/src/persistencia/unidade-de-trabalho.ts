@@ -38,17 +38,27 @@
  * `aoConfirmar`, que precisam de instruções depois das escritas; com eles, o
  * fim segue instrução por instrução. `idasEVoltas` em `MedicaoDaExecucao` diz
  * quantas foram.
+ *
+ * Cache por revisão (Fase 18, D-18-11): com o Espaço guardado em `cache-do-espaco.ts`, a 3ª instrução do lote de
+ * entrada vira a leitura CONDICIONAL (`sqlDeHidratarSeMudou`, `where … revisao <> <a guardada>`). Ela roda depois da
+ * trava, na mesma mensagem e em READ COMMITTED, então a revisão comparada é a da linha que a trava segura: ninguém
+ * muda o Espaço entre a trava e a leitura. Com 0 linhas a operação roda sobre um `structuredClone` do estado
+ * guardado (as duas idas ficam; some o SQL, a transferência e o `estadoDasLinhas`); com linhas, é o caminho de
+ * sempre. Depois do `commit` do lote de saída a entrada avança para a revisão nova (`aplicarGravacao`); nos outros
+ * fins (evento, `aoConfirmar`, `otimista`) ela é invalidada. Recusa, conflito, exceção e `rollback` não tocam o
+ * cache. O pior caso é um erro de cache (uma releitura), nunca um estado velho.
  */
 
 import type { PoolClient, QueryResult } from "pg";
 import type { DataState, Diferenca, OperationResult } from "@n1/dominio";
 import { DIFERENCA_VAZIA } from "@n1/dominio";
 import { syncIdSequence } from "@n1/dominio/operations";
-import { type MotivoDoCache } from "./cache-do-espaco";
+import { cacheDoEspaco, cacheLigado, type EntradaDoEspaco, type MotivoDoCache } from "./cache-do-espaco";
 import { limitesDoPool, pool } from "./conexao";
 import { execucoesNovas, eventosDeNotificacaoPorCanal } from "./eventos-de-canal";
+import { sqlDeHidratarSeMudou } from "./leitura-do-espaco";
 import { gravarEventos, type EventoDeSaida } from "./outbox";
-import { estadoDasLinhas, gravar, hidratar, planejarGravacao, sqlDeHidratar, sqlsDoPlano, type EstadoHidratado } from "./repositorio";
+import { estadoDasLinhas, gravar, hidratar, planejarGravacao, sqlsDoPlano, type EstadoHidratado, type PlanoDeGravacao } from "./repositorio";
 import { literalEntreDolares } from "./sql-literal";
 
 export type Conflito = { readonly ok: false; readonly conflito: true; readonly error: string };
@@ -428,7 +438,12 @@ async function emLote(cliente: PoolClient, instrucoes: readonly string[]): Promi
 }
 
 type Entrada =
-  | { readonly tipo: "aberta"; readonly antes: EstadoHidratado }
+  | {
+      readonly tipo: "aberta";
+      readonly antes: EstadoHidratado;
+      /** A entrada do cache que serviu de estado (só no `hit`): é dela que a gravação avança depois do `commit`. */
+      readonly doCache?: EntradaDoEspaco;
+    }
   | { readonly tipo: "conflito"; readonly conflito: Conflito };
 
 /**
@@ -441,16 +456,23 @@ type Entrada =
  * vem depois da trava, enxerga o que o escritor anterior confirmou. Juntar a
  * trava e a leitura numa CONSULTA só daria registros velhos com a revisão nova;
  * juntá-las na mesma MENSAGEM não.
+ *
+ * Fase 18 (D-18-11): a entrada do cache é CAPTURADA aqui, antes do envio, e a leitura vira a condicional contra a
+ * revisão dela. Se entre a captura e a trava outra gravação subiu a revisão, a leitura devolve as linhas e é um
+ * `miss`; se o cache tiver sido trocado no meio, a gravação segue sobre o que capturou e, no fim, `aplicarGravacao`
+ * confere que a entrada atual ainda é a capturada.
  */
 async function abrirTravado(cliente: PoolClient, workspaceId: string, acc: Acumulador): Promise<Entrada> {
   const espaco = literalEntreDolares(workspaceId);
+  const consulta = cacheLigado() ? cacheDoEspaco().consultar(workspaceId) : undefined;
+  const capturada = consulta?.entrada;
   const t = performance.now();
   let resultados: QueryResult[];
   try {
     resultados = await emLote(cliente, [
       inicioDaTransacaoTravada(),
       sqlDaTrava(espaco),
-      sqlDeHidratar(espaco),
+      sqlDeHidratarSeMudou(espaco, capturada?.revisao ?? null),
     ]);
   } catch (erro) {
     acc.inicioMs += performance.now() - t;
@@ -471,6 +493,28 @@ async function abrirTravado(cliente: PoolClient, workspaceId: string, acc: Acumu
   // A mesma frase de `hidratar`: o Espaço não existe, e isso não é conflito.
   if (daTrava.rowCount === 0) throw new Error(`Espaço de Trabalho "${workspaceId}" não existe.`);
 
+  // Acerto: a revisão travada é a guardada, a leitura condicional voltou vazia e a operação roda sobre uma CÓPIA do
+  // estado imaculado (a entrada é compartilhada com os leitores e nunca é mutada). Os mapas `original` e `ordem` só
+  // são lidos por `planejarGravacao`, então seguem os da entrada.
+  if (capturada && daLeitura.rowCount === 0) {
+    const travada = Number((daTrava.rows[0] as { revisao: string }).revisao);
+    if (travada !== capturada.revisao) {
+      throw new Error(`Cache do Espaço "${workspaceId}": a leitura condicional voltou vazia, mas a revisão travada (${travada}) não é a guardada (${capturada.revisao}).`);
+    }
+    const tClone = performance.now();
+    const copia: EstadoHidratado = {
+      state: structuredClone(capturada.estado.state),
+      revisao: capturada.revisao,
+      original: capturada.estado.original,
+      ordem: capturada.estado.ordem,
+    };
+    acc.hidratarMs += performance.now() - tClone;
+    acc.cache = "hit";
+    return { tipo: "aberta", antes: copia, doCache: capturada };
+  }
+  // Com entrada e linhas: a revisão mudou por fora desta gravação. Sem entrada: o motivo que a consulta deu.
+  acc.cache = consulta ? (capturada ? "miss" : consulta.motivo) : "desligado";
+
   // A ida e volta já foi paga acima: `hidratarMs` fica só com o processador.
   const t2 = performance.now();
   const antes = estadoDasLinhas(workspaceId, daLeitura as unknown as Parameters<typeof estadoDasLinhas>[1]);
@@ -478,6 +522,21 @@ async function abrirTravado(cliente: PoolClient, workspaceId: string, acc: Acumu
   // As fakes de teste devolvem `{ state, revisao }` sem `original`: padrão 0.
   acc.linhasLidas += registrosLidos(antes.original);
   return { tipo: "aberta", antes };
+}
+
+/**
+ * O cache depois de um `commit` do lote de saída: com a entrada capturada, avança para a revisão nova; sem ela (o
+ * cache desligado, um `miss`), invalida o que houver — uma entrada que outra leitura guardou no meio é de antes
+ * desta gravação. O `commit` já aconteceu: nada aqui pode lançar e trocar o resultado de uma gravação confirmada.
+ */
+function depoisDoCommit(workspaceId: string, doCache: EntradaDoEspaco | undefined, revisaoNova: number, plano: PlanoDeGravacao): void {
+  const cache = cacheDoEspaco();
+  try {
+    if (doCache) cache.aplicarGravacao(workspaceId, { entrada: doCache, revisaoNova, plano });
+    else cache.invalidar(workspaceId);
+  } catch {
+    cache.invalidar(workspaceId);
+  }
 }
 
 /**
@@ -506,11 +565,12 @@ async function umaTentativa<T, L>(
   let falhou = false;
   try {
     let antes: EstadoHidratado;
+    let doCache: EntradaDoEspaco | undefined;
     if (regime === "travado") {
       // D-09 — a trava vem ANTES da leitura (ver `abrirTravado`).
       const entrada = await abrirTravado(cliente, workspaceId, acc);
       if (entrada.tipo === "conflito") return entrada;
-      ({ antes } = entrada);
+      ({ antes, doCache } = entrada);
     } else {
       t = performance.now();
       await cliente.query(inicioDaTransacao());
@@ -590,10 +650,13 @@ async function umaTentativa<T, L>(
       // A linha estava travada por esta transação: só pode ter sumido o Espaço.
       if (daRevisao.rowCount === 0) throw new Error(`Espaço de Trabalho "${workspaceId}" não existe.`);
       acc.linhasGravadas += plano.diferenca.gravados.length + plano.diferenca.removidos.length;
+      const revisaoNova = Number(daRevisao.rows[0]!.revisao);
+      // O `commit` já foi: o cache avança na mesma tarefa síncrona que recebeu a resposta dele.
+      depoisDoCommit(workspaceId, doCache, revisaoNova, plano);
       return {
         tipo: "concluida",
         desfecho: "gravou",
-        resultado: { ...resultado, diferenca: plano.diferenca, revisao: Number(daRevisao.rows[0]!.revisao), revisaoAnterior: antes.revisao },
+        resultado: { ...resultado, diferenca: plano.diferenca, revisao: revisaoNova, revisaoAnterior: antes.revisao },
       };
     }
 
@@ -642,6 +705,8 @@ async function umaTentativa<T, L>(
     t = performance.now();
     await cliente.query("commit");
     acc.commitMs += performance.now() - t;
+    // Evento, `aoConfirmar` e `otimista` gravam mais do que o plano: o que o cache guarda deixa de valer.
+    cacheDoEspaco().invalidar(workspaceId);
     // A nova revisão é a que o `update ... returning revisao` devolveu —
     // usar o valor lido em vez de `antes.revisao + 1` evita depender de
     // aritmética paralela com o que o banco de fato gravou.

@@ -312,7 +312,7 @@ describe("lerDoCrm (Fase 14)", () => {
     expect(falso.consultas.at(-1)!.startsWith("update plataforma.workspaces")).toBe(true);
   });
 
-  it("o tempo de lerDoCrm soma em hidratarMs, e MedicaoDaExecucao não ganha campo", async () => {
+  it("o tempo de lerDoCrm soma em hidratarMs, e MedicaoDaExecucao não ganha campo por causa dele (o `cache` é da Fase 18)", async () => {
     const medicoes: MedicaoDaExecucao[] = [];
     await executar("ws_x", () => ok("feito"), {
       aoMedir: (m) => void medicoes.push(m),
@@ -324,6 +324,7 @@ describe("lerDoCrm (Fase 14)", () => {
     expect(Object.keys(medicoes[0]!).sort()).toEqual(
       [
         "atualizaMs",
+        "cache",
         "commitMs",
         "conexaoMs",
         "desfecho",

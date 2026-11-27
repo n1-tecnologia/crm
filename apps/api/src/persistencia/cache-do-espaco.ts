@@ -17,7 +17,10 @@
  * - Sem temporizador periódico: nada que segure o processo vivo; a validade é conferida na consulta.
  */
 
-import type { EstadoHidratado } from "./repositorio";
+import { SINGULARES } from "@n1/dominio";
+import type { EstadoHidratado, PlanoDeGravacao } from "./repositorio";
+
+const SINGULARES_DO_DOMINIO = new Set<string>(SINGULARES);
 
 export type MotivoDoCache = "hit" | "miss" | "ttl" | "desligado";
 
@@ -41,9 +44,24 @@ export interface EntradaDoEspaco {
   readonly porMembro: Map<string, unknown>;
 }
 
+/** O que uma gravação confirmada de `executar()` entrega ao cache (18-04): a entrada de onde ela partiu, a revisão nova e o que escreveu. */
+export interface GravacaoConfirmada {
+  /** A entrada CAPTURADA no começo da gravação (a que serviu de estado à operação). */
+  readonly entrada: EntradaDoEspaco;
+  /** A revisão que o `update ... returning revisao` devolveu. */
+  readonly revisaoNova: number;
+  readonly plano: Pick<PlanoDeGravacao, "upserts" | "removidos">;
+}
+
 export interface CacheDoEspaco {
   consultar(workspaceId: string): { entrada?: EntradaDoEspaco; motivo: MotivoDoCache };
   guardar(workspaceId: string, estado: EstadoHidratado): EntradaDoEspaco | undefined;
+  /**
+   * Depois do `commit` de `executar()`: avança a entrada para a revisão nova aplicando o plano ao estado imaculado
+   * (nunca o estado que a operação mutou). Só age se a entrada atual ainda é a capturada e a revisão nova é a
+   * seguinte; em qualquer outro caso (ou se o plano não se aplica), invalida. Devolve a entrada nova, se ficou.
+   */
+  aplicarGravacao(workspaceId: string, gravacao: GravacaoConfirmada): EntradaDoEspaco | undefined;
   invalidar(workspaceId: string): void;
   memoDoMembro<T>(entrada: EntradaDoEspaco, chave: string, calcular: () => T): T;
   unicoVoo<T>(workspaceId: string, fazer: () => Promise<T>): Promise<T>;
@@ -66,6 +84,71 @@ function congelarFundo(raiz: unknown): void {
       if (valor !== null && typeof valor === "object") pilha.push(valor);
     }
   }
+}
+
+/**
+ * A entrada seguinte: o estado imaculado com o plano de gravação aplicado, igual ao que `hidratar()` leria do banco.
+ *
+ * NUNCA muta o que recebe (a entrada antiga pode estar nas mãos de leitores que ainda a usam, e sob
+ * `CACHE_DO_ESPACO_CONGELAR` está congelada): o objeto de estado, as coleções tocadas e os mapas de `original` e
+ * `ordem` das coleções tocadas são cópias; o resto é compartilhado. Cada registro novo vem de `JSON.parse` do `json`
+ * canônico que o plano gravou, a mesma forma que o banco devolve. `undefined` quando o plano não se aplica
+ * (remoção de entidade única), e quem chama invalida.
+ */
+function entradaSeguinte(entrada: EntradaDoEspaco, revisaoNova: number, plano: GravacaoConfirmada["plano"]): EstadoHidratado | undefined {
+  const antigo = entrada.estado;
+  if (plano.upserts.length === 0 && plano.removidos.length === 0) {
+    return { state: antigo.state, revisao: revisaoNova, original: antigo.original, ordem: antigo.ordem };
+  }
+  if (plano.removidos.some(([colecao]) => SINGULARES_DO_DOMINIO.has(colecao))) return undefined;
+
+  const subidas = new Map<string, Array<PlanoDeGravacao["upserts"][number]>>();
+  const quedas = new Map<string, Array<PlanoDeGravacao["removidos"][number]>>();
+  for (const u of plano.upserts) (subidas.get(u[0]) ?? subidas.set(u[0], []).get(u[0])!).push(u);
+  for (const r of plano.removidos) (quedas.get(r[0]) ?? quedas.set(r[0], []).get(r[0])!).push(r);
+
+  const original = new Map(antigo.original);
+  const ordem = new Map(antigo.ordem);
+  const estado = { ...(antigo.state as unknown as Record<string, unknown>) };
+
+  for (const colecao of new Set([...subidas.keys(), ...quedas.keys()])) {
+    const orig = new Map(original.get(colecao) ?? []);
+    const ord = new Map(ordem.get(colecao) ?? []);
+    const subir = subidas.get(colecao) ?? [];
+    if (SINGULARES_DO_DOMINIO.has(colecao)) {
+      for (const [, id, json, o] of subir) {
+        orig.set(id, json);
+        ord.set(id, o);
+        estado[colecao] = JSON.parse(json);
+      }
+    } else {
+      const atuais = estado[colecao];
+      const porId = new Map<string, unknown>();
+      for (const registro of Array.isArray(atuais) ? atuais : []) porId.set((registro as { id: string }).id, registro);
+      for (const [, id] of quedas.get(colecao) ?? []) {
+        porId.delete(id);
+        orig.delete(id);
+        ord.delete(id);
+      }
+      for (const [, id, json, o] of subir) {
+        porId.set(id, JSON.parse(json));
+        orig.set(id, json);
+        ord.set(id, o);
+      }
+      // `hidratar()` lê `order by colecao, ordem`: a lista segue a ordem de `ordem`.
+      const ids = [...porId.keys()].sort((a, b) => (ord.get(a) ?? 0) - (ord.get(b) ?? 0));
+      estado[colecao] = ids.map((id) => porId.get(id));
+    }
+    // Uma coleção sem registros não deixa linha no banco: `hidratar()` não a põe em `original` nem em `ordem`.
+    if (orig.size === 0) {
+      original.delete(colecao);
+      ordem.delete(colecao);
+    } else {
+      original.set(colecao, orig);
+      ordem.set(colecao, ord);
+    }
+  }
+  return { state: estado as unknown as EstadoHidratado["state"], revisao: revisaoNova, original, ordem };
 }
 
 export interface OpcoesDoCache {
@@ -93,6 +176,16 @@ export function criarCacheDoEspaco(opcoes: OpcoesDoCache = {}): CacheDoEspaco {
     entradas.delete(workspaceId);
   };
 
+  /** Põe a entrada como a mais usada e descarta as menos usadas (nunca ela) até caber no teto. */
+  const inserir = (entrada: EntradaDoEspaco): void => {
+    entradas.set(entrada.workspaceId, entrada);
+    registrosGuardados += entrada.registros;
+    for (const chave of entradas.keys()) {
+      if (registrosGuardados <= maxRegistros) break;
+      if (chave !== entrada.workspaceId) tirar(chave);
+    }
+  };
+
   return {
     consultar(workspaceId) {
       const entrada = entradas.get(workspaceId);
@@ -115,13 +208,27 @@ export function criarCacheDoEspaco(opcoes: OpcoesDoCache = {}): CacheDoEspaco {
       if (registros > maxRegistros) return undefined;
       if (congelar) congelarFundo(estado.state);
       const entrada: EntradaDoEspaco = { workspaceId, revisao: estado.revisao, estado, registros, guardadaEm: agora(), porMembro: new Map() };
-      entradas.set(workspaceId, entrada);
-      registrosGuardados += registros;
-      for (const chave of entradas.keys()) {
-        if (registrosGuardados <= maxRegistros) break;
-        if (chave !== workspaceId) tirar(chave);
-      }
+      inserir(entrada);
       return entrada;
+    },
+    aplicarGravacao(workspaceId, { entrada, revisaoNova, plano }) {
+      const atual = entradas.get(workspaceId);
+      // Outra leitura trocou a entrada, ou a revisão não é a seguinte: o que se tem não é o que a gravação partiu.
+      if (atual !== entrada || revisaoNova !== entrada.revisao + 1) {
+        tirar(workspaceId);
+        return undefined;
+      }
+      const estado = entradaSeguinte(entrada, revisaoNova, plano);
+      tirar(workspaceId);
+      if (!estado) return undefined;
+      const registros = contarRegistros(estado);
+      if (registros > maxRegistros) return undefined;
+      if (congelar) congelarFundo(estado.state);
+      // `guardadaEm` NÃO é renovado: a validade protege de quem escreve por fora de `executar()`, e uma gravação
+      // nossa não diz nada sobre o que eles escreveram desde a leitura.
+      const nova: EntradaDoEspaco = { workspaceId, revisao: revisaoNova, estado, registros, guardadaEm: entrada.guardadaEm, porMembro: new Map() };
+      inserir(nova);
+      return nova;
     },
     invalidar(workspaceId) {
       tirar(workspaceId);

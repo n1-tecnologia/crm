@@ -18,6 +18,7 @@
 import type { PoolClient } from "pg";
 import type { DataState, Diferenca, Ordens, RegistroGravado, RegistroRemovido } from "@n1/dominio";
 import { COLECOES, SINGULARES as SINGULARES_DO_DOMINIO } from "@n1/dominio";
+import { cacheDoEspaco } from "./cache-do-espaco";
 import { literalEntreDolares } from "./sql-literal";
 
 /** Chaves de `DataState` que não são coleção: entidade única do Espaço. */
@@ -345,5 +346,7 @@ export async function semear(cliente: PoolClient, workspaceId: string, state: Da
   );
   const vazio: EstadoHidratado = { state: {} as DataState, revisao: 1, original: new Map(), ordem: new Map() };
   const { gravados } = await gravar(cliente, workspaceId, state, vazio);
+  // Fase 18: `semear` não sobe a revisão do Espaço, e o que o cache guardava dele deixa de valer.
+  cacheDoEspaco().invalidar(workspaceId);
   return gravados.length;
 }
