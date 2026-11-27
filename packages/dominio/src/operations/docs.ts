@@ -26,7 +26,7 @@
  * Nenhuma operação devolve o corpo em `value`: o texto nunca viaja pela resposta de `POST /operacoes/:nome`.
  */
 
-import { docsOrdenados, effectiveLifecycleOfContainer, effectiveLifecycleOfDoc, memberReachesDoc } from "../derive";
+import { docsOrdenados, effectiveLifecycleOfContainer, effectiveLifecycleOfDoc, memberReachesContainer, memberReachesDoc } from "../derive";
 import { fail, ok, type DataState, type OperationResult } from "../state";
 import type { Doc, Id } from "../types";
 import { memberActor, nextId, recordActivity } from "./activity";
@@ -206,4 +206,167 @@ export function updateDoc(state: DataState, actingMemberId: Id, docId: Id, input
     doc.updatedByMemberId = actingMemberId;
   }
   return ok(doc);
+}
+
+/** Para onde um Doc se move: um Espaço, uma Pasta ou uma Subpasta. */
+export interface DestinoDoDoc {
+  readonly parentType: "space" | "folder";
+  readonly parentId: Id;
+}
+
+/**
+ * A recusa de mover (molde `recusarMover` de `structure.ts`, sem as regras de Subpasta nem de estrutura fixa): a origem
+ * por `recusaDeEditarDoc`; o destino precisa existir E ser alcançado pelo ator, com a MESMA frase para os dois casos
+ * (RN-ESP-15, T-19-12), estar efetivamente ativo e aceitar o ator em `mayBuild`; o título não pode repetir no destino.
+ * Exportada para a tela desligar "Mover para…" com a mesma frase.
+ */
+export function recusaDeMoverDoc(state: DataState, actingMemberId: Id, docId: Id, destino: DestinoDoDoc): string | undefined {
+  const origem = recusaDeEditarDoc(state, actingMemberId, docId);
+  if (origem) return origem;
+  const doc = state.docs.find((d) => d.id === docId) as Doc;
+
+  const existe = destino.parentType === "space" ? state.spaces.some((s) => s.id === destino.parentId) : state.folders.some((f) => f.id === destino.parentId);
+  if (!existe || !memberReachesContainer(state, actingMemberId, destino.parentType, destino.parentId)) return "Destino não encontrado.";
+  if (doc.parentType === destino.parentType && doc.parentId === destino.parentId) return "Já está aqui.";
+  if (effectiveLifecycleOfContainer(state, destino.parentType, destino.parentId) !== "ativo") return "O destino não está ativo.";
+  const alvo = { type: destino.parentType, id: destino.parentId } as const;
+  const construir = mayBuild(state, actingMemberId, alvo);
+  if (construir) return construir;
+  if (nameTaken(titulosDosIrmaos(state, alvo, doc.id), doc.title)) {
+    return `Já existe um Documento chamado “${doc.title}” no destino. Renomeie-o antes de mover.`;
+  }
+  return undefined;
+}
+
+/**
+ * Move o Doc para o fim do grupo de Docs do destino (a origem não é renumerada: buracos não importam, `proximaOrdem` usa
+ * o maior mais um e `reorderDocs` renumera). Registra "Documento movido" com o nome do pai antes e depois; não muda o
+ * carimbo do corpo (A3).
+ */
+export function moveDoc(state: DataState, actingMemberId: Id, docId: Id, destino: DestinoDoDoc): OperationResult<Doc> {
+  const recusa = recusaDeMoverDoc(state, actingMemberId, docId, destino);
+  if (recusa) return fail(recusa);
+  const doc = state.docs.find((d) => d.id === docId) as Doc;
+
+  const antes = nomeDoPai(state, doc.parentType, doc.parentId);
+  const ordem = proximaOrdem(docsOrdenados(state, { type: destino.parentType, id: destino.parentId }));
+  doc.parentType = destino.parentType;
+  doc.parentId = destino.parentId;
+  doc.order = ordem;
+  recordActivity(state, {
+    actor: memberActor(actingMemberId),
+    action: "Documento movido",
+    objectType: "doc",
+    objectId: doc.id,
+    objectName: doc.title,
+    before: antes,
+    after: nomeDoPai(state, destino.parentType, destino.parentId),
+  });
+  return ok(doc, doc.id);
+}
+
+/**
+ * A recusa de reordenar os Docs de um pai (molde `recusaDeReordenar`): o pai existe e o ator o alcança (a mesma frase
+ * para os dois), está efetivamente ativo, e o ator constrói nele. É a frase que desliga Subir/Descer na tela.
+ */
+export function recusaDeReordenarDocs(state: DataState, actingMemberId: Id, pai: { readonly type: "space" | "folder"; readonly id: Id }): string | undefined {
+  const existe = pai.type === "space" ? state.spaces.some((s) => s.id === pai.id) : state.folders.some((f) => f.id === pai.id);
+  if (!existe || !memberReachesContainer(state, actingMemberId, pai.type, pai.id)) return pai.type === "space" ? "Espaço não encontrado." : "Pasta não encontrada.";
+  if (effectiveLifecycleOfContainer(state, pai.type, pai.id) !== "ativo") return pai.type === "space" ? "Este Espaço não está ativo." : "Esta Pasta não está ativa.";
+  return mayBuild(state, actingMemberId, pai);
+}
+
+/**
+ * D-19-10 — reordena o grupo de Docs de UM pai (o terceiro grupo, depois de Pastas e Listas). Como em
+ * `reorderContainers` (A3 do 10): o estado de um Membro é um recorte e a operação roda na cópia dele antes de rodar no
+ * Espaço inteiro, então recebe os ids que o Membro VÊ, reocupa as vagas deles na sequência recebida e deixa os não
+ * citados onde estavam; o grupo inteiro é regravado de 0 a n-1. Sem Atividade (D-19-13). Devolve a sequência nova só com
+ * os ids que o ator alcança (T-19-13).
+ */
+export function reorderDocs(state: DataState, actingMemberId: Id, pai: { readonly type: "space" | "folder"; readonly id: Id }, ids: readonly Id[]): OperationResult<readonly Id[]> {
+  const recusa = recusaDeReordenarDocs(state, actingMemberId, pai);
+  if (recusa) return fail(recusa);
+  if (ids.length === 0) return fail("Nada a reordenar.");
+  if (new Set(ids).size !== ids.length) return fail("Um Documento aparece duas vezes na ordem.");
+
+  const grupo = docsOrdenados(state, pai);
+  const noGrupo = new Set(grupo.map((d) => d.id));
+  for (const id of ids) {
+    const doc = state.docs.find((d) => d.id === id);
+    if (!doc || !memberReachesDoc(state, actingMemberId, id)) return fail(NAO_ENCONTRADO);
+    if (!noGrupo.has(id)) return fail(`${doc.title} não pertence a este grupo.`);
+  }
+
+  const citados = new Set(ids);
+  const vagas = grupo.flatMap((d, i) => (citados.has(d.id) ? [i] : []));
+  const nova: Doc[] = [...grupo];
+  vagas.forEach((vaga, i) => {
+    nova[vaga] = grupo.find((d) => d.id === ids[i]) as Doc;
+  });
+  nova.forEach((d, i) => {
+    d.order = i;
+  });
+  return ok(nova.filter((d) => memberReachesDoc(state, actingMemberId, d.id)).map((d) => d.id));
+}
+
+/** `ativo` → `arquivado` no estado próprio (molde `archiveContainer`). Vale sob pai arquivado; na lixeira, recusa. */
+export function archiveDoc(state: DataState, actingMemberId: Id, docId: Id): OperationResult<Doc> {
+  const recusa = recusaDoCicloDoDoc(state, actingMemberId, docId);
+  if (recusa) return fail(recusa);
+  const doc = state.docs.find((d) => d.id === docId) as Doc;
+  if (doc.lifecycle === "naLixeira") return fail("Documento na lixeira: restaure antes de arquivar.");
+  if (doc.lifecycle === "arquivado") return ok(doc);
+
+  const at = now();
+  doc.lifecycle = "arquivado";
+  doc.archivedAt = at;
+  recordActivity(state, { actor: memberActor(actingMemberId), action: "Documento arquivado", objectType: "doc", objectId: doc.id, objectName: doc.title, at });
+  return ok(doc, doc.id);
+}
+
+/**
+ * Manda o Doc à lixeira guardando o ciclo anterior e a marca `trashedAt` (B43). A cascata do Espaço e da Pasta usa a
+ * mesma marca (D-19-11); aqui é o gesto do próprio Doc. Já na lixeira: `ok` sem nada.
+ */
+export function trashDoc(state: DataState, actingMemberId: Id, docId: Id): OperationResult<Doc> {
+  const recusa = recusaDoCicloDoDoc(state, actingMemberId, docId);
+  if (recusa) return fail(recusa);
+  const doc = state.docs.find((d) => d.id === docId) as Doc;
+  if (doc.lifecycle === "naLixeira") return ok(doc);
+
+  const at = now();
+  doc.lifecycleBeforeTrash = doc.lifecycle === "arquivado" ? "arquivado" : "ativo";
+  doc.lifecycle = "naLixeira";
+  doc.trashedAt = at;
+  recordActivity(state, { actor: memberActor(actingMemberId), action: "Documento enviado à lixeira", objectType: "doc", objectId: doc.id, objectName: doc.title, at });
+  return ok(doc, doc.id);
+}
+
+/**
+ * Restaura (A2: também desarquiva, não há `unarchiveDoc`). Da lixeira volta ao ciclo que tinha (nunca força `ativo`);
+ * recusa se o pai está na lixeira por estado próprio (restaure o contêiner antes) ou se o título colide com um irmão
+ * vivo. `ativo`: `ok` sem nada.
+ */
+export function restoreDoc(state: DataState, actingMemberId: Id, docId: Id): OperationResult<Doc> {
+  const recusa = recusaDoCicloDoDoc(state, actingMemberId, docId);
+  if (recusa) return fail(recusa);
+  const doc = state.docs.find((d) => d.id === docId) as Doc;
+  if (doc.lifecycle === "ativo") return ok(doc);
+
+  if (doc.lifecycle === "arquivado") {
+    doc.lifecycle = "ativo";
+    delete doc.archivedAt;
+  } else {
+    const pai = doc.parentType === "space" ? state.spaces.find((s) => s.id === doc.parentId) : state.folders.find((f) => f.id === doc.parentId);
+    if (!pai) return fail("O contêiner que o continha já não existe.");
+    if (pai.lifecycle === "naLixeira") return fail(`${pai.name} está na lixeira. Restaure o contêiner antes.`);
+    if (nameTaken(titulosDosIrmaos(state, { type: doc.parentType, id: doc.parentId }, doc.id), doc.title)) {
+      return fail(`Já existe um Documento chamado “${doc.title}” aqui. Renomeie-o antes de restaurar.`, "titulo");
+    }
+    doc.lifecycle = doc.lifecycleBeforeTrash ?? "ativo";
+    delete doc.lifecycleBeforeTrash;
+    delete doc.trashedAt;
+  }
+  recordActivity(state, { actor: memberActor(actingMemberId), action: "Documento restaurado", objectType: "doc", objectId: doc.id, objectName: doc.title, after: doc.lifecycle });
+  return ok(doc, doc.id);
 }

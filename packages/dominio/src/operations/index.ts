@@ -226,6 +226,11 @@ export const restoreContainer = instrumentar("restoreContainer");
 // docs.ts
 export const createDoc = instrumentar("createDoc");
 export const updateDoc = instrumentar("updateDoc");
+export const moveDoc = instrumentar("moveDoc");
+export const reorderDocs = instrumentar("reorderDocs");
+export const archiveDoc = instrumentar("archiveDoc");
+export const trashDoc = instrumentar("trashDoc");
+export const restoreDoc = instrumentar("restoreDoc");
 
 // ferramentas/notas.ts
 export const adicionarNotaNoAtivo = instrumentar("adicionarNotaNoAtivo");

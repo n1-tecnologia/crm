@@ -168,7 +168,7 @@ import { aceitarConvite, reativarMembro, suspenderMembro } from "./ciclo-do-memb
 // ── structure.ts ────────────────────────────────────────────────────────
 import { archiveContainer, createFolder, createList, createSpace, moveContainer, reorderContainers, restoreContainer, trashContainer, unarchiveContainer, updateContainer } from "./structure";
 // ── docs.ts ─────────────────────────────────────────────────────────────
-import { createDoc, updateDoc } from "./docs";
+import { archiveDoc, createDoc, moveDoc, reorderDocs, restoreDoc, trashDoc, updateDoc } from "./docs";
 
 // ── ferramentas/conversa-de-grupo.ts ────────────────────────────────────
 // Só as cinco que a Conversa de grupo na Caixa ainda chama (F14-D-05); o resto do módulo é
@@ -517,6 +517,11 @@ export const OPERACOES = {
   // docs.ts
   createDoc,
   updateDoc,
+  moveDoc,
+  reorderDocs,
+  archiveDoc,
+  trashDoc,
+  restoreDoc,
   // ferramentas/notas.ts
   adicionarNotaNoAtivo,
   // ferramentas/captacao.ts

@@ -11,7 +11,7 @@ const viaJson = (args: unknown[]): unknown[] => JSON.parse(JSON.stringify(args))
 
 describe("esquemas/docs — a forma dos args de docs.ts", () => {
   it("(a) cobertura — as chaves de docs.ts em registro.ts", () => {
-    expect(Object.keys(DOCS).sort()).toEqual(["createDoc", "updateDoc"].sort());
+    expect(Object.keys(DOCS).sort()).toEqual(["createDoc", "updateDoc", "moveDoc", "reorderDocs", "archiveDoc", "trashDoc", "restoreDoc"].sort());
   });
 
   it("(b) formas literais do web passam", () => {
@@ -20,6 +20,15 @@ describe("esquemas/docs — a forma dos args de docs.ts", () => {
     expect(DOCS.updateDoc.safeParse(viaJson(["dcm_000001", { title: "Nova" }])).success).toBe(true);
     expect(DOCS.updateDoc.safeParse(viaJson(["dcm_000001", { body: "# texto", baseUpdatedAt: "2026-11-27T12:00:00.000Z" }])).success).toBe(true);
     expect(DOCS.updateDoc.safeParse(viaJson(["dcm_000001", { title: "Nova", body: "x", baseUpdatedAt: "2026-11-27T12:00:00.000Z" }])).success).toBe(true);
+  });
+
+  it("(b) formas literais de mover, ordenar, arquivar, lixeira e restaurar passam", () => {
+    expect(DOCS.moveDoc.safeParse(viaJson(["dcm_000001", { parentType: "folder", parentId: "fld_clientes" }])).success).toBe(true);
+    expect(DOCS.reorderDocs.safeParse(viaJson([{ type: "space", id: "spc_com" }, ["dcm_000002", "dcm_000001"]])).success).toBe(true);
+    expect(DOCS.reorderDocs.safeParse(viaJson([{ type: "folder", id: "fld_clientes" }, []])).success).toBe(true);
+    for (const nome of ["archiveDoc", "trashDoc", "restoreDoc"] as const) {
+      expect(DOCS[nome].safeParse(viaJson(["dcm_000001"])).success).toBe(true);
+    }
   });
 
   it("(b) o teto do corpo e do título é do domínio: 100.001 caracteres passam o esquema", () => {
@@ -38,5 +47,18 @@ describe("esquemas/docs — a forma dos args de docs.ts", () => {
     expect(DOCS.updateDoc.safeParse(viaJson(["dcm_000001", { body: 5 }])).success).toBe(false);
     expect(DOCS.updateDoc.safeParse(viaJson(["dcm_000001"])).success).toBe(false);
     expect(DOCS.updateDoc.safeParse(viaJson(["dcm_000001", {}, "sobra"])).success).toBe(false);
+
+    expect(DOCS.moveDoc.safeParse(viaJson(["dcm_000001", { parentType: "folder", parentId: "f", order: 0 }])).success).toBe(false);
+    expect(DOCS.moveDoc.safeParse(viaJson(["dcm_000001", { parentType: "list", parentId: "l" }])).success).toBe(false);
+    expect(DOCS.moveDoc.safeParse(viaJson(["dcm_000001"])).success).toBe(false);
+    expect(DOCS.reorderDocs.safeParse(viaJson([{ type: "space", id: "s", extra: 1 }, []])).success).toBe(false);
+    expect(DOCS.reorderDocs.safeParse(viaJson([{ type: "list", id: "l" }, []])).success).toBe(false);
+    expect(DOCS.reorderDocs.safeParse(viaJson([null, []])).success).toBe(false);
+    expect(DOCS.reorderDocs.safeParse(viaJson([{ type: "space", id: "s" }, [1]])).success).toBe(false);
+    for (const nome of ["archiveDoc", "trashDoc", "restoreDoc"] as const) {
+      expect(DOCS[nome].safeParse(viaJson([])).success).toBe(false);
+      expect(DOCS[nome].safeParse(viaJson(["dcm_000001", "sobra"])).success).toBe(false);
+      expect(DOCS[nome].safeParse(viaJson([5])).success).toBe(false);
+    }
   });
 });

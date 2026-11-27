@@ -9,7 +9,22 @@ import { effectiveLifecycleOfDoc } from "../derive";
 import { buildSeed } from "../seed";
 import type { DataState } from "../state";
 import type { Doc } from "../types";
-import { createDoc, FRASE_DE_CONFLITO_DO_DOC, LIMITE_DO_CORPO_DO_DOC, LIMITE_DO_TITULO_DO_DOC, recusaDeEditarDoc, updateDoc } from "./docs";
+import {
+  archiveDoc,
+  createDoc,
+  FRASE_DE_CONFLITO_DO_DOC,
+  LIMITE_DO_CORPO_DO_DOC,
+  LIMITE_DO_TITULO_DO_DOC,
+  moveDoc,
+  recusaDeEditarDoc,
+  recusaDeMoverDoc,
+  recusaDeReordenarDocs,
+  recusaDoCicloDoDoc,
+  reorderDocs,
+  restoreDoc,
+  trashDoc,
+  updateDoc,
+} from "./docs";
 import { archiveContainer, createSpace, trashContainer } from "./structure";
 
 const THIAGO = "mem_thiago";
@@ -276,5 +291,234 @@ describe("updateDoc — salvar o corpo e renomear (D-19-04, D-19-07, D-19-13)", 
     const noPrivado = novo("Reservado", { parentType: "space", parentId: privado.value.id });
     expect(recusaDeEditarDoc(state, SEM_ALCANCE, noPrivado.id)).toBe("Documento não encontrado.");
     expect(updateDoc(state, CONVIDADO, doc.id, { title: "x" }).ok).toBe(false);
+  });
+});
+
+const ids = (docs: readonly Doc[]): string[] => docs.map((d) => d.id);
+const ordemDe = (pai: { type: "space" | "folder"; id: string }): string[] =>
+  state.docs
+    .filter((d) => d.parentType === pai.type && d.parentId === pai.id)
+    .sort((a, b) => a.order - b.order)
+    .map((d) => d.title);
+
+describe("moveDoc — mover para outro Espaço, Pasta ou Subpasta (D-19-01, D-19-08)", () => {
+  it("move para o fim do destino, registra antes/depois com o nome dos pais e não muda updatedAt", () => {
+    const doc = novo("Ata");
+    novo("Já no destino", { parentType: "space", parentId: "spc_ops" });
+    const carimbo = doc.updatedAt;
+    const r = moveDoc(state, THIAGO, doc.id, { parentType: "space", parentId: "spc_ops" });
+    expect(r.ok).toBe(true);
+    expect(doc.parentId).toBe("spc_ops");
+    expect(doc.order).toBe(1);
+    expect(doc.updatedAt).toBe(carimbo);
+    const registro = state.activity.find((a) => a.objectId === doc.id && a.action === "Documento movido");
+    expect(registro?.before).toBe("Comercial");
+    expect(registro?.after).toBe("Entrega");
+    expect(registro?.objectType).toBe("doc");
+  });
+
+  it("move para Pasta e para Subpasta", () => {
+    const doc = novo("Ata");
+    expect(moveDoc(state, THIAGO, doc.id, { parentType: "folder", parentId: PASTA }).ok).toBe(true);
+    expect(doc.parentType).toBe("folder");
+    expect(moveDoc(state, THIAGO, doc.id, { parentType: "folder", parentId: SUBPASTA }).ok).toBe(true);
+    expect(doc.parentId).toBe(SUBPASTA);
+  });
+
+  it("recusa o mesmo pai, o destino inexistente e o que o ator não alcança com a MESMA frase", () => {
+    const doc = novo("Ata");
+    expect(moveDoc(state, THIAGO, doc.id, doEspaco)).toEqual({ ok: false, error: "Já está aqui." });
+    const inexistente = moveDoc(state, SEM_ALCANCE, doc.id, { parentType: "space", parentId: "spc_nao_existe" });
+    const escondido = moveDoc(state, SEM_ALCANCE, doc.id, { parentType: "space", parentId: "spc_gestao" });
+    expect(inexistente).toEqual({ ok: false, error: "Destino não encontrado." });
+    expect(escondido).toEqual(inexistente);
+    expect(doc.parentId).toBe(ESPACO);
+  });
+
+  it("recusa destino efetivamente inativo e título já usado no destino", () => {
+    const doc = novo("Ata");
+    novo("Ata", { parentType: "space", parentId: "spc_ops" });
+    const colide = moveDoc(state, THIAGO, doc.id, { parentType: "space", parentId: "spc_ops" });
+    expect(colide).toEqual({ ok: false, error: "Já existe um Documento chamado “Ata” no destino. Renomeie-o antes de mover." });
+
+    expect(archiveContainer(state, THIAGO, "space", "spc_mkt").ok).toBe(true);
+    expect(moveDoc(state, THIAGO, doc.id, { parentType: "space", parentId: "spc_mkt" }).ok).toBe(false);
+    expect(doc.parentId).toBe(ESPACO);
+  });
+
+  it("recusa Doc que não pode ser editado e quem não constrói no pai", () => {
+    const doc = novo("Ata");
+    expect(moveDoc(state, CONVIDADO, doc.id, { parentType: "space", parentId: "spc_ops" }).ok).toBe(false);
+    expect(recusaDeMoverDoc(state, CONVIDADO, doc.id, { parentType: "space", parentId: "spc_ops" })).toBeDefined();
+    doc.lifecycle = "arquivado";
+    expect(moveDoc(state, THIAGO, doc.id, { parentType: "space", parentId: "spc_ops" }).ok).toBe(false);
+    expect(recusaDeMoverDoc(state, THIAGO, "dcm_zzzzzz", { parentType: "space", parentId: "spc_ops" })).toBe("Documento não encontrado.");
+  });
+
+  it("não constrói no destino: Membro sem papel de construir recusa", () => {
+    const doc = novo("Ata");
+    const privado = createSpace(state, THIAGO, { name: "Só nós", isPrivate: true });
+    if (!privado.ok) throw new Error(privado.error);
+    // Júlia alcança Comercial (origem) mas não o privado: o destino some para ela
+    expect(moveDoc(state, SEM_ALCANCE, doc.id, { parentType: "space", parentId: privado.value.id })).toEqual({ ok: false, error: "Destino não encontrado." });
+  });
+});
+
+describe("reorderDocs — terceiro grupo de ordem do pai (D-19-10, D-19-13)", () => {
+  const pai = { type: "space", id: ESPACO } as const;
+
+  it("reordena só os Docs do pai, renumera de 0 a n-1, devolve a sequência e não registra Atividade", () => {
+    const a = novo("A");
+    const b = novo("B");
+    const c = novo("C");
+    const antes = state.activity.length;
+    const r = reorderDocs(state, THIAGO, pai, [c.id, a.id, b.id]);
+    expect(r).toEqual({ ok: true, value: [c.id, a.id, b.id] });
+    expect(ordemDe(pai)).toEqual(["C", "A", "B"]);
+    expect(state.docs.map((d) => d.order).sort()).toEqual([0, 1, 2]);
+    expect(state.activity).toHaveLength(antes);
+  });
+
+  it("os não citados ficam na vaga; o grupo de Docs de outro pai não muda", () => {
+    const a = novo("A");
+    novo("B");
+    const c = novo("C");
+    const fora = novo("Fora", { parentType: "folder", parentId: PASTA });
+    const ordemDeFora = fora.order;
+    const r = reorderDocs(state, THIAGO, pai, [c.id, a.id]);
+    expect(r.ok).toBe(true);
+    expect(ordemDe(pai)).toEqual(["C", "B", "A"]);
+    expect(fora.order).toBe(ordemDeFora);
+  });
+
+  it("renumera um grupo com ordem repetida (dado antigo)", () => {
+    const a = novo("A");
+    const b = novo("B");
+    a.order = 5;
+    b.order = 5;
+    expect(reorderDocs(state, THIAGO, pai, [b.id, a.id]).ok).toBe(true);
+    expect(state.docs.map((d) => d.order).sort()).toEqual([0, 1]);
+  });
+
+  it("recusa vazio, id repetido, id inexistente e id de outro pai", () => {
+    const a = novo("A");
+    const fora = novo("Fora", { parentType: "folder", parentId: PASTA });
+    expect(reorderDocs(state, THIAGO, pai, [])).toEqual({ ok: false, error: "Nada a reordenar." });
+    expect(reorderDocs(state, THIAGO, pai, [a.id, a.id]).ok).toBe(false);
+    expect(reorderDocs(state, THIAGO, pai, ["dcm_zzzzzz"])).toEqual({ ok: false, error: "Documento não encontrado." });
+    expect(reorderDocs(state, THIAGO, pai, [fora.id])).toEqual({ ok: false, error: "Fora não pertence a este grupo." });
+  });
+
+  it("recusaDeReordenarDocs: pai inexistente ou não alcançado, pai inativo, Convidado", () => {
+    expect(recusaDeReordenarDocs(state, THIAGO, pai)).toBeUndefined();
+    const inexistente = recusaDeReordenarDocs(state, SEM_ALCANCE, { type: "space", id: "spc_nao_existe" });
+    expect(inexistente).toBe("Espaço não encontrado.");
+    expect(recusaDeReordenarDocs(state, SEM_ALCANCE, { type: "space", id: "spc_gestao" })).toBe(inexistente);
+    expect(recusaDeReordenarDocs(state, CONVIDADO, pai)).toBeDefined();
+    expect(archiveContainer(state, THIAGO, "folder", PASTA).ok).toBe(true);
+    expect(recusaDeReordenarDocs(state, THIAGO, { type: "folder", id: SUBPASTA })).toBe("Esta Pasta não está ativa.");
+    const a = novo("A");
+    expect(reorderDocs(state, THIAGO, { type: "folder", id: PASTA }, [a.id]).ok).toBe(false);
+  });
+});
+
+describe("archiveDoc, trashDoc e restoreDoc — ciclo de vida do Documento (D-19-13, A1, A2)", () => {
+  it("arquiva: ativo vira arquivado com archivedAt, registra e não toca o carimbo do corpo", () => {
+    const doc = novo("Ata");
+    const carimbo = doc.updatedAt;
+    expect(archiveDoc(state, "mem_rafael", doc.id).ok).toBe(true);
+    expect(doc.lifecycle).toBe("arquivado");
+    expect(doc.archivedAt).toBeDefined();
+    expect(doc.updatedAt).toBe(carimbo);
+    expect(state.activity[0]).toMatchObject({ action: "Documento arquivado", objectType: "doc", objectId: doc.id });
+
+    const n = state.activity.length;
+    expect(archiveDoc(state, THIAGO, doc.id).ok).toBe(true);
+    expect(state.activity).toHaveLength(n);
+  });
+
+  it("arquivar Doc na lixeira recusa", () => {
+    const doc = novo("Ata");
+    trashDoc(state, THIAGO, doc.id);
+    expect(archiveDoc(state, THIAGO, doc.id)).toEqual({ ok: false, error: "Documento na lixeira: restaure antes de arquivar." });
+  });
+
+  it("lixeira: guarda o ciclo anterior e a marca, registra, e repetir não faz nada", () => {
+    const doc = novo("Ata");
+    expect(trashDoc(state, THIAGO, doc.id).ok).toBe(true);
+    expect(doc.lifecycle).toBe("naLixeira");
+    expect(doc.lifecycleBeforeTrash).toBe("ativo");
+    expect(doc.trashedAt).toBeDefined();
+    expect(state.activity[0]?.action).toBe("Documento enviado à lixeira");
+    const n = state.activity.length;
+    expect(trashDoc(state, THIAGO, doc.id).ok).toBe(true);
+    expect(state.activity).toHaveLength(n);
+
+    const arquivado = novo("Outro");
+    archiveDoc(state, THIAGO, arquivado.id);
+    trashDoc(state, THIAGO, arquivado.id);
+    expect(arquivado.lifecycleBeforeTrash).toBe("arquivado");
+  });
+
+  it("restaura da lixeira ao ciclo que tinha e do arquivado a ativo (A2), registrando 'Documento restaurado'", () => {
+    const doc = novo("Ata");
+    archiveDoc(state, THIAGO, doc.id);
+    expect(restoreDoc(state, THIAGO, doc.id).ok).toBe(true);
+    expect(doc.lifecycle).toBe("ativo");
+    expect(doc.archivedAt).toBeUndefined();
+    expect(state.activity[0]).toMatchObject({ action: "Documento restaurado", after: "ativo" });
+
+    archiveDoc(state, THIAGO, doc.id);
+    trashDoc(state, THIAGO, doc.id);
+    expect(restoreDoc(state, THIAGO, doc.id).ok).toBe(true);
+    expect(doc.lifecycle).toBe("arquivado");
+    expect(doc.lifecycleBeforeTrash).toBeUndefined();
+    expect(doc.trashedAt).toBeUndefined();
+    expect(state.activity[0]).toMatchObject({ action: "Documento restaurado", after: "arquivado" });
+
+    const n = state.activity.length;
+    const ativo = novo("Vivo");
+    const m = state.activity.length;
+    expect(restoreDoc(state, THIAGO, ativo.id).ok).toBe(true);
+    expect(state.activity).toHaveLength(m);
+    expect(m).toBe(n + 1);
+  });
+
+  it("restaurar recusa quando o pai está na lixeira por estado próprio ou o título colide com um irmão vivo", () => {
+    const doc = novo("Ata");
+    trashDoc(state, THIAGO, doc.id);
+    novo("ata");
+    expect(restoreDoc(state, THIAGO, doc.id)).toEqual({ ok: false, error: "Já existe um Documento chamado “Ata” aqui. Renomeie-o antes de restaurar.", field: "titulo" });
+    expect(doc.lifecycle).toBe("naLixeira");
+
+    const preso = novo("Preso", { parentType: "space", parentId: "spc_ops" });
+    trashDoc(state, THIAGO, preso.id);
+    expect(trashContainer(state, THIAGO, "space", "spc_ops").ok).toBe(true);
+    expect(restoreDoc(state, THIAGO, preso.id)).toEqual({ ok: false, error: "Entrega está na lixeira. Restaure o contêiner antes." });
+  });
+
+  it("os três exigem mayBuild no pai: Convidado recusa, quem não alcança o pai recebe 'não encontrado'", () => {
+    const doc = novo("Ata");
+    for (const operacao of [archiveDoc, trashDoc, restoreDoc]) {
+      expect(operacao(state, CONVIDADO, doc.id).ok).toBe(false);
+    }
+    const gestao = createDoc(state, THIAGO, { title: "Sigiloso", parentType: "space", parentId: "spc_gestao" });
+    if (!gestao.ok) throw new Error(gestao.error);
+    for (const operacao of [archiveDoc, trashDoc, restoreDoc]) {
+      expect(operacao(state, SEM_ALCANCE, gestao.value.id)).toEqual({ ok: false, error: "Documento não encontrado." });
+      expect(operacao(state, SEM_ALCANCE, "dcm_zzzzzz")).toEqual({ ok: false, error: "Documento não encontrado." });
+    }
+    expect(recusaDoCicloDoDoc(state, THIAGO, doc.id)).toBeUndefined();
+    expect(recusaDoCicloDoDoc(state, CONVIDADO, doc.id)).toBeDefined();
+    expect(gestao.value.lifecycle).toBe("ativo");
+  });
+
+  it("um Doc arquivado ainda se restaura mesmo sob pai arquivado (a recusa de ciclo não pede efetivo ativo)", () => {
+    const doc = novo("Ata");
+    archiveDoc(state, THIAGO, doc.id);
+    expect(archiveContainer(state, THIAGO, "space", ESPACO).ok).toBe(true);
+    expect(recusaDoCicloDoDoc(state, THIAGO, doc.id)).toBeUndefined();
+    expect(restoreDoc(state, THIAGO, doc.id).ok).toBe(true);
+    expect(ids(state.docs)).toEqual([doc.id]);
   });
 });
