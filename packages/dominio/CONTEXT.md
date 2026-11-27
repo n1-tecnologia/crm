@@ -23,6 +23,7 @@ Pela porta da frente, `@n1/dominio`:
 | `@n1/dominio/operations/registro` | `OPERACOES` (a allowlist que `POST /operacoes/:nome` despacha) e o gravador de chamadas (`gravarChamadas`/`instrumentar`) que o `run()` do web usa para saber o que mandar ao servidor |
 | `@n1/dominio/diferenca` | A forma do diff que a persistência devolve (`RegistroGravado`/`RegistroRemovido`) e `aplicarDiferenca`, que o cliente usa para aplicá-lo respeitando a `ordem` fracionária |
 | `@n1/dominio/derive` | O que **recompõe**: leituras que nunca são armazenadas |
+| `@n1/dominio/fatias-do-estado` | O corte por ciclo de vida efetivo da carga recortada: `semInativos`, `inativosDe`, `cicloDeVidaIndexado`, `ordensDaFatia` (Fase 18) |
 | `@n1/dominio/seed*` | Os dados fictícios do protótipo |
 | `@n1/dominio/bootstrap-gestao` | `buildGestaoBootstrap()` — o estado inicial de produção do Espaço "Gestão": a configuração do Financeiro, sem fixtures |
 
@@ -35,6 +36,17 @@ valor guardado sem ninguém perceber.
 `instrumentar`, não a versão crua do módulo): é o que faz `gravarChamadas`
 observar nome e argumentos de uma chamada sem que `apps/web` precise mudar
 como chama — o closure continua o mesmo, só a exportação por baixo mudou.
+
+**Fatias do estado (Fase 18).** `fatias-do-estado.ts` (`@n1/dominio/fatias-do-estado`) é onde a regra da carga recortada
+nasce, para a api e a tela concordarem (D-18-09): `cicloDeVidaIndexado(state)` lê o ciclo de vida EFETIVO de Tarefa, Lista,
+Pasta e Espaço de mapas por id (o mesmo resultado de `effectiveLifecycleOf*`, sem um `find` por registro);
+`semInativos(estado)` devolve o estado sem Espaço, Pasta, Lista e Tarefa arquivados ou na lixeira, nem a Atividade deles, e o
+conjunto `fora` dos ids que saíram; `inativosDe(estado, "conteineres" | "lista" | "tudo", listaId?)` devolve o que saiu, na
+parte pedida; `ordensDaFatia(ordens, colecoes)` leva só as ordens dos ids da fatia. As duas partes somam o Espaço
+inteiro, sem repetir registro. Todas recebem SEMPRE o estado já recortado por `visibilidadePara`: o corte de ciclo de vida
+nunca substitui o de acesso. O formato do `DataState` não muda e nenhuma operação muda (D-DEC-06): são leituras derivadas.
+Junto, `visibilidadePara` ficou O(N) (`memberSeesTaskRecord` em `derive.ts`, a decisão de `memberSeesTask` para quem já tem a
+Tarefa na mão, mais um índice Arquivo → Tarefas montado uma vez), com a mesma saída de antes.
 
 ## O que não mora aqui
 
