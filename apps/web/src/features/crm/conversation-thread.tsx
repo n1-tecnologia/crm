@@ -46,6 +46,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useData, useRehidratar, useRun } from "@/dados/store";
+import { useGarantirTarefas } from "@/dados/tarefas/fatias";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useCanais } from "@/dados/crm/canais";
 import { useModelosEnviaveis } from "@/dados/crm/modelos";
@@ -327,23 +328,25 @@ export function ConversationThread({
    */
   const negocios = negociosQ.data?.itens ?? [];
   const negociosDele = new Set(negocios.map((n) => n.id));
+  /*
+   * Fase 18 (D-18-08): o navegador não tem o Espaço inteiro. Os ids das Tarefas ligadas aos Negócios do Contato saem
+   * de `state.links` (que fica na estrutura) e são garantidos num único pedido; só então a Reunião é procurada entre
+   * elas. O hook ordena e junta os ids: o mesmo conjunto não pede de novo a cada renderização.
+   */
+  const idsDasTarefasDosNegocios: Id[] = [];
+  for (const l of state.links) {
+    if (l.fromType === "task" && l.toType === "deal" && negociosDele.has(l.toId)) idsDasTarefasDosNegocios.push(l.fromId);
+    else if (l.toType === "task" && l.fromType === "deal" && negociosDele.has(l.fromId)) idsDasTarefasDosNegocios.push(l.toId);
+  }
+  useGarantirTarefas(idsDasTarefasDosNegocios);
+  const idsDoConjunto = new Set(idsDasTarefasDosNegocios);
   const reunioes = state.tasks
+    .filter((t) => idsDoConjunto.has(t.id))
     .filter((t) => t.lifecycle === "ativo")
     .filter(
       (t) =>
         state.taskTypes.find((tt) => tt.id === t.taskTypeId)?.name ===
         "Reunião",
-    )
-    .filter((t) =>
-      state.links.some(
-        (l) =>
-          (l.fromId === t.id &&
-            l.toType === "deal" &&
-            negociosDele.has(l.toId)) ||
-          (l.toId === t.id &&
-            l.fromType === "deal" &&
-            negociosDele.has(l.fromId)),
-      ),
     );
   /** O Negócio ao qual a Reunião está ligada: é dele que sai o valor. */
   const negocioDaReuniao = (reuniaoId: Id) => {

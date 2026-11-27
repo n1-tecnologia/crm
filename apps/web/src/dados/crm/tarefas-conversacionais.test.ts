@@ -27,9 +27,12 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
   clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
 }));
 
-// O hook lê o estado só por `useData`; o estado falso substitui o store inteiro.
+// O hook lê o estado por `useData` e, desde a Fase 18, garante a Tarefa por id pelas ações de fatias (`useGarantirTarefa`):
+// o estado falso substitui o store inteiro, e a garantia falsa não vai à rede (a Tarefa que falta não existe para o teste).
+const acoesDeFatias = vi.hoisted(() => ({ garantirTarefa: async () => "naoEncontrada" as const }));
 vi.mock("@/dados/store", () => ({
   useData: <T>(seletor: (dados: DataState) => T): T => seletor(estado.atual as DataState),
+  useAcoesDeFatias: () => acoesDeFatias,
 }));
 
 import { ErroDeApi } from "./cliente-crm";

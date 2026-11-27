@@ -33,6 +33,7 @@ import { RESUMO_MAXIMO, type ResumoDaTarefaConversacional, type VinculoParaResum
 import { vinculosDoCrmDaTarefa } from "@n1/dominio/derive-conversacional";
 import type { ActorRef, Priority, Task, TaskDate } from "@n1/dominio/types";
 import { useData } from "@/dados/store";
+import { useGarantirTarefa } from "@/dados/tarefas/fatias";
 import { chamarCrm, ErroDeApi, invalidarCrm } from "./cliente-crm";
 
 const CAMINHO_DO_RESUMO = "/tarefas-conversacionais/resumo";
@@ -149,11 +150,16 @@ export function ProvedorDoResumoDasTarefas({ tarefas, children }: { readonly tar
  * ficha aberta sozinha. `pausado` não chama a api: o cartão de Tarefa comum só
  * precisa do resumo quando é uma Reunião. `undefined` enquanto a resposta não
  * chega, para uma Tarefa que não existe no estado ou quando está pausado.
+ *
+ * Fase 18 (D-18-08): o navegador não tem o Espaço inteiro. Uma Tarefa que ainda não está no estado (a ficha por link,
+ * o painel de um Contato) é garantida por id (`useGarantirTarefa`) antes de o resumo ser pedido; uma Tarefa de Lista
+ * carregada, ou coberta pelo provedor, já está no estado e não custa nada.
  */
 export function useResumoDaTarefa(taskId: string, opcoes: { readonly pausado?: boolean } = {}): ResumoDaTarefaConversacional | undefined {
   const doProvedor = useContext(ContextoDoResumo);
   const task = useData((dados) => dados.tasks.find((t) => t.id === taskId));
   const cobertaPeloProvedor = doProvedor !== null && doProvedor.cobre.has(taskId);
+  useGarantirTarefa(cobertaPeloProvedor || opcoes.pausado === true ? undefined : taskId);
   const propria = useBuscaDoResumo(cobertaPeloProvedor || opcoes.pausado === true || task === undefined ? [] : [task]);
   return (cobertaPeloProvedor ? doProvedor : propria).porTarefa.get(taskId);
 }

@@ -11,11 +11,13 @@
 import Link from "next/link";
 import { ListTodo } from "lucide-react";
 import { useData } from "@/dados/store";
+import { useGarantirTarefas } from "@/dados/tarefas/fatias";
 import { statusDefinition } from "@n1/dominio/derive";
 import { tarefasConversacionaisDoContato } from "@n1/dominio/derive-conversacional";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { useRecente } from "@/features/shell/recente";
-import { Button, EmptyState, Icone, Pilula, RecordPanel } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Icone, Pilula, RecordPanel } from "@/features/shell/ui";
+import type { Id } from "@n1/dominio/types";
 
 export function TarefasDoContato({
   contatoId,
@@ -34,12 +36,27 @@ export function TarefasDoContato({
   const state = useData((data) => data);
   // A Tarefa recém-criada surge; as outras já estão.
   const recente = useRecente();
+  /*
+   * Fase 18 (D-18-08): o navegador não tem o Espaço inteiro. Os ids das Tarefas deste Contato saem dos Vínculos
+   * (`state.links`, que ficam na estrutura) e são garantidos num único pedido ao servidor; até chegarem, esqueleto.
+   */
+  const idsDasTarefas = state.links
+    .filter((l) => l.fromType === "task" && l.toType === "contact" && l.toId === contatoId)
+    .map((l): Id => l.fromId);
+  const garantia = useGarantirTarefas(idsDasTarefas);
   const tarefas = tarefasConversacionaisDoContato(state, contatoId);
   const mostradas = tarefas.slice(0, limite);
 
   return (
     <RecordPanel title="Tarefas" icon={<Icone de={ListTodo} tamanho="sm" />} count={tarefas.length}>
-      {tarefas.length === 0 ? (
+      {tarefas.length === 0 && garantia.situacao === "carregando" ? (
+        <div aria-busy="true">
+          <span className="sr-only">Carregando as Tarefas…</span>
+          <EsqueletoDeLinhas quantidade={2} />
+        </div>
+      ) : tarefas.length === 0 && garantia.situacao === "erro" ? (
+        <EmptyState compact title="Não foi possível ler as Tarefas deste Contato." hint="Confira a conexão e tente de novo." />
+      ) : tarefas.length === 0 ? (
         <EmptyState compact title="Nenhuma Tarefa conversacional com este Contato." />
       ) : (
         <ul className="cascata pilha-solta">
