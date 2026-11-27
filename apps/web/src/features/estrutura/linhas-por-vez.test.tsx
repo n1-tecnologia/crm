@@ -17,6 +17,7 @@ import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { PAGAR_PROFILE } from "@/features/estrutura/financeiro/lens";
+import { TabelaDeTarefas } from "@/features/estrutura/tabela-de-tarefas";
 import { FinanceTable } from "@/features/estrutura/financeiro/contas-view";
 import { LINHAS_POR_VEZ, useLinhasPorVez } from "@/features/estrutura/linhas-por-vez";
 
@@ -68,6 +69,8 @@ function moldeDaLista(listId: string): Task {
 }
 
 const linhas = (): number => document.querySelectorAll("tbody tr:not([data-faixa])").length;
+/** Milhares de linhas no jsdom: com a suíte inteira em paralelo o teto padrão de 5 s não basta. */
+const TEMPO = 30_000;
 const botaoMais = () => screen.queryByRole("button", { name: /^Mostrar mais/ });
 
 describe("useLinhasPorVez", () => {
@@ -76,7 +79,7 @@ describe("useLinhasPorVez", () => {
     const { result } = renderHook(() => useLinhasPorVez(2900, "a"));
     expect(result.current.visiveis).toBe(200);
     expect(result.current.restantes).toBe(2700);
-  });
+  }, TEMPO);
 
   it("mostrarMais soma mais 200; no fim não passa do total", () => {
     const { result } = renderHook(() => useLinhasPorVez(450, "a"));
@@ -139,7 +142,7 @@ describe("FinanceTable — Contas a pagar desenha por partes", () => {
     fireEvent.click(botaoMais() as HTMLElement);
     expect(linhas()).toBe(400);
     expect(botaoMais()?.textContent).toBe("Mostrar mais (2500 restantes)");
-  });
+  }, TEMPO);
 
   it("filtrar para 50 desenha 50 e nenhum botão", () => {
     const todas = clones(moldeDaLista(CP.listId), 2900);
@@ -149,7 +152,7 @@ describe("FinanceTable — Contas a pagar desenha por partes", () => {
     de(todas.slice(0, 50));
     expect(linhas()).toBe(50);
     expect(botaoMais()).toBeNull();
-  });
+  }, TEMPO);
 
   it("'todas do grupo' marca as 2.900, não só as 200 desenhadas", () => {
     const todas = clones(moldeDaLista(CP.listId), 2900);
@@ -159,5 +162,49 @@ describe("FinanceTable — Contas a pagar desenha por partes", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/ }));
     expect(marcar).toHaveBeenCalledTimes(1);
     expect(marcar.mock.calls[0]?.[0]).toHaveLength(2900);
+  }, TEMPO);
+});
+
+describe("TabelaDeTarefas — o mesmo teto", () => {
+  function montar(tasks: readonly Task[], onToggleMany: (ids: readonly string[], on: boolean) => void = () => {}) {
+    // Usa o Conjunto de Status da Lista de Contas a pagar: o desenho da tabela só precisa de um Status existente.
+    const definitions = [...(effectiveListConfig(state, CP.listId)?.statusSet.definitions ?? [])].sort((a, b) => a.order - b.order);
+    return render(
+      <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+        <TabelaDeTarefas
+          state={state}
+          tasks={tasks}
+          definitions={definitions}
+          filters={{}}
+          openTask={() => {}}
+          report={() => {}}
+          selected={new Set()}
+          onToggle={() => {}}
+          onToggleMany={onToggleMany}
+          selecionando
+        />
+      </StoreProvider>,
+    );
+  }
+
+  it("1.700 Tarefas num grupo: desenha 200 e 'Mostrar mais (1500 restantes)'; a seleção do grupo continua com as 1.700", () => {
+    const todas = clones(moldeDaLista(CP.listId), 1700);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    const marcar = vi.fn();
+    montar(todas, marcar);
+    expect(linhas()).toBe(200);
+    expect(botaoMais()?.textContent).toBe("Mostrar mais (1500 restantes)");
+    fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/ }));
+    expect(marcar.mock.calls[0]?.[0]).toHaveLength(1700);
+    fireEvent.click(botaoMais() as HTMLElement);
+    expect(linhas()).toBe(400);
+  }, TEMPO);
+
+  it("até 200 Tarefas: tudo desenhado, sem botão", () => {
+    const todas = clones(moldeDaLista(CP.listId), 120);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    montar(todas);
+    expect(linhas()).toBe(120);
+    expect(botaoMais()).toBeNull();
   });
 });

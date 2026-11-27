@@ -59,6 +59,7 @@ import {
   StateSeal,
 } from "@/features/shell/ui";
 import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
+import { LinhasDoGrupo } from "@/features/estrutura/linhas-do-grupo";
 import { iconeDeTipo } from "@/features/estrutura/icone-de-tipo";
 
 /**
@@ -316,6 +317,7 @@ export function TabelaDeTarefas({
                   </td>
                 </tr>
               ) : null}
+              {/* Teto de desenho por grupo (D-18-12): `useLinhasPorVez`, via `LinhasDoGrupo`. Contagem, seleção do grupo e filtros seguem sobre `itens`. */}
               {fechado ? null : itens.length === 0 ? (
                 <tr data-faixa="true">
                   <td colSpan={colunas} className="app-meta">
@@ -323,7 +325,8 @@ export function TabelaDeTarefas({
                   </td>
                 </tr>
               ) : (
-                itens.map((task) => {
+                <LinhasDoGrupo itens={itens} chave={definition.id} colunas={colunas}>
+                {(visiveis) => visiveis.map((task) => {
                   const vencida = isOverdue(state, task, now);
                   const proxima =
                     !vencida &&
@@ -505,7 +508,8 @@ export function TabelaDeTarefas({
                       </td>
                     </tr>
                   );
-                })
+                })}
+                </LinhasDoGrupo>
               )}
             </tbody>
           );

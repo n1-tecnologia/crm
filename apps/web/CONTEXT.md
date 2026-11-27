@@ -380,6 +380,16 @@ id (a estrutura em `state.activity`, as Tarefas e o CRM) e o "Mostrar mais" avan
 Compartilhadas comigo não tem mais cópia da regra: `compartilhadas-comigo.tsx` reexporta `tarefasCompartilhadasCom` de
 `@n1/dominio/fatias-do-estado`, a mesma que monta a estrutura no servidor.
 
+**As tabelas grandes desenham 200 linhas por grupo (18-19, D-18-12, OQ-1).** A `FinanceTable` (Contas a pagar e a receber) e a
+`TabelaDeTarefas` (a Lista comum, os Solicitações, a cópia do Funil) passam as linhas de cada grupo por `LinhasDoGrupo`
+(`features/estrutura/linhas-do-grupo.tsx`, sobre `useLinhasPorVez` de `linhas-por-vez.ts`): desenham `LINHAS_POR_VEZ = 200` e,
+quando sobra, uma faixa "Mostrar mais (N restantes)" que soma outras 200 (trocar o grupo zera o que foi expandido). SÓ o
+desenho corta: filtro, busca, contagem e subtotal do grupo, "todas do grupo" e a seleção em lote seguem sobre todas as Tarefas
+filtradas (T-18-56). Foi o dono quem escolheu o teto, em 2026-11-27, sem perfil do Chrome (a publicação do Degrau 1 foi adiada);
+o 18-20 mede e, se o clique em Contas a pagar ainda passar de 1 s por causa do desenho, volta como plano de lacuna. Desfazer é
+subir a constante. Ctrl+F do navegador não acha a linha que ainda não foi desenhada; a busca da Lista acha. O `FinanceCards`
+(a versão estreita, escondida por CSS) NÃO tem o teto: segue desenhando todas as contas.
+
 ## Quem vê o quê na tela
 
 `GET /estado` hidrata o Espaço de Trabalho **inteiro**, sem filtro de
