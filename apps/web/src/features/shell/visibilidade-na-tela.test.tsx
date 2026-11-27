@@ -13,14 +13,21 @@
 
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
+import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
 import BuscarPage from "@/app/(shell)/buscar/page";
 import TarefasPage from "@/app/(shell)/estrutura/tarefas/page";
+
+const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
+vi.mock("@/autenticacao/cliente-navegador", () => ({
+  clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
+}));
 
 /**
  * `next/navigation` é mockado no precedente de `formulario.test.tsx:16-22`:
@@ -69,45 +76,74 @@ function transporteFalso(): Transporte {
 
 function montar(ui: ReactElement, state: DataState, ordens: Ordens, memberId: string) {
   return render(
-    <StoreProvider sessao={{ memberId }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporteFalso()}>
-      {ui}
-    </StoreProvider>,
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <StoreProvider sessao={{ memberId }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporteFalso()}>
+        {ui}
+      </StoreProvider>
+    </SWRConfig>,
   );
 }
 
 let state: DataState;
 let ordens: Ordens;
 
+/** As Tarefas que `GET /tarefas?q=` devolve a cada sessão: quem recorta o que o Membro vê é o servidor (18-10), não a tela. */
+let tarefasDoServidor: Task[];
+let fetchMock: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
+  process.env.NEXT_PUBLIC_API_URL = "http://api";
+  obterSessao.mockReset().mockResolvedValue({ data: { session: { access_token: "tok" } } });
   state = buildSeed();
   ordens = ordensDeTodasAsColecoes(state);
+  tarefasDoServidor = [];
+  fetchMock = vi.fn(async (url: string) => {
+    const endereco = new URL(url);
+    const itens = endereco.pathname === "/tarefas" ? tarefasDoServidor : [];
+    return { ok: true, status: 200, json: async () => ({ ok: true, revisao: 1, itens, total: itens.length }) } as Response;
+  });
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
+const tarefaDoSeed = (titulo: string): Task => state.tasks.find((t) => t.title === titulo)!;
+const COM_ATRASO = { timeout: 3000 };
+
 describe("Busca global — a permissão que o cabeçalho B103 prometia", () => {
-  it("(h) mesmo termo, mesmo estado: só a sessão muda o resultado", async () => {
+  // Fase 18 (D-18-05): a Tarefa da Busca vem de `GET /tarefas?q=`, já recortada pelo servidor. O store destes casos tem
+  // o Espaço INTEIRO (o seed); a prova de que a tela não decide acesso é que ela mostra o que a rota devolve e nada do
+  // que o store tem a mais.
+  it("(h) mesmo termo, mesmo store: o que aparece é o que a rota devolve a cada sessão", async () => {
     await comQuery("nimbus");
 
+    tarefasDoServidor = [];
     montar(<BuscarPage />, state, ordens, "mem_thiago_pereira");
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => new URL(c[0] as string).pathname === "/tarefas")).toBe(true), COM_ATRASO);
     expect(screen.queryByText("Plataforma white label — Nimbus")).toBeNull();
     cleanup();
 
+    tarefasDoServidor = [tarefaDoSeed("Plataforma white label — Nimbus")];
     montar(<BuscarPage />, state, ordens, "mem_joao_konq");
-    expect(screen.getByText("Plataforma white label — Nimbus")).toBeTruthy();
+    expect(await screen.findByText("Plataforma white label — Nimbus", {}, COM_ATRASO)).toBeTruthy();
   });
 
-  it("(i) o mesmo termo do lado do Pedro devolve as três contas dele, e nada para o Lucas", async () => {
+  it("(i) o mesmo termo do lado do Pedro mostra as três contas que a rota devolve, e nada quando ela não devolve", async () => {
     await comQuery("pedro alencar");
 
+    tarefasDoServidor = [];
     montar(<BuscarPage />, state, ordens, "mem_joao_konq");
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => new URL(c[0] as string).pathname === "/tarefas")).toBe(true), COM_ATRASO);
     expect(screen.queryByText("Pedro Alencar Consultoria em Dados")).toBeNull();
     cleanup();
 
+    tarefasDoServidor = state.tasks.filter((t) => t.title === "Pedro Alencar Consultoria em Dados").slice(0, 3);
+    expect(tarefasDoServidor).toHaveLength(3);
     montar(<BuscarPage />, state, ordens, "mem_thiago_pereira");
-    expect(screen.getAllByText("Pedro Alencar Consultoria em Dados").length).toBe(3);
+    await waitFor(() => expect(screen.getAllByText("Pedro Alencar Consultoria em Dados").length).toBe(3), COM_ATRASO);
   });
 
   it("(j) a Lista some da busca para quem não a alcança — 'demais Membros não veem a Lista', também na busca", async () => {
@@ -160,15 +196,20 @@ describe("'Minhas Tarefas' — a aba que vazava o Espaço inteiro", () => {
 });
 
 describe("Guarda de não-regressão — outra metade do critério 5", () => {
-  it("a busca continua sem falar com apps/api (Transporte é o único caminho de rede)", async () => {
+  it("a busca só lê: não grava nem re-hidrata pelo Transporte, e a única rota de Tarefa que pede é GET /tarefas", async () => {
     await comQuery("nimbus");
     const transporte = transporteFalso();
     render(
-      <StoreProvider sessao={{ memberId: "mem_maryane" }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporte}>
-        <BuscarPage />
-      </StoreProvider>,
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <StoreProvider sessao={{ memberId: "mem_maryane" }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporte}>
+          <BuscarPage />
+        </StoreProvider>
+      </SWRConfig>,
     );
+    const rotasDeTarefa = () => fetchMock.mock.calls.map((c) => new URL(c[0] as string)).filter((u) => u.pathname.startsWith("/tarefas"));
+    await waitFor(() => expect(rotasDeTarefa().length).toBeGreaterThan(0), COM_ATRASO);
     expect(transporte.gravar).not.toHaveBeenCalled();
     expect(transporte.hidratar).not.toHaveBeenCalled();
+    expect(rotasDeTarefa().map((u) => u.pathname)).toEqual(["/tarefas"]);
   });
 });

@@ -7,32 +7,25 @@
  * back on reload and lands in the browser history — three things a term kept in
  * component state loses.
  *
- * B103 — o que a busca hoje garante, e nomeadamente, o que ainda não. Até
- * 2026-09-22 este parágrafo prometia que a busca nunca revelava o que uma
- * permissão esconde; era falso — o arquivo não importava `useSession` e
- * devolvia `state.tasks` e `state.lists` inteiros a qualquer Membro (03-15,
- * T-3-75). Passa a ser verdade só para essas duas famílias:
- * `memberSeesTask` filtra Tarefas, `memberReachesContainer` filtra Listas,
- * de `@n1/dominio/derive`. A hidratação por `GET /estado` **não** é
- * filtrada por visibilidade — o cliente já tem o dado inteiro —, então o
- * filtro é obrigação de cada tela que enumere uma coleção, não uma
- * otimização (T-3-79, achado para o orquestrador, correção durável é
- * `apps/api`).
+ * B103 — o que a busca garante. Contêineres (Listas) são filtrados na tela por `memberReachesContainer`
+ * (de `@n1/dominio/derive`); a hidratação por `GET /estado` **não** é filtrada por visibilidade de Lista
+ * (T-3-79). Documentos, Agentes e Automações continuam sem filtro por Membro: o predicado de cada um não está
+ * decidido em nenhum artefato do projeto (T-3-80, achado para o orquestrador).
  *
- * As outras famílias — **Documentos, Agentes, Automações** — continuam sem
- * filtro nesta rodada. Não por serem difíceis: o predicado correto de cada uma
- * (alcance do contêiner de origem? dono do registro? `memberSeesResource`?) não
- * está decidido em nenhum artefato deste projeto, e o requisito que abriu este
- * plano (PAG-06) nomeia só Tarefa e Lista. Dívida conhecida, não descuido —
- * T-3-80, achado para o orquestrador.
+ * Fase 18 (D-18-05, D-18-10) — **Tarefas** não vêm mais do store: são `GET /tarefas?q=` (`dados/tarefas/busca.ts`),
+ * com 250 ms de pausa depois da última tecla, 2 caracteres no mínimo e 10 por grupo, e quem recorta o que o Membro
+ * vê é o servidor (a tela não confere acesso nem filtra as Tarefas do store). Por padrão a Busca só traz o que está ativo;
+ * "Incluir arquivadas" acrescenta SÓ o arquivado, em todos os grupos (Tarefas pela rota; Contatos, Empresas e
+ * Negócios com `estado=arquivado`; Listas, Pastas e Espaços arquivados entram no store por `useInativos("conteineres")`).
+ * O que está na lixeira nunca aparece na Busca: fica só na tela Lixeira.
  *
- * 15-14 (UCR-07) — **Contatos, Empresas, Negócios e Conversas** não vêm mais do
- * store: são `GET /contatos?q=`, `/empresas?q=`, `/negocios?q=` e `/conversas?q=`
- * (`dados/crm/*`), e quem aplica Papel e Espaço é a api (T-15-36). Só com 2 ou
- * mais caracteres (T-15-37); o `total` da api é o número do grupo. "Incluir
- * arquivados e na lixeira" acrescenta uma consulta por estado, só enquanto a
- * opção está marcada. A busca de Conversa é pelo título (a rota não olha o
- * texto das Mensagens, como a do modelo antigo olhava).
+ * 15-14 (UCR-07) — **Contatos, Empresas, Negócios e Conversas** não vêm do store: são `GET /contatos?q=`,
+ * `/empresas?q=`, `/negocios?q=` e `/conversas?q=` (`dados/crm/*`), e quem aplica Papel e Espaço é a api (T-15-36).
+ * Só com 2 ou mais caracteres (T-15-37); o `total` da api é o número do grupo. A busca de Conversa é pelo título (a
+ * rota não olha o texto das Mensagens, como a do modelo antigo olhava) e a Conversa não tem `arquivado`.
+ *
+ * O campo de texto ainda guarda o termo na URL (`?q=`) e troca a rota a cada tecla: a correção do campo que perde
+ * letras é à parte (`/gsd-quick`, pré-requisito do teste de digitação, D-18-12) e não mudou aqui.
  *
  * O atalho "/" e a pílula da barra global prometem "tecle e busque": chegando
  * sem termo, o campo recebe o foco sozinho (as letras tecladas em seguida caem
@@ -45,7 +38,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
-import { memberReachesContainer, memberSeesTask } from "@n1/dominio/derive";
+import { useInativos } from "@/dados/inativos";
+import { useBuscaDeTarefas } from "@/dados/tarefas/busca";
+import { effectiveLifecycleOfList, memberReachesContainer } from "@n1/dominio/derive";
 import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import type { ContatoResumo } from "@n1/dominio/crm/contatos";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
@@ -70,7 +65,7 @@ const MIN_QUERY = 2;
 const POR_GRUPO = 10;
 
 /** O vocabulário do selo (`StateSeal`) para o `estado` das tabelas do CRM. */
-const SELO_DO_ESTADO: Readonly<Record<EstadoCrm, string>> = { ativo: "ativo", arquivado: "arquivado", na_lixeira: "naLixeira" };
+const seloDoEstado = (estado: EstadoCrm): string => (estado === "ativo" ? "ativo" : estado === "arquivado" ? "arquivado" : "naLixeira");
 
 interface ConsultaDoCrm<T> {
   readonly liga: boolean;
@@ -98,33 +93,19 @@ function reunir<T>(consultas: readonly ConsultaDoCrm<T>[], paraHit: (item: T) =>
 }
 
 /**
- * Contatos, Empresas, Negócios e Conversas pelas rotas REST. A consulta de `ativo` liga com o termo
- * pronto; as de `arquivado` e `na_lixeira` só com a opção marcada. Conversa não tem `arquivado`.
+ * Contatos, Empresas, Negócios e Conversas pelas rotas REST. A consulta de `ativo` liga com o termo pronto; a de
+ * `arquivado` só com "Incluir arquivadas" marcada (D-18-10). A lixeira não é pedida por grupo nenhum, e Conversa não
+ * tem `arquivado`.
  */
 function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
   const q = termo.trim();
   const ligaInativos = pronta && comInativos;
   const pausadoAtivo = { pausado: !pronta };
   const pausadoInativo = { pausado: !ligaInativos };
-  const contatos = [
-    useContatos({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useContatos({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo),
-    useContatos({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
-  ];
-  const empresas = [
-    useEmpresas({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useEmpresas({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo),
-    useEmpresas({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
-  ];
-  const negocios = [
-    useNegocios({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useNegocios({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo),
-    useNegocios({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
-  ];
-  const conversas = [
-    useConversas({ q, limite: POR_GRUPO }, pausadoAtivo),
-    useConversas({ q, estado: "na_lixeira", limite: POR_GRUPO }, pausadoInativo),
-  ];
+  const contatos = [useContatos({ q, limite: POR_GRUPO }, pausadoAtivo), useContatos({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo)];
+  const empresas = [useEmpresas({ q, limite: POR_GRUPO }, pausadoAtivo), useEmpresas({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo)];
+  const negocios = [useNegocios({ q, limite: POR_GRUPO }, pausadoAtivo), useNegocios({ q, estado: "arquivado", limite: POR_GRUPO }, pausadoInativo)];
+  const conversas = [useConversas({ q, limite: POR_GRUPO }, pausadoAtivo)];
   const ligas = (indice: number) => (indice === 0 ? pronta : ligaInativos);
   const consulta = <T,>(resposta: { data: { itens: T[]; total: number } | undefined; isLoading: boolean; error: Error | undefined }, indice: number): ConsultaDoCrm<T> => ({
     liga: ligas(indice),
@@ -140,7 +121,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         href: `/crm/contatos/${contato.id}`,
         title: contato.nomeDeExibicao,
         detail: [contato.emailPrincipal, contato.telefonePrincipal].filter(Boolean).join(" · "),
-        lifecycle: SELO_DO_ESTADO[contato.estado],
+        lifecycle: seloDoEstado(contato.estado),
       }),
     ),
     empresas: reunir(
@@ -150,7 +131,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         href: `/crm/empresas/${empresa.id}`,
         title: empresa.nomeDeExibicao,
         detail: empresa.dominioPrincipal ?? empresa.documentoPrincipal ?? "",
-        lifecycle: SELO_DO_ESTADO[empresa.estado],
+        lifecycle: seloDoEstado(empresa.estado),
       }),
     ),
     negocios: reunir(
@@ -160,7 +141,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         href: `/crm/negocios/${negocio.id}`,
         title: negocio.titulo,
         detail: [negocio.contato?.nome, negocio.empresa?.nome].filter(Boolean).join(" · "),
-        lifecycle: SELO_DO_ESTADO[negocio.estado],
+        lifecycle: seloDoEstado(negocio.estado),
       }),
     ),
     conversas: reunir(
@@ -170,7 +151,7 @@ function useBuscaNoCrm(termo: string, pronta: boolean, comInativos: boolean) {
         href: `/crm/caixa-de-entrada/${conversa.id}`,
         title: conversa.titulo,
         detail: conversa.contatoNome ?? "",
-        lifecycle: SELO_DO_ESTADO[conversa.estado],
+        lifecycle: seloDoEstado(conversa.estado),
       }),
     ),
   };
@@ -200,8 +181,12 @@ export default function BuscarPage() {
   const ready = term.length >= MIN_QUERY;
 
   const crm = useBuscaNoCrm(query, ready, includeInactive);
+  const tarefas = useBuscaDeTarefas(query, { incluirArquivadas: includeInactive, limite: POR_GRUPO, pausado: !ready });
+  // Espaços, Pastas e Listas arquivados saíram da carga normal: com a opção marcada entram no store sob demanda.
+  useInativos("conteineres", undefined, includeInactive);
 
-  const keep = (lifecycle: string): boolean => includeInactive || lifecycle === "ativo";
+  // Só o ativo, e com a opção marcada o arquivado: o que está na lixeira nunca entra na Busca (D-18-10).
+  const keep = (lifecycle: string): boolean => lifecycle === "ativo" || (includeInactive && lifecycle === "arquivado");
   const matches = (...fields: ReadonlyArray<string | undefined>): boolean =>
     fields.some((field) => field !== undefined && field.toLowerCase().includes(term));
 
@@ -210,22 +195,20 @@ export default function BuscarPage() {
     : [
         {
           label: "Tarefas",
-          hits: state.tasks
-            .filter((task) => memberSeesTask(state, memberId, task.id))
-            .filter((task) => keep(task.lifecycle) && matches(task.title, task.readableId, task.description))
-            .map((task) => ({
-              id: task.id,
-              href: `/estrutura/tarefas/${task.id}`,
-              title: task.title,
-              detail: state.lists.find((l) => l.id === task.listId)?.name ?? "",
-              lifecycle: task.lifecycle,
-            })),
+          hits: (tarefas.data?.itens ?? []).map((task) => ({
+            id: task.id,
+            href: `/estrutura/tarefas/${task.id}`,
+            title: task.title,
+            detail: state.lists.find((l) => l.id === task.listId)?.name ?? "",
+            lifecycle: task.lifecycle,
+          })),
+          total: tarefas.data?.total ?? 0,
         },
         {
           label: "Listas",
           hits: state.lists
             .filter((list) => memberReachesContainer(state, memberId, "list", list.id))
-            .filter((list) => keep(list.lifecycle) && matches(list.name, list.description))
+            .filter((list) => keep(effectiveLifecycleOfList(state, list.id)) && matches(list.name, list.description))
             .map((list) => ({
               id: list.id,
               href: `/estrutura/listas/${list.id}`,
@@ -281,7 +264,8 @@ export default function BuscarPage() {
 
   const countOf = (group: { readonly hits: readonly Hit[]; readonly total?: number }): number => group.total ?? group.hits.length;
   const total = groups.reduce((sum, group) => sum + countOf(group), 0);
-  const consultando = ready && [crm.contatos, crm.empresas, crm.negocios, crm.conversas].some((grupo) => grupo.carregando);
+  const consultando = ready && (tarefas.isLoading || [crm.contatos, crm.empresas, crm.negocios, crm.conversas].some((grupo) => grupo.carregando));
+  const recusaDeTarefas = ready ? tarefas.error : undefined;
   const recusaDoCrm = ready ? [crm.contatos, crm.empresas, crm.negocios, crm.conversas].find((grupo) => grupo.erro !== undefined)?.erro : undefined;
 
   return (
@@ -319,11 +303,12 @@ export default function BuscarPage() {
             className="accent-[var(--acento)]"
             style={{ width: "var(--caixa-tam)", height: "var(--caixa-tam)" }}
           />
-          Incluir arquivados e na lixeira
+          Incluir arquivadas
         </label>
       </BarraDeFiltros>
 
       <CorpoDeTela>
+        {recusaDeTarefas ? <Toast tone="error">Não foi possível buscar Tarefas: {recusaDeTarefas.message}</Toast> : null}
         {recusaDoCrm ? (
           <Toast tone="error">Não foi possível buscar no CRM: {recusaDoCrm.message}</Toast>
         ) : null}
@@ -342,7 +327,7 @@ export default function BuscarPage() {
             hint={
               includeInactive
                 ? "Nenhum registro visível para você corresponde a este termo."
-                : "Registros arquivados e na lixeira estão fora desta busca. Marque a opção acima para incluí-los."
+                : "Registros arquivados estão fora desta busca: marque \"Incluir arquivadas\" para vê-los. O que está na lixeira fica só na tela Lixeira."
             }
           />
         ) : (

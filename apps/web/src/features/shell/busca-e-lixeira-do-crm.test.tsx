@@ -2,7 +2,8 @@
 /**
  * 15-14 Tasks 2 e 3 (UCR-07) — a Busca (`/buscar`) e a Lixeira (`/configuracoes/lixeira`) leem
  * Contatos, Empresas, Negócios e Conversas das rotas REST do CRM novo, nunca do modelo antigo do
- * store (T-15-36). Tarefas, Listas, Documentos etc. seguem do store.
+ * store (T-15-36). Listas, Documentos etc. seguem do store; as Tarefas da Busca vêm de `GET /tarefas`
+ * (Fase 18, `dados/tarefas/busca.test.tsx`).
  *
  * Nenhuma rede: `fetch` roteado por caminho e filtros, sessão falsa, `StoreProvider` de verdade com
  * o seed (que ainda traz Contatos, Empresas, Negócios e Conversas ANTIGOS — a prova de que a tela
@@ -211,7 +212,7 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 14. Refine o termo para ver o restante.")).toBeTruthy());
   });
 
-  it("arquivados e na lixeira só são consultados quando a pessoa marca a opção", async () => {
+  it("o arquivado só é consultado quando a pessoa marca 'Incluir arquivadas', e a lixeira nunca (D-18-10)", async () => {
     parametros.atual = new URLSearchParams("q=Ana");
     paginas["contatos:na_lixeira"] = { itens: [contato("ctt_lix", "Ana Descartada", "na_lixeira")], total: 1 };
     paginas["empresas:arquivado"] = { itens: [empresa("emp_arq", "Ana Antiga", "arquivado")], total: 1 };
@@ -220,24 +221,24 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     await montar(<BuscarPage />);
     await vi.waitFor(() => expect(chamadas().length).toBeGreaterThan(0));
     expect(chamadas().every((u) => u.searchParams.get("estado") === "ativo")).toBe(true);
-    expect(screen.queryByText("Ana Descartada")).toBeNull();
+    expect(screen.queryByText("Ana Antiga")).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByLabelText("Incluir arquivados e na lixeira"));
+      fireEvent.click(screen.getByLabelText("Incluir arquivadas"));
     });
 
-    await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
-    expect(screen.getByText("Ana Antiga")).toBeTruthy();
-    expect(screen.getByText("Conversa da Ana")).toBeTruthy();
+    await vi.waitFor(() => expect(screen.getByText("Ana Antiga")).toBeTruthy());
     const estados = chamadas().map((u) => `${u.pathname}:${u.searchParams.get("estado")}`);
-    expect(estados).toContain("/contatos:na_lixeira");
+    expect(estados).toContain("/contatos:arquivado");
     expect(estados).toContain("/empresas:arquivado");
-    expect(estados).toContain("/negocios:na_lixeira");
-    expect(estados).toContain("/conversas:na_lixeira");
-    // Conversa só tem dois estados: nunca pede `arquivado`.
+    expect(estados).toContain("/negocios:arquivado");
+    // Nada na lixeira aparece na Busca, e Conversa só tem dois estados: nunca pede `arquivado`.
+    expect(estados.some((e) => e.endsWith(":na_lixeira"))).toBe(false);
     expect(estados).not.toContain("/conversas:arquivado");
-    const linha = screen.getByText("Ana Descartada").closest("a")!;
-    expect(within(linha).getByText("na lixeira")).toBeTruthy();
+    expect(screen.queryByText("Ana Descartada")).toBeNull();
+    expect(screen.queryByText("Conversa da Ana")).toBeNull();
+    const linha = screen.getByText("Ana Antiga").closest("a")!;
+    expect(within(linha).getByText("arquivado")).toBeTruthy();
   });
 
   it("uma recusa da api é dita na tela, sem inventar resultado do store", async () => {
