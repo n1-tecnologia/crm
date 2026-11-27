@@ -38,6 +38,11 @@ import type { Folder, List, ModeloDeTarefa, Space } from "@n1/dominio/types";
 export const CREATE_CONTAINER_PARAM = "criar";
 
 export type ContainerKind = "espaco" | "pasta" | "lista";
+/**
+ * O que o "+" e o "Criar" sabem abrir: os contêineres e o Documento (19-06, D-19-12). O Documento tem diálogo próprio
+ * (`documento-dialogs.tsx`), lido do mesmo parâmetro `?criar=`; aqui `creating` continua devolvendo `null` para ele.
+ */
+export type KindDeCriacao = ContainerKind | "documento";
 type ParentType = "space" | "folder";
 
 interface CreateTarget {
@@ -48,7 +53,7 @@ interface CreateTarget {
 
 export function useCreateContainerDialog(): {
   readonly creating: CreateTarget | null;
-  readonly openCreate: (kind: ContainerKind, parentType?: ParentType, parentId?: string) => void;
+  readonly openCreate: (kind: KindDeCriacao, parentType?: ParentType, parentId?: string) => void;
   readonly closeCreate: () => void;
 } {
   const router = useRouter();

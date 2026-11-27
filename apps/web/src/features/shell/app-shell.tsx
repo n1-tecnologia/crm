@@ -35,6 +35,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Contact,
+  FileText,
   Folder as FolderIcon,
   Handshake,
   Home,
@@ -69,7 +70,7 @@ import { BarraGlobal } from "./barra-global";
 import { useHidratado } from "./hidratado";
 import { RoboFlutuante } from "./robo-flutuante";
 import { chaveDeChegada, formaDe } from "./rotas";
-import type { ContainerKind } from "@/features/estrutura/create-container-dialog";
+import type { KindDeCriacao } from "@/features/estrutura/create-container-dialog";
 import { shortcutHref } from "@/features/estrutura/shortcuts";
 import { BrandMark } from "./brand";
 import { TreeRow } from "./linha-da-arvore";
@@ -82,8 +83,10 @@ import { moveChatSessionToFolder, recusaDeReordenar, reorderContainers, type Pai
 import { useChatFolderDialogs } from "@/features/ia/chat-folder-dialogs";
 import {
   containerAdminRefusal,
+  docsOrdenados,
   irmaosOrdenados,
   memberReachesContainer,
+  memberReachesDoc,
   memberSeesResource,
 } from "@n1/dominio/derive";
 import { useSidebarCollapsed } from "./use-sidebar";
@@ -93,9 +96,10 @@ import {
   CreateContainerDialog,
   useCreateContainerDialog,
 } from "@/features/estrutura/create-container-dialog";
+import { CriarDocumentoDialog } from "@/features/estrutura/documento-dialogs";
 import { MoverConteinerDialog, useMoverConteinerDialog } from "@/features/estrutura/mover-conteiner-dialog";
 import type { DataState, OperationResult } from "@n1/dominio/state";
-import type { Folder, Id, List, Space, SpaceShortcut } from "@n1/dominio/types";
+import type { Doc, Folder, Id, List, Space, SpaceShortcut } from "@n1/dominio/types";
 
 // Mantido aqui pelos chamadores antigos (app/f, app/p); vive em ./hidratado.
 export { useHidratado } from "./hidratado";
@@ -561,6 +565,14 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
           setNotice(message);
         }}
       />
+      {/* Também fora da barra lateral: o «Criar» das páginas abre o mesmo diálogo, com o painel recolhido. */}
+      <CriarDocumentoDialog
+        onDone={(message, href) => {
+          setNoticeErro(null);
+          setNotice(message);
+          navegar(href);
+        }}
+      />
     </div>
   );
 }
@@ -579,7 +591,7 @@ function StructureTree({
   onAviso,
 }: {
   readonly showArchived: boolean;
-  readonly openCreate: (kind: ContainerKind, parentType?: "space" | "folder", parentId?: string) => void;
+  readonly openCreate: (kind: KindDeCriacao, parentType?: "space" | "folder", parentId?: string) => void;
   readonly openMover: (id: Id, destinoId?: Id) => void;
   /** A recusa do domínio ou do servidor ao mover e reordenar vai ao Toast de erro da barra lateral; `null` limpa o aviso anterior. */
   readonly onErro: (frase: string | null) => void;
@@ -611,10 +623,25 @@ function StructureTree({
       .filter((f) => f.lifecycle !== "naLixeira")
       .filter((f) => f.lifecycle !== "arquivado" || showArchived);
 
+  // D-19-10: os Documentos vêm depois das Pastas e das Listas, na ordem gravada. A tela repete o alcance do pai como
+  // segunda barreira (o servidor já recorta). `docs` ausente (web nova contra uma api sem a coleção) é lista vazia (A9):
+  // `data.docs ?? []` não pode quebrar a barra lateral.
+  const docsDoEstado: DataState = data.docs ? data : { ...data, docs: [] };
+  const visibleDoc = (doc: Doc): boolean => {
+    if (doc.lifecycle === "naLixeira") return false;
+    if (doc.lifecycle === "arquivado" && !showArchived) return false;
+    return memberReachesDoc(docsDoEstado, memberId, doc.id);
+  };
+  const docsUnder = (parentId: Id): Doc[] =>
+    docsOrdenados(docsDoEstado, { type: spaces.some((s) => s.id === parentId) ? "space" : "folder", id: parentId }).filter(visibleDoc);
+
   const spaceHasVisibleContent = (space: Space): boolean => {
-    if (listsUnder(space.id).length > 0) return true;
+    if (listsUnder(space.id).length > 0 || docsUnder(space.id).length > 0) return true;
     return foldersUnder(space.id).some(
-      (folder) => listsUnder(folder.id).length > 0 || foldersUnder(folder.id).some((sub) => listsUnder(sub.id).length > 0),
+      (folder) =>
+        listsUnder(folder.id).length > 0 ||
+        docsUnder(folder.id).length > 0 ||
+        foldersUnder(folder.id).some((sub) => listsUnder(sub.id).length > 0 || docsUnder(sub.id).length > 0),
     );
   };
 
@@ -685,6 +712,7 @@ function StructureTree({
             inert={isGuest}
             foldersUnder={foldersUnder}
             listsUnder={listsUnder}
+            docsUnder={docsUnder}
             openCreate={openCreate}
             openMover={openMover}
           />
@@ -769,6 +797,7 @@ function TreeSpace({
   inert,
   foldersUnder,
   listsUnder,
+  docsUnder,
   openCreate,
   openMover,
 }: {
@@ -776,7 +805,8 @@ function TreeSpace({
   readonly inert: boolean;
   readonly foldersUnder: (parentId: Id) => Folder[];
   readonly listsUnder: (parentId: Id) => List[];
-  readonly openCreate: (kind: ContainerKind, parentType?: "space" | "folder", parentId?: string) => void;
+  readonly docsUnder: (parentId: Id) => Doc[];
+  readonly openCreate: (kind: KindDeCriacao, parentType?: "space" | "folder", parentId?: string) => void;
   readonly openMover: (id: Id) => void;
 }) {
   const [open, setOpen] = useState(true);
@@ -784,8 +814,9 @@ function TreeSpace({
   const salvando = useIdsNaoConfirmados().has(space.id);
   const childFolders = foldersUnder(space.id);
   const directLists = listsUnder(space.id);
+  const directDocs = docsUnder(space.id);
   const menu = useMenuDeOrdem("space", space.id, null, inert || salvando);
-  const temFilhos = childFolders.length + directLists.length > 0;
+  const temFilhos = childFolders.length + directLists.length + directDocs.length > 0;
   const arrastar = useArrastoDaLinha({ tipo: "space", id: space.id, aberto: open, temFilhosVisiveis: temFilhos, abrir: () => setOpen(true) }, inert || salvando);
 
   return (
@@ -808,6 +839,7 @@ function TreeSpace({
             : [
                 { label: "Lista", onSelect: () => openCreate("lista", "space", space.id) },
                 { label: "Pasta", onSelect: () => openCreate("pasta", "space", space.id) },
+                { label: "Documento", onSelect: () => openCreate("documento", "space", space.id) },
               ]
         }
         menu={menu}
@@ -827,12 +859,16 @@ function TreeSpace({
               inert={inert}
               foldersUnder={foldersUnder}
               listsUnder={listsUnder}
+              docsUnder={docsUnder}
               openCreate={openCreate}
               openMover={openMover}
             />
           ))}
           {directLists.map((list) => (
             <TreeList key={list.id} list={list} depth={1} inert={inert} openMover={openMover} />
+          ))}
+          {directDocs.map((doc) => (
+            <TreeDoc key={doc.id} doc={doc} depth={1} />
           ))}
         </ul>
       ) : null}
@@ -880,6 +916,7 @@ function TreeFolder({
   inert,
   foldersUnder,
   listsUnder,
+  docsUnder,
   openCreate,
   openMover,
   enderecos = ENDERECOS_DA_ESTRUTURA,
@@ -889,7 +926,8 @@ function TreeFolder({
   readonly inert: boolean;
   readonly foldersUnder: (parentId: Id) => Folder[];
   readonly listsUnder: (parentId: Id) => List[];
-  readonly openCreate: (kind: ContainerKind, parentType?: "space" | "folder", parentId?: string) => void;
+  readonly docsUnder: (parentId: Id) => Doc[];
+  readonly openCreate: (kind: KindDeCriacao, parentType?: "space" | "folder", parentId?: string) => void;
   /** Só a árvore da Estrutura passa; sem ele a linha não tem «Mover para…». */
   readonly openMover?: (id: Id) => void;
   readonly enderecos?: EnderecosDaArvore;
@@ -905,7 +943,8 @@ function TreeFolder({
   // A3.4 — a Subfolder never expands into another Subfolder.
   const subfolders = folder.parentType === "space" ? foldersUnder(folder.id) : [];
   const childLists = listsUnder(folder.id);
-  const temFilhos = subfolders.length + childLists.length > 0;
+  const childDocs = docsUnder(folder.id);
+  const temFilhos = subfolders.length + childLists.length + childDocs.length > 0;
   const arrastar = useArrastoDaLinha(
     { tipo: "folder", id: folder.id, paiTipo: folder.parentType, paiId: folder.parentId, aberto: open, temFilhosVisiveis: temFilhos, abrir: () => setOpen(true) },
     inert || salvando,
@@ -940,6 +979,7 @@ function TreeFolder({
                       },
                     ]
                   : []),
+                { label: "Documento", onSelect: () => openCreate("documento", "folder", folder.id) },
               ]
         }
         menu={menu}
@@ -955,6 +995,7 @@ function TreeFolder({
               inert={inert}
               foldersUnder={foldersUnder}
               listsUnder={listsUnder}
+              docsUnder={docsUnder}
               openCreate={openCreate}
               openMover={openMover}
               enderecos={enderecos}
@@ -962,6 +1003,9 @@ function TreeFolder({
           ))}
           {childLists.map((list) => (
             <TreeList key={list.id} list={list} depth={depth + 1} inert={inert} openMover={openMover} enderecos={enderecos} />
+          ))}
+          {childDocs.map((doc) => (
+            <TreeDoc key={doc.id} doc={doc} depth={depth + 1} />
           ))}
         </ul>
       ) : null}
@@ -1026,6 +1070,32 @@ function TreeList({
         }
         menu={menu}
         {...(arrastar ? { arrastar } : {})}
+      />
+    </li>
+  );
+}
+
+/**
+ * A linha do Documento (19-06, D-19-12): ícone próprio, o nome completo no `title` e o link para a página dele. Enquanto o
+ * servidor não devolve o id verdadeiro, a linha é «Salvando…» e não leva a lugar nenhum. O menu da linha (Renomear, Mover,
+ * Subir, Descer, Arquivar, Lixeira) é do 19-07; sem `creatable`, porque dentro de um Documento não se cria nada.
+ */
+function TreeDoc({ doc, depth }: { readonly doc: Doc; readonly depth: number }) {
+  const pathname = usePathname();
+  const salvando = useIdsNaoConfirmados().has(doc.id);
+  const href = `/estrutura/documentos/${doc.id}`;
+  return (
+    <li>
+      <TreeRow
+        depth={depth}
+        hasChildren={false}
+        href={salvando ? undefined : href}
+        no={doc.id}
+        salvando={salvando}
+        label={doc.title}
+        icon={<FileText className="size-3.5 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />}
+        archived={doc.lifecycle === "arquivado"}
+        active={pathname === href}
       />
     </li>
   );

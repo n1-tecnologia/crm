@@ -43,7 +43,7 @@ export function cicloDeVidaIndexado(state: DataState): CicloDeVidaIndexado {
   const pastas = porId<Folder>(state.folders);
   const listas = porId<List>(state.lists);
   const tarefas = porId<Task>(state.tasks);
-  const docs = porId<Doc>(state.docs);
+  const docs = porId<Doc>(state.docs ?? []);
 
   const dasPastas = new Map<Id, Lifecycle>();
   const dasListas = new Map<Id, Lifecycle>();

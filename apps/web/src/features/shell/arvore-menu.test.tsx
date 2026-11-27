@@ -17,7 +17,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { buildSeed } from "@n1/dominio/seed";
 import type { Ordens } from "@n1/dominio";
 import { containerAdminRefusal } from "@n1/dominio/derive";
-import { createFolder, createList, recusaDeReordenar } from "@n1/dominio/operations";
+import { createDoc, createFolder, createList, recusaDeReordenar } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
@@ -43,6 +43,7 @@ vi.mock("next/navigation", async () => {
     atuais = proximos;
     for (const ouvinte of ouvintes) ouvinte();
   };
+  const empurrar = vi.fn();
   const assinar = (ouvinte: () => void) => {
     ouvintes.add(ouvinte);
     return () => {
@@ -53,10 +54,11 @@ vi.mock("next/navigation", async () => {
     usePathname: () => "/estrutura/espacos/spc_com",
     useRouter: () => ({
       replace: (url: string) => definir(new URLSearchParams(url.split("?")[1] ?? "")),
-      push: vi.fn(),
+      push: empurrar,
       prefetch: vi.fn(),
     }),
     useSearchParams: () => React.useSyncExternalStore(assinar, () => atuais, () => atuais),
+    __push: empurrar,
     __params: () => atuais,
     __definir: definir,
   };
@@ -65,6 +67,11 @@ vi.mock("next/navigation", async () => {
 async function enderecoAtual(): Promise<URLSearchParams> {
   const nav = (await import("next/navigation")) as unknown as { __params: () => URLSearchParams };
   return nav.__params();
+}
+
+async function navegacoes(): Promise<string[]> {
+  const nav = (await import("next/navigation")) as unknown as { __push: { mock: { calls: unknown[][] } } };
+  return nav.__push.mock.calls.map((chamada) => String(chamada[0]));
 }
 
 async function limparEndereco() {
@@ -676,5 +683,117 @@ describe("A página da Pasta e da Subpasta (D-10, A8-bis, F2)", () => {
 
     await waitFor(() => expect(filhosDe(P)).toEqual([beta, alfa, gama]));
     expect(naPagina()).toEqual([beta, alfa, gama]);
+  });
+});
+
+/** Um Documento no estado de teste, sob o pai dado, na ordem de criação. */
+const documento = (titulo: string, parentId: string, parentType: "space" | "folder" = "space"): string => {
+  const r = createDoc(state, THIAGO, { title: titulo, parentType, parentId });
+  if (!r.ok) throw new Error(r.error);
+  return r.value.id;
+};
+
+/** O «+» da linha: abre o menu «Criar dentro de …» e devolve os itens. */
+function abrirMais(id: string): HTMLElement[] {
+  fireEvent.click(within(linha(id)).getByRole("button", { name: /^Criar dentro de / }));
+  return screen.queryAllByRole("menuitem");
+}
+
+describe("Documento na árvore (19-06, D-19-10, D-19-12) — o traçador", () => {
+  it("o «+» do Espaço oferece Lista, Pasta e Documento; «Documento» abre o diálogo de um só campo", async () => {
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+
+    expect(nomes(abrirMais("spc_com"))).toEqual(["Lista", "Pasta", "Documento"]);
+    fireEvent.click(item("Documento"));
+
+    expect((await enderecoAtual()).get("criar")).toBe("documento:space:spc_com");
+    await screen.findByRole("alertdialog", { name: "Novo Documento" });
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByLabelText(/^Título/).getAttribute("maxlength")).toBe("120");
+    // O diálogo de contêiner não abre para `documento`.
+    expect(screen.queryByRole("alertdialog", { name: /^Criar / })).toBeNull();
+  });
+
+  it("confirmar grava `createDoc`, põe o Documento na árvore depois das Pastas e das Listas e vai para o endereço dele", async () => {
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    abrirMais("spc_com");
+    fireEvent.click(item("Documento"));
+    fireEvent.change(await screen.findByLabelText(/^Título/), { target: { value: "Ata da reunião" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+
+    await screen.findByText("Documento criado: Ata da reunião.");
+    expect(servidor.gravar).toHaveBeenCalledTimes(1);
+    const chamada = servidor.gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("createDoc");
+    expect(chamada?.args).toEqual([{ title: "Ata da reunião", parentType: "space", parentId: "spc_com" }]);
+
+    const links = [...document.querySelectorAll<HTMLAnchorElement>("a[href^='/estrutura/documentos/']")];
+    expect(links).toHaveLength(1);
+    const link = links[0]!;
+    expect(link.getAttribute("title")).toBe("Ata da reunião");
+    expect(link.textContent).toContain("Ata da reunião");
+    const id = link.id.replace("arvore-no-", "");
+    expect(link.getAttribute("href")).toBe(`/estrutura/documentos/${id}`);
+
+    // Pastas, depois Listas, depois Documentos.
+    const filhos = filhosDe("spc_com");
+    expect(filhos.at(-1)).toBe(id);
+    expect(filhos.indexOf("fld_propostas")).toBeLessThan(filhos.indexOf(id));
+    expect(filhos.indexOf("lst_prospeccao")).toBeLessThan(filhos.indexOf(id));
+
+    await waitFor(async () => expect(await navegacoes()).toContain(`/estrutura/documentos/${id}`));
+  });
+
+  it("título vazio: a recusa do domínio fica no diálogo e nada é gravado", async () => {
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    abrirMais("spc_com");
+    fireEvent.click(item("Documento"));
+    await screen.findByLabelText(/^Título/);
+    fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Dê um título ao Documento.");
+    expect(servidor.gravar).not.toHaveBeenCalled();
+  });
+
+  it("enquanto o servidor não confirma, a linha do Documento é «Salvando…», sem link; depois ganha o link", async () => {
+    const soltar = servidor.segurar();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    abrirMais("spc_com");
+    fireEvent.click(item("Documento"));
+    fireEvent.change(await screen.findByLabelText(/^Título/), { target: { value: "Ata da reunião" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+
+    await waitFor(() => expect(servidor.gravar).toHaveBeenCalledTimes(1));
+    const salvando = await waitFor(() => {
+      const achado = [...document.querySelectorAll<HTMLElement>("[aria-busy='true']")].find((el) => el.textContent?.includes("Ata da reunião"));
+      if (!achado) throw new Error("a linha «Salvando…» ainda não está na árvore");
+      return achado;
+    });
+    expect(salvando.getAttribute("title")).toBe("Salvando…");
+    expect(document.querySelector("a[href^='/estrutura/documentos/']")).toBeNull();
+
+    soltar();
+    await waitFor(() => expect(document.querySelector("a[href^='/estrutura/documentos/']")).not.toBeNull());
+  });
+
+  it("os Documentos saem na ordem gravada, e um estado sem a coleção `docs` não quebra a árvore (A9)", async () => {
+    const segundo = documento("Segundo", "spc_com");
+    const primeiro = documento("Primeiro", "spc_com");
+    state.docs.find((d) => d.id === segundo)!.order = 5;
+    state.docs.find((d) => d.id === primeiro)!.order = 1;
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(primeiro)).toBe(true));
+    expect(filhosDe("spc_com").slice(-2)).toEqual([primeiro, segundo]);
+    cleanup();
+
+    // Uma api sem a coleção: a web nova lê `data.docs ?? []`.
+    delete (state as { docs?: unknown }).docs;
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    expect(document.querySelector("a[href^='/estrutura/documentos/']")).toBeNull();
   });
 });
