@@ -142,13 +142,13 @@ com os arquivos do repositório, roda as provas e remove tudo):
 bash apps/api/deploy/provar-nginx.sh      # PORTA_DE_PROVA=18609 por padrão
 ```
 
-Saem quatro linhas `ok`: 50 `POST` seguidos (39 `429`, o primeiro na 12ª
+Saem cinco linhas `ok`: 50 `POST` seguidos (39 `429`, o primeiro na 12ª
 chamada), 50 `GET` sem nenhum `429`, nenhum log com o segredo, e o fluxo SSE do
 tempo real atravessando o `location /` com o primeiro quadro em menos de 1 s. A
 quarta prova mostra que o **caminho** funciona, não que o `X-Accel-Buffering: no`
 é o que o faz funcionar: o mesmo fluxo sem o cabeçalho também passou no nginx 1.30
 do contêiner (medido só como informação). A verificação de verdade é a repetição
-na VM, no passo 15 de `16-PROVA-AO-VIVO.md`.
+na VM, no passo 15 de `16-PROVA-AO-VIVO.md`. A quinta prova é a do gzip de JSON (seção seguinte).
 
 **Roteiro à mão na VPS de produção** (como root; cada passo que muda o nginx
 só segue se o `nginx -t` passar — um `reload` com configuração inválida não
@@ -175,6 +175,52 @@ cada visita chama a api duas vezes. A Fase 9 não mudou esse limite (D-19 o
 mantém): para o tráfego da Vercel é ele que manda, não o nginx. Decisão para
 uma sessão futura: subir o teto por IP do `GET` em memória, ou contar por
 segredo em vez de por IP.
+
+## gzip de JSON (Fase 18)
+
+O modelo `nginx-n1-crm-api.conf` passa a comprimir `application/json` no
+`location /`: `gzip on; gzip_proxied any; gzip_min_length 1024; gzip_types
+application/json; gzip_vary on;`. O motivo é o tamanho: `GET /estado` e as
+fatias de Lista são JSON de megabytes (a de Contas a pagar tem ~9,5 MB sem
+compressão), e sem gzip "trocar de Lista em menos de 1 s" depende da rede de quem
+usa. O `text/event-stream` (o fluxo `GET /eventos`) fica de fora **de propósito**:
+`gzip_types` lista só o JSON, e comprimir o fluxo o seguraria no buffer até
+encher um bloco. Como o arquivo da VPS é a fonte depois do certbot (ver acima),
+**quem aplica é o dono, à mão, se quiser** — nenhum script o faz.
+
+**Antes de mexer, confira se já comprime** (a pesquisa da fase só supôs que não).
+`GET /estado/revisao` é pequeno demais (abaixo de `gzip_min_length`) para mostrar
+algo; a conferência que vale é num JSON grande, lendo só os cabeçalhos:
+
+```bash
+curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' -H "authorization: Bearer <token>" https://crm-n1-api.85.155.186.214.nip.io/estado | grep -i -E '^(content-encoding|vary|content-length)'
+```
+
+Sem `Content-Encoding: gzip` na resposta, aplique:
+
+1. No site que o certbot reescreveu (`/etc/nginx/sites-available/n1-crm-api`),
+   copie o bloco `gzip …` do `location /` do modelo para o `location /` dele (o do
+   bloco `443`, se o certbot abriu um). Nada mais muda.
+2. `nginx -t` — se falhar, **pare** e cole a saída; não recarregue.
+3. `systemctl reload nginx`.
+4. Repita o `curl` acima: agora deve vir `Content-Encoding: gzip` e
+   `Vary: Accept-Encoding`. Abra a tela do CRM e confira que o tempo real
+   continua chegando (o fluxo SSE não pode ter `Content-Encoding`).
+
+**Desfazer:** apague as cinco linhas `gzip…` do `location /`, `nginx -t`,
+`systemctl reload nginx`. Nada de dado muda.
+
+**Prova local** (Docker, a prova 5 de `provar-nginx.sh`): um JSON de ~200 KB servido
+pelo mesmo upstream de prova sai com `Content-Encoding: gzip` (245 KB viram 6 KB),
+sai cru sem `Accept-Encoding`, e o fluxo SSE da prova 4 segue com o primeiro quadro
+em ~100 ms e sem `Content-Encoding`. Prova que o **bloco** funciona no nginx do
+contêiner; não prova nada sobre o nginx da VPS, que é o que o `curl` acima confere.
+
+**Risco aceito (T-18-19, classe BREACH):** comprimir resposta autenticada abre a
+classe de ataque que adivinha um segredo refletido junto de entrada do atacante. O
+token vai em `authorization`, não em cookie, e nenhuma resposta da api reflete
+entrada de quem pede junto de segredo; por isso a decisão é do dono, sem
+mitigação extra.
 
 ## Homologação (Fase 9)
 

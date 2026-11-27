@@ -285,6 +285,20 @@ Canal caído não é importado na reconexão (D-17-08); o e-mail só com assunto
 links dentro do e-mail formatado não abrem. As decisões automáticas D-17-07 (guarda de rede), D-17-08, D-17-10 e D-17-15 aguardam o
 dono.
 
+A partir da Fase 18 (Degrau 1), o `apps/api` deixa de reler o Espaço inteiro a cada pedido: `GET /estado` guarda o Espaço
+hidratado em processo, por revisão, e só vai ao banco para conferir um número (com a revisão igual, 0 linhas lidas); a gravação
+de `POST /operacoes/:nome` também usa o estado guardado e avança a entrada pelo próprio plano, em 2 idas ao banco em vez de 3
+(`CACHE_DO_ESPACO=off` desliga tudo e volta à leitura direta; a entrada vence em 60 s mesmo com a revisão igual, para o escritor
+que não sobe a revisão). `GET /estado` deixou de levar o que está arquivado ou na lixeira, e quem precisa disso (a Lixeira, "Mostrar
+arquivados", "Mostrar arquivadas") pede `GET /estado/inativos?parte=conteineres|lista|tudo`. Toda leitura e toda gravação deixam no
+log do servidor uma linha `leitura medida` / `gravacao medida`, com o campo `cache`, e `npm run espaco:tamanho -w @n1/api --
+--workspace=<id>` mede só-leitura a composição de um Espaço. Nada disso tem migração. O Degrau 1 foi provado num Postgres local na
+escala do relato (6.504 Tarefas ativas mais as inativas, `apps/api/src/e2e/escala-degrau-1.test.ts`) e só vale em produção depois
+de o dono publicar a web e, em seguida, a api; os números e o que o Degrau 1 sozinho NÃO promete (tempo de tela) estão em
+`.planning/phases/18-lentid-o-do-crm-abrir-r-pido-e-trocar-de-lista-sem-travar/18-PROVAS.md`. O Degrau 2 (a carga por estrutura mais a
+Lista aberta) vem depois da medida do dono. O modelo do nginx ganhou o gzip de JSON (`apps/api/deploy/CONTEXT.md`), que o dono
+aplica à mão se quiser.
+
 ## Comandos
 
 Todos rodam da raiz:

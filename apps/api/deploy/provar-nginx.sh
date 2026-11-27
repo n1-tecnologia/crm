@@ -10,6 +10,9 @@
 #      enquanto o upstream segura a resposta por 3 s. O mesmo fluxo SEM o cabeçalho
 #      é medido só como informação: o nginx 1.30 do contêiner não o segurou, e o
 #      cabeçalho continua sendo a garantia que a rota manda (não é o que a prova exige).
+#   5. (Fase 18, 18-07) o `location /` comprime `application/json`: um JSON de ~200 KB servido
+#      pelo mesmo upstream de prova sai com `Content-Encoding: gzip` (e bem menor) quando o
+#      cliente aceita gzip, e o fluxo `text/event-stream` da prova 4 NÃO sai comprimido.
 #
 #   bash apps/api/deploy/provar-nginx.sh        # PORTA_DE_PROVA=18609 por padrão
 #
@@ -17,8 +20,8 @@
 # VPS nem em domínio nenhum. O contêiner e a pasta temporária saem no fim.
 # O dono repete o mesmo roteiro na VPS (deploy/CONTEXT.md).
 #
-# A prova 4 usa um contêiner `node:24-alpine` na rede do contêiner do nginx (só
-# para segurar o fluxo); nada toca a VPS.
+# As provas 4 e 5 usam um contêiner `node:24-alpine` na rede do contêiner do nginx (a 4 só
+# para segurar o fluxo, a 5 para servir o JSON grande); nada toca a VPS.
 #
 # Um segundo `server` faz de upstream: um `return 200` no location rodaria antes
 # do limit_req (fase de reescrita) e pareceria que o limite não funciona.
@@ -129,6 +132,12 @@ fi
 docker run -d --rm --name "$UPSTREAM_SSE" --network "container:$CONTEINER" "$IMAGEM_NODE" node -e '
 const http = require("http");
 http.createServer((req, res) => {
+  if (req.url.startsWith("/estado-de-prova")) {
+    const corpo = JSON.stringify({ itens: Array.from({ length: 2000 }, (_, i) => ({ id: i, texto: "linha de prova do estado ".repeat(4) })) });
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(corpo) });
+    res.end(corpo);
+    return;
+  }
   const cabecalhos = { "content-type": "text/event-stream", "cache-control": "no-cache" };
   if (req.url.startsWith("/eventos-de-prova")) cabecalhos["x-accel-buffering"] = "no";
   res.writeHead(200, cabecalhos);
@@ -159,6 +168,29 @@ elif [ "$com_cabecalho_ms" -ge 1000 ]; then
   falhou "prova 4 (SSE): o primeiro quadro levou $com_cabecalho_ms ms com X-Accel-Buffering: no (esperado: menos de 1000)"
 else
   echo "ok - prova 4 (SSE): primeiro quadro em $com_cabecalho_ms ms com X-Accel-Buffering: no (informativo, sem o cabeçalho: $sem_cabecalho_ms ms)"
+fi
+
+# Prova 5 (Fase 18, 18-07): o `location /` comprime application/json e só ele. O mesmo upstream de
+# prova serve ~200 KB de JSON em `/estado-de-prova`; com `Accept-Encoding: gzip` a resposta precisa
+# trazer `Content-Encoding: gzip` e ser bem menor que o corpo cru, sem `Accept-Encoding` precisa vir
+# crua, e o fluxo SSE da prova 4 não pode sair com `Content-Encoding` (ficaria preso no buffer).
+cabecalhos_json="$(curl -s -D - -o /dev/null -H 'Host: sse.localhost' -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PORTA/estado-de-prova" | tr -d '\r')"
+bytes_gzip="$(curl -s -o /dev/null -w '%{size_download}' -H 'Host: sse.localhost' -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PORTA/estado-de-prova")"
+bytes_cru="$(curl -s -o /dev/null -w '%{size_download}' -H 'Host: sse.localhost' "http://127.0.0.1:$PORTA/estado-de-prova")"
+cabecalhos_cru="$(curl -s -D - -o /dev/null -H 'Host: sse.localhost' "http://127.0.0.1:$PORTA/estado-de-prova" | tr -d '\r')"
+cabecalhos_sse="$(curl -s -D - -o /dev/null --max-time 2 -H 'Host: sse.localhost' -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PORTA/eventos-de-prova" 2>/dev/null | tr -d '\r' || true)"
+if ! printf '%s\n' "$cabecalhos_json" | grep -qi '^Content-Encoding: gzip$'; then
+  falhou "prova 5 (gzip): o JSON de prova não saiu com Content-Encoding: gzip"
+elif [ "$bytes_cru" -lt 150000 ] || [ "$bytes_gzip" -ge $((bytes_cru / 4)) ]; then
+  falhou "prova 5 (gzip): o JSON comprimido tem $bytes_gzip bytes e o cru $bytes_cru (esperado: cru de 150 KB ou mais, comprimido menor que um quarto)"
+elif printf '%s\n' "$cabecalhos_cru" | grep -qi '^Content-Encoding:'; then
+  falhou "prova 5 (gzip): sem Accept-Encoding o JSON saiu com Content-Encoding"
+elif ! printf '%s\n' "$cabecalhos_sse" | grep -qi '^Content-Type: text/event-stream'; then
+  falhou "prova 5 (gzip): não foi possível ler os cabeçalhos do fluxo SSE"
+elif printf '%s\n' "$cabecalhos_sse" | grep -qi '^Content-Encoding:'; then
+  falhou "prova 5 (gzip): o fluxo text/event-stream saiu com Content-Encoding"
+else
+  echo "ok - prova 5 (gzip): Content-Encoding: gzip no JSON ($bytes_cru -> $bytes_gzip bytes), cru sem Accept-Encoding e nenhum Content-Encoding no fluxo SSE"
 fi
 
 [ "$FALHAS" = 0 ] || exit 1
