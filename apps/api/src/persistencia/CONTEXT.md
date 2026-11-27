@@ -524,3 +524,16 @@ antes da Fase 18. A gravação NUNCA cria a entrada: só uma leitura povoa o cac
 tamanho da pesquisa (46 mil registros): 5 gravações de uma Tarefa em 2068 ms com o cache desligado e 1392 ms com ele ligado
 (`inicioMs` de ~120 para ~2 ms; `hidratarMs` de ~127 para ~88 ms, que agora é o clone). O que sobra de grande é
 `planejarGravacao` (`canonico` de todos os registros, ~145 ms em `gravarMs`), que este plano não toca.
+
+### O corpo do Documento no cache (Fase 19, D-19-03)
+
+O corpo (`corposDeDoc`) é uma coleção como as outras de `plataforma.registros`: entra no `EstadoHidratado` guardado e no
+diff de `planejarGravacao`, que grava só o registro que mudou. Gravar UM corpo escreve dois registros (o do corpo e o do Doc) e
+nenhum outro (`custo-do-corpo-do-doc.test.ts`: com 20 Documentos de 100.000 caracteres, ~2 MiB de JSON no estado, e o plano
+leva alguns milissegundos). O corte acontece na SAÍDA, nunca na entrada do cache: `recorteDe` (`leitura-do-espaco.ts`) tira a
+chave `corposDeDoc` das `ordens` do Membro por uma cópia rasa (`semCorposDeDoc`), então as ordens guardadas no
+`EstadoHidratado` nunca são mutadas; o `visivel` do recorte CONTINUA com o corpo, e é dele que `GET /docs/:docId/corpo` o
+lê, pelo mesmo `lerEspacoParaMembro`. O que viaja em `GET /estado`, na estrutura e nos inativos tem `corposDeDoc` zerado por `semInativos`,
+`estruturaDoEstado` e `inativosDe` do domínio. Cada salvamento de um Documento é uma gravação como qualquer outra e sobe a revisão do
+Espaço: as outras abas releem a estrutura em até 5 s, o que a pausa de 2 s da tela mantém raro. Uma tabela própria
+(migração `018`) só entra se a linha `"gravacao medida"` de `updateDoc` em produção mostrar que o salvamento pesa.

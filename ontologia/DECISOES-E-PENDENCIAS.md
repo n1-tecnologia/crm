@@ -594,7 +594,7 @@ O nome do Painel é único entre Painéis `ativo` e `arquivado` do Espaço de Tr
 
 ## D. POSSÍVEIS ENTIDADES FUTURAS
 
-- **D1. Documento colaborativo (Docs)** — documentos editáveis de trabalho dentro da Estrutura de Trabalho, distintos de Documento de Conhecimento.
+- **D1. Documento colaborativo (Docs)** — **promovida na Fase 19** (2026-11-27): a entidade nasceu como `Doc` ("Documento" na tela), uma folha de texto num Espaço ou numa Pasta, **distinta do Documento de Conhecimento** (`KnowledgeDocument`). O pai é um Espaço ou uma Pasta; o acesso é herdado dele; o corpo é Markdown, de até 100.000 caracteres, gravado com recusa por versão desatualizada. Segue futuro: ligar o Documento a Tarefas, editor visual, histórico de versões, comentários, link público, ordem unificada com Pastas e Listas, importar os Docs do ClickUp.
 - **D2. Produto/Serviço e Item de Negócio** — catálogo comercial com preço, e itens de linha em Negócio (ver B10).
 - **D3. Proposta / Orçamento / Contrato** — artefatos comerciais com ciclo de vida próprio, associados a Negócio.
 - **D4. Atividade de CRM (reunião, ligação)** — hoje representadas por Tarefas vinculadas ou Comentários; uma entidade de Atividade com tipo pode ser necessária para relatórios de esforço comercial.

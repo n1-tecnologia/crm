@@ -476,6 +476,29 @@ sobre o estado recortado (`tarefas-busca.test.ts`, `tarefas-digestos.test.ts`, `
 `../testes/perfis-de-tarefas.ts`. T-18-31 a T-18-35 estão mitigadas pela forma: `buscarTarefas`, `digestoDoMembro`,
 `previewSuccession` e `atividadeDeTarefas` só veem o estado recortado, e não existe parâmetro de Membro nas rotas do próprio Membro.
 
+## Rota do corpo do Documento (Fase 19)
+
+`GET /docs/:docId/corpo` (`docs.ts`, serviço em `../servicos/docs/leitura.ts`) é a **única porta do texto** de um Documento
+(D-19-03, D-19-09). A resposta é 200 `{ ok: true, revisao, doc: { id, updatedAt, updatedByMemberId }, texto }`: o `updatedAt` é
+a versão-base que a tela leva de volta em `updateDoc` (`baseUpdatedAt`). Sem corpo gravado, `texto` é `""`. A `querystring` é
+`.strict()` e `docId` tem no máximo 64 caracteres; o Espaço e o Membro vêm só de `request.membro`. Lê do MESMO cache por revisão de `GET /estado`
+(`lerEspacoParaMembro`), sem SQL próprio, e acha o Doc entre os visíveis COM inativos: abrir um Documento arquivado ou na
+lixeira vale para quem o alcança.
+
+**404 uniforme.** O Documento que o Membro não alcança e o que não existe respondem o MESMO 404, com corpo idêntico:
+`{ ok: false, error: "Documento não encontrado.", codigo: "NAO_ENCONTRADO" }` (T-19-12, provado com `toEqual` entre os dois contra o
+banco em `operacoes-docs.test.ts`). O Membro suspenso recebe 403 como em toda rota, e a rota nova com JWT é coberta sozinha
+pelo inventário de rotas.
+
+**O corpo não sai por nenhum outro caminho.** `recortarResposta` (`resposta-recortada.ts`) tira todo registro de `corposDeDoc`
+de `gravados` e de `removidos` na resposta de `POST /operacoes/:nome`, depois de `recortarDiferenca` (um caminho só), e devolve
+a MESMA diferença quando não há corpo; `updateDoc` devolve o `Doc`, nunca o texto. `GET /estado`, `GET /estado/estrutura` e
+`GET /estado/inativos` levam `corposDeDoc: []`.
+
+**A linha `"leitura medida"`** leva `rota: "GET /docs/:docId/corpo"` e só números e o motivo do cache, nunca o texto (T-19-18).
+A gravação (`updateDoc`) escreve a `"gravacao medida"` de sempre: é ela que o dono lê em produção para decidir se o corpo
+justifica uma tabela própria (ver `19-PROVAS.md`).
+
 ## Rotas REST da Caixa de Entrada (Fase 8)
 
 `rotas/crm/canais.ts`, `conversas.ts` e `mensagens.ts` entram no mesmo `rotasDeCrm`

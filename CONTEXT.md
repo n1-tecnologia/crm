@@ -324,6 +324,24 @@ O contrato de gravação não mudou na fase (`POST /operacoes/:nome` e `gravarUm
 ordem. A api primeiro troca erro visível por lista incompleta durante os minutos entre uma publicação e a outra, e é a ordem em
 que a api pode ser conferida (journal) antes de a web depender dela. Abas abertas com a web velha precisam de F5.
 
+A partir da Fase 19, o Documento (`Doc` no domínio, "Documento" na tela) é uma folha de texto pendurada num Espaço ou numa
+Pasta, ao lado das Listas, distinta do Documento de Conhecimento (`KnowledgeDocument`). Mora em duas coleções de
+`plataforma.registros`, **sem migração**: `docs` (título, pai, ordem, ciclo de vida, `updatedAt`) e `corposDeDoc` (o texto, de
+até 100.000 caracteres, com o mesmo id). **O corpo nunca viaja em `GET /estado` nem em `GET /estado/estrutura`**, nem na
+resposta de uma gravação nem nas ordens: sai só por `GET /docs/:docId/corpo`, que lê do mesmo cache por revisão e responde o
+mesmo 404 para o Documento que a pessoa não alcança e para o que não existe. Grava por `POST /operacoes/updateDoc` 2 s depois
+de a pessoa parar de digitar (e ao sair do campo), levando a versão que a tela viu (`baseUpdatedAt`): se outra pessoa gravou
+antes, a operação recusa sem efeito ("Este Documento foi alterado por outra pessoa. Recarregue para continuar."), em vez de
+sobrescrever. O acesso é herdado do pai (`memberReachesContainer` lê; `mayBuild` cria, edita, move e manda à lixeira), e o
+Documento entra na cascata de arquivar, Lixeira e restaurar do pai. A página é `/estrutura/documentos/[documento]`, com um
+editor de fonte em Markdown (barra de botões e leitura própria, sem HTML bruto, links só por `linkSeguro`), **sem dependência
+nova**. Ficaram para depois (Deferred): ligar o Documento a Tarefas, editor visual (Tiptap ou Lexical), tabela própria com a
+migração `018` (só se a medida em produção pedir), importar os Docs do ClickUp, link público, histórico de versões, ordem
+unificada entre Pasta, Lista e Documento e arrastar na árvore. Provado contra um Postgres local (`apps/api/src/rotas/operacoes-docs.test.ts`)
+e medido (`custo-do-corpo-do-doc.test.ts`); **nenhuma tela foi aberta num navegador autenticado**, e o roteiro do dono, a ordem
+de publicação (junto da Fase 18, api primeiro, sem migração) e as decisões que ele ainda pode trocar estão em
+`.planning/phases/19-documento-nos-espa-os-e-pastas/19-PROVAS.md`.
+
 ## Comandos
 
 Todos rodam da raiz:

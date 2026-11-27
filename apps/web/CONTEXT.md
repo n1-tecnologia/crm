@@ -571,6 +571,36 @@ desfaz o que a tela mostrava. A janela de resposta sai de
 Grupo segue em `state.conversations` (F14-D-05): entra na lista e na contagem
 do topo, e a estrela dela ainda é a operação antiga.
 
+## Documento (Fase 19)
+
+O Documento (`Doc`; "Documento" na tela) é uma folha de texto num Espaço ou numa Pasta. A regra está em `@n1/dominio`
+(`operations/docs.ts`, `link-seguro.ts`); aqui mora só a tela e o que ela faz com o texto.
+
+- **O corpo fica fora do store.** A estrutura e `GET /estado` não o levam (`corposDeDoc` chega sempre vazio), e o texto vem de
+  `GET /docs/:docId/corpo` por `useCorpoDoDoc` (`dados/docs.ts`). `semCorposDeDoc` (`dados/fatias.ts`) tira o registro do
+  corpo de toda diferença que o store aplica, e `COLECOES_QUE_NAO_PENDEM` (`dados/store.ts`) o deixa de fora das gravações
+  pendentes: o texto nunca entra no estado confirmado nem no otimista.
+- **A chave do SWR do corpo é `[caminho, docId]`, SEM a revisão.** Se a revisão do servidor entrasse na chave, a gravação de
+  QUALQUER pessoa (cada salvamento sobe a revisão do Espaço) relia o corpo por baixo de quem digita e apagava o rascunho. A
+  leitura não relê por foco nem reconexão e nunca entrega o dado de uma visita anterior: abrir sempre confirma na rede, e
+  `corpo` só aparece com a resposta fresca, porque a versão-base (`updatedAt`) tem de ser a do texto mostrado. O editor é
+  montado com `key` pelo Doc.
+- **Autosave de uma gravação por vez.** `useAutosaveDoDoc` grava 2 s depois da última tecla (`ESPERA_DO_AUTOSAVE_MS`), ao sair
+  do campo e ao sair da página (`beforeunload`), por `updateDoc` com `baseUpdatedAt`. A situação é `salvo`, `alterado`,
+  `salvando`, `conflito` ou `erro`, e a tela diz "Salvando…" e "Salvo". Depois de uma recusa a gravação não sai sozinha:
+  o conflito dura até recarregar (a tela oferece "Copiar meu texto" e "Recarregar") e o erro, até a próxima tecla.
+- **Onde fica.** A página é `app/(shell)/estrutura/documentos/[documento]/page.tsx`, que monta `features/documento/pagina-do-documento.tsx`
+  (título editável, selo de arquivado, "Documento não encontrado." idêntico para oculto e inexistente); o editor é
+  `editor-do-documento.tsx` (modos "Ler" e "Escrever"), a barra é `barra-do-editor.tsx` com as inserções em `formatar.ts`, e a
+  leitura é `markdown.ts` e `leitura-do-markdown.tsx`, que estendem o `Rico` da timeline sem HTML bruto (todo link passa por
+  `linkSeguro`). Os diálogos de criar, renomear, mover e arquivar são `features/estrutura/documento-dialogs.tsx`, a linha da
+  árvore e da seção "Documentos" das páginas de Espaço e Pasta é `linha-de-documento.tsx`, e o Documento na Lixeira é a
+  seção de `app/(shell)/configuracoes/lixeira/page.tsx`. A página do Documento abre os inativos por `GET /estado/inativos`
+  e prende o pedido, para o Documento arquivado não sumir na próxima re-hidratação.
+- **Quem vê o quê.** A árvore esconde o Documento arquivado salvo com "Mostrar arquivados" (que o mostra com o selo) e o da
+  lixeira sempre; o arquivado só oferece Restaurar e Enviar à Lixeira. O servidor já recortou o que a pessoa não alcança: a
+  tela não decide acesso.
+
 ## Monitoramento de erros (Fase 9)
 
 `@sentry/nextjs` (versão exata, a mesma do `@sentry/node` da api) registra o

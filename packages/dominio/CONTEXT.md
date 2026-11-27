@@ -1140,3 +1140,38 @@ motivo), `validarVariaveis` (a quantidade certa, nenhuma vazia, sem quebra de li
 `NovaMensagem` ganhou `modeloId` e `variaveis` (a Mensagem de modelo só é `enviada` e sem arquivo; o `conteudo` pode ficar vazio),
 `Mensagem.modeloUsado` guarda também o idioma e as variáveis, e `validarEnvio` com `soModelo` agora exige modelo TAMBÉM antes da
 primeira mensagem do Contato (7.2.6, `FRASE_SO_MODELO_PRIMEIRO`). `NovaConversa.mensagem` aceita o mesmo `modeloId` e `variaveis`.
+
+## Documento (Fase 19)
+
+O Documento é o `Doc` (`types/structure.ts`; "Documento" na tela): uma folha de texto pendurada num Espaço ou numa Pasta,
+ao lado das Listas, **distinta do Documento de Conhecimento** (`KnowledgeDocument`, coleção `documents`). Os nomes
+`Documento`, `documents` e `document` ficam do Conhecimento (D-19-01); o `Doc` não estende `TipoDeConteiner`, então não passa
+por `ROTULO`, `findContainer` nem `siblingsOf`. As operações são `createDoc`, `updateDoc`, `moveDoc`, `reorderDocs`,
+`archiveDoc`, `trashDoc` e `restoreDoc` (`operations/docs.ts`); as sete estão na tabela "Quem pode" acima.
+
+- **Duas coleções, sem migração (D-19-03).** `docs` leva os metadados (título de 1 a 120 caracteres, `parentType`, `parentId`,
+  `order`, `lifecycle`, `updatedAt`, `updatedByMemberId`) e `corposDeDoc` leva o texto (`CorpoDeDoc`, o MESMO id, até 100.000
+  caracteres, D-19-04). `estruturaDoEstado`, `semInativos` e `inativosDe` (`fatias-do-estado.ts`) zeram `corposDeDoc`, e
+  `visibilidadePara` o recorta pelo alcance do pai: o corpo nunca entra numa carga do Membro. O corpo não nasce em `createDoc`:
+  o registro aparece na primeira gravação, e a leitura devolve texto vazio enquanto isso. Uma tabela própria só entra, com
+  a migração `018`, se a medida em produção mostrar que o salvamento pesa (Deferred).
+- **Ordem (D-19-10).** `docsOrdenados` (`derive.ts`) é o TERCEIRO grupo de `order` do pai, depois de Pastas e Listas; não entra
+  em `irmaosOrdenados` nem em `reorderContainers`. `proximaOrdem` põe o novo no fim do grupo.
+- **Ciclo de vida pelo pai (D-19-11).** `effectiveLifecycleOfDoc` é o mais restritivo entre o ciclo próprio e o do pai
+  (`effectiveLifecycleOfContainer`); `CicloDeVidaIndexado.doDoc` (`ciclo-de-vida.ts`) o dá indexado, e `descendantsOf` devolve
+  os `docs` na cascata de arquivar, Lixeira e restaurar. Doc de pai ausente vale `naLixeira`.
+- **Acesso herdado (D-19-08).** Quem alcança o pai (`memberReachesContainer`) lê; quem constrói nele (`mayBuild`) cria, edita,
+  move, arquiva e manda à lixeira. Documento que o ator não alcança responde "Documento não encontrado.", a mesma frase de
+  inexistente (RN-ESP-15).
+- **A primeira operação com versão-base (D-19-07).** `updateDoc` com `body` EXIGE `baseUpdatedAt` e recusa SEM EFEITO quando ele
+  difere do `updatedAt` do Doc (`FRASE_DE_CONFLITO_DO_DOC`). Toda conferência vem antes de qualquer mutação, então uma recusa
+  deixa o estado idêntico. O `updatedAt` do corpo é estritamente crescente: se o relógio não passou do anterior, soma 1 ms.
+  Nenhuma outra operação do domínio recusa por versão desatualizada.
+- **Atividade (D-19-13).** Só "Documento criado, renomeado, movido, arquivado, enviado à Lixeira e restaurado"; salvar o corpo
+  não registra nada e só ele muda `updatedAt` e `updatedByMemberId`.
+- **`linkSeguro`** (`link-seguro.ts`) valida o `href` que alguém escreveu no corpo: só `http:`, `https:`, `mailto:` e `tel:`, até
+  2.000 caracteres, sem caractere de controle, e devolve o `url.href` validado ou `null`. **Não é `url-segura.ts`**, que tira
+  segredo de URL antes de ela ir a um log. Toda tela que renderiza o corpo passa o link por ele.
+- **Três decisões do planejador que o dono pode trocar:** A1, `trashDoc` e `restoreDoc` valem para quem constrói no pai (o
+  contêiner exige `excluir`); A2, `restoreDoc` também desarquiva (não há `unarchiveDoc`); A3, `updatedAt` e `updatedByMemberId`
+  carimbam só o corpo (renomear, mover e arquivar não os mudam). O rótulo da Auditoria é "Documento da equipe" (`rotulos.ts`), para não repetir o "Documento" do Conhecimento.
