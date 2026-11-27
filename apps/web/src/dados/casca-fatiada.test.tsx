@@ -21,6 +21,7 @@ import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
 import type { Id } from "@n1/dominio/types";
 import type { RespostaDeFatiaDeTarefas, Transporte } from "@/dados/transporte";
+import { consumirPreCarga, preCarregarListaDoEndereco, reiniciarPreCargaDaLista } from "@/dados/pre-carga-da-lista";
 import type { EstadoInicial } from "@/dados/estado-inicial";
 
 const MEMBRO = "mem_maryane";
@@ -59,7 +60,7 @@ vi.mock("@/dados/transporte", async (importOriginal) => {
 
 import { SessaoProvider } from "@/dados/sessao-provider";
 import { carregarEstadoInicial } from "@/dados/estado-inicial";
-import { useFatiasCarregadas } from "@/dados/store";
+import { useFatiasCarregadas, useRehidratar } from "@/dados/store";
 import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
 
 function ordensDeTodasAsColecoes(estado: DataState): Ordens {
@@ -81,10 +82,13 @@ const visivelDoServidor = (): DataState => visibilidadePara(servidorDoEstado, ME
 const tarefasDaLista = (listId: Id) => ativoDoServidor().tasks.filter((t) => t.listId === listId && t.parentTaskId === undefined);
 const nomeDaLista = (listId: Id): string => ativoDoServidor().lists.find((l) => l.id === listId)!.name;
 
+/** A revisão do Espaço no servidor falso: um teste a sobe para fingir que outro Membro gravou. */
+let revisaoDoServidor = REVISAO;
+
 function fatiaDe(colecoes: FatiaDeColecoes): RespostaDeFatiaDeTarefas {
   return {
     tipo: "fatia",
-    revisao: REVISAO,
+    revisao: revisaoDoServidor,
     sequencia: maiorIdDe(servidorDoEstado),
     fatia: structuredClone({ colecoes, ordens: ordensDaFatia(ordensDeTodasAsColecoes(servidorDoEstado), colecoes) }),
   };
@@ -92,7 +96,7 @@ function fatiaDe(colecoes: FatiaDeColecoes): RespostaDeFatiaDeTarefas {
 
 function corpoDaEstrutura() {
   const data = structuredClone(estruturaDoEstado(ativoDoServidor(), MEMBRO));
-  return { data, ordens: {} as Ordens, revisao: REVISAO, sequencia: maiorIdDe(servidorDoEstado), memberId: MEMBRO, fatiado: true as const };
+  return { data, ordens: {} as Ordens, revisao: revisaoDoServidor, sequencia: maiorIdDe(servidorDoEstado), memberId: MEMBRO, fatiado: true as const };
 }
 
 const estruturaMock = vi.fn<NonNullable<Transporte["estrutura"]>>();
@@ -102,6 +106,7 @@ const hidratarMock = vi.fn<Transporte["hidratar"]>();
 const transporteFalso: Transporte = {
   gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
   hidratar: hidratarMock,
+  revisaoAtual: async () => revisaoDoServidor,
   estrutura: estruturaMock,
   fatiaDaLista: fatiaDaListaMock,
   tarefa: vi.fn(async (taskId) => {
@@ -112,6 +117,8 @@ const transporteFalso: Transporte = {
 };
 
 beforeEach(() => {
+  revisaoDoServidor = REVISAO;
+  reiniciarPreCargaDaLista();
   ambiente.transporte = transporteFalso;
   ambiente.redirect.mockClear();
   estruturaMock.mockReset().mockImplementation(async () => corpoDaEstrutura());
@@ -122,6 +129,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.pushState({}, "", "/");
 });
 
 /** Captura o que a árvore lança (o `redirect` de verdade lança) para o teste poder olhar. */
@@ -138,6 +146,15 @@ class Fronteira extends Component<{ readonly children: ReactNode }, { erro: Erro
 function estadoOk(): EstadoInicial {
   const e = corpoDaEstrutura();
   return { tipo: "ok", estado: { data: e.data, revisao: e.revisao, ordens: e.ordens, memberId: MEMBRO, sequencia: e.sequencia, fatiado: true } };
+}
+
+/** O que um teste lê do store de dentro da árvore. */
+const sonda: { rehidratar: (() => Promise<void>) | undefined } = { rehidratar: undefined };
+
+function Espia(): null {
+  const rehidratar = useRehidratar();
+  sonda.rehidratar = rehidratar;
+  return null;
 }
 
 function ModoDoStore() {
@@ -270,22 +287,23 @@ describe("carregarEstadoInicial (D-18-01)", () => {
   });
 });
 
-describe("a página da Lista com o store fatiado (D-18-02)", () => {
-  /** A promessa é UMA por teste, como a do layout: `use()` de uma promessa nova a cada render suspenderia de novo. */
-  function arvore(lista: Id, inicial: Promise<EstadoInicial>) {
-    return (
-      <Fronteira>
-        <Suspense fallback={<div data-testid="esqueleto-da-casca">CASCA</div>}>
-          <SessaoProvider userId="usr_1" inicialPromise={inicial}>
-            <Suspense fallback={<div data-testid="esqueleto-da-pagina">PAGINA</div>}>
-              <ListaPage key={lista} params={Promise.resolve({ lista })} />
-            </Suspense>
-          </SessaoProvider>
-        </Suspense>
-      </Fronteira>
-    );
-  }
+/** A promessa é UMA por teste, como a do layout: `use()` de uma promessa nova a cada render suspenderia de novo. */
+function arvore(lista: Id, inicial: Promise<EstadoInicial>) {
+  return (
+    <Fronteira>
+      <Suspense fallback={<div data-testid="esqueleto-da-casca">CASCA</div>}>
+        <SessaoProvider userId="usr_1" inicialPromise={inicial}>
+          <Espia />
+          <Suspense fallback={<div data-testid="esqueleto-da-pagina">PAGINA</div>}>
+            <ListaPage key={lista} params={Promise.resolve({ lista })} />
+          </Suspense>
+        </SessaoProvider>
+      </Suspense>
+    </Fronteira>
+  );
+}
 
+describe("a página da Lista com o store fatiado (D-18-02)", () => {
   it("mostra o título e as abas na hora e o esqueleto no lugar das linhas; a fatia chegando, entram as linhas e o esqueleto sai", async () => {
     let soltar: () => void = () => undefined;
     const segura = new Promise<void>((resolve) => {
@@ -340,5 +358,116 @@ describe("a página da Lista com o store fatiado (D-18-02)", () => {
     screen.getByRole("button", { name: "Tentar de novo" }).click();
     await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
     expect(fatiaDaListaMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a Lista do endereço pedida junto com a estrutura (D-18-01)", () => {
+  it("preCarregarListaDoEndereco pede a fatia da Lista do caminho UMA vez; consumirPreCarga a entrega e a esquece", async () => {
+    preCarregarListaDoEndereco(transporteFalso, "/estrutura/listas/lst_ativacao");
+    preCarregarListaDoEndereco(transporteFalso, "/estrutura/listas/lst_ativacao");
+    expect(fatiaDaListaMock).toHaveBeenCalledTimes(1);
+    expect(fatiaDaListaMock).toHaveBeenCalledWith(ATIVACAO);
+
+    const pedida = consumirPreCarga(ATIVACAO);
+    expect(pedida).toBeDefined();
+    expect((await pedida)?.tipo).toBe("fatia");
+    expect(consumirPreCarga(ATIVACAO)).toBeUndefined();
+  });
+
+  it("fora de uma Lista (ou na página de configurações dela) nada é pedido", () => {
+    preCarregarListaDoEndereco(transporteFalso, "/crm/caixa-de-entrada");
+    preCarregarListaDoEndereco(transporteFalso, "/estrutura/espacos/esp_x");
+    expect(fatiaDaListaMock).not.toHaveBeenCalled();
+    expect(consumirPreCarga(ATIVACAO)).toBeUndefined();
+  });
+
+  it("abrir o CRM direto numa Lista pede a fatia ANTES de a estrutura resolver, e a página consome a pré-carga sem pedir de novo", async () => {
+    window.history.pushState({}, "", `/estrutura/listas/${ATIVACAO}`);
+    let resolver: (valor: EstadoInicial) => void = () => undefined;
+    const pendente = new Promise<EstadoInicial>((resolve) => {
+      resolver = resolve;
+    });
+    await montar(arvore(ATIVACAO, pendente));
+    // A estrutura ainda não chegou e a Lista já foi pedida.
+    expect(screen.getByTestId("esqueleto-da-casca")).toBeTruthy();
+    expect(fatiaDaListaMock).toHaveBeenCalledTimes(1);
+    expect(fatiaDaListaMock).toHaveBeenCalledWith(ATIVACAO);
+
+    await act(async () => {
+      resolver(estadoOk());
+    });
+    const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
+    await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
+    expect(fatiaDaListaMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uma pré-carga que falhou não impede a página: a Lista é pedida de novo", async () => {
+    window.history.pushState({}, "", `/estrutura/listas/${ATIVACAO}`);
+    fatiaDaListaMock.mockResolvedValueOnce({ tipo: "falha", erro: "O servidor respondeu 500." });
+    await montar(arvore(ATIVACAO, Promise.resolve(estadoOk())));
+    const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
+    await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
+    expect(fatiaDaListaMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a Lista guardada e a mudança de outro Membro (D-18-03, D-18-04)", () => {
+  it("voltar a uma Lista obsoleta mostra as linhas na hora, sem esqueleto, e a releitura em silêncio acontece", async () => {
+    const inicial = Promise.resolve(estadoOk());
+    const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
+    const { rerender } = await montar(arvore(ATIVACAO, inicial));
+    await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
+    await act(async () => rerender(arvore(PROPOSTAS, inicial)));
+    await waitFor(() => expect(screen.queryByText("Carregando a tela…")).toBeNull());
+    await screen.findByRole("heading", { name: nomeDaLista(PROPOSTAS) });
+
+    // O servidor sobe a revisão: a Lista guardada (ATIVACAO) fica obsoleta, com as Tarefas dela.
+    revisaoDoServidor += 1;
+    await act(async () => {
+      await sonda.rehidratar?.();
+    });
+    expect(hidratarMock).not.toHaveBeenCalled();
+    fatiaDaListaMock.mockClear();
+
+    let soltar: () => void = () => undefined;
+    const segura = new Promise<void>((resolve) => {
+      soltar = resolve;
+    });
+    fatiaDaListaMock.mockImplementationOnce(async (listId) => {
+      await segura;
+      return fatiaDe(fatiaDaLista(ativoDoServidor(), listId));
+    });
+    await act(async () => rerender(arvore(ATIVACAO, inicial)));
+    await screen.findByRole("heading", { name: nomeDaLista(ATIVACAO) });
+    // As linhas que a Lista tinha continuam à vista enquanto a releitura não responde.
+    expect(screen.getAllByText(primeira).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Carregando a tela…")).toBeNull();
+    await waitFor(() => expect(fatiaDaListaMock).toHaveBeenCalledTimes(1));
+    await act(async () => soltar());
+    expect(screen.queryByText("Carregando a tela…")).toBeNull();
+  });
+
+  it("outro Membro gravando: a Lista aberta muda sozinha na próxima pergunta da revisão, sem recarregar o Espaço", async () => {
+    const tarefa = servidorDoEstado.tasks.find((t) => t.listId === ATIVACAO && t.parentTaskId === undefined)!;
+    const tituloAntigo = tarefa.title;
+    try {
+      await montar(arvore(ATIVACAO, Promise.resolve(estadoOk())));
+      await waitFor(() => expect(screen.getAllByText(tituloAntigo).length).toBeGreaterThan(0));
+      estruturaMock.mockClear();
+
+      // O outro Membro renomeou a Tarefa: a revisão do servidor subiu.
+      tarefa.title = "Renomeada por outro Membro";
+      revisaoDoServidor += 1;
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+
+      await waitFor(() => expect(screen.getAllByText("Renomeada por outro Membro").length).toBeGreaterThan(0));
+      expect(screen.queryByText(tituloAntigo)).toBeNull();
+      expect(hidratarMock).not.toHaveBeenCalled();
+      expect(estruturaMock).toHaveBeenCalledTimes(1);
+    } finally {
+      tarefa.title = tituloAntigo;
+    }
   });
 });
