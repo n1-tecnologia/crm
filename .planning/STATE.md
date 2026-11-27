@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-03-PLAN.md
-last_updated: "2026-11-27T09:15:09.751Z"
+stopped_at: Completed 18-04-PLAN.md
+last_updated: "2026-11-27T09:37:10.965Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: 738ce1e5b517905bcce18e92585ddd82a4feff20
+state_head: b2fdbd21ba8ecc0ef0ae110da9cea5f7299dd0a9
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 308
+  completed_plans: 309
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 4 of 20
+Plan: 5 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -527,6 +527,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P01 | 10 min | 3 tasks | 9 files |
 | Phase 18 P02 | 6 min | 2 tasks | 6 files |
 | Phase 18 P03 | 13min | 3 tasks | 9 files |
+| Phase 18 P04 | 10 min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -907,6 +908,8 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-01: a Lista Solicitações de pagamento não existe no seed; o Espaço grande a clona da de Contas a pagar com o id fixo, e a Lista comum é lst_ativacao
 - [Phase 18]: 18-02: memberSeesTaskRecord aceita um Map opcional do alcance por Lista; visibilidadePara fica O(N) com a mesma saída e semInativos/inativosDe (fatias-do-estado) recebem só estado já recortado por visibilidadePara (T-18-05)
 - [Phase 18]: 18-03: guardar devolve undefined quando a entrada não ficou (revisão menor ou acima do teto) e a entrada anterior do Espaço sai antes do teto; o corpo de GET /estado segue idêntico (JSON.stringify enviado como string)
+- [Phase 18]: 18-04: aplicarGravacao copia o estado da entrada (nunca muta em lugar) e preserva guardadaEm; remover entidade única invalida — A entrada antiga pode estar nas mãos de um leitor em voo; a validade de 60 s protege de escritores externos e uma gravação nossa não a renova.
+- [Phase 18]: 18-04: a gravação nunca cria a entrada do cache; só a leitura povoa. Evento, aoConfirmar, otimista e semear invalidam — Fim em instrução por instrução grava mais do que o plano descreve; cache divergente é pior que uma releitura.
 
 ### Pending Todos
 
@@ -968,6 +971,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T09:15:09.445Z
-Stopped at: Completed 18-03-PLAN.md
+Last session: 2026-11-27T09:37:10.654Z
+Stopped at: Completed 18-04-PLAN.md
 Resume file: None
