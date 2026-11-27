@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { FRASE_DE_CONFLITO_DO_DOC, updateDoc } from "@n1/dominio/operations";
-import type { Id } from "@n1/dominio/types";
+import type { Doc, Id } from "@n1/dominio/types";
 import { chamarCrm, ErroDeApi } from "./crm/cliente-crm";
 import { useData, useRunConfirmado } from "./store";
 
@@ -188,27 +188,49 @@ export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; read
       const baseUpdatedAt = versao.current;
       emVoo.current = true;
       mostrar("salvando");
-      const { local, confirmado } = runConfirmado((dados, quem) => updateDoc(dados, quem, docId, { body: texto, baseUpdatedAt }));
+      // `runConfirmado` clona o estado e roda a operação: se lançar (clone, operação), a gravação em voo NÃO pode ficar
+      // marcada, senão `salvar()` retorna cedo para sempre e a tela fica em "Salvando…" sem gravar nada (WR-02).
+      let execucao: ReturnType<typeof runConfirmado<Doc>>;
+      try {
+        execucao = runConfirmado((dados, quem) => updateDoc(dados, quem, docId, { body: texto, baseUpdatedAt }));
+      } catch {
+        emVoo.current = false;
+        recusada("Não foi possível salvar o Documento. Tente de novo.", true);
+        return;
+      }
+      const { local, confirmado } = execucao;
       if (!local.ok) {
         emVoo.current = false;
         recusada(local.error, true);
         return;
       }
-      void confirmado.then((resposta) => {
-        emVoo.current = false;
-        if (!resposta.ok) {
-          recusada(resposta.error, false);
-          return;
-        }
-        versao.current = resposta.value.updatedAt;
-        salvo.current = texto;
-        tentativasComEstadoAtrasado.current = 0;
-        if (digitado.current !== salvo.current) {
-          salvar();
-          return;
-        }
-        mostrar("salvo");
-      });
+      void confirmado
+        .then((resposta) => {
+          emVoo.current = false;
+          if (!resposta.ok) {
+            recusada(resposta.error, false);
+            return;
+          }
+          // O recorte do servidor pode trocar o registro por `null` (Doc que ficou oculto) e uma resposta torta não traz
+          // a versão: sem ela a próxima gravação sairia com a base errada, então é erro, não um `TypeError` solto.
+          const atualizado = (resposta.value as Doc | null | undefined)?.updatedAt;
+          if (typeof atualizado !== "string") {
+            recusada("Não foi possível confirmar a gravação do Documento. Recarregue a página.", false);
+            return;
+          }
+          versao.current = atualizado;
+          salvo.current = texto;
+          tentativasComEstadoAtrasado.current = 0;
+          if (digitado.current !== salvo.current) {
+            salvar();
+            return;
+          }
+          mostrar("salvo");
+        })
+        .catch(() => {
+          emVoo.current = false;
+          recusada("Não foi possível confirmar a gravação do Documento. Recarregue a página.", false);
+        });
     },
     [docId, limparEspera, mostrar, recusada, runConfirmado],
   );

@@ -15,11 +15,34 @@ import { EditorDoDocumento } from "@/features/documento/editor-do-documento";
 import { ESPERA_DO_AUTOSAVE_MS, TENTATIVAS_COM_ESTADO_ATRASADO, useAutosaveDoDoc, type SalvamentoDoDoc } from "./docs";
 import { criarServidorDeDoc } from "./servidor-de-doc-de-teste";
 
+/**
+ * O desvio do `runConfirmado` (WR-02): o teste pede UMA falha (lançar na hora, ou devolver uma confirmação rejeitada) e a
+ * gravação seguinte volta ao store de verdade. Sem o pedido, é o `runConfirmado` do store, intacto.
+ */
+const desvio = vi.hoisted(() => ({ proximo: null as null | "lancar" | "rejeitar" }));
+vi.mock("./store", async (importarOriginal) => {
+  const real = await importarOriginal<typeof import("./store")>();
+  return {
+    ...real,
+    useRunConfirmado: () => {
+      const run = real.useRunConfirmado();
+      return ((operacao: Parameters<typeof run>[0]) => {
+        const pedido = desvio.proximo;
+        desvio.proximo = null;
+        if (pedido === "lancar") throw new Error("o clone do estado falhou");
+        if (pedido === "rejeitar") return { local: { ok: true, value: undefined }, confirmado: Promise.reject(new Error("a confirmação caiu")) };
+        return run(operacao);
+      }) as typeof run;
+    },
+  };
+});
+
 let alvo: ReturnType<typeof criarServidorDeDoc>;
 /** O que a sonda devolve do hook: o teste chama `aoDigitar` e `salvarAgora` por aqui. */
 let api: SalvamentoDoDoc;
 
 beforeEach(() => {
+  desvio.proximo = null;
   vi.useFakeTimers();
   alvo = criarServidorDeDoc("texto salvo");
 });
@@ -308,5 +331,58 @@ describe("o teto do corpo (D-19-04)", () => {
 
     expect(alvo.gravar).not.toHaveBeenCalled();
     expect(situacao()).toBe("erro|O Documento passa de 100.000 caracteres.");
+  });
+});
+
+describe("a gravação que falha por dentro (WR-02)", () => {
+  it("um `runConfirmado` que lança não deixa o autosave preso em «Salvando…»: mostra a recusa e a próxima edição grava", async () => {
+    await montarSonda();
+    desvio.proximo = "lancar";
+    await digitar("primeira tentativa");
+    await passar(2000);
+
+    expect(alvo.gravar).not.toHaveBeenCalled();
+    expect(situacao()).toBe("erro|Não foi possível salvar o Documento. Tente de novo.");
+
+    await digitar("segunda tentativa");
+    await passar(2000);
+    expect(alvo.gravar).toHaveBeenCalledTimes(1);
+    expect(alvo.gravados[0]!.chamadas[0]!.args[1]).toMatchObject({ body: "segunda tentativa" });
+    expect(situacao()).toBe("salvo|");
+    expect(alvo.servidor.corposDeDoc.find((c) => c.id === alvo.docId)?.text).toBe("segunda tentativa");
+  });
+
+  it("uma confirmação rejeitada mostra o erro, solta a gravação em voo e a próxima edição grava", async () => {
+    await montarSonda();
+    desvio.proximo = "rejeitar";
+    await digitar("a confirmação cai");
+    await passar(2000);
+    expect(situacao()).toBe("erro|Não foi possível confirmar a gravação do Documento. Recarregue a página.");
+
+    await digitar("de novo");
+    await passar(2000);
+    expect(alvo.gravar).toHaveBeenCalledTimes(1);
+    expect(situacao()).toBe("salvo|");
+  });
+
+  it("uma confirmação sem o Documento (recorte trocou o valor por null) é erro, não um TypeError solto, e não deixa o voo preso", async () => {
+    await montarSonda();
+    alvo.gravar.mockImplementationOnce(async (pedido) => [
+      {
+        tipo: "diferenca",
+        resultado: { ok: true, value: null as never },
+        diferenca: { gravados: [], removidos: [] },
+        revisao: pedido.revisao,
+        revisaoAnterior: pedido.revisao,
+      },
+    ]);
+    await digitar("sem valor na resposta");
+    await passar(2000);
+    expect(alvo.gravar).toHaveBeenCalledTimes(1);
+    expect(situacao()).toBe("erro|Não foi possível confirmar a gravação do Documento. Recarregue a página.");
+
+    await digitar("depois da resposta torta");
+    await passar(2000);
+    expect(alvo.gravar).toHaveBeenCalledTimes(2);
   });
 });
