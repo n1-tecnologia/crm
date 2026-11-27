@@ -440,6 +440,24 @@ describe("Subir e Descer — a fatia visível, a falha e a gravação (EST-06, T
     expect(filhosDe(P)).toEqual([beta, alfa, gama]);
   });
 
+  it("«Mostrar arquivados» pede os contêineres inativos ao servidor (Fase 18, D-18-09); «Ocultar arquivados» não pede de novo", async () => {
+    const inativos = vi.fn<NonNullable<Transporte["inativos"]>>(async () => ({ tipo: "semRota" }));
+    servidor.transporte.inativos = inativos;
+    await abrirArvore();
+    expect(inativos).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mostrar arquivados" }));
+    });
+    expect(inativos).toHaveBeenCalledTimes(1);
+    expect(inativos).toHaveBeenCalledWith("conteineres", undefined);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Ocultar arquivados" }));
+    });
+    expect(inativos).toHaveBeenCalledTimes(1);
+  });
+
   it("com a Pasta arquivada (aberta por «Mostrar arquivados»), «Subir» e «Descer» ficam desligados com a frase de `recusaDeReordenar`", async () => {
     const { pasta: P, alfa } = pastaComTresListas();
     state.folders.find((f) => f.id === P)!.lifecycle = "arquivado";

@@ -160,8 +160,9 @@ describe("a Tarefa nova na Lista — aparece salvando e só abre depois de confi
 
   it("uma Tarefa de antes (já confirmada) continua abrindo normalmente", async () => {
     await montarLista();
-    const existente = state.tasks.find((t) => t.listId === LISTA);
-    if (!existente) throw new Error("o seed não tem Tarefa na Lista de prospecção");
+    // Fase 18 (D-18-09): a Lista só mostra as Tarefas ativas até alguém ligar "Mostrar arquivadas".
+    const existente = state.tasks.find((t) => t.listId === LISTA && t.parentTaskId === undefined && t.lifecycle === "ativo");
+    if (!existente) throw new Error("o seed não tem Tarefa ativa na Lista de prospecção");
 
     const botao = within(document.querySelector("table") as HTMLElement).getAllByRole("button", { name: existente.title })[0] as HTMLElement;
     fireEvent.click(botao);

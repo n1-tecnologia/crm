@@ -76,6 +76,7 @@ import { TreeRow } from "./linha-da-arvore";
 import { useArrastarNaArvore, type NoDaArvore, type PropsDeArrasto } from "./arrastar-na-arvore";
 
 import { useData, useIdsNaoConfirmados, useRun, useRunConfirmado, useSession } from "@/dados/store";
+import { useInativos } from "@/dados/inativos";
 import { moveChatSessionToFolder, recusaDeReordenar, reorderContainers, type PaiDeConteiner } from "@n1/dominio/operations";
 import { useChatFolderDialogs } from "@/features/ia/chat-folder-dialogs";
 import {
@@ -314,6 +315,9 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
   const { total: totalDeNotificacoes } = useNotificacoesDoMembro();
   const notificacoes = hidratado ? totalDeNotificacoes : 0;
   const [showArchived, setShowArchived] = useState(false);
+  // Fase 18 (D-18-09): a carga normal do Espaço não traz Espaços, Pastas e Listas arquivados; ligar o
+  // "Mostrar arquivados" os pede ao servidor, e a árvore os mostra quando a fatia chega.
+  useInativos("conteineres", undefined, showArchived);
   const [notice, setNotice] = useState<string | null>(null);
   // O aviso de recusa da árvore: não expira (WCAG 2.2.1), a pessoa dispensa.
   const [noticeErro, setNoticeErro] = useState<string | null>(null);

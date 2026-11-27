@@ -246,6 +246,26 @@ ponte até a Sessão 20 (20.3), quando o servidor soma.
 (D-06) proíbe qualquer arquivo da web de citar as Listas espelho (`funilDaLista`,
 `iniciar-conversa`); a lista congelada chegou a zero no plano 15-40.
 
+**Arquivados e lixeira sob demanda (Fase 18, D-18-09).** `GET /estado` deixou de trazer Espaço, Pasta, Lista e
+Tarefa arquivados ou na lixeira (pelo ciclo de vida efetivo) e a Atividade deles; o que saiu vem de
+`GET /estado/inativos?parte=conteineres|lista|tudo[&lista=<id>]`, que o store pede só quando uma tela precisa:
+`carregarInativos(parte, lista?)` entra na MESMA fila das gravações (espera a gravação em voo responder), mescla a
+fatia no `confirmado` por `aplicarDiferenca` (`fatiaComoDiferenca`: upsert por id na ordem que o servidor deu), sobe
+`sequenciaDoServidor` por `Math.max`, nunca mexe em `revisaoDoServidor` e refaz as pendentes por cima. Uma fatia de
+revisão menor que a do servidor é pedida de novo uma vez e, se continuar menor, descartada. `dados/inativos.ts`
+`useInativos(parte, lista, ligado)` é o único jeito de uma tela pedir (devolve `{ carregando, erro }` e desregistra ao
+desmontar). `observarInativos` conta quem está de olho em cada parte: a re-hidratação troca o `confirmado` por uma
+carga SEM inativos e, por isso, `hidratarAgora` pede de novo as partes observadas na mesma passada da fila, antes de
+`refazerPendentes` (cobre também as re-hidratações de conflito e de revisão divergente). Quem pede: a Lixeira
+(`parte=tudo`, com `EsqueletoDeTela` enquanto não chega: ela só habilita restaurar e eliminar depois da fatia, senão a
+cópia recusaria por falta do registro), o "Mostrar arquivados" da barra lateral (`conteineres`), o interruptor
+"Mostrar arquivadas" da Lista (`lista`, desligado por padrão; a lixeira nunca aparece na Lista) e a Lista que é ela
+mesma inativa (abre pelo endereço, procura nos contêineres inativos e pede a parte dela). As outras telas continuam
+lendo o `DataState` da carga normal. **Compatível com a api de antes**: um 404 de `GET /estado/inativos` é `semRota`
+("nada a acrescentar", a api velha ainda manda os inativos em `GET /estado`) e o transporte em memória nem tem o
+método, então a web pode ser publicada ANTES da api. Um 400 da rota sai sem `codigo` (só `parte=lista` sem `lista`
+o traz): a web não depende dele.
+
 ## Quem vê o quê na tela
 
 `GET /estado` hidrata o Espaço de Trabalho **inteiro**, sem filtro de

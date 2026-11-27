@@ -12,6 +12,8 @@ import Link from "next/link";
 import { BookOpen, Link2, MessageSquare } from "lucide-react";
 import { use, useState } from "react";
 import { useData, useIdsNaoConfirmados, useRunConfirmado, useSession } from "@/dados/store";
+import { useInativos } from "@/dados/inativos";
+import { EsqueletoDeTela } from "@/design/esqueletos";
 import {
   containerAdminRefusal,
   effectiveLifecycleOfList,
@@ -200,8 +202,23 @@ export default function ListaPage({
   // O popup da Tarefa abre o diálogo de mover pela URL; a Lista só o hospeda.
   const { movingTaskId, closeMove } = useMoveTaskDialog();
   const { openMover } = useMoverConteinerDialog();
+  /*
+    Fase 18 (D-18-09) — a carga normal do Espaço não traz o que está arquivado ou na lixeira, nem a Lista que é ela
+    mesma (ou está numa Pasta ou Espaço) arquivada. Dois pedidos sob demanda, antes do `return` de "Lista não
+    encontrada" (regra dos hooks):
+      - a Lista não está no estado: pode ser uma arquivada aberta pelo endereço; pede os contêineres inativos e,
+        se ela aparecer, continua pedindo (senão a próxima re-hidratação a tiraria de novo);
+      - as Tarefas arquivadas dela: só com o interruptor "Mostrar arquivadas" ligado, ou sempre que a própria Lista
+        é inativa (todas as Tarefas dela o são, e a página sempre as mostrou).
+    A Tarefa na lixeira nunca aparece na Lista, como antes.
+  */
+  const [mostrarArquivadas, setMostrarArquivadas] = useState(false);
+  const listaInativa = list !== undefined && effectiveLifecycleOfList(state, list.id) !== "ativo";
+  const procurandoNosInativos = useInativos("conteineres", undefined, list === undefined || listaInativa);
+  const arquivadasDaLista = useInativos("lista", lista, mostrarArquivadas || listaInativa);
 
   if (!list || !config) {
+    if (procurandoNosInativos.carregando) return <EsqueletoDeTela forma="lista" />;
     return (
       <div className="flex h-full flex-col">
         <PageHeader title="Lista não encontrada" />
@@ -214,6 +231,8 @@ export default function ListaPage({
       </div>
     );
   }
+
+  if (listaInativa && arquivadasDaLista.carregando) return <EsqueletoDeTela forma="lista" />;
 
   const effective = effectiveLifecycleOfList(state, list.id);
   const restrictedBy =
@@ -260,7 +279,11 @@ export default function ListaPage({
     .filter(
       (task) => task.listId === list.id && task.parentTaskId === undefined,
     )
-    .filter((task) => effectiveLifecycleOfTask(state, task.id) !== "naLixeira");
+    .filter((task) => {
+      const ciclo = effectiveLifecycleOfTask(state, task.id);
+      // A lixeira nunca aparece na Lista. A arquivada só com o interruptor ligado, ou quando a própria Lista é inativa.
+      return ciclo === "ativo" || (ciclo === "arquivado" && (mostrarArquivadas || listaInativa));
+    });
   // No Quadro do Funil, uma Reunião é a call: abre a tela dela, não um painel.
   const abrirNoQuadro = (taskId: string) => {
     if (naoConfirmados.has(taskId)) return;
@@ -336,6 +359,30 @@ export default function ListaPage({
       aoAlternar={alternarSelecao}
       {...(motivoDaSelecao !== undefined ? { desligadoPor: motivoDaSelecao } : {})}
     />
+  );
+  // Fase 18 (D-18-09): as Tarefas arquivadas ficam fora da carga normal; o interruptor as pede ao servidor.
+  const interruptorDeArquivadas = (
+    <button
+      type="button"
+      onClick={() => setMostrarArquivadas((ligado) => !ligado)}
+      aria-pressed={mostrarArquivadas}
+      title={mostrarArquivadas ? "Esconder as Tarefas arquivadas desta Lista" : "Mostrar também as Tarefas arquivadas desta Lista"}
+      className="btn btn-contorno btn-sm"
+      style={mostrarArquivadas ? { background: "var(--acento-lavado)", color: "var(--acento)" } : undefined}
+    >
+      Mostrar arquivadas
+    </button>
+  );
+  const fimDaBarra = (
+    <>
+      {interruptorDeArquivadas}
+      {arquivadasDaLista.erro ? (
+        <span className="app-meta" role="status" style={{ color: "var(--erro)" }}>
+          Não foi possível ler as arquivadas.
+        </span>
+      ) : null}
+      {botaoDeSelecao}
+    </>
   );
 
   /* O aviso nomeia o que NASCEU, não a lente da tela: numa Lista do Financeiro
@@ -633,7 +680,7 @@ export default function ListaPage({
           lente={lenteDaBarra}
           listId={list.id}
           {...(criacaoRecusada ? { criacaoRecusada } : {})}
-          fim={botaoDeSelecao}
+          fim={fimDaBarra}
           aoNovaConversacional={() => setNovaConversacional({})}
           campo={{
             aberto: criandoConta || pedidaPelaUrl,
