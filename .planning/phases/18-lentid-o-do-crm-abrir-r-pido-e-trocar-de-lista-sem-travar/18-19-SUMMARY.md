@@ -157,6 +157,13 @@ Nenhum.
 
 Nenhum: só desenho na tela, sem endpoint, auth ou acesso a arquivo novo. T-18-56 mitigada (seleção e lote seguem sobre as filtradas; teste de "todas do grupo" com 2.900 e 1.700). T-18-SC mitigada (nenhuma biblioteca instalada).
 
+## Adendo (lacuna do FinanceCards)
+
+- **O que se achou:** o item "Fora do escopo do plano, registrado para o 18-20" acima era uma lacuna real. Em `apps/web/src/app/(shell)/estrutura/listas/[lista]/page.tsx`, o `FinanceCards` fica em `<div className="sm:hidden">` em todas as larguras; `sm:hidden` só esconde por CSS, então no computador o React ainda criava um cartão por conta (~2,9 mil em Contas a pagar, cada um com `groupOf`, `StatusBadge` e `PilulaDaConferencia`), o que anulava o teto de 200 por grupo da `FinanceTable` e da `TabelaDeTarefas`.
+- **O que mudou:** só `features/estrutura/financeiro/contas-view.tsx`. O `FinanceCards` agora chama `useLinhasPorVez` (antes do retorno antecipado) e desenha no máximo 200 cartões, mais um `<li data-faixa="true">` com o botão "Mostrar mais (N restantes)". A chave é `Lista:total`, então trocar a Lista ou o filtro volta a 200. Estado vazio e conteúdo de cada cartão intactos; a `page.tsx`, a `FinanceTable` e a `TabelaDeTarefas` não foram tocadas. O teto e a constante são os mesmos que o dono escolheu em 2026-11-27.
+- **Testes:** 4 casos novos em `linhas-por-vez.test.tsx` (2.900 contas: 200 cartões e "Mostrar mais (2700 restantes)", clique soma 200; até 200 sem botão; filtrar para 50 tira o botão; vazio inalterado). RED visto antes: 2 falharam (2900 cartões em vez de 200; sem botão). Commits `a4eb263` (teste) e `df033c8` (correção).
+- **Fechado:** o item "Open item for 18-20" sobre o `FinanceCards` está fechado. O 18-20 mede o clique sem esse suspeito.
+
 ## Next Phase Readiness
 
 Pronto para o 18-20 (portão da fase): medir o clique em Contas a pagar no Chrome, depois da publicação única do dono.

@@ -388,7 +388,8 @@ desenho corta: filtro, busca, contagem e subtotal do grupo, "todas do grupo" e a
 filtradas (T-18-56). Foi o dono quem escolheu o teto, em 2026-11-27, sem perfil do Chrome (a publicação do Degrau 1 foi adiada);
 o 18-20 mede e, se o clique em Contas a pagar ainda passar de 1 s por causa do desenho, volta como plano de lacuna. Desfazer é
 subir a constante. Ctrl+F do navegador não acha a linha que ainda não foi desenhada; a busca da Lista acha. O `FinanceCards`
-(a versão estreita, escondida por CSS) NÃO tem o teto: segue desenhando todas as contas.
+(a versão estreita, `sm:hidden`, que fica no DOM em qualquer largura) tem o mesmo teto: 200 cartões e um item "Mostrar mais
+(N restantes)" (`<li data-faixa>`), com a chave `Lista:total` (trocar a Lista ou o filtro volta a 200).
 
 ## Quem vê o quê na tela
 
