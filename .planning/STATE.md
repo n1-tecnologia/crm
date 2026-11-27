@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 19
 current_phase_name: Documento nos Espaços e Pastas
 status: executing
-stopped_at: Completed 19-02-PLAN.md
-last_updated: "2026-11-27T22:32:05.465Z"
+stopped_at: Completed 19-03-PLAN.md
+last_updated: "2026-11-27T22:41:02.534Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 19 execution started
-state_head: e772f544a1a186a478266c4cb7aa3ff49f483901
+state_head: fb80d09b0322b0390d9e048b32b176d205ef9122
 progress:
   total_phases: 19
   completed_phases: 6
   total_plans: 338
-  completed_plans: 326
+  completed_plans: 327
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 19 (Documento nos Espaços e Pastas) — EXECUTING
-Plan: 3 of 8
+Plan: 4 of 8
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 19 execution started
 
@@ -545,6 +545,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P16 | 15 min | 2 tasks | 8 files |
 | Phase 19 P01 | 10min | 3 tasks | 15 files |
 | Phase 19 P02 | 12min | 3 tasks | 10 files |
+| Phase 19 P03 | 12min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -954,6 +955,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 19]: 19-01: Doc de pai ausente vale naLixeira em doDoc (paridade com effectiveLifecycleOfDoc); corposDeDoc sai das ordens por copia rasa em recorteDe
 - [Phase 19]: 19-02: URL do link para de ser lida em ')' e em qualquer caractere de parada; so ')' fecha o link, o resto vira texto
 - [Phase 19]: 19-02: ordem da barra do editor Titulo, Negrito, Italico, Lista, Lista numerada, Link
+- [Phase 19]: 19-03: trashDoc e restoreDoc por mayBuild no pai (A1), restoreDoc desarquiva (A2), updatedAt do corpo estritamente crescente (+1 ms se o relogio nao passou)
 
 ### Pending Todos
 
@@ -1023,6 +1025,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T22:32:05.125Z
-Stopped at: Completed 19-02-PLAN.md
+Last session: 2026-11-27T22:41:02.191Z
+Stopped at: Completed 19-03-PLAN.md
 Resume file: None
