@@ -49,6 +49,20 @@
  * A API pública (`useData`, `useSession`, `useCurrentMember`, `useRun`,
  * `useLastResult`) NÃO muda: os cem arquivos que a consomem não sabem de
  * onde o store vem, nem que ele agora fala com uma API.
+ *
+ * Dois modos (Fase 18, D-18-01). `inteiro` é o de sempre: o `DataState` é o do
+ * Espaço todo, carregado por `GET /estado` (e é o das rotas públicas em
+ * memória). `fatiado` é o da casca autenticada do Degrau 2: o `DataState` tem
+ * o MESMO formato, mas só a estrutura do Espaço (`GET /estado/estrutura`), as
+ * Tarefas das Listas que a Mary abriu (`GET /listas/:id/tarefas`) e as Tarefas
+ * avulsas que uma tela pediu por id; as operações do domínio não mudam. O
+ * servidor continua operando sobre o Espaço inteiro, então o risco é só a cópia
+ * local, e o contrato tem três peças (`dados/fatias.ts`): H1, quem oferece uma
+ * Tarefa por id a garante antes do gesto (`garantirTarefa`); H2, o servidor é a
+ * autoridade e a recusa dele reverte o que a cópia aceitou; H3, a diferença
+ * dele passa por `diferencaDasFatias` antes de `aplicarDiferenca`. A
+ * re-hidratação em modo fatiado relê a estrutura, a Lista aberta e as avulsas
+ * e NUNCA chama `GET /estado`; as outras Listas guardadas ficam `obsoleta`.
  */
 
 import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
@@ -60,7 +74,27 @@ import { OPERACOES } from "@n1/dominio/operations/registro";
 import { aplicarDiferenca, type Diferenca, type Ordens, type RegistroGravado } from "@n1/dominio";
 import type { FatiaDoEstado, ParteInativa } from "@n1/dominio/fatias-do-estado";
 import type { Id } from "@n1/dominio/types";
-import type { PedidoDeGravacao, RespostaDeGravacao, RespostaDeInativos, Transporte } from "./transporte";
+import { MAXIMO_DE_IDS_POR_PEDIDO, type PedidoDeGravacao, type RespostaDeGravacao, type RespostaDeInativos, type Transporte } from "./transporte";
+import {
+  aplicarTeto,
+  aplicarTetoDeAvulsas,
+  avulsasAposDiferenca,
+  contagemPorLista,
+  diferencaDasFatias,
+  enxertarFatias,
+  comLista,
+  comRevisaoNasProntas,
+  fatiasIniciais,
+  listaTemDados,
+  listasComDados,
+  mesclarAvulsas,
+  mesclarFatiaDaLista,
+  obsoletasExceto,
+  removerTarefas,
+  semLista,
+  type FatiaDaLista,
+  type FatiasCarregadas,
+} from "./fatias";
 import { esperaOServidor } from "./operacoes-que-esperam";
 import { instalarGuardaDeNavegacao } from "./guarda-de-navegacao";
 import { AcompanhanteDoTempoReal } from "./tempo-real";
@@ -112,7 +146,21 @@ interface Pendente {
 type ItemDaFila =
   | { readonly tipo: "gravar"; readonly pendente: Pendente }
   | { readonly tipo: "rehidratar"; readonly concluir: () => void; readonly falhar: (erro: unknown) => void }
-  | { readonly tipo: "fatia"; readonly parte: ParteInativa; readonly lista: string | undefined; readonly concluir: () => void; readonly falhar: (erro: unknown) => void };
+  | { readonly tipo: "fatia"; readonly parte: ParteInativa; readonly lista: string | undefined; readonly concluir: () => void; readonly falhar: (erro: unknown) => void }
+  // Fase 18 (D-18-01): a fatia de uma Lista (`GET /listas/:id/tarefas`) e as Tarefas pedidas por id; na mesma fila, pelo mesmo motivo.
+  | { readonly tipo: "lista"; readonly listId: Id; readonly concluir: () => void; readonly falhar: (erro: unknown) => void }
+  | { readonly tipo: "tarefas"; readonly ids: readonly Id[]; readonly unica: boolean; readonly concluir: (resultado: ResultadoDaGarantia) => void };
+
+/** O desfecho de `garantirTarefa(s)`: a tela habilita o gesto em `pronta`, mostra "não encontrada" em `naoEncontrada` e o erro em `falha`. */
+export type ResultadoDaGarantia = "pronta" | "naoEncontrada" | "falha";
+
+/** Os textos de um argumento de operação, em qualquer profundidade (para saber que Tarefa e que Lista uma gravação na fila cita). */
+function coletarTextos(valor: unknown, textos: Set<string>, profundidade = 0): void {
+  if (profundidade > 8) return;
+  if (typeof valor === "string") textos.add(valor);
+  else if (Array.isArray(valor)) for (const item of valor) coletarTextos(item, textos, profundidade + 1);
+  else if (valor !== null && typeof valor === "object") for (const item of Object.values(valor)) coletarTextos(item, textos, profundidade + 1);
+}
 
 /** A chave de uma parte dos inativos: `conteineres`, `tudo` ou `lista:<id>`. */
 function chaveDaParte(parte: ParteInativa, lista: string | undefined): string {
@@ -221,6 +269,25 @@ interface StoreShape {
    * (que troca o `confirmado` por uma carga sem inativos) pede a parte de novo. Devolve quem desregistra.
    */
   observarInativos: (parte: ParteInativa, lista?: string) => () => void;
+  /**
+   * Fase 18 (D-18-01): o que o store tem de Tarefa além da estrutura. No modo `inteiro` é só o modo; no `fatiado`,
+   * as Listas carregadas (e a situação de cada uma), as avulsas e qual Lista está aberta.
+   */
+  fatias: FatiasCarregadas;
+  /**
+   * Traz a fatia da Lista (`GET /listas/:id/tarefas`) pela fila, depois da gravação em voo. Uma Lista `pronta` não pede
+   * nada (a menos que `silenciosa`); a `obsoleta` mostra os dados que tem e é relida. Rejeita quando o servidor não
+   * respondeu. No modo `inteiro` resolve na hora.
+   */
+  carregarLista: (listId: Id, opcoes?: { readonly silenciosa?: boolean }) => Promise<void>;
+  /** A Lista que a tela mostra: nunca é descartada pelo teto (D-18-03). */
+  abrirLista: (listId: Id) => void;
+  /** A tela largou a Lista: ela fica guardada (até o teto) e volta na hora. */
+  fecharLista: (listId: Id) => void;
+  /** H1: busca por `GET /tarefas/:taskId` o que falta e mescla como avulsa ANTES de a tela habilitar o gesto. */
+  garantirTarefa: (id: Id) => Promise<ResultadoDaGarantia>;
+  /** H1 em lote: só as que faltam, num `POST /tarefas/por-ids` (de 200 em 200). */
+  garantirTarefas: (ids: readonly Id[]) => Promise<ResultadoDaGarantia>;
 }
 
 export interface SessaoInicial {
@@ -233,6 +300,8 @@ interface EstadoInicialDoStore {
   readonly revisao: number;
   readonly ordens: Ordens;
   readonly sequencia?: number;
+  /** Fase 18 (D-18-01): `data` é a estrutura do Espaço (de `GET /estado/estrutura`), não o Espaço inteiro. */
+  readonly fatiado?: boolean;
 }
 
 /**
@@ -341,8 +410,17 @@ export function criarStore(opcoes: {
       }));
     }
 
-    /** Busca `GET /estado` e põe em `confirmado`. A revisão só cresce: uma resposta mais velha não sobrescreve a mais nova. */
+    /**
+     * Re-hidrata: no modo `fatiado`, a estrutura + a Lista aberta + as avulsas (D-18-04, nunca `GET /estado`); no
+     * `inteiro`, `GET /estado`. Sem `transporte.estrutura` (a api de antes) o modo fatiado cai para o inteiro.
+     */
     async function hidratarAgora(): Promise<void> {
+      if (get().fatias.modo === "fatiado" && transporte.estrutura) return hidratarRecortada();
+      return hidratarInteiro();
+    }
+
+    /** Busca `GET /estado` e põe em `confirmado`. A revisão só cresce: uma resposta mais velha não sobrescreve a mais nova. */
+    async function hidratarInteiro(): Promise<void> {
       const r = await transporte.hidratar();
       if ("tipo" in r) {
         set({ lastResult: { ok: false, error: r.erro, at: Date.now() } });
@@ -356,6 +434,8 @@ export function criarStore(opcoes: {
         ordens: r.ordens,
         revisaoDoServidor: r.revisao,
         sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, r.sequencia ?? 0),
+        // Veio o Espaço inteiro (a api não tem a estrutura): o que era fatiado deixa de ser.
+        ...(estado.fatias.modo === "fatiado" ? { fatias: fatiasIniciais("inteiro") } : {}),
         revision: estado.revision + 1,
       }));
       // Fase 18: a carga normal não traz os inativos. O que a tela aberta tinha pedido saiu junto com o
@@ -383,17 +463,271 @@ export function criarStore(opcoes: {
       return false;
     }
 
-    /** Pede de novo as partes que alguma tela aberta observa. Nunca lança: é um reforço, não pode derrubar a re-hidratação. */
-    async function repedirPartesInativas(): Promise<void> {
+    /**
+     * Pede de novo as partes que alguma tela aberta observa. Nunca lança: é um reforço, não pode derrubar a
+     * re-hidratação. `daLista`: só as partes que uma releitura dessa Lista apagou (a dela e a `tudo`).
+     */
+    async function repedirPartesInativas(daLista?: Id): Promise<void> {
       if (!transporte.inativos) return;
       for (const { parte, lista, contagem } of [...partesInativasPedidas.values()]) {
         if (contagem <= 0) continue;
+        if (daLista !== undefined && parte !== "tudo" && !(parte === "lista" && lista === daLista)) continue;
         try {
           await mesclarInativos(parte, lista);
         } catch {
           // a tela que pediu a parte mostra o erro dela quando pede por `carregarInativos`; aqui só segue
         }
       }
+    }
+
+    /* ───────────────────── Fase 18 (D-18-01): o estado parcial ───────────────────── */
+
+    /** Um contador, não um relógio: a Lista de maior `ultimoUso` é a usada mais recentemente (e o teste não depende do tempo). */
+    let relogioDeUso = 0;
+    /** Os pedidos de Lista ainda na fila (por Lista): dois efeitos que pedem a mesma Lista esperam o mesmo pedido. */
+    const pedidosDeLista = new Map<Id, Promise<void>>();
+
+    /** Que Lista e que Tarefa uma gravação na fila cita: o teto nunca as tira (a gravação refeita por cima precisaria delas). */
+    function citadosNaFila(): { readonly listas: Set<Id>; readonly tarefas: Set<Id> } {
+      const listas = new Set<Id>();
+      const tarefas = new Set<Id>();
+      const pendentes = gravacoesNaFila();
+      if (pendentes.length === 0) return { listas, tarefas };
+      const textos = new Set<string>();
+      for (const pendente of pendentes) coletarTextos(pendente.chamadas.map((chamada) => chamada.args), textos);
+      const { fatias, confirmado } = get();
+      for (const id of fatias.listas.keys()) if (textos.has(id)) listas.add(id);
+      for (const tarefa of confirmado.tasks) {
+        if (!textos.has(tarefa.id)) continue;
+        tarefas.add(tarefa.id);
+        listas.add(tarefa.listId);
+      }
+      return { listas, tarefas };
+    }
+
+    /**
+     * D-18-03: tira do `confirmado` as Listas e as avulsas que passam do teto (a menos usada primeiro), com as Tarefas
+     * e a Atividade delas. `true` quando tirou: quem chamou refaz o `data` por cima (`refazerPendentes`).
+     */
+    function descartarExcedentes(protegidas: ReadonlySet<Id> = new Set<Id>()): boolean {
+      const { fatias, confirmado, ordens } = get();
+      if (fatias.modo !== "fatiado") return false;
+      const citados = citadosNaFila();
+      let proximas = fatias;
+      let mudou = false;
+
+      const listasFora = aplicarTeto(proximas, contagemPorLista(confirmado), citados.listas);
+      if (listasFora.length > 0) {
+        const fora = new Set(listasFora);
+        const ids = new Set<Id>();
+        for (const tarefa of confirmado.tasks) if (fora.has(tarefa.listId) && !proximas.avulsas.has(tarefa.id)) ids.add(tarefa.id);
+        removerTarefas(confirmado, ordens, ids);
+        for (const id of listasFora) proximas = semLista(proximas, id);
+        mudou = true;
+      }
+      const avulsasFora = aplicarTetoDeAvulsas(proximas, new Set<Id>([...protegidas, ...citados.tarefas]));
+      if (avulsasFora.length > 0) {
+        const fora = new Set(avulsasFora);
+        removerTarefas(confirmado, ordens, fora);
+        proximas = { ...proximas, avulsas: new Set([...proximas.avulsas].filter((id) => !fora.has(id))) };
+        mudou = true;
+      }
+      if (mudou) set({ fatias: proximas });
+      return mudou;
+    }
+
+    function marcarErroDaLista(listId: Id, erro: string): void {
+      const entrada = get().fatias.listas.get(listId);
+      if (entrada && listaTemDados(entrada)) return; // quem tem dados continua mostrando os que tem
+      set((estado) => ({
+        fatias: comLista(estado.fatias, listId, { revisao: 0, ultimoUso: entrada?.ultimoUso ?? ++relogioDeUso, situacao: "erro", erro }),
+        revision: estado.revision + 1,
+      }));
+    }
+
+    /**
+     * Revisão por fatia: uma fatia mais nova que `revisaoDoServidor` sobe a revisão e marca as outras fatias (e a
+     * estrutura) como obsoletas; igual ou menor deixa tudo como está.
+     */
+    function aoReceberFatia(fatias: FatiasCarregadas, revisao: number, exceto: Id | undefined): FatiasCarregadas {
+      if (revisao <= get().revisaoDoServidor) return fatias;
+      return { ...obsoletasExceto(fatias, exceto), estruturaObsoleta: true };
+    }
+
+    function aplicarFatiaDeLista(listId: Id, r: { readonly revisao: number; readonly sequencia: number; readonly fatia: FatiaDoEstado }): void {
+      const { confirmado, ordens, fatias } = get();
+      const { daLista } = mesclarFatiaDaLista(confirmado, ordens, listId, r.fatia);
+      const carregadas = listasComDados(fatias);
+      carregadas.add(listId);
+      // As da Lista passam a ser dela, não avulsas; as relacionadas de Lista que não está carregada ficam avulsas.
+      const avulsas = new Set(fatias.avulsas);
+      for (const id of daLista) avulsas.delete(id);
+      for (const tarefa of r.fatia.colecoes.tasks ?? []) if (tarefa.listId !== listId && !carregadas.has(tarefa.listId)) avulsas.add(tarefa.id);
+      const entrada = fatias.listas.get(listId);
+      const base = aoReceberFatia({ ...fatias, avulsas }, r.revisao, listId);
+      const proximas = comLista(base, listId, { revisao: r.revisao, ultimoUso: entrada?.ultimoUso ?? ++relogioDeUso, situacao: "pronta" });
+      set((estado) => ({
+        fatias: proximas,
+        revisaoDoServidor: Math.max(estado.revisaoDoServidor, r.revisao),
+        sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, r.sequencia),
+        revision: estado.revision + 1,
+      }));
+    }
+
+    /** A Lista saiu do alcance (404): tira as Tarefas dela do estado e a esquece. */
+    function soltarLista(listId: Id): void {
+      const { confirmado, ordens, fatias } = get();
+      const ids = new Set<Id>();
+      for (const tarefa of confirmado.tasks) if (tarefa.listId === listId && !fatias.avulsas.has(tarefa.id)) ids.add(tarefa.id);
+      removerTarefas(confirmado, ordens, ids);
+      set((estado) => ({ fatias: semLista(estado.fatias, listId), revision: estado.revision + 1 }));
+    }
+
+    /**
+     * `GET /listas/:id/tarefas` mesclado no `confirmado`. `true` quando entrou. Uma fatia com revisão menor que a do
+     * servidor é de antes de uma gravação própria: é pedida de novo uma vez e, se continuar menor, descartada (T-18-38).
+     * Rejeita quando o servidor não respondeu; uma Lista sem dados fica em `erro`, uma com dados continua mostrando os dela.
+     */
+    async function mesclarLista(listId: Id, repedirInativos: boolean): Promise<boolean> {
+      if (!transporte.fatiaDaLista) return false;
+      for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+        const r = await transporte.fatiaDaLista(listId);
+        if (r.tipo === "naoEncontrado") {
+          soltarLista(listId);
+          marcarErroDaLista(listId, "Lista não encontrada.");
+          throw new Error("Lista não encontrada.");
+        }
+        if (r.tipo === "falha") {
+          marcarErroDaLista(listId, r.erro);
+          throw new Error(r.erro);
+        }
+        if (r.revisao < get().revisaoDoServidor) continue;
+        aplicarFatiaDeLista(listId, r);
+        // A fatia purgou as Tarefas arquivadas que uma tela de arquivados tinha pedido para esta Lista.
+        if (repedirInativos) await repedirPartesInativas(listId);
+        return true;
+      }
+      const entrada = get().fatias.listas.get(listId);
+      if (entrada && listaTemDados(entrada)) return false;
+      const frase = "A Lista chegou de uma revisão mais antiga que a da tela. Tente de novo.";
+      marcarErroDaLista(listId, frase);
+      throw new Error(frase);
+    }
+
+    function aplicarFatiaDeTarefas(r: { readonly revisao: number; readonly sequencia: number; readonly fatia: FatiaDoEstado }): void {
+      const { confirmado, ordens, fatias } = get();
+      const avulsas = new Set(fatias.avulsas);
+      for (const id of mesclarAvulsas(confirmado, ordens, r.fatia, listasComDados(fatias))) avulsas.add(id);
+      set((estado) => ({
+        fatias: aoReceberFatia({ ...fatias, avulsas }, r.revisao, undefined),
+        revisaoDoServidor: Math.max(estado.revisaoDoServidor, r.revisao),
+        sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, r.sequencia),
+        revision: estado.revision + 1,
+      }));
+    }
+
+    /** Tira Tarefas avulsas que o servidor já não devolve (apagadas ou fora do alcance). */
+    function esquecerAvulsas(ids: readonly Id[]): void {
+      if (ids.length === 0) return;
+      const { confirmado, ordens } = get();
+      const fora = new Set(ids);
+      removerTarefas(confirmado, ordens, fora);
+      set((estado) => ({
+        fatias: { ...estado.fatias, avulsas: new Set([...estado.fatias.avulsas].filter((id) => !fora.has(id))) },
+        revision: estado.revision + 1,
+      }));
+    }
+
+    /**
+     * H1: busca as Tarefas por id (`GET /tarefas/:id` quando é uma só, senão `POST /tarefas/por-ids`, de 200 em 200) e
+     * as mescla como avulsas. `descartarAusentes`: a releitura das avulsas esquece as que o servidor já não devolve.
+     */
+    async function buscarTarefas(ids: readonly Id[], unica: boolean, descartarAusentes: boolean): Promise<ResultadoDaGarantia> {
+      if (!transporte.tarefa || !transporte.tarefasPorIds) return "falha";
+      for (let inicio = 0; inicio < ids.length; inicio += MAXIMO_DE_IDS_POR_PEDIDO) {
+        const lote = ids.slice(inicio, inicio + MAXIMO_DE_IDS_POR_PEDIDO);
+        const unico = lote.length === 1 ? lote[0] : undefined;
+        let aplicou = false;
+        for (let tentativa = 0; tentativa < 2 && !aplicou; tentativa += 1) {
+          const r = unica && unico !== undefined ? await transporte.tarefa(unico) : await transporte.tarefasPorIds(lote);
+          if (r.tipo === "falha") return "falha";
+          if (r.tipo === "naoEncontrado") {
+            if (descartarAusentes) esquecerAvulsas(lote);
+            else if (unica) return "naoEncontrada";
+            aplicou = true;
+            continue;
+          }
+          if (r.revisao < get().revisaoDoServidor) continue;
+          aplicarFatiaDeTarefas(r);
+          if (descartarAusentes) {
+            const achadas = new Set((r.fatia.colecoes.tasks ?? []).map((t) => t.id));
+            esquecerAvulsas(lote.filter((id) => !achadas.has(id)));
+          }
+          aplicou = true;
+        }
+        if (!aplicou) return "falha";
+      }
+      if (descartarAusentes) return "pronta";
+      const doEstado = new Set(get().confirmado.tasks.map((t) => t.id));
+      return ids.every((id) => doEstado.has(id)) ? "pronta" : "naoEncontrada";
+    }
+
+    /** A releitura das avulsas (as que não vieram com a estrutura). Nunca lança: a tela segue com o que tem. */
+    async function relerAvulsas(): Promise<void> {
+      if (!transporte.tarefasPorIds) return;
+      const { fatias, confirmado } = get();
+      const doEstado = new Set(confirmado.tasks.map((t) => t.id));
+      const ids = [...fatias.avulsas].filter((id) => !fatias.compartilhadas.has(id) && doEstado.has(id));
+      if (ids.length === 0) return;
+      try {
+        await buscarTarefas(ids, false, true);
+      } catch {
+        // as avulsas continuam como estavam; a tela que as pediu mostra o que tem
+      }
+    }
+
+    /** D-18-04: a re-hidratação do modo fatiado — a estrutura, a Lista aberta e as avulsas; as outras Listas ficam `obsoleta`. */
+    async function hidratarRecortada(): Promise<void> {
+      if (!transporte.estrutura) return;
+      const r = await transporte.estrutura();
+      if ("tipo" in r) {
+        set({ lastResult: { ok: false, error: r.erro, at: Date.now() } });
+        return;
+      }
+      if (r.revisao < get().revisaoDoServidor) return;
+
+      const anterior = get();
+      const idsDasListas = new Set<Id>(r.data.lists.map((l) => l.id));
+      // Lista que a estrutura já não traz (apagada, arquivada, fora do alcance) sai com as Tarefas dela, menos a aberta: uma
+      // Lista inativa abre pelo endereço e não está na estrutura.
+      const listas = new Map<Id, FatiaDaLista>();
+      for (const [id, fatia] of anterior.fatias.listas) {
+        if (id !== anterior.fatias.aberta && !idsDasListas.has(id)) continue;
+        listas.set(id, fatia.situacao === "pronta" ? { ...fatia, situacao: "obsoleta" } : fatia);
+      }
+      const compartilhadas = new Set<Id>(r.data.tasks.map((t) => t.id));
+      const paraEnxertar: FatiasCarregadas = { ...anterior.fatias, listas, avulsas: new Set([...anterior.fatias.avulsas, ...compartilhadas]), compartilhadas };
+      const enxerto = enxertarFatias(r.data, r.ordens, anterior.confirmado, anterior.ordens, paraEnxertar);
+      set((estado) => ({
+        confirmado: enxerto.data,
+        ordens: enxerto.ordens,
+        revisaoDoServidor: r.revisao,
+        sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, r.sequencia ?? 0),
+        fatias: { ...paraEnxertar, estruturaObsoleta: false },
+        revision: estado.revision + 1,
+      }));
+
+      const { aberta, listas: depois } = get().fatias;
+      const daAberta = aberta === undefined ? undefined : depois.get(aberta);
+      if (aberta !== undefined && daAberta && listaTemDados(daAberta)) {
+        try {
+          await mesclarLista(aberta, false);
+        } catch {
+          // a Lista aberta fica `obsoleta` com os dados que tinha; quem a mostra relê quando puder
+        }
+      }
+      await relerAvulsas();
+      await repedirPartesInativas();
     }
 
     /** `hidratarAgora()` que nunca lança: para quem já tem outro erro a mostrar (o servidor pode ter gravado antes de a resposta se perder). */
@@ -475,10 +809,15 @@ export function criarStore(opcoes: {
               // Mutação em lugar — o mesmo modelo do store: `aplicarDiferenca`
               // nunca troca a referência das coleções, só o array por dentro.
               // O alvo é sempre o `confirmado` (D-13), nunca o `data` otimista.
-              aplicarDiferenca(get().confirmado, get().ordens, resposta.diferenca);
+              // Fase 18 (H3): no modo fatiado a diferença só entra no que o store tem (T-18-36); sem salto de revisão,
+              // toda Lista `pronta` acompanha a revisão nova.
+              const fatiado = get().fatias.modo === "fatiado";
+              const diferenca = fatiado ? diferencaDasFatias(resposta.diferenca, get().fatias, get().confirmado) : resposta.diferenca;
+              aplicarDiferenca(get().confirmado, get().ordens, diferenca);
               set((estado) => ({
                 revisaoDoServidor: resposta.revisao,
                 sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, resposta.sequencia ?? 0),
+                ...(fatiado ? { fatias: comRevisaoNasProntas({ ...estado.fatias, avulsas: avulsasAposDiferenca(estado.fatias, diferenca) }, resposta.revisao) } : {}),
                 revision: estado.revision + 1,
               }));
 
@@ -606,6 +945,37 @@ export function criarStore(opcoes: {
             }
             continue;
           }
+          if (item.tipo === "lista") {
+            try {
+              const entrou = await mesclarLista(item.listId, true);
+              sairDaFila(item);
+              if (entrou) {
+                descartarExcedentes();
+                refazerPendentes(false);
+              }
+              item.concluir();
+            } catch (erro) {
+              sairDaFila(item);
+              item.falhar(erro);
+            }
+            continue;
+          }
+          if (item.tipo === "tarefas") {
+            let resultado: ResultadoDaGarantia = "falha";
+            try {
+              // Uma fila na frente pode já ter trazido o que este pedido queria: só busca o que ainda falta.
+              const doEstado = new Set(get().data.tasks.map((t) => t.id));
+              const faltam = item.ids.filter((id) => !doEstado.has(id));
+              resultado = faltam.length === 0 ? "pronta" : await buscarTarefas(faltam, item.unica && faltam.length === 1, false);
+              descartarExcedentes(new Set(item.ids));
+              refazerPendentes(false);
+            } catch {
+              resultado = "falha";
+            }
+            sairDaFila(item);
+            item.concluir(resultado);
+            continue;
+          }
           try {
             await hidratarAgora();
             sairDaFila(item);
@@ -625,6 +995,20 @@ export function criarStore(opcoes: {
       } finally {
         emVoo = false;
       }
+    }
+
+    /** H1: o que falta no `data` vai buscar pela fila (depois da gravação em voo); o que já está não chama o transporte. */
+    function garantir(ids: readonly Id[], unica: boolean): Promise<ResultadoDaGarantia> {
+      const doEstado = new Set(get().data.tasks.map((t) => t.id));
+      const faltam = [...new Set(ids)].filter((id) => !doEstado.has(id));
+      if (faltam.length === 0) return Promise.resolve("pronta");
+      // Sem fatias o estado é o do Espaço inteiro: o que não está nele não existe (ou o Membro não vê).
+      if (get().fatias.modo !== "fatiado") return Promise.resolve("naoEncontrada");
+      if (!transporte.tarefa || !transporte.tarefasPorIds) return Promise.resolve("falha");
+      return new Promise<ResultadoDaGarantia>((resolve) => {
+        fila.push({ tipo: "tarefas", ids: faltam, unica: unica && faltam.length === 1, concluir: resolve });
+        void processarFila();
+      });
     }
 
     let verificando = false;
@@ -693,6 +1077,8 @@ export function criarStore(opcoes: {
       ordens: estadoInicial.ordens,
       revisaoDoServidor: estadoInicial.revisao,
       sequenciaDoServidor: estadoInicial.sequencia ?? 0,
+      // As Tarefas que vieram na estrutura (as compartilhadas) são avulsas: a Lista delas não está carregada.
+      fatias: estadoInicial.fatiado ? fatiasIniciais("fatiado", estadoInicial.data.tasks.map((t) => t.id)) : fatiasIniciais("inteiro"),
       revision: 0,
       pendentes: 0,
       session: sessao.userId === undefined ? { memberId: sessao.memberId } : { memberId: sessao.memberId, userId: sessao.userId },
@@ -720,7 +1106,8 @@ export function criarStore(opcoes: {
         try {
           const noServidor = await transporte.revisaoAtual();
           // Uma gravação pode ter saído enquanto a pergunta ia e voltava: o diff dela decide.
-          if (noServidor === undefined || noServidor <= get().revisaoDoServidor || get().pendentes > 0) return false;
+          // Fase 18: uma fatia mais nova que a estrutura (`estruturaObsoleta`) também pede a releitura, mesmo com a revisão igual.
+          if (noServidor === undefined || (noServidor <= get().revisaoDoServidor && !get().fatias.estruturaObsoleta) || get().pendentes > 0) return false;
           await get().rehidratar();
           return true;
         } finally {
@@ -762,6 +1149,54 @@ export function criarStore(opcoes: {
           if (registro.contagem <= 0) partesInativasPedidas.delete(chave);
         };
       },
+
+      abrirLista: (listId) => {
+        if (get().fatias.modo !== "fatiado") return;
+        set((estado) => {
+          const entrada = estado.fatias.listas.get(listId);
+          const base: FatiasCarregadas = { ...estado.fatias, aberta: listId };
+          return { fatias: entrada ? comLista(base, listId, { ...entrada, ultimoUso: ++relogioDeUso }) : base, revision: estado.revision + 1 };
+        });
+        if (descartarExcedentes()) refazerPendentes(false);
+      },
+
+      fecharLista: (listId) => {
+        if (get().fatias.modo !== "fatiado") return;
+        set((estado) => {
+          const entrada = estado.fatias.listas.get(listId);
+          const base: FatiasCarregadas = estado.fatias.aberta === listId ? { ...estado.fatias, aberta: undefined } : estado.fatias;
+          return { fatias: entrada ? comLista(base, listId, { ...entrada, ultimoUso: ++relogioDeUso }) : base, revision: estado.revision + 1 };
+        });
+        if (descartarExcedentes()) refazerPendentes(false);
+      },
+
+      carregarLista: (listId, opcoes) => {
+        const { fatias } = get();
+        if (fatias.modo !== "fatiado" || !transporte.fatiaDaLista) return Promise.resolve();
+        const entrada = fatias.listas.get(listId);
+        if (entrada?.situacao === "pronta" && !opcoes?.silenciosa) return Promise.resolve();
+        const emEspera = pedidosDeLista.get(listId);
+        if (emEspera) return emEspera;
+        if (!entrada || !listaTemDados(entrada)) {
+          set((estado) => ({
+            fatias: comLista(estado.fatias, listId, { revisao: 0, ultimoUso: entrada?.ultimoUso ?? ++relogioDeUso, situacao: "carregando" }),
+            revision: estado.revision + 1,
+          }));
+        }
+        const promessa = new Promise<void>((resolve, reject) => {
+          fila.push({ tipo: "lista", listId, concluir: resolve, falhar: reject });
+        });
+        const limpar = (): void => {
+          pedidosDeLista.delete(listId);
+        };
+        pedidosDeLista.set(listId, promessa);
+        void promessa.then(limpar, limpar);
+        void processarFila();
+        return promessa;
+      },
+
+      garantirTarefa: (id) => garantir([id], true),
+      garantirTarefas: (ids) => garantir(ids, false),
     };
   });
 }
@@ -907,6 +1342,21 @@ export function useAcoesDeInativos() {
   const carregarInativos = useStore((state) => state.carregarInativos);
   const observarInativos = useStore((state) => state.observarInativos);
   return { carregarInativos, observarInativos };
+}
+
+/** Fase 18: as ações do estado parcial, para os hooks de `dados/tarefas/fatias.ts`. */
+export function useAcoesDeFatias() {
+  const abrirLista = useStore((state) => state.abrirLista);
+  const fecharLista = useStore((state) => state.fecharLista);
+  const carregarLista = useStore((state) => state.carregarLista);
+  const garantirTarefa = useStore((state) => state.garantirTarefa);
+  const garantirTarefas = useStore((state) => state.garantirTarefas);
+  return { abrirLista, fecharLista, carregarLista, garantirTarefa, garantirTarefas };
+}
+
+/** Fase 18: o que o store tem carregado (o modo e a situação de cada Lista). */
+export function useFatiasCarregadas(): FatiasCarregadas {
+  return useStore((state) => state.fatias);
 }
 
 /** `run()` com a confirmação do servidor — ver `StoreShape.runConfirmado`. */

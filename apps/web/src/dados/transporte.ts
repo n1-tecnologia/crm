@@ -30,6 +30,8 @@ export interface EstadoDoServidor {
   readonly memberId: Id;
   /** PRIV-03 — o contador de ids do estado INTEIRO no servidor; o `data` chega recortado pelo que o Membro alcança. */
   readonly sequencia?: number;
+  /** Fase 18 (D-18-01): `GET /estado/estrutura` — o `data` não traz Tarefas além das compartilhadas; as Listas vêm por fatia. */
+  readonly fatiado?: true;
 }
 
 export type RespostaDeGravacao =
@@ -68,6 +70,15 @@ export type RespostaDeInativos =
   | { readonly tipo: "semRota" }
   | { readonly tipo: "falha"; readonly erro: string };
 
+/**
+ * Fase 18 (D-18-01, D-18-08): o que `GET /listas/:listId/tarefas`, `GET /tarefas/:taskId` e `POST /tarefas/por-ids`
+ * respondem. `naoEncontrado` é o 404 uniforme: a Lista ou a Tarefa não existe OU o Membro não a pode ver.
+ */
+export type RespostaDeFatiaDeTarefas =
+  | { readonly tipo: "fatia"; readonly revisao: number; readonly sequencia: number; readonly fatia: FatiaDoEstado }
+  | { readonly tipo: "naoEncontrado" }
+  | { readonly tipo: "falha"; readonly erro: string };
+
 export interface Transporte {
   /**
    * D-11: as duas implementações reais (`transporteHttp`, `transporteEmMemoria`)
@@ -90,7 +101,21 @@ export interface Transporte {
    * Opcional como `revisaoAtual`: as rotas públicas não têm servidor, e sem ele não há nada a acrescentar.
    */
   inativos?(parte: ParteInativa, lista?: string): Promise<RespostaDeInativos>;
+  /**
+   * Fase 18 (D-18-01): a estrutura do Espaço (`GET /estado/estrutura`): o `DataState` sem Tarefas além das compartilhadas
+   * e sem Atividade de Tarefa. É a carga do modo `fatiado`, no lugar de `hidratar`. Opcional como `inativos`.
+   */
+  estrutura?(): Promise<(EstadoDoServidor & { readonly fatiado: true }) | { readonly tipo: "falha"; readonly erro: string }>;
+  /** `GET /listas/:listId/tarefas`: as Tarefas ativas da Lista, as relacionadas e a Atividade "Status alterado". */
+  fatiaDaLista?(listId: Id): Promise<RespostaDeFatiaDeTarefas>;
+  /** `GET /tarefas/:taskId`: a Tarefa, as descendentes, os ancestrais, as relacionadas e a Atividade completa. */
+  tarefa?(taskId: Id): Promise<RespostaDeFatiaDeTarefas>;
+  /** `POST /tarefas/por-ids`: as Tarefas pedidas que o Membro vê (de 1 a 200 ids) e as relacionadas. */
+  tarefasPorIds?(ids: readonly Id[]): Promise<RespostaDeFatiaDeTarefas>;
 }
+
+/** O teto de ids por `POST /tarefas/por-ids` (a api recusa mais que isso). */
+export const MAXIMO_DE_IDS_POR_PEDIDO = 200;
 
 interface CorpoDeOperacao {
   readonly ok: boolean;
@@ -207,6 +232,87 @@ async function gravarUma(
 }
 
 /**
+ * `GET <caminho>` com o Bearer e o prazo de sempre, devolvendo o estado do Espaço (`GET /estado` e `GET /estado/estrutura`
+ * têm a mesma forma). Nunca lança por rede: a falha vira `{ tipo: "falha" }`.
+ */
+async function lerEstadoDaApi(
+  apiUrl: string,
+  obterToken: () => Promise<string | undefined>,
+  caminho: string,
+): Promise<EstadoDoServidor | { readonly tipo: "falha"; readonly erro: string }> {
+  const token = await tokenComPrazo(obterToken);
+  if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
+  if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
+
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${apiUrl}${caminho}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
+  } catch (erro) {
+    return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
+  }
+  if (!resposta.ok) {
+    return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
+  }
+
+  let corpo: { data: DataState; revisao: number; ordens: Ordens; sessao: { memberId: Id }; sequencia?: number };
+  try {
+    corpo = (await resposta.json()) as typeof corpo;
+  } catch (erro) {
+    if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO };
+    throw erro;
+  }
+  return {
+    data: corpo.data,
+    revisao: corpo.revisao,
+    ordens: corpo.ordens,
+    memberId: corpo.sessao.memberId,
+    ...(typeof corpo.sequencia === "number" ? { sequencia: corpo.sequencia } : {}),
+  };
+}
+
+/**
+ * Uma rota que responde `{ ok, revisao, sequencia, fatia }` (`/estado/inativos`, `/listas/:id/tarefas`, `/tarefas/:id`,
+ * `/tarefas/por-ids`). O 404 é `naoEncontrado` e quem chama decide o que ele quer dizer. Um 400 da api sai sem `codigo`
+ * (uma consulta estrita demais): a web não depende dele, só da frase.
+ */
+async function lerFatiaDaApi(
+  apiUrl: string,
+  obterToken: () => Promise<string | undefined>,
+  caminho: string,
+  init?: { readonly method: "POST"; readonly headers: Record<string, string>; readonly body: string },
+): Promise<RespostaDeFatiaDeTarefas> {
+  const token = await tokenComPrazo(obterToken);
+  if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
+  if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
+
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${apiUrl}${caminho}`, {
+      ...(init ? { method: init.method, body: init.body } : {}),
+      headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS),
+    });
+  } catch (erro) {
+    return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
+  }
+  if (resposta.status === 404) return { tipo: "naoEncontrado" };
+  if (!resposta.ok) return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
+
+  let corpo: { revisao?: unknown; sequencia?: unknown; fatia?: { colecoes?: unknown; ordens?: unknown } };
+  try {
+    corpo = (await resposta.json()) as typeof corpo;
+  } catch (erro) {
+    if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO };
+    return { tipo: "falha", erro: "O servidor respondeu algo que a tela não entende." };
+  }
+  const { revisao, sequencia, fatia } = corpo;
+  if (typeof revisao !== "number" || !fatia || typeof fatia.colecoes !== "object" || fatia.colecoes === null || typeof fatia.ordens !== "object" || fatia.ordens === null) {
+    return { tipo: "falha", erro: "O servidor respondeu algo que a tela não entende." };
+  }
+  return { tipo: "fatia", revisao, sequencia: typeof sequencia === "number" ? sequencia : 0, fatia: fatia as FatiaDoEstado };
+}
+
+/**
  * A implementação de produção: fala com o `apps/api` pelo contrato do
  * Plan 01-04 (`GET /estado`, `POST /operacoes/:nome`).
  */
@@ -240,72 +346,30 @@ export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obter
       return respostas;
     },
 
-    async hidratar() {
-      const token = await tokenComPrazo(obterToken);
-      if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
-      if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
-
-      let resposta: Response;
-      try {
-        resposta = await fetch(`${apiUrl}/estado`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
-      } catch (erro) {
-        return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
-      }
-      if (!resposta.ok) {
-        return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
-      }
-
-      let corpo: { data: DataState; revisao: number; ordens: Ordens; sessao: { memberId: Id }; sequencia?: number };
-      try {
-        corpo = (await resposta.json()) as typeof corpo;
-      } catch (erro) {
-        if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO };
-        throw erro;
-      }
-      return {
-        data: corpo.data,
-        revisao: corpo.revisao,
-        ordens: corpo.ordens,
-        memberId: corpo.sessao.memberId,
-        ...(typeof corpo.sequencia === "number" ? { sequencia: corpo.sequencia } : {}),
-      };
-    },
+    hidratar: () => lerEstadoDaApi(apiUrl, obterToken, "/estado"),
 
     async inativos(parte, lista) {
-      const token = await tokenComPrazo(obterToken);
-      if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
-      if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
-
       const consulta = new URLSearchParams({ parte });
       if (lista !== undefined) consulta.set("lista", lista);
-
-      let resposta: Response;
-      try {
-        resposta = await fetch(`${apiUrl}/estado/inativos?${consulta.toString()}`, {
-          headers: { authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS),
-        });
-      } catch (erro) {
-        return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
-      }
+      const r = await lerFatiaDaApi(apiUrl, obterToken, `/estado/inativos?${consulta.toString()}`);
       // A api de antes do corte não conhece a rota (e ainda manda os inativos em `GET /estado`). Uma Lista
       // que o Membro não alcança também responde 404 na api nova: nos dois casos, não há nada a acrescentar.
-      if (resposta.status === 404) return { tipo: "semRota" };
-      if (!resposta.ok) return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
-
-      let corpo: { revisao?: unknown; sequencia?: unknown; fatia?: { colecoes?: unknown; ordens?: unknown } };
-      try {
-        corpo = (await resposta.json()) as typeof corpo;
-      } catch (erro) {
-        if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO };
-        return { tipo: "falha", erro: "O servidor respondeu algo que a tela não entende." };
-      }
-      const { revisao, sequencia, fatia } = corpo;
-      if (typeof revisao !== "number" || !fatia || typeof fatia.colecoes !== "object" || fatia.colecoes === null || typeof fatia.ordens !== "object" || fatia.ordens === null) {
-        return { tipo: "falha", erro: "O servidor respondeu algo que a tela não entende." };
-      }
-      return { tipo: "fatia", revisao, sequencia: typeof sequencia === "number" ? sequencia : 0, fatia: fatia as FatiaDoEstado };
+      if (r.tipo === "naoEncontrado") return { tipo: "semRota" };
+      return r;
     },
+
+    async estrutura() {
+      const r = await lerEstadoDaApi(apiUrl, obterToken, "/estado/estrutura");
+      if ("tipo" in r) return r;
+      return { ...r, fatiado: true as const };
+    },
+
+    fatiaDaLista: (listId) => lerFatiaDaApi(apiUrl, obterToken, `/listas/${encodeURIComponent(listId)}/tarefas`),
+
+    tarefa: (taskId) => lerFatiaDaApi(apiUrl, obterToken, `/tarefas/${encodeURIComponent(taskId)}`),
+
+    tarefasPorIds: (ids) =>
+      lerFatiaDaApi(apiUrl, obterToken, "/tarefas/por-ids", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) }),
 
     async revisaoAtual() {
       const token = await tokenComPrazo(obterToken);
