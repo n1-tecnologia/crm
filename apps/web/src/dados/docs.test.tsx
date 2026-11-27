@@ -13,7 +13,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { FRASE_DE_CONFLITO_DO_DOC, LIMITE_DO_CORPO_DO_DOC } from "@n1/dominio/operations";
 import { EditorDoDocumento } from "@/features/documento/editor-do-documento";
 import { ESPERA_DO_AUTOSAVE_MS, TENTATIVAS_COM_ESTADO_ATRASADO, useAutosaveDoDoc, type SalvamentoDoDoc } from "./docs";
-import { criarServidorDeDoc } from "./servidor-de-doc-de-teste";
+import { criarServidorDeDoc, MEMBRO } from "./servidor-de-doc-de-teste";
 
 /**
  * O desvio do `runConfirmado` (WR-02): o teste pede UMA falha (lançar na hora, ou devolver uma confirmação rejeitada) e a
@@ -43,6 +43,7 @@ let api: SalvamentoDoDoc;
 
 beforeEach(() => {
   desvio.proximo = null;
+  window.sessionStorage.clear();
   vi.useFakeTimers();
   alvo = criarServidorDeDoc("texto salvo");
 });
@@ -384,5 +385,191 @@ describe("a gravação que falha por dentro (WR-02)", () => {
     await digitar("depois da resposta torta");
     await passar(2000);
     expect(alvo.gravar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("o rascunho que sobra ao sair com o salvamento parado (WR-03)", () => {
+  const chave = () => `n1:doc-rascunho:${MEMBRO}:${alvo.docId}`;
+  const guardado = () => {
+    const bruto = window.sessionStorage.getItem(chave());
+    return bruto === null ? null : (JSON.parse(bruto) as { texto: string; baseUpdatedAt: string });
+  };
+  const GRANDE = "x".repeat(LIMITE_DO_CORPO_DO_DOC + 1);
+
+  /** Monta o editor de verdade com o corpo que o servidor tem agora. */
+  async function montarEditor(podeEditar = true) {
+    await act(async () => {
+      render(
+        <alvo.Raiz>
+          <EditorDoDocumento
+            docId={alvo.docId}
+            corpo={{ texto: alvo.servidor.corposDeDoc.find((c) => c.id === alvo.docId)?.text ?? "", updatedAt: alvo.noServidor().updatedAt, updatedByMemberId: MEMBRO }}
+            podeEditar={podeEditar}
+            onRecarregar={() => undefined}
+          />
+        </alvo.Raiz>,
+      );
+    });
+  }
+
+  it("em erro, desmontar guarda o texto na sessão (com a versão-base) em vez de perdê-lo, e nada vai ao servidor", async () => {
+    const { unmount } = await montarSonda();
+    const base = alvo.noServidor().updatedAt;
+    await digitar(GRANDE);
+    await act(async () => {
+      api.salvarAgora();
+    });
+    expect(situacao()).toBe("erro|O Documento passa de 100.000 caracteres.");
+
+    await act(async () => {
+      unmount();
+    });
+    await passar(0);
+    expect(alvo.gravar).not.toHaveBeenCalled();
+    expect(guardado()).toEqual({ texto: GRANDE, baseUpdatedAt: base });
+  });
+
+  it("na próxima abertura o rascunho volta como aplicável quando o Documento não mudou, e some ao gravar o texto", async () => {
+    const { unmount } = await montarSonda();
+    await digitar(GRANDE);
+    await act(async () => {
+      api.salvarAgora();
+    });
+    await act(async () => {
+      unmount();
+    });
+    cleanup();
+
+    await montarSonda();
+    expect(api.rascunhoRecuperado).toEqual({ texto: GRANDE, aplicavel: true });
+    expect(alvo.gravar).not.toHaveBeenCalled(); // abrir não grava nada sozinho
+
+    await digitar("texto bom");
+    await passar(2000);
+    expect(alvo.servidor.corposDeDoc.find((c) => c.id === alvo.docId)?.text).toBe("texto bom");
+    expect(guardado()).toBeNull();
+  });
+
+  it("em conflito, o rascunho volta como NÃO aplicável quando o servidor mudou, e abrir nunca regrava", async () => {
+    const { unmount } = await montarSonda();
+    alvo.outraPessoaGrava("texto da outra pessoa");
+    await digitar("meu texto");
+    await act(async () => {
+      api.salvarAgora();
+    });
+    await passar(0);
+    expect(situacao()).toBe(`conflito|${FRASE_DE_CONFLITO_DO_DOC}`);
+    await act(async () => {
+      unmount();
+    });
+    cleanup();
+    expect(guardado()?.texto).toBe("meu texto");
+
+    // A nova abertura lê o corpo de agora: a versão-base do rascunho já não é a do servidor.
+    await montarSonda({ texto: "texto da outra pessoa", updatedAt: alvo.noServidor().updatedAt });
+    expect(api.rascunhoRecuperado).toEqual({ texto: "meu texto", aplicavel: false });
+    await passar(10_000);
+    expect(alvo.gravar).toHaveBeenCalledTimes(1); // só a recusa de antes
+    expect(alvo.servidor.corposDeDoc.find((c) => c.id === alvo.docId)?.text).toBe("texto da outra pessoa");
+  });
+
+  it("a gravação da desmontagem que volta recusada (conflito) depois de a tela ter ido também guarda o rascunho", async () => {
+    const { unmount } = await montarSonda();
+    alvo.outraPessoaGrava("texto da outra pessoa"); // a tela não sabe: a cópia local aceita e o servidor recusa
+    await digitar("meu texto");
+    await act(async () => {
+      unmount();
+    });
+    await passar(0);
+    expect(alvo.gravar).toHaveBeenCalledTimes(1);
+    expect(guardado()?.texto).toBe("meu texto");
+  });
+
+  it("um rascunho igual ao corpo atual não é oferecido", async () => {
+    window.sessionStorage.setItem(chave(), JSON.stringify({ texto: "texto salvo", baseUpdatedAt: alvo.noServidor().updatedAt }));
+    await montarSonda();
+    expect(api.rascunhoRecuperado).toBeNull();
+  });
+
+  it("o editor avisa «Rascunho não salvo recuperado»; «Usar rascunho» põe o texto no campo, grava pelo caminho de sempre e limpa a sessão", async () => {
+    window.sessionStorage.setItem(chave(), JSON.stringify({ texto: "meu rascunho", baseUpdatedAt: alvo.noServidor().updatedAt }));
+    await montarEditor();
+    expect(screen.getByText("Rascunho não salvo recuperado.")).toBeTruthy();
+    expect(alvo.gravar).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Usar rascunho" }));
+    });
+    expect(screen.queryByText("Rascunho não salvo recuperado.")).toBeNull();
+    expect(guardado()).toBeNull();
+    expect((screen.getByLabelText("Texto do Documento") as HTMLTextAreaElement).value).toBe("meu rascunho");
+
+    await passar(2000);
+    expect(alvo.servidor.corposDeDoc.find((c) => c.id === alvo.docId)?.text).toBe("meu rascunho");
+  });
+
+  it("com o Documento mudado o editor só deixa copiar ou descartar: sem «Usar rascunho» e sem sobrescrever o servidor", async () => {
+    const escrever = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    window.sessionStorage.setItem(chave(), JSON.stringify({ texto: "rascunho velho", baseUpdatedAt: "2020-01-01T00:00:00.000Z" }));
+    await montarEditor();
+
+    expect(screen.getByText("Rascunho não salvo recuperado.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Usar rascunho" })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copiar rascunho" }));
+    });
+    expect(escrever).toHaveBeenCalledWith("rascunho velho");
+
+    await passar(10_000);
+    expect(alvo.gravar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Escrever" }));
+    expect((screen.getByLabelText("Texto do Documento") as HTMLTextAreaElement).value).toBe("texto salvo");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+    });
+    expect(screen.queryByText("Rascunho não salvo recuperado.")).toBeNull();
+    expect(guardado()).toBeNull();
+  });
+
+  it("sem sessionStorage a página funciona: nada lança ao guardar, ao ler nem ao apagar", async () => {
+    const lanca = () => {
+      throw new Error("sem armazenamento");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(lanca);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(lanca);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(lanca);
+
+    const { unmount } = await montarSonda();
+    expect(api.rascunhoRecuperado).toBeNull();
+    await digitar(GRANDE);
+    await act(async () => {
+      api.salvarAgora();
+    });
+    expect(situacao()).toBe("erro|O Documento passa de 100.000 caracteres.");
+    await act(async () => {
+      unmount();
+    });
+
+    await montarSonda();
+    await digitar("texto bom");
+    await passar(2000);
+    expect(situacao()).toBe("salvo|");
+    expect(alvo.servidor.corposDeDoc.find((c) => c.id === alvo.docId)?.text).toBe("texto bom");
+  });
+
+  it("beforeunload com o salvamento em erro guarda o rascunho para a recarga", async () => {
+    await montarSonda();
+    await digitar(GRANDE);
+    await act(async () => {
+      api.salvarAgora();
+    });
+    const evento = new Event("beforeunload", { cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(evento);
+    });
+    expect(evento.defaultPrevented).toBe(true);
+    expect(guardado()?.texto).toBe(GRANDE);
   });
 });

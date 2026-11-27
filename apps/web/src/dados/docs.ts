@@ -15,7 +15,9 @@
  *     e a próxima sai com o texto mais novo e com a versão que a primeira confirmou. A versão-base é a que veio da ROTA
  *     (Pitfall 5): o `updatedAt` do estado da tela pode estar atrasado em relação ao corpo que a pessoa está vendo, e usá-lo
  *     faria a gravação sobrescrever uma alteração alheia sem o servidor perceber. Recusada por versão, a tela guarda o
- *     rascunho e avisa (D-19-07); nunca regrava sozinha depois de um conflito.
+ *     rascunho e avisa (D-19-07); nunca regrava sozinha depois de um conflito. Se a pessoa sai da página com o texto
+ *     parado em `erro` ou `conflito`, o rascunho vai para o `sessionStorage` (por Membro e por Documento) e volta, com
+ *     aviso, na próxima abertura (WR-03); a tela nunca o aplica sozinha.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,7 +25,7 @@ import useSWR from "swr";
 import { FRASE_DE_CONFLITO_DO_DOC, updateDoc } from "@n1/dominio/operations";
 import type { Doc, Id } from "@n1/dominio/types";
 import { chamarCrm, ErroDeApi } from "./crm/cliente-crm";
-import { useData, useRunConfirmado } from "./store";
+import { useData, useRunConfirmado, useSession } from "./store";
 
 /** Espera depois da última tecla antes de gravar (D-19-06). */
 export const ESPERA_DO_AUTOSAVE_MS = 2000;
@@ -89,6 +91,51 @@ export function useCorpoDoDoc(docId: Id): CorpoDoDoc {
   };
 }
 
+/** O rascunho que sobrou de uma saída com o texto sem gravar: vale só se a versão-base ainda for a do servidor. */
+export interface RascunhoRecuperado {
+  readonly texto: string;
+  /** `true` quando o Documento no servidor ainda está na versão em que o rascunho nasceu; senão só se copia. */
+  readonly aplicavel: boolean;
+}
+
+interface RascunhoGuardado {
+  readonly texto: string;
+  readonly baseUpdatedAt: string;
+}
+
+const chaveDoRascunho = (memberId: Id, docId: Id): string => `n1:doc-rascunho:${memberId}:${docId}`;
+
+/** A página tem de funcionar sem armazenamento (modo privado, quota, política): nada aqui lança. */
+function lerRascunho(memberId: Id, docId: Id): RascunhoGuardado | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const bruto = window.sessionStorage.getItem(chaveDoRascunho(memberId, docId));
+    if (bruto === null) return null;
+    const dado: unknown = JSON.parse(bruto);
+    if (typeof dado !== "object" || dado === null) return null;
+    const { texto, baseUpdatedAt } = dado as Record<string, unknown>;
+    return typeof texto === "string" && typeof baseUpdatedAt === "string" ? { texto, baseUpdatedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarRascunho(memberId: Id, docId: Id, rascunho: RascunhoGuardado): void {
+  try {
+    window.sessionStorage.setItem(chaveDoRascunho(memberId, docId), JSON.stringify(rascunho));
+  } catch {
+    // sem armazenamento: o aviso do navegador ao fechar a aba continua valendo.
+  }
+}
+
+function apagarRascunho(memberId: Id, docId: Id): void {
+  try {
+    window.sessionStorage.removeItem(chaveDoRascunho(memberId, docId));
+  } catch {
+    // idem.
+  }
+}
+
 export type SituacaoDoSalvamento = "salvo" | "alterado" | "salvando" | "conflito" | "erro";
 
 export interface SalvamentoDoDoc {
@@ -99,6 +146,10 @@ export interface SalvamentoDoDoc {
   readonly aoDigitar: (texto: string) => void;
   /** Grava já (sair do campo); cancela a espera pendente. */
   readonly salvarAgora: () => void;
+  /** O rascunho da última saída com o texto sem gravar (WR-03); `null` quando não há (ou já foi usado ou descartado). */
+  readonly rascunhoRecuperado: RascunhoRecuperado | null;
+  /** Apaga o rascunho guardado e tira o aviso (descartar, ou depois de copiar ou aplicar o texto no campo). */
+  readonly descartarRascunho: () => void;
 }
 
 interface EstadoDoSalvamento {
@@ -116,7 +167,14 @@ interface EstadoDoSalvamento {
 export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; readonly updatedAt: string }): SalvamentoDoDoc {
   const runConfirmado = useRunConfirmado();
   const doEstado = useData((data) => (data.docs ?? []).find((d) => d.id === docId)?.updatedAt);
+  const { memberId } = useSession();
   const [estado, setEstado] = useState<EstadoDoSalvamento>({ situacao: "salvo", mensagem: null });
+  // O editor só monta com o corpo já lido no navegador (nunca no servidor), então ler o armazenamento aqui é seguro.
+  const [recuperado, setRecuperado] = useState<RascunhoRecuperado | null>(() => {
+    const guardado = lerRascunho(memberId, docId);
+    if (guardado === null || guardado.texto === base.texto) return null;
+    return { texto: guardado.texto, aplicavel: guardado.baseUpdatedAt === base.updatedAt };
+  });
 
   const digitado = useRef(base.texto);
   const salvo = useRef(base.texto);
@@ -144,6 +202,12 @@ export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; read
     espera.current = null;
   }, []);
 
+  /** O texto que a pessoa digitou e que não saiu, com a versão em que ele nasceu. */
+  const guardarOQueFicou = useCallback(() => {
+    if (digitado.current === salvo.current) return;
+    guardarRascunho(memberId, docId, { texto: digitado.current, baseUpdatedAt: versao.current });
+  }, [docId, memberId]);
+
   const agendar = useCallback(() => {
     limparEspera();
     espera.current = setTimeout(() => {
@@ -167,12 +231,15 @@ export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; read
         }
         parado.current = "conflito";
         mostrar("conflito", erro);
+        if (desmontado.current) guardarOQueFicou();
         return;
       }
       parado.current = "erro";
       mostrar("erro", erro);
+      // A gravação que a desmontagem disparou voltou recusada: a tela já se foi, então o texto vai para o rascunho.
+      if (desmontado.current) guardarOQueFicou();
     },
-    [agendar, mostrar],
+    [agendar, guardarOQueFicou, mostrar],
   );
 
   const salvarAgora = useCallback(
@@ -225,6 +292,8 @@ export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; read
             salvar();
             return;
           }
+          // Tudo o que a pessoa digitou está no servidor: o rascunho de uma saída anterior não vale mais.
+          apagarRascunho(memberId, docId);
           mostrar("salvo");
         })
         .catch(() => {
@@ -232,34 +301,40 @@ export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; read
           recusada("Não foi possível confirmar a gravação do Documento. Recarregue a página.", false);
         });
     },
-    [docId, limparEspera, mostrar, recusada, runConfirmado],
+    [docId, limparEspera, memberId, mostrar, recusada, runConfirmado],
   );
 
   useEffect(() => {
     salvarRef.current = salvarAgora;
   }, [salvarAgora]);
 
-  // Ao desmontar (navegar para outra tela): grava o que ficou, uma vez, sem mexer em estado depois de desmontado.
+  // Ao desmontar (navegar para outra tela): grava o que ficou, uma vez, sem mexer em estado depois de desmontado. Com o
+  // salvamento parado em `erro` ou `conflito` a gravação não sai (WR-03): o texto vai para o rascunho da sessão.
   useEffect(() => {
     desmontado.current = false;
     return () => {
       desmontado.current = true;
       limparEspera();
-      if (digitado.current !== salvo.current) salvarRef.current();
+      if (digitado.current === salvo.current) return;
+      if (parado.current !== null) guardarOQueFicou();
+      else salvarRef.current();
     };
-  }, [limparEspera]);
+  }, [guardarOQueFicou, limparEspera]);
 
   // Ao fechar a aba: com texto não salvo (ou gravação em voo) pede a gravação e o aviso do navegador; sem nada, não faz nada.
   useEffect(() => {
     const aoFechar = (evento: BeforeUnloadEvent) => {
       const naoSalvo = digitado.current !== salvo.current;
       if (!naoSalvo && !emVoo.current) return;
-      if (naoSalvo) salvarRef.current();
+      if (naoSalvo) {
+        if (parado.current !== null) guardarOQueFicou();
+        else salvarRef.current();
+      }
       evento.preventDefault();
     };
     window.addEventListener("beforeunload", aoFechar);
     return () => window.removeEventListener("beforeunload", aoFechar);
-  }, []);
+  }, [guardarOQueFicou]);
 
   const aoDigitar = useCallback(
     (texto: string) => {
@@ -278,5 +353,10 @@ export function useAutosaveDoDoc(docId: Id, base: { readonly texto: string; read
     [agendar, limparEspera, mostrar],
   );
 
-  return { situacao: estado.situacao, mensagem: estado.mensagem, aoDigitar, salvarAgora };
+  const descartarRascunho = useCallback(() => {
+    apagarRascunho(memberId, docId);
+    setRecuperado(null);
+  }, [docId, memberId]);
+
+  return { situacao: estado.situacao, mensagem: estado.mensagem, aoDigitar, salvarAgora, rascunhoRecuperado: recuperado, descartarRascunho };
 }
