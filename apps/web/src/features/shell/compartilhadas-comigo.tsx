@@ -67,6 +67,7 @@ export function TarefasCompartilhadas() {
           <li key={t.id}>
             <Link
               href={`/estrutura/tarefas/${t.id}`}
+              title={t.title}
               className={`app-base block truncate rounded-[var(--r-controle)] px-3 py-1 transition-colors hover:bg-[var(--superficie-hover)] ${pathname === `/estrutura/tarefas/${t.id}` ? "bg-[var(--acento-lavado)] text-[var(--texto)]" : "text-[var(--texto-2)]"}`}
             >
               {t.title}

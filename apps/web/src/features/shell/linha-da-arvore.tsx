@@ -8,6 +8,10 @@
  * O arrastar é só props: quem decide o gesto é `useArrastarNaArvore`
  * (`arrastar-na-arvore.ts`); a linha aplica os eventos, o cursor, a origem a 60%
  * e o realce da zona (UI-SPEC S1, A1, A10-bis).
+ *
+ * O nome completo aparece no `title` ao passar o mouse (relato de 23/11, Bug 3: a
+ * barra corta o nome com reticências), e a barra se alarga pela alça
+ * (`alca-do-painel.tsx`).
  */
 
 import Link from "next/link";
@@ -135,6 +139,7 @@ export function TreeRow({
           {...(no ? { id: `arvore-no-${no}` } : {})}
           // A10-bis — a âncora não se arrasta: o navegador arrastaria a URL em vez da linha.
           draggable={false}
+          title={label}
           onNavigate={() => marcarSeMuda(href)}
           className={`app-base flex min-w-0 flex-1 items-center gap-2 rounded-[var(--r-controle)] px-2 transition-colors ${arrastavel ? "cursor-grab" : ""} ${
             active ? "bg-[var(--acento-lavado)] font-medium text-[var(--texto)]" : "text-[var(--texto-2)] hover:bg-[var(--superficie-hover)] hover:text-[var(--texto)]"
@@ -149,7 +154,7 @@ export function TreeRow({
         // nome inerte 14px para a direita dos irmãos com link.
         <span
           aria-disabled="true"
-          title="Nome exibido apenas para navegação."
+          title={`${label} — nome exibido apenas para navegação.`}
           className="app-base flex min-w-0 flex-1 cursor-default items-center gap-2 px-2 text-[var(--texto-4)]"
         >
           {content}

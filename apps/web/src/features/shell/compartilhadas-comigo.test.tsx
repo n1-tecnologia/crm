@@ -92,6 +92,8 @@ describe("TarefasCompartilhadas — render", () => {
   it("(c) NEGATIVO sentido 2: a sessão do Lucas não vê a conta do Pedro", () => {
     const { container } = montar(state, ordens, "mem_joao_konq");
     expect(screen.getByText("Plataforma white label — Nimbus")).toBeTruthy();
+    // Bug 3 do relato de 23/11: o título longo é cortado como o da árvore, e o nome completo vai no `title`.
+    expect(screen.getByRole("link", { name: /Plataforma white label — Nimbus/ }).getAttribute("title")).toBe("Plataforma white label — Nimbus");
     expect(container.querySelector('a[href="/estrutura/tarefas/tsk_cp_thiago_out"]')).toBeNull();
   });
 

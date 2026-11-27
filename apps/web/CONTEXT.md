@@ -344,6 +344,21 @@ esqueleto. **Pré-carga pelo endereço** (`dados/pre-carga-da-lista.ts`): quem a
 pedida no mesmo instante da estrutura (o `SessaoProvider` chama `preCarregarListaDoEndereco` antes do `use()`, uma vez por
 carregamento) e `carregarLista` a consome em vez de pedir de novo; uma pré-carga que falhou é ignorada e a Lista é pedida outra vez.
 
+**A largura da barra lateral é da pessoa (quick 261127-kc0, relato de 23/11).** A borda direita do painel do assunto tem uma alça
+(`features/shell/alca-do-painel.tsx`, `role="separator"`): arrastar com o mouse ou o toque (pointer events) alarga e estreita a barra
+entre 192 e 480 px; pelo teclado, Tab chega à alça, as setas mudam 16 px, Home vai ao mínimo, End ao máximo, e o duplo clique volta
+à largura padrão. A escolha fica em `localStorage` na chave `n1:largura-do-menu` (o mesmo escopo de `n1:menu-recolhido`: este
+navegador) e vale de novo ao reabrir. O token `--painel-nav-w` continua sendo a fonte da largura: `features/shell/largura-do-painel.ts`
+só o sobrescreve no `style` do `<html>`, e por isso o `<aside>` da casca e o esqueleto (`EsqueletoDaCasca`) leem o mesmo valor e nunca
+divergem. Quem nunca arrastou não tem nada escrito no `<html>` e vê o padrão de sempre por faixa de tela. Para o esqueleto já nascer
+na largura escolhida, o layout raiz (`app/layout.tsx`) põe um `<script>` inline no `<head>` (`SCRIPT_DA_LARGURA_DO_PAINEL`) que lê a
+chave, limita o número e escreve o token antes da primeira pintura; o `<html>` leva `suppressHydrationWarning` (só os atributos dele
+mudam antes de o React hidratar) e a alça reaplica a escolha no `useLayoutEffect`, por causa do Strict Mode. É o padrão "Themes" do
+guia `preventing-flash-before-hydration` do Next desta versão; um CSP futuro sem `'unsafe-inline'` vai pedir nonce ou hash para esse
+script. A largura não é estado do React: arrastar não re-renderiza a casca (só a alça). Nas linhas da árvore (`linha-da-arvore.tsx`)
+e em Compartilhadas comigo o nome completo vai no `title`, para ler o que a barra corta com reticências; a linha "salvando" não muda.
+Teste: `src/features/shell/largura-do-painel.test.tsx`.
+
 **Para tela nova** (`dados/tarefas/fatias.ts`): uma Tarefa por id → `useGarantirTarefa(id)` (várias, `useGarantirTarefas(ids)`,
 um pedido por conjunto de ids); as Tarefas de uma Lista → `useEstadoDaLista(listId)` (`carregando`, `atualizando`, `pronta`
 ou `erro`; abre a Lista ao montar e a larga ao desmontar); várias Listas → uma rota do servidor, nunca `state.tasks`. No
