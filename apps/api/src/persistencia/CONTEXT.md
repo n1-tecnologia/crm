@@ -13,6 +13,7 @@ suficiente para o domínio nunca saber que existe um banco.
 | `conexao.ts` | `carregarEnv()` lê `apps/api/.env` sem `dotenv`; `pool()` é o `Pool` do `pg`, singleton lazy. |
 | `host-local.ts` | A regra "só banco local" e o host que o `pg` USA (15-44, M-01): `hostEhLocal(url)` aceita só `localhost`, `127.0.0.1` e `[::1]` em URL SEM query e confere o host efetivo por `new Client(url).host` (API pública do `pg`, sem conectar); `hostDaConexao(url)` devolve `host:porta` sem usuário nem senha. Usada pelo demo do CRM, por `testes/banco-crm.ts` e pela CLI do corte. |
 | `repositorio.ts` | `hidratar()` (banco → `DataState`), `gravar()` (diff por comparação canônica de JSON), `reordenar()` (posição fracionária), `semear()` (escreve um `DataState` inteiro num Espaço vazio — base do bootstrap e da importação). Cada um é a soma de uma parte que só gasta processador e outra que fala com o banco: `estadoDasLinhas()`/`sqlDeHidratar()` e `planejarGravacao()`/`sqlsDoPlano()` (Fase 13), que `executar()` usa para mandar várias instruções numa ida só. |
+| `cache-do-espaco.ts` + `leitura-do-espaco.ts` | O cache em processo do Espaço hidratado, por revisão, no caminho de LEITURA (Fase 18, 18-03): `criarCacheDoEspaco`/`cacheDoEspaco()` (teto por registros, validade, um voo só, memória por Membro) e `lerEspaco`/`lerEspacoParaMembro` (a leitura condicional). Ver "Cache por revisão (Fase 18)". |
 | `sql-literal.ts` | `literalEntreDolares()`: o texto como literal SQL entre dólares, com marca sorteada que o texto não contém. É o que deixa as mensagens de várias instruções (sem `$1`) levarem dados sem escape à mão. |
 | `unidade-de-trabalho.ts` | `executar()`: trava o Espaço no começo (`select … for update`) e hidrata → operação pura → `gravar()`, com uma tentativa só (D-09); as importações longas usam o regime otimista (revisão conferida no fim, até 3 tentativas, D-10). No `travado` isso custa DUAS idas ao banco (Fase 13, ver "Idas ao banco"). A rota HTTP é uma casca em volta disto. |
 | `migrar.ts` + `migrar.cli.ts` | Aplica `apps/api/migracoes/NNN-*.sql` em ordem, uma vez cada, dentro de transação, registrado em `plataforma.migracoes`. |
@@ -60,6 +61,54 @@ regime `otimista` não mudou. Com o lote, `inicioMs` guarda a mensagem de
 entrada inteira (inclusive a espera pela trava) e `gravarMs`, a de saída; `travaMs`,
 `atualizaMs` e `commitMs` ficam em 0 no caminho em lote, e `hidratarMs` passa a
 ser só processador.
+
+## Cache por revisão (Fase 18)
+
+`GET /estado` e `GET /anexos/:fileId/url` leem o Espaço por `lerEspaco`/`lerEspacoParaMembro`
+(`leitura-do-espaco.ts`) em vez de `hidratar()`. O processo guarda, **por Espaço**, o
+`EstadoHidratado` inteiro e imaculado (sem recorte, com `original` e `ordem`) mais a revisão que ele tinha, e,
+**por Membro** (`memberId` da sessão), o recorte de `visibilidadePara` + `ordens` filtradas + `sequencia` daquela
+revisão (memo da entrada, no máximo 64 chaves, a menos usada sai). O recorte parte sempre do estado inteiro
+guardado; a chave é só `request.membro.workspaceId` e `request.membro.id`, nunca algo que o pedido traga
+(T-18-06; teste com dois Espaços e dois Membros em `rotas/estado-cache.test.ts`).
+
+**A leitura condicional: continua UMA ida ao banco.** Com um Espaço guardado, a consulta é a de `sqlDeHidratar` com
+`and w.revisao <> <a guardada>` no `where` (`sqlDeHidratarSeMudou`; a revisão entra como número inteiro escrito no
+texto). Nada mudou → 0 linhas, a api usa o estado guardado e não roda `estadoDasLinhas` nem `visibilidadePara` de
+novo para o mesmo Membro. Mudou → o Espaço vem inteiro, é guardado, e o motivo é `miss`. Quem sobe a revisão (toda
+gravação de `executar()` e `avancarRevisaoDoEspaco`) faz a leitura seguinte reler tudo. Dois pedidos simultâneos do
+mesmo Espaço fazem **uma** leitura só (`unicoVoo`).
+
+**Os motivos (`medicao.cache`):** `hit` (revisão igual), `miss` (sem entrada ou revisão nova), `ttl` (a entrada tinha
+mais de 60 s: relida mesmo com a revisão igual) e `desligado` (`CACHE_DO_ESPACO=off`).
+
+**Por que 60 s de validade (`TTL_DO_CACHE_MS`).** Um escritor fora de `executar()` muda `plataforma.registros` sem
+subir a revisão; a guarda `escritores-de-registros.test.ts` (18-01) lista quem são. A validação pela revisão não o
+vê, então a entrada vence sozinha em 60 s (T-18-07). Sem temporizador periódico: a validade é conferida na consulta.
+
+**Memória.** O teto é por **registros** (`CACHE_DO_ESPACO_MAX_REGISTROS`, padrão 150.000), com descarte do menos
+usado (`consultar` conta como uso); uma entrada que sozinha passa do teto não entra. A medida da pesquisa: um Espaço
+de ~25 MB no banco custa ~104 MB de memória hidratado, e a unidade de produção tem `MemoryMax=1536M`
+(`apps/api/deploy/n1-crm-api.service`), então o teto cobre poucos Espaços de uma vez, de propósito (T-18-08).
+Esta fase só LÊ pelo cache: a gravação usa uma cópia dele (18-04), e sob `CACHE_DO_ESPACO_CONGELAR=1` (só testes) o
+estado guardado é congelado, para uma rota que o mute lançar em vez de contaminar as próximas (T-18-09).
+
+**Desligar: `CACHE_DO_ESPACO=off`**, por drop-in da unidade pelo dono (nada é publicado por este código); o padrão
+de produção é ligado. O **ambiente de teste nasce com ele desligado** (`testes/ambiente-de-teste.ts`): 43 arquivos
+escrevem em `plataforma.registros` direto no SQL entre dois pedidos, sem subir a revisão, e um cache ligado serviria
+o estado de antes da escrita. O cache tem teste próprio (`cache-do-espaco.test.ts`, sem banco; `rotas/estado-cache.test.ts`,
+com Postgres local) que o liga com `vi.stubEnv("CACHE_DO_ESPACO", "on")`.
+
+**A linha "leitura medida" (D-18-13).** Toda leitura de `GET /estado` escreve UMA linha no log do servidor
+(`rotas/leitura-medida.ts`), irmã da `"gravacao medida"`: `{ rota, medicao: { cache, idasEVoltas, sqlMs,
+hidratarMs, visibilidadeMs, serializarMs, bytes, linhasLidas, totalMs } }`. Só números e o motivo do cache: nunca
+título, nome, e-mail nem valor, e nada disso vai ao corpo nem a cabeçalho (T-18-10). Em produção, o dono a lê com:
+
+```
+sudo journalctl --no-pager -u n1-crm-api.service -n 80 | grep "leitura medida"
+```
+
+Um `hit` mostra `linhasLidas: 0`, `hidratarMs: 0` e `visibilidadeMs: 0`; `bytes` é o tamanho do corpo enviado.
 
 ## O gesto misto (Fase 14, 3.2.1)
 

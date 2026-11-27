@@ -27,10 +27,12 @@ import { membroVeArquivo } from "@n1/dominio/derive-visibilidade";
 import { arquivoSemConteudo } from "@n1/dominio/operations/anexos-enviados";
 import { pool } from "../persistencia/conexao";
 import { lerEspaco, lerEspacoParaMembro } from "../persistencia/leitura-do-espaco";
+import { responderComMedida } from "./leitura-medida";
 import { urlDeDownload } from "../servicos/storage-uploads";
 
 export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
-  app.get("/estado", async (request) => {
+  app.get("/estado", async (request, reply) => {
+    const inicio = performance.now();
     const cliente = await pool().connect();
     try {
       // Fase 18 (D-18-11): a leitura vai ao banco UMA vez e, com a revisão do Espaço igual à guardada no processo, usa o
@@ -41,13 +43,21 @@ export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
       // sem concessão, e as Tarefas dele, não saem do servidor. `sequencia` é
       // o contador de ids do estado INTEIRO, para a cópia local gerar os
       // mesmos ids que o servidor vai gerar (ver `maiorIdDe`).
-      return {
-        data: leitura.visivel,
-        revisao: leitura.revisao,
-        ordens: leitura.ordens,
-        sequencia: leitura.sequencia,
-        sessao: { memberId: request.membro.id },
-      };
+      // D-18-13: a linha `"leitura medida"` sai no log do servidor (nunca no corpo nem em cabeçalho).
+      return responderComMedida(
+        request,
+        reply,
+        "GET /estado",
+        {
+          data: leitura.visivel,
+          revisao: leitura.revisao,
+          ordens: leitura.ordens,
+          sequencia: leitura.sequencia,
+          sessao: { memberId: request.membro.id },
+        },
+        leitura.medicao,
+        inicio,
+      );
     } finally {
       cliente.release();
     }
