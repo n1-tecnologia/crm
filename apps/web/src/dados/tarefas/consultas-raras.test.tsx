@@ -208,6 +208,7 @@ describe("Tags e Campos em Configurações com os usos do servidor (D-18-07)", (
     expect(antes.textContent).not.toMatch(/\d+ Tarefas/);
     expect(antes.textContent).not.toMatch(/em nenhuma Tarefa/);
 
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await act(async () => {
       responder(usos({ tags: { tag_cp_1: 7 } }));
     });
@@ -233,6 +234,7 @@ describe("Tags e Campos em Configurações com os usos do servidor (D-18-07)", (
     expect(linhaDoCampo("Turma").querySelector(".esqueleto")).not.toBeNull();
     expect(linhaDoCampo("Turma").textContent).not.toMatch(/registro\(s\)/);
 
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await act(async () => {
       responder(usos({ campos: { fd_turma: { filled: 3, archived: 2 } } }));
     });

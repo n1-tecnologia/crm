@@ -15,10 +15,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useUsosDaConfiguracao } from "@/dados/tarefas/consultas-raras";
 import { archiveTag, createTag, restoreTag, updateTag } from "@n1/dominio/operations";
 import { administraOEspaco } from "@n1/dominio/operations/ia/permissoes-ia";
 import type { Tag } from "@n1/dominio/types";
-import { ActionMenu, BarraDeFiltros, Button, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, MultiSelect, PageHeader, Pilula, Section, StateSeal, TextInput, Toast } from "@/features/shell/ui";
+import { ActionMenu, BarraDeFiltros, Button, ConfirmDialog, CorpoDeTela, EmptyState, Esqueleto, Field, Icone, MultiSelect, PageHeader, Pilula, Section, StateSeal, TextInput, Toast } from "@/features/shell/ui";
 
 const TARGET_LABEL: Record<string, string> = {
   task: "Tarefas",
@@ -63,9 +64,11 @@ export default function TagsPage() {
   const tags = state.tags.filter((tag) => includeArchived || tag.lifecycle === "ativo");
   const archivedCount = state.tags.filter((tag) => tag.lifecycle !== "ativo").length;
 
-  // Só o uso em Tarefas vem do estado: Contato, Empresa, Negócio e Conversa moram nas tabelas do
-  // CRM (3.4.7), e contá-los no CRM antigo mostraria um número que não é o do Espaço.
-  const usoEmTarefas = (tagId: string): number => state.tasks.filter((task) => task.tagIds.includes(tagId)).length;
+  // Só o uso em Tarefas vem do servidor (`GET /tarefas/usos`, 18-18): Contato, Empresa, Negócio e Conversa moram nas
+  // tabelas do CRM (3.4.7), e contá-los no CRM antigo mostraria um número que não é o do Espaço. Antes de a resposta
+  // chegar o número é `undefined` (esqueleto), nunca um 0 inventado.
+  const usos = useUsosDaConfiguracao();
+  const usoEmTarefas = (tagId: string): number | undefined => (usos === undefined ? undefined : (usos.tags[tagId] ?? 0));
 
   const abrir = (tag?: Tag) => {
     setNome(tag?.name ?? "");
@@ -197,7 +200,9 @@ export default function TagsPage() {
                           : tag.appliesTo.map((target) => TARGET_LABEL[target] ?? target).join(", ")}
                       </td>
                       <td>
-                        {tarefas === 0 ? (
+                        {tarefas === undefined ? (
+                          <Esqueleto largura="5rem" altura="0.875rem" />
+                        ) : tarefas === 0 ? (
                           <span style={{ color: "var(--texto-4)" }}>em nenhuma Tarefa</span>
                         ) : (
                           <span className="app-numero">{tarefas} Tarefas</span>

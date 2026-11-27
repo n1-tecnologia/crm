@@ -15,6 +15,7 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useUsosDaConfiguracao } from "@/dados/tarefas/consultas-raras";
 import { restoreFieldDefinition } from "@n1/dominio/operations";
 import { containerAdminRefusal } from "@n1/dominio/derive";
 import { FIELD_TYPE_LABEL } from "@/features/shell/format";
@@ -23,6 +24,7 @@ import {
   Button,
   CorpoDeTela,
   EmptyState,
+  Esqueleto,
   Field,
   PageHeader,
   Section,
@@ -62,6 +64,8 @@ export default function CamposPage() {
     }
   };
   const state = useData((data) => data);
+  // O uso em Tarefas vem do servidor (`GET /tarefas/usos`, 18-18): só quando a tela abre, e `undefined` até chegar.
+  const usos = useUsosDaConfiguracao();
   const [target, setTarget] = useState<"todos" | FieldDefinition["target"]>("todos");
   const idFamilia = useId();
 
@@ -95,18 +99,22 @@ export default function CamposPage() {
       : "Este Campo não é definido em um contêiner.";
 
   /**
-   * Quantos registros preencheram a Definição. Tarefa vem do estado; Contato, Empresa, Negócio e
-   * Conversa moram nas tabelas do CRM (3.4.7) e não se contam aqui (`null`: a tela diz isso em vez de
-   * um "0" falso). Grupo, Comunidade e Flow seguem no modelo antigo de Conversa até as Sessões 6 e 7.
+   * Quantos registros preencheram a Definição. Tarefa vem do servidor (`undefined` enquanto os usos não chegam: a
+   * tela mostra esqueleto, nunca um 0 falso); Contato, Empresa, Negócio e Conversa moram nas tabelas do CRM (3.4.7) e
+   * não se contam aqui (`null`: a tela diz isso em vez de um "0" falso). Grupo, Comunidade e Flow seguem no modelo antigo
+   * de Conversa até as Sessões 6 e 7.
    */
-  const usageOf = (definition: FieldDefinition): { filled: number; archived: number } | null => {
+  const usageOf = (definition: FieldDefinition): { filled: number; archived: number } | null | undefined => {
     if (definition.target === "contact" || definition.target === "company" || definition.target === "deal" || definition.target === "conversation") {
       return null;
     }
-    const records = definition.target === "task" ? state.tasks : state.conversations;
+    if (definition.target === "task") {
+      if (usos === undefined) return undefined;
+      return usos.campos[definition.id] ?? { filled: 0, archived: 0 };
+    }
     let filled = 0;
     let archived = 0;
-    for (const record of records) {
+    for (const record of state.conversations) {
       const value = record.fieldValues.find((v) => v.definitionId === definition.id);
       if (!value) continue;
       if (value.state === "arquivado") archived += 1;
@@ -158,7 +166,9 @@ export default function CamposPage() {
                 ) : null}
               </td>
               <td>
-                {usage === null ? (
+                {usage === undefined ? (
+                  <Esqueleto largura="5rem" altura="0.875rem" />
+                ) : usage === null ? (
                   <span className="app-meta">O uso no CRM não aparece aqui.</span>
                 ) : (
                   <>
