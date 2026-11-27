@@ -12,6 +12,8 @@
  *     o que passa de `termoMaximo`, então o termo é cortado antes;
  *   - sem termo, só `responsavelId` e/ou `tipoId` bastam (as próximas Reuniões de alguém, 18-16) e o pedido sai na hora,
  *     sem pausa: não há tecla a esperar;
+ *   - com `semPausa`, o termo também vira pedido na hora: quem chama já esperou a pausa (a `/buscar`, cuja pausa é do campo);
+ *     o padrão continua sendo esperar `ATRASO_DA_BUSCA_MS`, para os outros chamadores;
  *   - `data` é SEMPRE o resultado do pedido atual: a chave do SWR é o caminho da rota, então uma resposta de um termo
  *     antigo, chegando depois, cai na chave dela e nunca no lugar do termo de agora; durante a pausa e a releitura
  *     `data` é `undefined` e `isLoading` é verdadeiro.

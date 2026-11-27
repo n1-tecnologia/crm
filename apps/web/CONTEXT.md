@@ -302,7 +302,11 @@ que chama `GET /tarefas?q=` depois de `ATRASO_DA_BUSCA_MS = 250` da última tecl
 pedido de AGORA (a resposta de um termo antigo cai na chave dela). O servidor recorta o que o Membro vê, então a tela não
 confere acesso. Escolher uma Tarefa de um seletor a garante no store (`useGarantirTarefa`) antes de habilitar o gesto
 (H1), e quem grava (`addDependency`) chama `garantirTarefa(id)` de novo antes da operação. A Busca só traz o ativo; "Incluir
-arquivadas" acrescenta só o arquivado em todos os grupos, e a lixeira nunca aparece nela (fica na tela Lixeira).
+arquivadas" acrescenta só o arquivado em todos os grupos, e a lixeira nunca aparece nela (fica na tela Lixeira). Na `/buscar`
+a pausa é do CAMPO, uma só para todos os grupos: o campo é um rascunho local que a URL nunca sobrescreve, a URL (`?q=`) é
+escrita depois da pausa e lida ao abrir, recarregar e quando muda por fora, e cada grupo (Tarefas, Contatos, Empresas,
+Negócios, Conversas) faz uma requisição por pausa; por isso a página chama o hook com `semPausa`. O teste é
+`src/app/(shell)/buscar/digitacao.test.tsx` (relato de 23/11, item 4).
 
 **O teto (D-18-03).** O `structuredClone` de cada `run()` cresce com o que está guardado (94 ms no Node para o Espaço inteiro
 do relato, três a quatro vezes isso no navegador), por isso, além da Lista aberta, o store guarda no máximo

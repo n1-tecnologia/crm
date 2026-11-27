@@ -13,8 +13,9 @@
  * decidido em nenhum artefato do projeto (T-3-80, achado para o orquestrador).
  *
  * Fase 18 (D-18-05, D-18-10) — **Tarefas** não vêm mais do store: são `GET /tarefas?q=` (`dados/tarefas/busca.ts`),
- * com 250 ms de pausa depois da última tecla, 2 caracteres no mínimo e 10 por grupo, e quem recorta o que o Membro
- * vê é o servidor (a tela não confere acesso nem filtra as Tarefas do store). Por padrão a Busca só traz o que está ativo;
+ * com 2 caracteres no mínimo e 10 por grupo. A pausa de `ATRASO_DA_BUSCA_MS` depois da última tecla é do CAMPO, uma só
+ * para todos os grupos (inclusive Contatos, Empresas, Negócios e Conversas, que antes pediam a cada tecla), e o hook vai
+ * com `semPausa`. Quem recorta o que o Membro vê é o servidor (a tela não confere acesso nem filtra as Tarefas do store). Por padrão a Busca só traz o que está ativo;
  * "Incluir arquivadas" acrescenta SÓ o arquivado, em todos os grupos (Tarefas pela rota; Contatos, Empresas e
  * Negócios com `estado=arquivado`; Listas, Pastas e Espaços arquivados entram no store por `useInativos("conteineres")`).
  * O que está na lixeira nunca aparece na Busca: fica só na tela Lixeira.
@@ -24,8 +25,11 @@
  * Só com 2 ou mais caracteres (T-15-37); o `total` da api é o número do grupo. A busca de Conversa é pelo título (a
  * rota não olha o texto das Mensagens, como a do modelo antigo olhava) e a Conversa não tem `arquivado`.
  *
- * O campo de texto ainda guarda o termo na URL (`?q=`) e troca a rota a cada tecla: a correção do campo que perde
- * letras é à parte (`/gsd-quick`, pré-requisito do teste de digitação, D-18-12) e não mudou aqui.
+ * O campo de texto (relato de 23/11, item 4; D-18-12, o teste de digitação do dono) é um rascunho LOCAL e a URL nunca o
+ * sobrescreve: o `router.replace` roda numa Transition, então a URL nova chega depois da tecla seguinte, e um campo preso
+ * a ela perdia letras. A URL (`?q=`) é escrita depois da pausa e lida ao abrir, recarregar e quando muda por fora (link,
+ * voltar). O eco da própria escrita, mesmo atrasado ou de uma escrita mais antiga, é reconhecido por `enviados` e não
+ * toca no campo. Aberta por link, a Busca pede na hora.
  *
  * O atalho "/" e a pílula da barra global prometem "tecle e busque": chegando
  * sem termo, o campo recebe o foco sozinho (as letras tecladas em seguida caem
