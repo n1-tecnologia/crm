@@ -1,14 +1,21 @@
 /**
- * Esqueleto (RED do 18-03): lê sempre do banco, sem cache.
+ * A LEITURA do Espaço de Trabalho pelo cache por revisão (Fase 18, 18-03, D-18-11).
+ *
+ * Uma ida ao banco por leitura, com ou sem cache: com um Espaço guardado, a consulta é condicional
+ * (`... where w.workspace_id = $1 and w.revisao <> <a guardada>`) e devolve 0 linhas quando nada mudou, e a api usa o
+ * `EstadoHidratado` guardado. Quem sobe a revisão (toda gravação de `executar()` e `avancarRevisaoDoEspaco`) faz a
+ * leitura seguinte reler o Espaço inteiro. O recorte de um Membro (`visibilidadePara`) parte sempre do estado INTEIRO
+ * guardado e é lembrado por `memberId` (memo da entrada), nunca compartilhado entre Membros nem entre Espaços.
  */
 
 import type { PoolClient } from "pg";
+import type { DataState } from "@n1/dominio";
 import { filtrarOrdens, visibilidadePara } from "@n1/dominio/derive-visibilidade";
 import { maiorIdDe } from "@n1/dominio/operations";
-import type { DataState } from "@n1/dominio";
-import type { EntradaDoEspaco, MotivoDoCache } from "./cache-do-espaco";
+import { cacheDoEspaco, cacheLigado, type EntradaDoEspaco, type MotivoDoCache } from "./cache-do-espaco";
 import { estadoDasLinhas, ordensComoObjeto, sqlDeHidratar, type EstadoHidratado, type LinhaDoEspaco } from "./repositorio";
 
+/** O que a leitura mediu: só números e o motivo do cache (D-18-13), nunca conteúdo. */
 export interface MedicaoDaLeitura {
   readonly cache: MotivoDoCache;
   readonly idasEVoltas: number;
@@ -20,12 +27,14 @@ export interface MedicaoDaLeitura {
 
 export interface LeituraDoEspaco {
   readonly estado: EstadoHidratado;
+  /** A entrada do cache de onde o estado veio (ou onde acabou de ser guardado); ausente com o cache desligado ou grande demais. */
   readonly entrada?: EntradaDoEspaco;
   readonly medicao: MedicaoDaLeitura;
 }
 
 export interface LeituraDoMembro {
   readonly revisao: number;
+  /** O Espaço inteiro (o estado guardado): quem precisa de mais que o recorte lê daqui, sem mutar. */
   readonly inteiro: DataState;
   readonly visivel: DataState;
   readonly ordens: ReturnType<typeof filtrarOrdens>;
@@ -34,16 +43,71 @@ export interface LeituraDoMembro {
   readonly medicao: MedicaoDaLeitura;
 }
 
-export function sqlDeHidratarSeMudou(workspaceId: string, _revisaoEmCache: number | null): string {
-  return sqlDeHidratar(workspaceId);
+const umaCasa = (ms: number): number => Math.round(ms * 10) / 10;
+
+/**
+ * `sqlDeHidratar`, e, com uma revisão guardada, só se o Espaço mudou desde ela. A revisão entra como NÚMERO inteiro
+ * escrito no texto (nunca um valor que o pedido traga), e sem ela a consulta é exatamente a de `hidratar()`.
+ */
+export function sqlDeHidratarSeMudou(workspaceId: string, revisaoEmCache: number | null): string {
+  const base = sqlDeHidratar(workspaceId);
+  if (revisaoEmCache === null) return base;
+  const condicao = `where w.workspace_id = ${workspaceId}`;
+  return base.replace(condicao, `${condicao} and w.revisao <> ${Math.trunc(revisaoEmCache)}`);
 }
 
-export async function lerEspaco(cliente: PoolClient, workspaceId: string, _env: NodeJS.ProcessEnv = process.env): Promise<LeituraDoEspaco> {
-  const linhas = await cliente.query<LinhaDoEspaco>(sqlDeHidratar("$1"), [workspaceId]);
-  const estado = estadoDasLinhas(workspaceId, linhas);
-  return { estado, medicao: { cache: "desligado", idasEVoltas: 1, sqlMs: 0, hidratarMs: 0, visibilidadeMs: 0, linhasLidas: linhas.rowCount ?? 0 } };
+export async function lerEspaco(cliente: PoolClient, workspaceId: string, env: NodeJS.ProcessEnv = process.env): Promise<LeituraDoEspaco> {
+  if (!cacheLigado(env)) {
+    const inicio = performance.now();
+    const linhas = await cliente.query<LinhaDoEspaco>(sqlDeHidratar("$1"), [workspaceId]);
+    const sqlMs = umaCasa(performance.now() - inicio);
+    const comeco = performance.now();
+    const estado = estadoDasLinhas(workspaceId, linhas);
+    return {
+      estado,
+      medicao: { cache: "desligado", idasEVoltas: 1, sqlMs, hidratarMs: umaCasa(performance.now() - comeco), visibilidadeMs: 0, linhasLidas: linhas.rowCount ?? 0 },
+    };
+  }
+
+  const cache = cacheDoEspaco();
+  return cache.unicoVoo(workspaceId, async (): Promise<LeituraDoEspaco> => {
+    const { entrada, motivo } = cache.consultar(workspaceId);
+    const inicio = performance.now();
+    const linhas = await cliente.query<LinhaDoEspaco>(sqlDeHidratarSeMudou("$1", entrada?.revisao ?? null), [workspaceId]);
+    const sqlMs = umaCasa(performance.now() - inicio);
+    if (entrada && linhas.rowCount === 0) {
+      return { estado: entrada.estado, entrada, medicao: { cache: "hit", idasEVoltas: 1, sqlMs, hidratarMs: 0, visibilidadeMs: 0, linhasLidas: 0 } };
+    }
+    const comeco = performance.now();
+    const estado = estadoDasLinhas(workspaceId, linhas);
+    const guardada = cache.guardar(workspaceId, estado);
+    return {
+      estado,
+      entrada: guardada,
+      medicao: {
+        cache: motivo === "ttl" ? "ttl" : "miss",
+        idasEVoltas: 1,
+        sqlMs,
+        hidratarMs: umaCasa(performance.now() - comeco),
+        visibilidadeMs: 0,
+        linhasLidas: linhas.rowCount ?? 0,
+      },
+    };
+  });
 }
 
+interface RecorteDoMembro {
+  readonly visivel: DataState;
+  readonly ordens: ReturnType<typeof filtrarOrdens>;
+  readonly sequencia: number;
+}
+
+function recorteDe(estado: EstadoHidratado, memberId: string): RecorteDoMembro {
+  const { estado: visivel, ocultos } = visibilidadePara(estado.state, memberId);
+  return { visivel, ordens: filtrarOrdens(ordensComoObjeto(estado.ordem), ocultos), sequencia: maiorIdDe(estado.state) };
+}
+
+/** `lerEspaco` mais o recorte do Membro (memo da entrada por `memberId`). */
 export async function lerEspacoParaMembro(
   cliente: PoolClient,
   workspaceId: string,
@@ -51,14 +115,21 @@ export async function lerEspacoParaMembro(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<LeituraDoMembro> {
   const { estado, entrada, medicao } = await lerEspaco(cliente, workspaceId, env);
-  const { estado: visivel, ocultos } = visibilidadePara(estado.state, memberId);
+  const inicio = performance.now();
+  let calculou = false;
+  const calcular = (): RecorteDoMembro => {
+    calculou = true;
+    return recorteDe(estado, memberId);
+  };
+  const recorte = entrada ? cacheDoEspaco().memoDoMembro(entrada, memberId, calcular) : calcular();
+  const visibilidadeMs = calculou ? umaCasa(performance.now() - inicio) : 0;
   return {
     revisao: estado.revisao,
     inteiro: estado.state,
-    visivel,
-    ordens: filtrarOrdens(ordensComoObjeto(estado.ordem), ocultos),
-    sequencia: maiorIdDe(estado.state),
+    visivel: recorte.visivel,
+    ordens: recorte.ordens,
+    sequencia: recorte.sequencia,
     entrada,
-    medicao,
+    medicao: { ...medicao, visibilidadeMs },
   };
 }

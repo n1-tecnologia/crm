@@ -23,29 +23,29 @@
 
 import type { FastifyInstance } from "fastify";
 import type { WorkspaceFile } from "@n1/dominio";
-import { filtrarOrdens, membroVeArquivo, visibilidadePara } from "@n1/dominio/derive-visibilidade";
-import { maiorIdDe } from "@n1/dominio/operations";
+import { membroVeArquivo } from "@n1/dominio/derive-visibilidade";
 import { arquivoSemConteudo } from "@n1/dominio/operations/anexos-enviados";
 import { pool } from "../persistencia/conexao";
-import { hidratar, ordensComoObjeto } from "../persistencia/repositorio";
+import { lerEspaco, lerEspacoParaMembro } from "../persistencia/leitura-do-espaco";
 import { urlDeDownload } from "../servicos/storage-uploads";
 
 export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
   app.get("/estado", async (request) => {
     const cliente = await pool().connect();
     try {
-      const { state, revisao, ordem } = await hidratar(cliente, request.membro.workspaceId);
+      // Fase 18 (D-18-11): a leitura vai ao banco UMA vez e, com a revisão do Espaço igual à guardada no processo, usa o
+      // estado guardado (`CACHE_DO_ESPACO=off` volta à leitura direta). O corpo é o mesmo nos dois caminhos.
+      const leitura = await lerEspacoParaMembro(cliente, request.membro.workspaceId, request.membro.id);
       // O Canal não vem aqui (15-33): ele só existe em `plataforma.canais` e a tela o lê por `GET /canais`.
       // PRIV-03 — o Membro recebe só o que alcança (B38): contêiner privado
       // sem concessão, e as Tarefas dele, não saem do servidor. `sequencia` é
       // o contador de ids do estado INTEIRO, para a cópia local gerar os
       // mesmos ids que o servidor vai gerar (ver `maiorIdDe`).
-      const { estado, ocultos } = visibilidadePara(state, request.membro.id);
       return {
-        data: estado,
-        revisao,
-        ordens: filtrarOrdens(ordensComoObjeto(ordem), ocultos),
-        sequencia: maiorIdDe(state),
+        data: leitura.visivel,
+        revisao: leitura.revisao,
+        ordens: leitura.ordens,
+        sequencia: leitura.sequencia,
         sessao: { memberId: request.membro.id },
       };
     } finally {
@@ -71,7 +71,7 @@ export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
       // Arquivo baixa; quem não vê nenhuma recebe 404, como se ele não
       // existisse (a mesma leitura que recorta `GET /estado`). Um Arquivo que
       // nenhuma Tarefa carrega continua aberto a quem tem sessão no Espaço.
-      const { state } = await hidratar(cliente, request.membro.workspaceId);
+      const { estado: { state } } = await lerEspaco(cliente, request.membro.workspaceId);
       const arquivo: WorkspaceFile | undefined = state.files.find((f) => f.id === request.params.fileId);
       if (!arquivo || !membroVeArquivo(state, request.membro.id, arquivo.id)) {
         reply.code(404);
