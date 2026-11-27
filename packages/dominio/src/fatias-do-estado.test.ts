@@ -24,6 +24,8 @@ import {
   contagensPorLista,
   estruturaDoEstado,
   fatiaDaLista,
+  fatiaDaTarefa,
+  fatiaPorIds,
   inativosDe,
   ordensDaFatia,
   semInativos,
@@ -379,5 +381,60 @@ describe("estrutura + fatia da Lista = o Espaço ativo do Membro (D-18-01)", () 
       return buscas;
     };
     expect(contar(1000)).toBe(contar(500));
+  });
+});
+
+describe("fatiaDaTarefa e fatiaPorIds (D-18-08)", () => {
+  /** `estadoGrande` com uma Tarefa-avó (e4), a mãe (e5, já filha de e4), a filha (e6), e Atividade de ações diversas. */
+  function estadoComHierarquia(): DataState {
+    const s = estadoGrande(60);
+    const t = (n: number): Task => s.tasks.find((x) => x.id === `tsk_e${n}`)!;
+    t(6).parentTaskId = t(5).id;
+    t(6).rootTaskId = t(4).id;
+    t(5).rootTaskId = t(4).id;
+    const base = { workspaceId: s.workspace.id, actor: { kind: "member" as const, id: CP.financeiroId }, objectType: "task", at: "2026-01-03T00:00:00.000Z", result: "ok" as const };
+    for (const n of [4, 5, 6, 7]) {
+      s.activity.push({ ...base, id: `act_h${n}_a`, action: "Título alterado", objectId: t(n).id, objectName: "x" });
+      s.activity.push({ ...base, id: `act_h${n}_b`, action: ACAO_DA_FATIA_DA_LISTA, objectId: t(n).id, objectName: "x" });
+    }
+    return s;
+  }
+
+  const idsDeTarefas = (f: { readonly tasks?: readonly Task[] } | undefined): Id[] => (f?.tasks ?? []).map((x) => x.id).sort();
+
+  it("traz a Tarefa, as descendentes em qualquer nível, os ancestrais, a Atividade completa delas e as relacionadas", () => {
+    const s = estadoComHierarquia();
+    const meio = fatiaDaTarefa(s, "tsk_e5");
+    expect(meio).toBeDefined();
+    expect(idsDeTarefas(meio)).toEqual(["tsk_e4", "tsk_e5", "tsk_e6"]);
+    // A Atividade é a COMPLETA (qualquer ação) das Tarefas da subárvore, não a do ancestral nem a de uma irmã.
+    expect((meio?.activity ?? []).map((a) => a.id).sort()).toEqual(["act_h5_a", "act_h5_b", "act_h6_a", "act_h6_b"]);
+    // Uma dependência para Tarefa de outra Lista viaja junto, uma vez só.
+    const bloqueada = fatiaDaTarefa(s, "tsk_e0");
+    const alvo = s.tasks.find((x) => x.id === "tsk_e0")!.dependencies[0]!.taskId;
+    expect(idsDeTarefas(bloqueada)).toEqual(["tsk_e0", alvo].sort());
+    // A ordem é a do estado.
+    const ordemDoEstado = s.tasks.map((x) => x.id).filter((id) => ["tsk_e4", "tsk_e5", "tsk_e6"].includes(id));
+    expect((meio?.tasks ?? []).map((x) => x.id)).toEqual(ordemDoEstado);
+  });
+
+  it("Tarefa que não está em `visivel` devolve undefined (a rota dá 404 uniforme)", () => {
+    const s = estadoComHierarquia();
+    const visivel = visibilidadePara(s, "mem_julia").estado;
+    expect(visivel.tasks.some((x) => x.id === "tsk_e7")).toBe(false);
+    expect(fatiaDaTarefa(visivel, "tsk_e7")).toBeUndefined();
+    expect(fatiaDaTarefa(visivel, "tsk_nada")).toBeUndefined();
+    expect(fatiaDaTarefa(visivel, "tsk_e3")).toBeDefined();
+  });
+
+  it("fatiaPorIds traz só as pedidas que existem, sem repetir, com as relacionadas e sem Atividade", () => {
+    const s = estadoComHierarquia();
+    const fatia = fatiaPorIds(s, ["tsk_e6", "tsk_e6", "tsk_nada", "tsk_e0"]);
+    const alvo = s.tasks.find((x) => x.id === "tsk_e0")!.dependencies[0]!.taskId;
+    // e6 puxa a mãe (e5) e a raiz (e4); e0 puxa a dependência.
+    expect(idsDeTarefas(fatia)).toEqual(["tsk_e0", "tsk_e4", "tsk_e5", "tsk_e6", alvo].sort());
+    expect(fatia.activity).toBeUndefined();
+    expect(idsDeTarefas(fatiaPorIds(s, []))).toEqual([]);
+    expect(idsDeTarefas(fatiaPorIds(s, ["tsk_nada"]))).toEqual([]);
   });
 });
