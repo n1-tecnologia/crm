@@ -4,6 +4,17 @@
  * Guarda, por Espaço de Trabalho, o `EstadoHidratado` imaculado (o Espaço INTEIRO, sem recorte) com a revisão que ele
  * tinha, e, por Membro, o que `visibilidadePara` calculou para aquela revisão (memo). Quem decide se vale é a revisão
  * do Espaço no banco (`leitura-do-espaco.ts`): a chave é sempre o Espaço da sessão, nunca algo que o pedido traga.
+ *
+ * O que o torna seguro em produção (T-18-07 a T-18-09):
+ *
+ * - **Validade (`TTL_DO_CACHE_MS`, 60 s).** Um escritor fora de `executar()` não sobe a revisão; a entrada é relida
+ *   depois de 60 s mesmo com a revisão igual.
+ * - **Teto por registros.** O processo roda com `MemoryMax=1536M`: o cache soma os registros das entradas e descarta
+ *   a MENOS USADA (`consultar` conta como uso); uma entrada que sozinha passa do teto não entra.
+ * - **Um voo só por Espaço.** Dois pedidos simultâneos do mesmo Espaço esperam a mesma leitura.
+ * - **Imutável para quem lê.** Quem grava recebe uma CÓPIA (18-04); sob `CACHE_DO_ESPACO_CONGELAR=1` (só testes) o
+ *   estado guardado é congelado, e uma rota que o mute lança em vez de contaminar as próximas.
+ * - Sem temporizador periódico: nada que segure o processo vivo; a validade é conferida na consulta.
  */
 
 import type { EstadoHidratado } from "./repositorio";
@@ -44,7 +55,21 @@ function contarRegistros(estado: EstadoHidratado): number {
   return total;
 }
 
+/** Congela o objeto e tudo que ele alcança, iterativamente (50 mil registros não estouram a pilha). Os `Map` ficam como estão. */
+function congelarFundo(raiz: unknown): void {
+  const pilha: unknown[] = [raiz];
+  while (pilha.length > 0) {
+    const atual = pilha.pop();
+    if (atual === null || typeof atual !== "object" || Object.isFrozen(atual)) continue;
+    Object.freeze(atual);
+    for (const valor of Object.values(atual)) {
+      if (valor !== null && typeof valor === "object") pilha.push(valor);
+    }
+  }
+}
+
 export interface OpcoesDoCache {
+  /** O relógio em ms (padrão `Date.now`); os testes injetam o de `testes/relogio.ts`. */
   readonly agora?: () => number;
   readonly ttlMs?: number;
   readonly maxRegistros?: number;
@@ -53,32 +78,66 @@ export interface OpcoesDoCache {
 
 export function criarCacheDoEspaco(opcoes: OpcoesDoCache = {}): CacheDoEspaco {
   const agora = opcoes.agora ?? Date.now;
+  const ttlMs = opcoes.ttlMs ?? TTL_DO_CACHE_MS;
+  const maxRegistros = opcoes.maxRegistros ?? MAX_REGISTROS_DO_CACHE_PADRAO;
+  const congelar = opcoes.congelar ?? false;
+  /** Em ordem de uso: a primeira chave é a menos usada. */
   const entradas = new Map<string, EntradaDoEspaco>();
   const voando = new Map<string, Promise<unknown>>();
+  let registrosGuardados = 0;
+
+  const tirar = (workspaceId: string): void => {
+    const entrada = entradas.get(workspaceId);
+    if (!entrada) return;
+    registrosGuardados -= entrada.registros;
+    entradas.delete(workspaceId);
+  };
 
   return {
     consultar(workspaceId) {
       const entrada = entradas.get(workspaceId);
-      return entrada ? { entrada, motivo: "hit" } : { motivo: "miss" };
+      if (!entrada) return { motivo: "miss" };
+      if (agora() - entrada.guardadaEm > ttlMs) {
+        tirar(workspaceId);
+        return { motivo: "ttl" };
+      }
+      // Uso: vai para o fim da fila de descarte.
+      entradas.delete(workspaceId);
+      entradas.set(workspaceId, entrada);
+      return { entrada, motivo: "hit" };
     },
     guardar(workspaceId, estado) {
-      const entrada: EntradaDoEspaco = {
-        workspaceId,
-        revisao: estado.revisao,
-        estado,
-        registros: contarRegistros(estado),
-        guardadaEm: agora(),
-        porMembro: new Map(),
-      };
+      const existente = entradas.get(workspaceId);
+      if (existente && estado.revisao < existente.revisao) return undefined;
+      const registros = contarRegistros(estado);
+      // A anterior é de uma revisão que já passou: sai de qualquer jeito, caiba a nova ou não.
+      tirar(workspaceId);
+      if (registros > maxRegistros) return undefined;
+      if (congelar) congelarFundo(estado.state);
+      const entrada: EntradaDoEspaco = { workspaceId, revisao: estado.revisao, estado, registros, guardadaEm: agora(), porMembro: new Map() };
       entradas.set(workspaceId, entrada);
+      registrosGuardados += registros;
+      for (const chave of entradas.keys()) {
+        if (registrosGuardados <= maxRegistros) break;
+        if (chave !== workspaceId) tirar(chave);
+      }
       return entrada;
     },
     invalidar(workspaceId) {
-      entradas.delete(workspaceId);
+      tirar(workspaceId);
     },
-    memoDoMembro(entrada, chave, calcular) {
-      if (entrada.porMembro.has(chave)) return entrada.porMembro.get(chave) as ReturnType<typeof calcular>;
+    memoDoMembro<T>(entrada: EntradaDoEspaco, chave: string, calcular: () => T): T {
+      if (entrada.porMembro.has(chave)) {
+        const valor = entrada.porMembro.get(chave) as T;
+        entrada.porMembro.delete(chave);
+        entrada.porMembro.set(chave, valor);
+        return valor;
+      }
       const valor = calcular();
+      if (entrada.porMembro.size >= MEMOS_POR_ENTRADA) {
+        const menosUsada = entrada.porMembro.keys().next();
+        if (!menosUsada.done) entrada.porMembro.delete(menosUsada.value);
+      }
       entrada.porMembro.set(chave, valor);
       return valor;
     },
@@ -96,7 +155,14 @@ export function criarCacheDoEspaco(opcoes: OpcoesDoCache = {}): CacheDoEspaco {
 
 let singleton: CacheDoEspaco | undefined;
 
-/** O cache do processo. */
+/** O cache do processo. `CACHE_DO_ESPACO_MAX_REGISTROS` sobrepõe o teto; `CACHE_DO_ESPACO_CONGELAR=1` (só testes) congela. */
 export function cacheDoEspaco(): CacheDoEspaco {
-  return (singleton ??= criarCacheDoEspaco());
+  if (!singleton) {
+    const teto = Number(process.env.CACHE_DO_ESPACO_MAX_REGISTROS);
+    singleton = criarCacheDoEspaco({
+      congelar: process.env.CACHE_DO_ESPACO_CONGELAR === "1",
+      ...(Number.isFinite(teto) && teto > 0 ? { maxRegistros: teto } : {}),
+    });
+  }
+  return singleton;
 }
