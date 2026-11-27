@@ -5,12 +5,34 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { effectiveLifecycleOfContainer, effectiveLifecycleOfList, effectiveLifecycleOfTask } from "./derive";
+import {
+  effectiveLifecycleOfContainer,
+  effectiveLifecycleOfList,
+  effectiveLifecycleOfTask,
+  isBlocked,
+  isTerminalCategory,
+  memberReachesContainer,
+  memberSeesTask,
+  statusCategory,
+  subtaskProgress,
+} from "./derive";
+import { visibilidadePara } from "./derive-visibilidade";
 import type { Ordens } from "./diferenca";
-import { cicloDeVidaIndexado, inativosDe, ordensDaFatia, semInativos } from "./fatias-do-estado";
+import {
+  ACAO_DA_FATIA_DA_LISTA,
+  cicloDeVidaIndexado,
+  contagensPorLista,
+  estruturaDoEstado,
+  fatiaDaLista,
+  inativosDe,
+  ordensDaFatia,
+  semInativos,
+  tarefasCompartilhadasCom,
+} from "./fatias-do-estado";
+import { CP } from "./operations/financeiro-base";
 import { buildSeed } from "./seed";
 import type { DataState } from "./state";
-import type { Id, Lifecycle } from "./types";
+import type { Id, Lifecycle, Task } from "./types";
 
 /** Muda o `lifecycle` de um registro do clone (o campo é do registro, não do tipo da coleção). */
 function definirCiclo(registro: { lifecycle: Lifecycle } | undefined, ciclo: Lifecycle): void {
@@ -194,5 +216,168 @@ describe("ordensDaFatia", () => {
     expect(saida["lists"]).toBeUndefined();
     expect(saida["members"]).toBeUndefined();
     for (const [id, ordem] of Object.entries(saida["tasks"] ?? {})) expect(ordem).toBe(ordens["tasks"]![id]);
+  });
+});
+
+/**
+ * O seed com `total` Tarefas clonadas em Contas a pagar (ids `tsk_e<n>`) e o que a divisão tem de acertar: uma
+ * dependência para Tarefa de outra Lista (e outra no sentido contrário), uma Subtarefa, uma concessão direta
+ * numa Tarefa de Lista que a Júlia não alcança e uma Atividade "Status alterado" e outra de outra ação.
+ */
+function estadoGrande(total: number): DataState {
+  const s = buildSeed();
+  const moldes = s.tasks.filter((t) => t.listId === CP.listId && t.parentTaskId === undefined);
+  if (moldes.length === 0) throw new Error("o seed precisa de Tarefas de Contas a pagar para clonar");
+  for (let i = 0; i < total; i++) {
+    const { rootTaskId: _raiz, ...molde } = structuredClone(moldes[i % moldes.length]!);
+    s.tasks.push({ ...molde, id: `tsk_e${i}` });
+  }
+  const tarefa = (n: number): Task => s.tasks.find((t) => t.id === `tsk_e${n}`)!;
+  const outra = s.tasks.find((t) => t.listId !== CP.listId && t.lifecycle === "ativo" && t.parentTaskId === undefined);
+  if (!outra) throw new Error("o seed precisa de uma Tarefa ativa fora de Contas a pagar");
+  tarefa(0).dependencies.push({ id: "dep_e0", kind: "eBloqueadaPor", taskId: outra.id });
+  outra.dependencies.push({ id: "dep_e1", kind: "bloqueia", taskId: tarefa(1).id });
+  tarefa(5).parentTaskId = tarefa(4).id;
+  s.grants.push({
+    id: "gr_fatia_direta",
+    workspaceId: s.workspace.id,
+    subjectKind: "member",
+    subjectId: "mem_julia",
+    action: "ver",
+    resourceType: "task",
+    resourceId: tarefa(3).id,
+    scope: "subarvore",
+    origin: "compartilhamento",
+    grantedBy: CP.financeiroId,
+    grantedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const base = { workspaceId: s.workspace.id, actor: { kind: "member" as const, id: CP.financeiroId }, objectType: "task", at: "2026-01-02T00:00:00.000Z", result: "ok" as const };
+  s.activity.push(
+    { ...base, id: "act_fatia_status", action: ACAO_DA_FATIA_DA_LISTA, objectId: tarefa(2).id, objectName: "x" },
+    { ...base, id: "act_fatia_outra", action: "Título alterado", objectId: tarefa(2).id, objectName: "x" },
+  );
+  return s;
+}
+
+/** O que a barra lateral calculava antes de a regra descer ao domínio (`compartilhadas-comigo.tsx`). */
+function compartilhadasDeAntes(state: DataState, memberId: Id): Task[] {
+  const tarefas = state.tasks
+    .filter((task) => effectiveLifecycleOfTask(state, task.id) === "ativo")
+    .filter((task) => !memberReachesContainer(state, memberId, "list", task.listId))
+    .filter((task) => memberSeesTask(state, memberId, task.id))
+    .filter((task) => !isTerminalCategory(statusCategory(state, task)));
+  return [...tarefas].sort((a, b) => String(a.dueDate?.value ?? "9999").localeCompare(String(b.dueDate?.value ?? "9999")));
+}
+
+/** `abertasEm` das páginas de Espaço, Pasta e Sprint, literalmente. */
+const abertasEmLiteral = (state: DataState, listId: Id): number =>
+  state.tasks.filter((t) => t.listId === listId && !t.parentTaskId && t.lifecycle === "ativo" && !isTerminalCategory(statusCategory(state, t))).length;
+
+const unicos = (ids: readonly Id[]): Id[] => [...new Set(ids)].sort();
+
+describe("estrutura + fatia da Lista = o Espaço ativo do Membro (D-18-01)", () => {
+  const casos: Array<[string, DataState]> = [
+    ["seed", estadoComInativos()],
+    ["sintético (2.000 Tarefas, dependência e concessão direta)", estadoGrande(2000)],
+  ];
+
+  for (const [nome, estado] of casos) {
+    describe(nome, () => {
+      const membros = estado.members.map((m) => m.id);
+
+      it("as Tarefas da estrutura e de todas as fatias de Lista somam exatamente as de `ativo`, para todo Membro", () => {
+        for (const m of membros) {
+          const ativo = semInativos(visibilidadePara(estado, m).estado).estado;
+          const estrutura = estruturaDoEstado(ativo, m);
+          const juntas: Id[] = estrutura.tasks.map((t) => t.id);
+          for (const l of estrutura.lists) juntas.push(...(fatiaDaLista(ativo, l.id).tasks ?? []).map((t) => t.id));
+          expect(unicos(juntas), m).toEqual(unicos(ativo.tasks.map((t) => t.id)));
+        }
+      });
+
+      it("a estrutura traz as compartilhadas na ordem da barra lateral, nenhuma Atividade de Tarefa e as outras coleções intactas", () => {
+        for (const m of membros) {
+          const ativo = semInativos(visibilidadePara(estado, m).estado).estado;
+          const estrutura = estruturaDoEstado(ativo, m);
+          expect(estrutura.tasks.map((t) => t.id), m).toEqual(tarefasCompartilhadasCom(ativo, m).map((t) => t.id));
+          expect(estrutura.tasks.map((t) => t.id), m).toEqual(compartilhadasDeAntes(ativo, m).map((t) => t.id));
+          expect(estrutura.activity.some((a) => a.objectType === "task"), m).toBe(false);
+          expect(estrutura.activity.length, m).toBe(ativo.activity.filter((a) => a.objectType !== "task").length);
+          for (const chave of Object.keys(ativo) as Array<keyof DataState>) {
+            if (chave === "tasks" || chave === "activity") continue;
+            expect(estrutura[chave], `${m}/${chave}`).toBe(ativo[chave]);
+          }
+        }
+      });
+
+      it("isBlocked e subtaskProgress sobre estrutura + fatia dão o que dariam sobre `ativo`", () => {
+        for (const m of membros.slice(0, 3)) {
+          const ativo = semInativos(visibilidadePara(estado, m).estado).estado;
+          const estrutura = estruturaDoEstado(ativo, m);
+          for (const l of estrutura.lists) {
+            const fatia = fatiaDaLista(ativo, l.id);
+            const tarefas = new Map<Id, Task>();
+            for (const t of [...estrutura.tasks, ...(fatia.tasks ?? [])]) tarefas.set(t.id, t);
+            const juntas: DataState = { ...estrutura, tasks: [...tarefas.values()], activity: [...estrutura.activity, ...(fatia.activity ?? [])] };
+            for (const t of ativo.tasks.filter((x) => x.listId === l.id)) {
+              expect(isBlocked(juntas, t), `${m}/${t.id}`).toBe(isBlocked(ativo, t));
+              expect(subtaskProgress(juntas, t.id), `${m}/${t.id}`).toEqual(subtaskProgress(ativo, t.id));
+            }
+          }
+        }
+      });
+    });
+  }
+
+  it("a fatia da Lista traz todas as Tarefas dela, a Atividade \"Status alterado\" delas e as relacionadas de fora", () => {
+    const estado = estadoGrande(50);
+    const ativo = semInativos(visibilidadePara(estado, CP.financeiroId).estado).estado;
+    const fatia = fatiaDaLista(ativo, CP.listId);
+    const ids = new Set((fatia.tasks ?? []).map((t) => t.id));
+    expect((fatia.tasks ?? []).filter((t) => t.listId === CP.listId).map((t) => t.id)).toEqual(ativo.tasks.filter((t) => t.listId === CP.listId).map((t) => t.id));
+    // tsk_e0 é bloqueada por Tarefa de outra Lista: ela viaja junto, uma vez só.
+    const dependencia = ativo.tasks.find((t) => t.id === "tsk_e0")!.dependencies[0]!.taskId;
+    expect(ids.has(dependencia)).toBe(true);
+    expect((fatia.tasks ?? []).length).toBe(ids.size);
+    expect((fatia.activity ?? []).every((a) => a.action === ACAO_DA_FATIA_DA_LISTA && a.objectType === "task")).toBe(true);
+    expect((fatia.activity ?? []).map((a) => a.id)).toContain("act_fatia_status");
+    expect((fatia.activity ?? []).map((a) => a.id)).not.toContain("act_fatia_outra");
+  });
+
+  it("contagensPorLista: abertas é a conta literal de abertasEm; total e todas pelo ciclo próprio", () => {
+    const estado = estadoGrande(300);
+    const contagens = contagensPorLista(estado);
+    expect(Object.keys(contagens).length).toBeGreaterThanOrEqual(estado.lists.length);
+    for (const l of estado.lists) {
+      const da = contagens[l.id];
+      expect(da, l.id).toBeDefined();
+      expect(da!.abertas, l.id).toBe(abertasEmLiteral(estado, l.id));
+      expect(da!.total, l.id).toBe(estado.tasks.filter((t) => t.listId === l.id && !t.parentTaskId && t.lifecycle === "ativo").length);
+      expect(da!.todas, l.id).toBe(estado.tasks.filter((t) => t.listId === l.id).length);
+    }
+  });
+
+  it("não procura a Tarefa no array por Tarefa: as buscas em state.tasks de fatiaDaLista e contagensPorLista não crescem de 500 para 1.000", () => {
+    const contar = (n: number): number => {
+      const s = estadoGrande(n);
+      let buscas = 0;
+      const tasks = new Proxy(s.tasks, {
+        get(alvo, prop) {
+          const v: unknown = Reflect.get(alvo, prop, alvo);
+          if (["find", "filter", "some", "findIndex", "every", "indexOf", "includes"].includes(String(prop)) && typeof v === "function") {
+            return (...args: unknown[]) => {
+              buscas++;
+              return (v as (...a: unknown[]) => unknown).apply(alvo, args);
+            };
+          }
+          return v;
+        },
+      });
+      const comProxy = { ...s, tasks };
+      fatiaDaLista(comProxy, CP.listId);
+      contagensPorLista(comProxy);
+      return buscas;
+    };
+    expect(contar(1000)).toBe(contar(500));
   });
 });
