@@ -261,7 +261,7 @@ const SEM_ESTATISTICAS_DO_CRM = {
 };
 
 /** Três Tarefas do seed, no lugar das que o servidor cortou em 50: o resto só existe no total. */
-const tarefasDoSeed = (n: number): Task[] => structuredClone(servidorDoEstado.tasks.slice(0, n));
+const tarefasDoSeed = (n: number, desde = 0): Task[] => structuredClone(servidorDoEstado.tasks.slice(desde, desde + n));
 
 describe("a página de Notificações com o digesto do servidor (D-18-01)", () => {
   it("cada seção mostra o total exato do digesto e, cortada, diz \"Mostrando N de M\"; a Tarefa abre pelo id", async () => {
@@ -271,7 +271,7 @@ describe("a página de Notificações com o digesto do servidor (D-18-01)", () =
       notificacoes: {
         ...digestoFalso().notificacoes,
         vencidas,
-        bloqueadas: tarefasDoSeed(2),
+        bloqueadas: tarefasDoSeed(2, 3),
         totais: { aprovacoes: 0, mencoes: 0, observadas: 0, vencidas: 60, bloqueadas: 2, execucoesFalhas: 0 },
         total: 62,
       },

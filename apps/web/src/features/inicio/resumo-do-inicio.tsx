@@ -11,9 +11,11 @@
  * Só LÊ e LEVA — não altera nada nem inventa conceito (PRD I.1). Cada número
  * vem de UMA derivação que outra tela também usa, para os números nunca
  * discordarem:
- *  - Tarefas abertas: `tarefasAbertasDoMembro` (a da barra global); Vencidas
- *    e Para hoje: os recortes de Minhas Tarefas (`recortesDeTarefas`) — cada
- *    atalho leva ao recorte com o MESMO número.
+ *  - Tarefas abertas, Vencidas e Para hoje: o digesto do servidor
+ *    (`useDigestoDoMembro`, 18-17), que calcula com as mesmas funções do domínio
+ *    (`tarefasAbertasDoMembro` e os recortes de Minhas Tarefas) — cada atalho
+ *    leva ao recorte com o MESMO número. A fila "Suas Tarefas" vem das 50
+ *    primeiras abertas dele (`filaDoInicio`); o total é exato.
  *  - Leads a atender: `GET /crm/inicio/leads-a-atender` (`useLeadsAAtender`) —
  *    Contatos de que sou Proprietário com a Qualificação "Lead" (lead é
  *    Qualificação, não entidade: DO-CON-05) ainda sem contato ou esperando
@@ -21,8 +23,9 @@
  *  - Mensagens novas: `GET /conversas?naoLidas=true&atribuidoId=<eu>` — a mesma
  *    "não lida" da Caixa de Entrada, nas Conversas atribuídas a mim
  *    (`mensagensNovasDasConversas` soma as linhas e diz quando são parciais).
- *  - Estatísticas: `estatisticasDoMembro` — o que EU fiz no período, contra o
- *    período anterior do mesmo tamanho, no fuso do Espaço de Trabalho.
+ *  - Estatísticas: `estatisticasComConcluidas` — o que EU fiz no período, contra o
+ *    período anterior do mesmo tamanho, no fuso do Espaço de Trabalho. As Tarefas
+ *    concluídas chegam de `GET /tarefas/estatisticas` (`useConcluidasDoPeriodo`).
  * Desde o 15-23 nada do CRM sai do store: o Início abre sem Contatos, Negócios
  * e Conversas do modelo antigo (3.4.7, UCR-07).
  * "Vencida", nunca "em atraso" (GLOSSÁRIO). Nada de contagem do que a pessoa
@@ -30,11 +33,13 @@
  * palco, atrás do robô.
  *
  * Os números só existem depois da hidratação — a casca já garante (o miolo
- * da tela só monta hidratado) — e o "agora" é conferido a cada minuto.
+ * da tela só monta hidratado) e, nas Tarefas, depois do digesto: até lá os
+ * atalhos e a fila mostram só a forma, nunca um 0 inventado. O "agora" é
+ * conferido a cada minuto.
  */
 
 import Link from "next/link";
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import {
   ArrowRight,
   CalendarClock,
@@ -49,12 +54,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
+import { useConcluidasDoPeriodo, useDigestoDoMembro } from "@/dados/tarefas/digesto";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import { LIMITE_DE_LEADS, type LeadAAtenderDoCrm } from "@n1/dominio/crm/inicio";
-import { isOverdue, statusDefinition, tarefasAbertasDoMembro } from "@n1/dominio/derive";
+import { isOverdue, statusDefinition } from "@n1/dominio/derive";
+import type { DigestoDoMembro } from "@n1/dominio/digesto-do-membro";
 import {
   METRICAS_DO_RESUMO,
-  estatisticasDoMembro,
+  estatisticasComConcluidas,
   janelaDoResumo,
   janelasDeConsultaDoCrm,
   juntarEstatisticasDoCrm,
@@ -71,12 +78,12 @@ import { useEstatisticasDoCrm, useLeadsAAtender } from "@/dados/crm/inicio";
 import { reduzido } from "@/design/movimento";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { ICONE_DE_OBJETO, Selo, SeloDaTarefa } from "@/features/estrutura/icone-de-tipo";
-import { diaDoVencimento, gruposDeTarefas, recortesDeTarefas, type GruposDeTarefas } from "@n1/dominio/recortes-de-tarefas";
 import { Colunas } from "@/features/paineis/graficos";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { relogio } from "@n1/dominio/relogio";
 import { ConditionMarker, EmptyState, Icone, Pilula, Segmentos, type Segmento } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
+import { filaDoInicio } from "./fila-do-inicio";
 
 /** O título do resumo: o atalho do palco (e o robô flutuante que some) levam o foco a ele. */
 export const ID_DO_TITULO_DO_RESUMO = "inicio-resumo-titulo";
@@ -127,22 +134,16 @@ export function ResumoDoInicio() {
   }, []);
   const fuso = state.workspace.locale.timezone;
 
-  // O armazém muda no lugar e só a revisão avisa: `useData` já re-renderiza a
-  // cada operação, então estas contas rodam por render — sem memo por `state`.
-  const abertas = tarefasAbertasDoMembro(state, memberId);
-  const recortes = recortesDeTarefas(state, memberId, agora);
-  const grupos = gruposDeTarefas(state, memberId, agora);
+  // As Tarefas do Membro em todas as Listas vêm do digesto do servidor (18-17); `undefined` até ele chegar.
+  const digesto = useDigestoDoMembro();
   // O CRM vem das rotas (15-23): as Qualificações "Lead" são do Catálogo (store), os Leads são do servidor.
   const { leads } = useLeadsAAtender(qualificacoesDeLead(state));
   const mensagens = useConversas({ naoLidas: true, atribuidoId: memberId, limite: LIMITES_CRM.paginaMaxima });
   const novas = mensagensNovasDasConversas(mensagens.data?.itens ?? [], mensagens.data?.total ?? 0);
 
   const semContato = leads.filter((lead) => lead.motivo === "semContato").length;
-  // A vencida mais antiga, pelo DIA do vencimento no fuso do Espaço de Trabalho
-  // (um dia civil e um instante não se comparam como texto).
-  const vencidaMaisAntiga = [...recortes.vencidas]
-    .filter((task): task is Task & { readonly dueDate: NonNullable<Task["dueDate"]> } => task.dueDate !== undefined)
-    .sort((a, b) => (diaDoVencimento(a, fuso) ?? "").localeCompare(diaDoVencimento(b, fuso) ?? "") || a.dueDate.value.localeCompare(b.dueDate.value))[0]?.dueDate;
+  // A vencida mais antiga, pelo DIA do vencimento no fuso do Espaço de Trabalho, já escolhida pelo digesto.
+  const vencidaMaisAntiga = digesto?.vencidaMaisAntiga;
   // "venceu há 9 horas" para um instante; um dia civil não é um instante (à
   // meia-noite UTC daria "anteontem" para ontem): "venceu em 23/09/2026".
   const venceu = vencidaMaisAntiga
@@ -151,8 +152,12 @@ export function ResumoDoInicio() {
       : fmt.relative(vencidaMaisAntiga.value, agora.getTime())
     : null;
   // A agenda de hoje: o próximo horário que ainda não passou, ou quantos já passaram.
-  const proximaDeHoje = recortes.hoje.find((task) => !isOverdue(state, task, agora));
-  const jaPassaram = recortes.hoje.length - recortes.hoje.filter((task) => !isOverdue(state, task, agora)).length;
+  const agendaDeHoje = digesto?.hoje ?? [];
+  const proximaDeHoje = agendaDeHoje.find((task) => !isOverdue(state, task, agora));
+  const jaPassaram = agendaDeHoje.filter((task) => isOverdue(state, task, agora)).length;
+  const abertas = digesto?.abertas.total;
+  const vencidas = digesto?.contagens.vencidas;
+  const paraHoje = digesto?.contagens.hoje;
   const horaDe = (instante: string) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso }).format(new Date(instante));
   const dataDeHoje = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: fuso }).format(agora);
   const hoje = dataDeHoje.charAt(0).toLocaleUpperCase("pt-BR") + dataDeHoje.slice(1);
@@ -165,21 +170,21 @@ export function ResumoDoInicio() {
       icone: ListTodo,
       cor: "var(--acento)",
       lavado: "var(--acento-lavado)",
-      rotulo: abertas.length === 1 ? "Tarefa aberta" : "Tarefas abertas",
-      valor: abertas.length,
+      rotulo: abertas === 1 ? "Tarefa aberta" : "Tarefas abertas",
+      ...(abertas !== undefined ? { valor: abertas } : {}),
       // As de categoria "em andamento" que não venceram (as vencidas ficam em Vencidas).
-      detalhe: grupos.emAndamento.length > 0 ? `${fmt.number(grupos.emAndamento.length)} em andamento` : "nenhuma em andamento",
+      detalhe: !digesto ? "" : digesto.grupos.emAndamento > 0 ? `${fmt.number(digesto.grupos.emAndamento)} em andamento` : "nenhuma em andamento",
     },
     {
       chave: "vencidas",
       href: "/estrutura/tarefas?recorte=vencidas",
       icone: CircleAlert,
-      cor: recortes.vencidas.length > 0 ? "var(--erro)" : "var(--texto-3)",
-      lavado: recortes.vencidas.length > 0 ? "var(--erro-lavado)" : "var(--neutro-lavado)",
-      rotulo: recortes.vencidas.length === 1 ? "Vencida" : "Vencidas",
-      valor: recortes.vencidas.length,
-      detalhe: venceu ? (recortes.vencidas.length === 1 ? `venceu ${venceu}` : `a mais antiga venceu ${venceu}`) : "nada vencido",
-      alarme: recortes.vencidas.length > 0,
+      cor: vencidas !== undefined && vencidas > 0 ? "var(--erro)" : "var(--texto-3)",
+      lavado: vencidas !== undefined && vencidas > 0 ? "var(--erro-lavado)" : "var(--neutro-lavado)",
+      rotulo: vencidas === 1 ? "Vencida" : "Vencidas",
+      ...(vencidas !== undefined ? { valor: vencidas } : {}),
+      detalhe: !digesto ? "" : venceu ? (vencidas === 1 ? `venceu ${venceu}` : `a mais antiga venceu ${venceu}`) : "nada vencido",
+      alarme: vencidas !== undefined && vencidas > 0,
     },
     {
       chave: "hoje",
@@ -188,10 +193,11 @@ export function ResumoDoInicio() {
       cor: "var(--aviso)",
       lavado: "var(--aviso-lavado)",
       rotulo: "Para hoje",
-      valor: recortes.hoje.length,
+      ...(paraHoje !== undefined ? { valor: paraHoje } : {}),
       // O detalhe fala do MESMO conjunto do número (a agenda de hoje, com hora).
-      detalhe:
-        proximaDeHoje && proximaDeHoje.dueDate
+      detalhe: !digesto
+        ? ""
+        : proximaDeHoje && proximaDeHoje.dueDate
           ? `próxima às ${horaDe(proximaDeHoje.dueDate.value)}`
           : jaPassaram > 0
             ? `${fmt.number(jaPassaram)} já ${jaPassaram === 1 ? "passou" : "passaram"}`
@@ -255,12 +261,12 @@ export function ResumoDoInicio() {
         </ul>
 
         <div className="inicio-resumo-blocos">
-          <BlocoDeTarefas state={state} abertas={abertas} grupos={grupos} />
+          <BlocoDeTarefas state={state} digesto={digesto} agora={agora} />
           <BlocoDeLeads leads={leads} agora={agora} />
           <BlocoDeMensagens novas={novas} agora={agora} />
         </div>
 
-        <Estatisticas state={state} memberId={memberId} agora={agora} />
+        <Estatisticas state={state} agora={agora} />
       </div>
     </section>
   );
@@ -270,6 +276,7 @@ export function ResumoDoInicio() {
 
 type DadosDoAtalho = {
   readonly chave: string;
+  /** Sem `valor` o atalho espera a resposta do servidor: só a forma, nunca um 0 inventado. */
   readonly href: string;
   /** O alvo é um bloco do próprio resumo (rola até ele, sem trocar o endereço). */
   readonly noResumo?: boolean;
@@ -277,7 +284,7 @@ type DadosDoAtalho = {
   readonly cor: string;
   readonly lavado: string;
   readonly rotulo: string;
-  readonly valor: number;
+  readonly valor?: number;
   readonly detalhe: string;
   readonly alarme?: boolean;
 };
@@ -298,9 +305,13 @@ function Atalho({ dados, fmtNumero }: { readonly dados: DadosDoAtalho; readonly 
         </span>
         <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
       </span>
-      <span className="ed-titulo app-numero" style={{ color: zero ? "var(--texto-4)" : "var(--texto)" }}>
-        {fmtNumero(dados.valor)}
-      </span>
+      {dados.valor === undefined ? (
+        <span aria-hidden="true" className="esqueleto block" style={{ width: "2.5rem", height: "1.75rem" }} />
+      ) : (
+        <span className="ed-titulo app-numero" style={{ color: zero ? "var(--texto-4)" : "var(--texto)" }}>
+          {fmtNumero(dados.valor)}
+        </span>
+      )}
       <span className="app-base truncate" style={{ color: "var(--texto-1)" }}>
         {dados.rotulo}
       </span>
@@ -422,22 +433,29 @@ const ABERTAS = "/estrutura/tarefas?recorte=abertas";
  * das linhas dos Leads e das Mensagens ao lado; agora as três listas começam
  * na mesma altura e as linhas batem. Quem diz o grupo é a própria linha — o
  * marcador Vencida ou a Pílula do Status — e os atalhos de cima contam.
+ *
+ * As linhas saem das 50 primeiras abertas do digesto (`filaDoInicio`) e o
+ * número da seção é o total exato dele. Até o digesto chegar, só a forma.
  */
-function BlocoDeTarefas({ state, abertas, grupos: { vencidas, emAndamento, proximas, depois } }: { readonly state: DataState; readonly abertas: readonly Task[]; readonly grupos: GruposDeTarefas }) {
-  const fila = [
-    ...vencidas.map((task) => ({ task, vencida: true })),
-    ...[...emAndamento, ...proximas, ...depois].map((task) => ({ task, vencida: false })),
-  ];
+function BlocoDeTarefas({ state, digesto, agora }: { readonly state: DataState; readonly digesto: DigestoDoMembro | undefined; readonly agora: Date }) {
+  const fila = digesto ? filaDoInicio(state, digesto.abertas.itens, agora) : [];
+  const total = digesto?.abertas.total ?? 0;
 
   return (
     <section aria-labelledby="inicio-tarefas-titulo" className="inicio-bloco-tarefas min-w-0">
       <CabecaDoBloco
         id="inicio-tarefas-titulo"
         titulo="Suas Tarefas"
-        contagem={abertas.length}
+        {...(digesto ? { contagem: total } : {})}
         acao={<AcaoDoBloco href={ABERTAS} rotulo="Minhas Tarefas" />}
       />
-      {fila.length === 0 ? (
+      {!digesto ? (
+        <div role="status" aria-label="Carregando as Tarefas" className="pilha-solta">
+          {[0, 1, 2].map((k) => (
+            <span key={k} aria-hidden="true" className="esqueleto block" style={{ width: "100%", height: "var(--linha-altura)", "--i": k } as CSSProperties} />
+          ))}
+        </div>
+      ) : total === 0 ? (
         <EmptyState compact title="Nenhuma Tarefa aberta com você." hint="As Tarefas atribuídas a você aparecem aqui." />
       ) : (
         <>
@@ -446,7 +464,7 @@ function BlocoDeTarefas({ state, abertas, grupos: { vencidas, emAndamento, proxi
               <LinhaDeTarefa key={task.id} state={state} task={task} vencida={vencida} />
             ))}
           </ul>
-          <Corte mostrando={Math.min(POR_BLOCO, fila.length)} total={fila.length} href={ABERTAS} />
+          <Corte mostrando={Math.min(POR_BLOCO, fila.length)} total={total} href={ABERTAS} />
         </>
       )}
     </section>
@@ -620,7 +638,7 @@ const METRICA: Record<MetricaDoResumo, { readonly rotulo: string; readonly cor: 
  * o que mostrar na semana. Trocar não anima além das colunas mudando de
  * altura.
  */
-function Estatisticas({ state, memberId, agora }: { readonly state: DataState; readonly memberId: string; readonly agora: Date }) {
+function Estatisticas({ state, agora }: { readonly state: DataState; readonly agora: Date }) {
   const fmt = useFormat();
   const fuso = state.workspace.locale.timezone;
   const [periodo, setPeriodo] = useState<PeriodoDoResumo>("semana");
@@ -632,8 +650,10 @@ function Estatisticas({ state, memberId, agora }: { readonly state: DataState; r
   const anterior = useEstatisticasDoCrm(consultas.anterior, fuso);
   const crm = juntarEstatisticasDoCrm(atual.estatisticas, anterior.estatisticas);
   const recusado = atual.erro !== undefined || anterior.erro !== undefined;
-  // Por render, sem memo por `state`: o armazém muda no lugar (só a revisão avisa).
-  const leitura = estatisticasDoMembro(state, memberId, periodo, agora, crm);
+  // As Tarefas concluídas do Membro nas duas janelas vêm do servidor (18-17); até chegarem, a métrica não tem número.
+  const concluidas = useConcluidasDoPeriodo(periodo, agora);
+  const semTarefas = concluidas === undefined;
+  const leitura = estatisticasComConcluidas(concluidas ?? [], fuso, periodo, agora, crm);
   // Sem escolha da pessoa, abre a métrica que mais tem o que mostrar no período.
   const [escolhidaPelaPessoa, setMetrica] = useState<MetricaDoResumo | null>(null);
   const metrica =
@@ -669,6 +689,7 @@ function Estatisticas({ state, memberId, agora }: { readonly state: DataState; r
             const leituraDaMetrica = leitura.metricas[chave];
             const diferenca = leituraDaMetrica.valor - leituraDaMetrica.anterior;
             const escolhidaAgora = chave === metrica;
+            const esperando = chave === "tarefasConcluidas" && semTarefas;
             const IconeDaVariacao = diferenca > 0 ? TrendingUp : diferenca < 0 ? TrendingDown : Minus;
             const variacao = diferenca > 0 ? `+${fmt.number(diferenca)}` : diferenca < 0 ? `−${fmt.number(-diferenca)}` : "igual";
             const frase =
@@ -689,17 +710,21 @@ function Estatisticas({ state, memberId, agora }: { readonly state: DataState; r
                     <span aria-hidden="true" className="inicio-metrica-ponto" style={{ background: METRICA[chave].cor }} />
                     {METRICA[chave].rotulo}
                   </span>
-                  <span className="ed-subtitulo app-numero" style={{ color: leituraDaMetrica.valor === 0 ? "var(--texto-4)" : "var(--texto)" }}>
-                    {fmt.number(leituraDaMetrica.valor)}
+                  <span className="ed-subtitulo app-numero" style={{ color: leituraDaMetrica.valor === 0 || esperando ? "var(--texto-4)" : "var(--texto)" }}>
+                    {esperando ? "—" : fmt.number(leituraDaMetrica.valor)}
                   </span>
                   {leituraDaMetrica.valorMonetario ? (
                     <span className="app-sm app-numero text-[var(--texto-2)]">{fmt.money(leituraDaMetrica.valorMonetario)}</span>
                   ) : null}
-                  <span className="app-meta flex items-center gap-1" title={frase}>
-                    <Icone de={IconeDaVariacao} tamanho="xs" />
-                    <span aria-hidden="true">{variacao} vs. antes</span>
-                    <span className="sr-only">{frase}</span>
-                  </span>
+                  {esperando ? (
+                    <span className="app-meta">carregando…</span>
+                  ) : (
+                    <span className="app-meta flex items-center gap-1" title={frase}>
+                      <Icone de={IconeDaVariacao} tamanho="xs" />
+                      <span aria-hidden="true">{variacao} vs. antes</span>
+                      <span className="sr-only">{frase}</span>
+                    </span>
+                  )}
                 </button>
               </li>
             );
@@ -708,7 +733,7 @@ function Estatisticas({ state, memberId, agora }: { readonly state: DataState; r
         <div className="item-solto inicio-grafico" data-bloco="true" data-estatico="true">
           <p className="app-sm inicio-grafico-titulo">
             {METRICA[metrica].rotulo} {janela.unidade}
-            <span className="app-meta"> · {fmt.number(escolhida.valor)} no período</span>
+            <span className="app-meta"> · {metrica === "tarefasConcluidas" && semTarefas ? "—" : fmt.number(escolhida.valor)} no período</span>
           </p>
           <Colunas
             colunas={leitura.janela.baldes.map((balde, i) => ({

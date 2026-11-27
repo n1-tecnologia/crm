@@ -7,15 +7,40 @@
  * is derived from records that already exist — Approvals addressed to them,
  * Conversations assigned to them, overdue Tasks, blocked Tasks. Registered in
  * PENDENCIAS-FRONTEND as an interface concept without an ontological base.
+ *
+ * 18-17 (D-18-01): as Tarefas, Aprovações e menções vêm do digesto do servidor, cortadas em 50 por grupo; a contagem
+ * de cada seção é o total exato (`totais`) e, cortada, a seção diz "Mostrando N de M.". Clicar numa Tarefa abre a
+ * ficha por id (`/estrutura/tarefas/<id>`), sem carregar a Lista dela.
  */
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useData } from "@/dados/store";
 import { useNotificacoesDoMembro } from "@/features/shell/use-notificacoes";
 import { useFormat } from "@/features/shell/use-format";
 import { ConditionMarker, CorpoDeTela, EmptyState, PageHeader, Section } from "@/features/shell/ui";
 import { ICONE_DE_OBJETO, Selo, SeloDaTarefa } from "@/features/estrutura/icone-de-tipo";
+
+/** O que foi cortado, dito: "Mostrando 50 de 63." (PADROES §15). A seção inteira não diz nada. */
+function Corte({ mostrando, total }: { readonly mostrando: number; readonly total: number }) {
+  if (total <= mostrando) return null;
+  return (
+    <p className="app-meta app-numero px-1 pt-2">
+      Mostrando {mostrando} de {total}.
+    </p>
+  );
+}
+
+/** As seções de Tarefas ainda não chegaram: a forma delas, sem número nenhum. */
+function EsqueletoDasSecoes() {
+  return (
+    <div role="status" aria-label="Carregando as notificações" className="pilha-solta">
+      {[0, 1, 2].map((k) => (
+        <span key={k} aria-hidden="true" className="esqueleto block" style={{ width: "100%", height: "var(--linha-altura)", "--i": k } as CSSProperties} />
+      ))}
+    </div>
+  );
+}
 
 export default function NotificacoesPage() {
   const state = useData((data) => data);
@@ -32,8 +57,10 @@ export default function NotificacoesPage() {
     vencidas: overdue,
     bloqueadas: blocked,
     execucoesFalhas: failedExecutions,
+    totais,
     total,
     carregando,
+    digestoPronto,
   } = useNotificacoesDoMembro();
 
   return (
@@ -48,8 +75,10 @@ export default function NotificacoesPage() {
           />
         ) : null}
 
+        {!digestoPronto ? <EsqueletoDasSecoes /> : null}
+
         {approvals.length > 0 ? (
-          <Section title="Aprovações para decidir" count={approvals.length}>
+          <Section title="Aprovações para decidir" count={totais.aprovacoes}>
             <ul className="cascata pilha-solta" data-chegada="foco">
               {approvals.map((approval) => (
                 <li key={approval.id}>
@@ -71,11 +100,12 @@ export default function NotificacoesPage() {
                 </li>
               ))}
             </ul>
+            <Corte mostrando={approvals.length} total={totais.aprovacoes} />
           </Section>
         ) : null}
 
         {mentions.length > 0 ? (
-          <Section title="Menções a você" count={mentions.length}>
+          <Section title="Menções a você" count={totais.mencoes}>
             <ul className="cascata pilha-solta" data-chegada="foco">
               {mentions.map((mencao) => {
                 const { task } = mencao;
@@ -120,11 +150,12 @@ export default function NotificacoesPage() {
             <p className="app-meta px-1 pt-2">
               Uma menção em Comentário sai daqui quando a conversa é resolvida; uma menção na descrição sai quando o nome é tirado dela ou a Tarefa fecha.
             </p>
+            <Corte mostrando={mentions.length} total={totais.mencoes} />
           </Section>
         ) : null}
 
         {watched.length > 0 ? (
-          <Section title="Em Tarefas que você acompanha" count={watched.length}>
+          <Section title="Em Tarefas que você acompanha" count={totais.observadas}>
             <ul className="cascata pilha-solta" data-chegada="foco">
               {watched.map(({ task, comment }) => {
                 const author =
@@ -151,6 +182,7 @@ export default function NotificacoesPage() {
             <p className="app-meta px-1 pt-2">
               Você acompanha estas Tarefas como observador. O aviso sai quando a conversa é resolvida, ou quando você deixa de acompanhar.
             </p>
+            <Corte mostrando={watched.length} total={totais.observadas} />
           </Section>
         ) : null}
 
@@ -182,7 +214,7 @@ export default function NotificacoesPage() {
         ) : null}
 
         {overdue.length > 0 ? (
-          <Section title="Tarefas vencidas" count={overdue.length}>
+          <Section title="Tarefas vencidas" count={totais.vencidas}>
             <ul className="cascata pilha-solta" data-chegada="foco">
               {overdue.map((task) => (
                 <li key={task.id}>
@@ -201,11 +233,12 @@ export default function NotificacoesPage() {
                 </li>
               ))}
             </ul>
+            <Corte mostrando={overdue.length} total={totais.vencidas} />
           </Section>
         ) : null}
 
         {blocked.length > 0 ? (
-          <Section title="Tarefas bloqueadas" count={blocked.length}>
+          <Section title="Tarefas bloqueadas" count={totais.bloqueadas}>
             <ul className="cascata pilha-solta" data-chegada="foco">
               {blocked.map((task) => (
                 <li key={task.id}>
@@ -223,11 +256,12 @@ export default function NotificacoesPage() {
                 </li>
               ))}
             </ul>
+            <Corte mostrando={blocked.length} total={totais.bloqueadas} />
           </Section>
         ) : null}
 
         {failedExecutions.length > 0 ? (
-          <Section title="Execuções que falharam" count={failedExecutions.length}>
+          <Section title="Execuções que falharam" count={totais.execucoesFalhas}>
             <ul className="cascata pilha-solta" data-chegada="foco">
               {failedExecutions.map((execution) => (
                 <li key={execution.id}>
@@ -246,6 +280,7 @@ export default function NotificacoesPage() {
                 </li>
               ))}
             </ul>
+            <Corte mostrando={failedExecutions.length} total={totais.execucoesFalhas} />
           </Section>
         ) : null}
       </CorpoDeTela>
