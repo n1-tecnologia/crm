@@ -128,6 +128,22 @@ não será: o ganho real só o `curl` do dono, na VPS, mede. Se o nginx da VPS j
 
 ## Degrau 1 — produção (dono)
 
-**Pendente.** Preenchido depois da resposta do dono à Task 3 do 18-07 (publicar a web e depois a api, e colar a saída de
-`espaco:tamanho`, o perfil do Chrome na Contas a pagar e as linhas `leitura medida`/`gravacao medida` do journal). Nenhum plano
-18-08+ começa antes disso.
+**Adiado por decisão do dono. Sem nenhuma medida de produção.**
+
+Em 2026-11-27, ao receber o ponto de parada da Task 3 do 18-07 (publicar a api e a web e medir em produção), o dono respondeu:
+"prefiro fazer tudo e depois publicar tudo de uma unica vez". A fase inteira será executada e publicada uma só vez, no fim
+(plano 18-20, Task 3). Por isso, **nada da Task 3 foi feito** e nada abaixo foi medido:
+
+- `espaco:tamanho` em produção (a composição real do Espaço, que decide a hipótese A2 da pesquisa): **não rodou**.
+- Tempos do Chrome no `GET /estado` de produção: **não medidos**.
+- O perfil de Performance do Chrome no clique de Contas a pagar: **não existe**.
+- As linhas `leitura medida` e `gravacao medida` do journal da VM: **não coletadas**.
+- A conferência na tela da Lixeira e dos dois interruptores (`Mostrar arquivados` e `Mostrar arquivadas`): **não feita**.
+- O gzip no nginx real da VPS: **não aplicado nem conferido**. Só o bloco do modelo foi provado no nginx de um contêiner
+  (prova 5, acima), o que não diz nada sobre a VPS.
+
+Os passos 5 a 8 da Task 3 passam para a publicação única do 18-20 (Task 3). O Degrau 1 segue sem prova de produção; os
+números de cima são só do Docker local e o que vale para tempo de tela continua sendo a medida do dono.
+
+**Consequência para o 18-19:** o perfil do Chrome do clique de Contas a pagar, que a Task 1 do 18-19 usa para decidir o OQ-1,
+não existirá antes do 18-19. A Task 1 do 18-19 vai pedir esse dado ao dono como ponto de decisão, em vez de supô-lo.
