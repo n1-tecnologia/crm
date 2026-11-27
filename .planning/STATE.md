@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Phase 18 context gathered
-last_updated: "2026-11-26T20:53:41.768Z"
-last_activity: 2026-11-19
-last_activity_desc: Phase 17 execution started
-state_head: bc399b2f9b2dd00ef928553e376da795864e39ec
+stopped_at: Completed 18-01-PLAN.md
+last_updated: "2026-11-27T08:59:10.323Z"
+last_activity: 2026-11-26
+last_activity_desc: Phase 18 execution started
+state_head: 7c2f331bca20a2cccc94734041f2825f0c4fff05
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 305
+  completed_plans: 306
 milestone_name: milestone
 ---
 
@@ -24,14 +24,14 @@ milestone_name: milestone
 See: .planning/PROJECT.md (updated 2026-10-29)
 
 **Core value:** Um solicitante cria o pedido no CRM N1 e o Financeiro opera Contas a pagar de ponta a ponta sem abrir o ClickUp — dados no Postgres próprio, regras de `@n1/dominio` intactas.
-**Current focus:** Phase 17 — E-mail: conectar a caixa, receber e enviar (Sessão 9)
+**Current focus:** Phase 18 — Lentidão do CRM: abrir rápido e trocar de Lista sem travar
 
 ## Current Position
 
-Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — READY TO EXECUTE
-Plan: 16 of 16 (17-01 a 17-15 executados; falta o 17-16)
+Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
+Plan: 2 of 20
 Status: Ready to execute
-Last activity: 2026-11-19 — Phase 17 execution started
+Last activity: 2026-11-26 — Phase 18 execution started
 
 > Nota: `phase.complete` apontou a Fase 2 como "próxima" por ela estar sem `[x]` no ROADMAP; corrigido à mão para a Fase 16 (que declara `Depends on: Phase 15`). As Fases 2, 4 e 8 seguem abertas no ROADMAP e não foram tocadas.
 
@@ -524,6 +524,7 @@ Progress: [██████░░░░] 63%
 | Phase 17 P13 | 12min | 3 tasks | 10 files |
 | Phase 17 P15 | 10min | 3 tasks | 8 files |
 | Phase 17 P14 | 20min | 3 tasks | 10 files |
+| Phase 18 P01 | 10 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -901,6 +902,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 17]: 17-15: o e-mail formatado e um iframe sandbox vazio com srcDoc, no-referrer e CSP como primeira coisa do documento; links dentro dele nao abrem
 - [Phase 17]: 17-14: o painel do e-mail abre numa escolha de caminhos; Google e Microsoft só aparecem com servicosDisponiveis; Gmail e Outlook mandam só o nome da predefinição
 - [Phase 17]: 17-14: o retorno do login lê code e state uma vez, limpa o endereço (replaceState) e só leva à ficha do Canal com id validado; error diferente de access_denied vira frase fixa
+- [Phase 18]: 18-01: a Lista Solicitações de pagamento não existe no seed; o Espaço grande a clona da de Contas a pagar com o id fixo, e a Lista comum é lst_ativacao
 
 ### Pending Todos
 
@@ -962,6 +964,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-26T19:33:33.745Z
-Stopped at: Phase 18 context gathered
-Resume file: .planning/phases/18-lentid-o-do-crm-abrir-r-pido-e-trocar-de-lista-sem-travar/18-CONTEXT.md
+Last session: 2026-11-27T08:59:10.012Z
+Stopped at: Completed 18-01-PLAN.md
+Resume file: None
