@@ -147,3 +147,136 @@ números de cima são só do Docker local e o que vale para tempo de tela contin
 
 **Consequência para o 18-19:** o perfil do Chrome do clique de Contas a pagar, que a Task 1 do 18-19 usa para decidir o OQ-1,
 não existirá antes do 18-19. A Task 1 do 18-19 vai pedir esse dado ao dono como ponto de decisão, em vez de supô-lo.
+
+## Degrau 2 — gate local (Docker)
+
+**Plano:** 18-20, Task 1. **Data:** 2026-11-27. Servidor: `apps/api/src/e2e/escala-degrau-2.test.ts` (3 testes). Cliente:
+`apps/web/src/dados/escala.test.ts` (1 teste). Uma medida de Docker nunca vira promessa de tempo de tela: o que vale é a do dono
+em produção (seção seguinte).
+
+### Ambiente
+
+- Postgres 16 num contêiner próprio (`crm-n1-pg-1820`, porta 55820), migrado do zero (`npm run migrar -w @n1/api`, 001 a 017). Sem
+  rede, sem Supabase, sem o `.env` (a `DATABASE_URL` e a `DATABASE_URL_MIGRACAO` foram exportadas para o contêiner, na mesma
+  linha do comando). `TZ=America/Sao_Paulo`, `META_APP_SECRET=` vazio (ver o `check` abaixo).
+- O Postgres está **na mesma máquina** do notebook do desenvolvedor (Node 24.14.0, vitest 5.0.1, macOS): `sqlMs` e idas ao banco são
+  muito mais baratos que os da VM, que fala com o pooler remoto. Valem a razão e a contagem; os milissegundos não se transportam.
+- O Espaço do servidor é o mesmo do Degrau 1: `montarEspacoGrande({ arquivadas: 300, naLixeira: 100, listaArquivada: true })`, 6.504
+  Tarefas ativas sintéticas (2.861 Contas a pagar / 1.700 Solicitações / 1.500 Contas a receber / 443 de uma Lista comum) mais o
+  seed, 49.205 registros. A distribuição por Lista segue sendo a hipótese A2 da pesquisa até o dono rodar `espaco:tamanho` em
+  produção. Cache ligado (`CACHE_DO_ESPACO=on`), Proprietário do seed, `app.inject()` (sem socket, sem nginx, sem gzip).
+- "Fria" = a primeira leitura depois de `cacheDoEspaco().invalidar(...)` (um miss: hidrata o Espaço inteiro do banco); "quente" = a
+  segunda leitura da MESMA rota (acerta o cache).
+- O cliente é o código da página da Lista rodando em Node (sem DOM, sem Chrome): `effectiveLifecycleOfTask` + `applyView` +
+  `applyFinanceFilters` + `pagoEm` das contas pagas, sobre o estado inteiro do Proprietário (o que a web de antes guardava) e sobre
+  o store FATIADO de verdade (estrutura + Contas a pagar, por `criarStore` e um transporte falso que responde pelas funções do
+  domínio). As Tarefas novas entram intercaladas entre as Listas (ordem de criação), senão o `find` as acharia tão cedo no estado
+  inteiro quanto na fatia.
+
+### Linhas `MEDIDA` — servidor (uma execução, `--reporter=verbose --disableConsoleIntercept`)
+
+```
+MEDIDA semear.ms 5497
+MEDIDA semear.registros 49205
+MEDIDA estado.bytes 20887573
+MEDIDA estrutura.bytes 206459
+MEDIDA estrutura.razaoDeBytes 0.0099
+MEDIDA estrutura.tarefasNoCorpo 0
+MEDIDA estado.fria.totalMs 477.6
+MEDIDA estado.quente.totalMs 86.4
+MEDIDA estado.quente.serializarMs 69.5
+MEDIDA estrutura.fria.totalMs 387.7
+MEDIDA estrutura.fria.linhasLidas 49205
+MEDIDA estrutura.quente.totalMs 2
+MEDIDA estrutura.quente.serializarMs 0.6
+MEDIDA estrutura.quente.linhasLidas 0
+MEDIDA lista.contasAPagar.tarefas 2876
+MEDIDA lista.contasAPagar.atividades 7641
+MEDIDA lista.contasAPagar.quente.bytes 6774053
+MEDIDA lista.contasAPagar.fria.totalMs 405.5
+MEDIDA lista.contasAPagar.quente.totalMs 29.7
+MEDIDA lista.contasAPagar.quente.serializarMs 18.4
+MEDIDA lista.contasAPagar.quente.linhasLidas 0
+MEDIDA lista.contasAPagar.quente.idasEVoltas 1
+MEDIDA lista.solicitacoes.quente.bytes 4023425
+MEDIDA lista.solicitacoes.fria.totalMs 406.3
+MEDIDA lista.solicitacoes.quente.totalMs 23.2
+MEDIDA lista.contasAReceber.quente.bytes 3331936
+MEDIDA lista.contasAReceber.fria.totalMs 398.6
+MEDIDA lista.contasAReceber.quente.totalMs 15.3
+MEDIDA busca.fria.totalMs 378.2
+MEDIDA busca.quente.totalMs 5.5
+MEDIDA busca.quente.bytes 16598
+MEDIDA busca.total 111
+MEDIDA digesto.fria.totalMs 392.8
+MEDIDA digesto.quente.totalMs 1.7
+MEDIDA digesto.quente.bytes 215167
+MEDIDA contagens.fria.totalMs 390.3
+MEDIDA contagens.quente.totalMs 1.1
+MEDIDA contagens.quente.bytes 748
+```
+
+### Linhas `MEDIDA` — cliente (uma execução; três execuções seguidas deram razão 0,270 / 0,317 / 0,273 e uma quarta 0,277)
+
+```
+MEDIDA cliente.tarefasNoEstadoInteiro 6597
+MEDIDA cliente.atividadesNoEstadoInteiro 39211
+MEDIDA cliente.tarefasNaFatia 2876
+MEDIDA cliente.atividadesNaFatia 8627
+MEDIDA cliente.filtroDaPagina.estadoInteiro.ms 480.6
+MEDIDA cliente.filtroDaPagina.fatia.ms 133.4
+MEDIDA cliente.filtroDaPagina.razao 0.277
+MEDIDA cliente.contasPagas 1466
+```
+
+### O que os cenários afirmam (e passaram: 4 testes)
+
+Só contagem e razão, nunca milissegundo absoluto:
+
+1. **Estrutura:** `GET /estado/estrutura` pesa 206.459 bytes contra 20.887.573 de `GET /estado` (**0,99 %**, limite 5 %); o corpo traz
+   as Tarefas compartilhadas e nenhuma outra (0, porque o Proprietário alcança todas as Listas) e nenhuma Atividade de Tarefa; na 2ª
+   chamada acerta o cache (`linhasLidas: 0`, `idasEVoltas ≤ 1`).
+2. **Lista:** `GET /listas/<Contas a pagar>/tarefas` traz as 2.876 Tarefas da Lista (as 2.861 sintéticas mais as 15 do seed, igual
+   ao que `fatiaDaLista` do domínio devolve) com a Atividade `Status alterado` delas; na 2ª chamada, `cache: "hit"`, `linhasLidas: 0`,
+   `idasEVoltas: 1`.
+3. **Busca, digesto e contagens:** `GET /tarefas?q=Sintética 12` acha 111, e as três rotas acertam o cache na 2ª chamada
+   (`linhasLidas: 0`, 1 ida); a contagem de Contas a pagar é ≥ 2.861.
+4. **Cliente:** o filtro da página sobre a fatia custa **0,28 do que custa sobre o estado inteiro** (mediana de 5; limite 0,6) e
+   dá O MESMO resultado (as mesmas Tarefas filtradas e as mesmas 1.466 contas pagas reconhecidas por `pagoEm`); o store fatiado com
+   Contas a pagar aberta tem 2.876 Tarefas (a Lista, as relacionadas e as compartilhadas), contra 6.597 no estado inteiro, e a
+   Atividade que a fatia traz é toda `Status alterado`.
+
+### Leitura honesta dos números
+
+- **O que o Degrau 2 corta, na escala do relato:** a carga de abertura cai de ~20,9 MB para ~0,2 MB (estrutura) mais ~6,8 MB da Lista
+  aberta, e a leitura quente da estrutura sai em ~2 ms de servidor, contra ~86 ms do `GET /estado` quente (quase tudo serialização).
+  As outras três Listas do Financeiro pesam 3,3 a 6,8 MB cada: **o piso da troca de Lista pela rede é o tamanho da própria fatia**, e
+  é por isso que o gzip no nginx (18-07, que o dono aplica à mão) e o teto de 200 linhas (18-19) importam; o gate local não os mede.
+- **A leitura fria continua cara (~380 a 480 ms no Docker) em TODAS as rotas**, porque a primeira leitura depois de uma revisão nova
+  (outro processo gravou, a api reiniciou) hidrata o Espaço inteiro (49.205 linhas) uma vez; o que o Degrau 2 muda é que ela deixa de
+  ser seguida de 20 MB de serialização e de um estado inteiro no navegador. Na VM, com o pooler remoto, a fria será maior: são as
+  linhas `leitura medida` do journal (roteiro, passo 8) que dizem quanto, e é o dado que decide aproximar a api do banco (D-18-13).
+- **O cliente:** a razão de 0,28 vem do `find` de `effectiveLifecycleOfTask` e do `pagoEm` varrerem 2,9 mil Tarefas e 8,6 mil
+  Atividades em vez de 6,6 mil e 39 mil. Os ~130 ms absolutos são do Node de um notebook, **sem DOM, sem Rendering, sem Painting**: o
+  custo de desenhar ~2,9 mil linhas (que o 18-19 cortou para 200 por grupo) só o Chrome do dono mede.
+- **Limites:** uma execução por cenário (os tempos variam de execução para execução); a distribuição por Lista é a hipótese A2; a
+  rede, o nginx, o gzip e o `structuredClone` de um Chrome com a fatia guardada não entram. Nenhum cenário deste gate foi para
+  produção. Nenhuma falha, nenhum objetivo errado: a estrutura ficou abaixo de 5 % e a fatia abaixo de 60 %.
+
+### `npm run check` (raiz, mesmo contêiner, `META_APP_SECRET=` vazio) e `next build`
+
+`typecheck` (api, web, dominio), `lint` (0 erros; 2 avisos antigos em `features/ia/conhecimento/rotulos.ts` e
+`features/shell/app-shell.tsx`, fora desta fase, e 1 aviso de uma diretiva `eslint-disable` sobrando no teste novo, já tirada),
+`verificar:tokens` e `verificar:contratos` passaram. Testes:
+
+| Workspace | Arquivos | Testes | Resultado |
+|---|---|---|---|
+| `@n1/api` | 294 passaram, 2 pulados (296) | 4.341 passaram, 22 pulados, 2 `expected fail`, 1 `todo` | **verde** |
+| `@n1/web` | 168 passaram | 1.867 passaram | verde |
+| `@n1/dominio` | 144 passaram | 2.771 passaram | verde |
+
+Nenhuma falha, nem as do baseline conhecido: `outbox-worker` h–k, `colunas-geradas` ordem/planejador e `lote-contas-a-pagar (d)`
+passaram NESTA execução (são sensíveis a tempo e a rede), e `whatsapp-cloud.test.ts` "sem a integração configurada, 503 dizendo o
+que falta" passou porque o comando exportou `META_APP_SECRET=` vazio (com a variável vinda do `.env` do dono ele falha, e não é
+regressão). O setup de teste da api fixa `TZ=America/Sao_Paulo` sozinho (commit `aa2bf4f`); a variável foi exportada mesmo assim.
+`npm run build -w @n1/web`: saída 0, sem "Failed to compile".
