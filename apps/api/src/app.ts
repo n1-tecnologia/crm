@@ -32,6 +32,7 @@ import { rotasDeEventos, type OpcoesDeEventos } from "./rotas/eventos";
 import { rotasDeAnexosDaTarefa } from "./rotas/anexos-da-tarefa";
 import { rotasDeFinanceiro, type OpcoesDeFinanceiro } from "./rotas/financeiro";
 import { rotasDeFormulariosPublicos, type OpcoesDeFormulariosPublicos } from "./rotas/formularios-publicos";
+import { rotasDeDocs, type OpcoesDeDocs } from "./rotas/docs";
 import { rotasDeTarefas, type OpcoesDeTarefas } from "./rotas/tarefas";
 import { rotasDeTarefasPublicas, type OpcoesDeTarefasPublicas } from "./rotas/tarefas-publicas";
 import { rotasDeWebhookMeta, type OpcoesDeWebhookMeta } from "./rotas/webhook-meta";
@@ -113,6 +114,8 @@ export interface OpcoesDoApp {
   readonly financeiro?: OpcoesDeFinanceiro;
   /** Fase 18 (18-09) — SÓ PARA TESTE: troca a leitura das Tarefas por recurso (o padrão lê o Espaço pelo cache). */
   readonly tarefas?: OpcoesDeTarefas;
+  /** Fase 19 (19-04) — SÓ PARA TESTE: troca a leitura do corpo do Documento (o padrão lê o Espaço pelo cache). */
+  readonly docs?: OpcoesDeDocs;
   /** Fase 7 (07-01) — SÓ PARA TESTE: troca o serviço (ou o pool) do CRM por um falso, sem banco. */
   readonly crm?: OpcoesDeCrm;
   /** 12.3.2 — o Auth do reenvio de convite; os testes passam um falso. */
@@ -275,6 +278,8 @@ export function buildApp(opcoes: OpcoesDoApp = {}): FastifyInstance {
   // Fase 18 (18-09, D-18-01) — as Tarefas por recurso (a Lista aberta, a Tarefa por id, as contagens), na RAIZ para herdar o
   // JWT de Membro; ao lado de `GET /estado/estrutura`, que vive em `rotasDeEstado`.
   app.register(rotasDeTarefas, opcoes.tarefas ?? {});
+  // Fase 19 (19-04, D-19-03) — o corpo do Documento, a única porta do texto; na região que exige JWT.
+  app.register(rotasDeDocs, opcoes.docs ?? {});
   // 12.3.3 — o aceite do convite: a única rota que o Membro `pendente` alcança.
   app.register(rotasDeConvites);
   // 12.3.2 — reenviar o convite de um Membro pendente.
