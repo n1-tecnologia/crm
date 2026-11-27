@@ -13,8 +13,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useContagensDasListas } from "@/dados/tarefas/contagens";
 import { closeSprint, createNextSprint, disableSprints, enableSprints, sprintsOf } from "@n1/dominio/operations";
-import { containerAdminRefusal, isTerminalCategory, memberReachesContainer, statusCategory } from "@n1/dominio/derive";
+import { containerAdminRefusal, memberReachesContainer } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
 import {
   Button,
@@ -33,6 +34,8 @@ export function SprintPanel({ folder }: { readonly folder: Folder }) {
   const fmt = useFormat();
   const { memberId } = useSession();
   const state = useData((data) => data);
+  // D-18-06: o "abertas" de cada sprint vem do servidor; sem a resposta não há número (nunca um 0 inventado).
+  const contagens = useContagensDasListas();
   const [cadencia, setCadencia] = useState("14");
   const [fechando, setFechando] = useState<string | null>(null);
   const [desligando, setDesligando] = useState(false);
@@ -54,11 +57,9 @@ export function SprintPanel({ folder }: { readonly folder: Folder }) {
 
   // B38a — a sprint privada que este Membro não alcança não aparece.
   const sprints = sprintsOf(state, folder.id).filter((l) => memberReachesContainer(state, memberId, "list", l.id));
-  const abertasEm = (listId: string) =>
-    state.tasks.filter(
-      (t) => t.listId === listId && !t.parentTaskId && t.lifecycle === "ativo" && !isTerminalCategory(statusCategory(state, t)),
-    ).length;
+  const abertasEm = (listId: string): number | undefined => contagens?.[listId]?.abertas;
   const aFechar = sprints.find((l) => l.id === fechando);
+  const abertasAFechar = aFechar ? abertasEm(aFechar.id) : undefined;
   const cadenciaNumero = Number(cadencia);
   const cadenciaValida = Number.isInteger(cadenciaNumero) && cadenciaNumero >= 1 && cadenciaNumero <= 90;
   const periodoDe = (list: (typeof sprints)[number]) =>
@@ -83,7 +84,7 @@ export function SprintPanel({ folder }: { readonly folder: Folder }) {
         <ConfirmDialog
           open={fechando !== null}
           title={`Fechar a sprint “${aFechar?.name ?? ""}”?`}
-          description={`${aFechar ? abertasEm(aFechar.id) : 0} Tarefa(s) aberta(s) vão para a próxima sprint (criada se ainda não existir) e esta Lista fica arquivada. Cada Tarefa movida ganha um Registro.`}
+          description={`${abertasAFechar !== undefined ? `${abertasAFechar} Tarefa(s) aberta(s)` : "As Tarefas abertas"} vão para a próxima sprint (criada se ainda não existir) e esta Lista fica arquivada. Cada Tarefa movida ganha um Registro.`}
           confirmLabel="Fechar sprint"
           destructive
           onConfirm={() => {
@@ -189,8 +190,7 @@ export function SprintPanel({ folder }: { readonly folder: Folder }) {
                       </span>
                       <span className="app-meta app-numero mt-0.5 block">
                         {periodoDe(list)}
-                        {" · "}
-                        {fechada ? "fechada" : `${abertas} aberta(s)`}
+                        {fechada ? " · fechada" : abertas !== undefined ? ` · ${abertas} aberta(s)` : ""}
                       </span>
                     </li>
                   );

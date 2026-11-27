@@ -23,6 +23,7 @@ import { MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { useCanais } from "@/dados/crm/canais";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useContagemDaLista } from "@/dados/tarefas/contagens";
 import { FORMULARIOS_ANTES_DO_MODELO, LISTA_SEM_CANAIS, alterarModeloDaLista, definirCanaisDaLista, temFormularioAtivo } from "@n1/dominio/operations";
 import type { Canal } from "@n1/dominio/crm/canais";
 import type { TipoDeAtendimento } from "@n1/dominio/operations/canais";
@@ -92,6 +93,8 @@ export function ContainerSettings({
     { pausado: kind !== "list" || state.lists.find((l) => l.id === id)?.modeloDeTarefa !== "conversacional" },
   );
   const canaisDosIds = (ids: readonly string[]): readonly Canal[] => (canaisDaTabela.data?.itens ?? []).filter((canal) => ids.includes(canal.id));
+  // D-18-06: "a Lista já tem Tarefas?" vem da contagem do servidor (`todas`, a lixeira entra); só a Lista precisa dela.
+  const contagemDaLista = useContagemDaLista(id, { pausado: kind !== "list" });
   const router = useRouter();
   const pathname = usePathname();
   const query = useSearchParams();
@@ -158,13 +161,17 @@ export function ContainerSettings({
   // C35 — o modelo de Tarefa é atributo nativo da Lista (irmão de `isPrivate`),
   // não aspecto herdável: muda só enquanto ela está vazia, contando a lixeira.
   const lista = kind === "list" && "modeloDeTarefa" in container ? container : undefined;
-  const temTarefas = lista ? state.tasks.some((t) => t.listId === lista.id) : false;
+  // Sem a contagem não se sabe: o interruptor fica desabilitado, nunca liberado por falta de dado (T-18-43).
+  const temTarefas = lista ? (contagemDaLista === undefined ? undefined : contagemDaLista.todas > 0) : false;
   // Virar conversacional com Formulário ativo é recusado pelo domínio: a
   // mesma frase desliga o Toggle antes do clique.
   const formularioSegura = lista !== undefined && lista.modeloDeTarefa !== "conversacional" && temFormularioAtivo(state, lista.id);
-  const motivoDoModelo = temTarefas
-    ? "O modelo de Tarefa não muda numa Lista que já tem Tarefas."
-    : (useMayConfigureReason ?? (formularioSegura ? FORMULARIOS_ANTES_DO_MODELO : undefined));
+  const motivoDoModelo =
+    temTarefas === undefined
+      ? "Conferindo se a Lista tem Tarefas…"
+      : temTarefas
+        ? "O modelo de Tarefa não muda numa Lista que já tem Tarefas."
+        : (useMayConfigureReason ?? (formularioSegura ? FORMULARIOS_ANTES_DO_MODELO : undefined));
 
   return (
     <div className="flex h-full flex-col">

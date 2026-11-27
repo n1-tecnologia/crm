@@ -19,6 +19,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRunConfirmado, useSession } from "@/dados/store";
+import { useContagemDaLista } from "@/dados/tarefas/contagens";
 import { containerPath, effectiveContainerConfig, memberReachesContainer } from "@n1/dominio/derive";
 import {
   consequenciasDeMover,
@@ -184,12 +185,13 @@ function lerDestinoEscolhido(state: DataState, memberId: Id, movel: Movel, desti
   return { recusaDoDestino, consequencias, statusDoDestino };
 }
 
-function descricaoDe(state: DataState, movel: Movel): string {
+/** `tarefas` é a contagem `todas` da Lista (D-18-06, a lixeira entra); `undefined` enquanto o servidor não a deu. */
+function descricaoDe(movel: Movel, tarefas: number | undefined): string {
   if (movel.tipo === "folder") {
     const sub = movel.item.parentType === "folder";
     return `${sub ? "A Subpasta" : "A Pasta"}, as Listas e as Tarefas dela mudam de lugar juntas.`;
   }
-  const tarefas = state.tasks.filter((t) => t.listId === movel.item.id).length;
+  if (tarefas === undefined) return "A Lista e as Tarefas dela mudam de lugar juntas.";
   if (tarefas === 0) return "A Lista muda de lugar.";
   if (tarefas === 1) return "A Lista e a sua Tarefa mudam de lugar juntas.";
   return `A Lista e as suas ${tarefas} Tarefas mudam de lugar juntas.`;
@@ -248,6 +250,8 @@ function DialogoDeMover({
   const [congelado, setCongelado] = useState<Leitura | null>(null);
 
   const { tipo, item } = movel;
+  // D-18-06: quantas Tarefas a Lista leva vem do servidor; só interessa quando o que se move é uma Lista.
+  const tarefasDaLista = useContagemDaLista(item.id, { pausado: tipo !== "list" })?.todas;
   const destino = lerDestino(destinoEscolhido);
   const opcoes = opcoesDeDestino(state, memberId, movel);
 
@@ -318,7 +322,7 @@ function DialogoDeMover({
     <ConfirmDialog
       open
       title={`Mover “${item.name}”`}
-      description={descricaoDe(state, movel)}
+      description={descricaoDe(movel, tarefasDaLista)}
       confirmLabel="Mover"
       confirmCarregando={gravando}
       {...(motivoParaNaoMover ? { confirmDisabledReason: motivoParaNaoMover } : {})}

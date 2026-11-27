@@ -35,6 +35,11 @@ interface RespostaDasContagens {
   readonly contagens: ContagensPorLista;
 }
 
+export interface OpcoesDasContagens {
+  /** Não lê nada (a tela só precisa da contagem em certos casos: as Configurações de uma Lista, não as de um Espaço). */
+  readonly pausado?: boolean;
+}
+
 /** Recusa 4xx não melhora ao repetir: só rede e 5xx tentam de novo. */
 function valeRepetir(erro: Error): boolean {
   return !(erro instanceof ErroDeApi) || erro.status === 0 || erro.status >= 500;
@@ -44,20 +49,21 @@ function valeRepetir(erro: Error): boolean {
  * As contagens de todas as Listas que o Membro alcança, por id da Lista; `undefined` enquanto a primeira resposta não
  * chega (ou se ela falhou). Hooks no topo do componente, como qualquer hook.
  */
-export function useContagensDasListas(): ContagensPorLista | undefined {
+export function useContagensDasListas(opcoes: OpcoesDasContagens = {}): ContagensPorLista | undefined {
+  const pausado = opcoes.pausado === true;
   const fatiado = useFatiasCarregadas().modo === "fatiado";
   const revisao = useRevisaoDoServidor();
   // Modo inteiro: a conta do domínio sobre o estado que a tela já tem (uma passada, não uma por Lista).
-  const doEstado = useData((data) => (fatiado ? undefined : contagensPorLista(data)));
+  const doEstado = useData((data) => (fatiado || pausado ? undefined : contagensPorLista(data)));
   const { data } = useSWR<RespostaDasContagens, Error, readonly [string, number] | null>(
-    fatiado ? [CAMINHO, revisao] : null,
+    fatiado && !pausado ? [CAMINHO, revisao] : null,
     ([caminho]) => chamarCrm<RespostaDasContagens>(caminho),
     { keepPreviousData: true, shouldRetryOnError: valeRepetir },
   );
-  return fatiado ? data?.contagens : doEstado;
+  return pausado ? undefined : fatiado ? data?.contagens : doEstado;
 }
 
 /** A contagem de UMA Lista, ou `undefined` enquanto não se sabe (ou se o servidor não a conta para este Membro). */
-export function useContagemDaLista(listId: Id): ContagemDaLista | undefined {
-  return useContagensDasListas()?.[listId];
+export function useContagemDaLista(listId: Id, opcoes: OpcoesDasContagens = {}): ContagemDaLista | undefined {
+  return useContagensDasListas(opcoes)?.[listId];
 }

@@ -18,14 +18,8 @@ import { use, useState } from "react";
 import Link from "next/link";
 import { Folder, List, Plus, Settings } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
-import {
-  containerAdminRefusal,
-  effectiveLifecycleOfList,
-  irmaosOrdenados,
-  isTerminalCategory,
-  memberReachesContainer,
-  statusCategory,
-} from "@n1/dominio/derive";
+import { useContagensDasListas } from "@/dados/tarefas/contagens";
+import { containerAdminRefusal, effectiveLifecycleOfList, irmaosOrdenados, memberReachesContainer } from "@n1/dominio/derive";
 import type { Folder as Pasta, List as Lista } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -52,6 +46,8 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
   const fmt = useFormat();
   const { openCreate } = useCreateContainerDialog();
   const { openMover } = useMoverConteinerDialog();
+  // D-18-06: o "N abertas" de cada Lista vem do servidor; sem a resposta (ou sem a Lista nela) o número não aparece.
+  const contagens = useContagensDasListas();
   const record = state.folders.find((f) => f.id === pasta);
 
   // B38 — privado sem concessão: não existe para quem não alcança, nem o nome.
@@ -73,10 +69,6 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
   const subpastas = (irmaosOrdenados(state, "folder", pai) as readonly Pasta[]).filter((f) => memberReachesContainer(state, memberId, "folder", f.id));
   const listas = (irmaosOrdenados(state, "list", pai) as readonly Lista[]).filter((l) => memberReachesContainer(state, memberId, "list", l.id));
   const recusaDeMover = containerAdminRefusal(state, memberId, "folder", record.id);
-  const abertasEm = (listId: string) =>
-    state.tasks.filter(
-      (t) => t.listId === listId && !t.parentTaskId && t.lifecycle === "ativo" && !isTerminalCategory(statusCategory(state, t)),
-    ).length;
 
   const tipo = ehPasta ? "Pasta" : "Subpasta";
   const contagem = `${tipo} de nível ${ehPasta ? 1 : 2} · ${listas.length} ${listas.length === 1 ? "Lista" : "Listas"}`;
@@ -153,7 +145,7 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
               ) : (
                 <ul className="pilha-solta">
                   {listas.map((list) => {
-                    const abertas = abertasEm(list.id);
+                    const abertas = contagens?.[list.id]?.abertas;
                     const efetivo = effectiveLifecycleOfList(state, list.id);
                     const periodo = list.plannedPeriod?.start
                       ? `${fmt.civilDate(list.plannedPeriod.start)}${list.plannedPeriod.end ? ` a ${fmt.civilDate(list.plannedPeriod.end)}` : ""}`
@@ -177,9 +169,11 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                             {periodo ? <span className="app-meta app-numero block">{periodo}</span> : null}
                           </span>
                           {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
-                          <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
-                            {abertas} {abertas === 1 ? "aberta" : "abertas"}
-                          </span>
+                          {abertas !== undefined ? (
+                            <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
+                              {abertas} {abertas === 1 ? "aberta" : "abertas"}
+                            </span>
+                          ) : null}
                         </Link>
                       </li>
                     );
