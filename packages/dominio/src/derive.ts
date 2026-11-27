@@ -129,19 +129,19 @@ export function irmaosOrdenados(state: DataState, tipo: "space" | "folder" | "li
  * `reorderContainers`. O desempate é estável pela posição no array, como lá.
  */
 export function docsOrdenados(state: DataState, pai: { readonly type: "space" | "folder"; readonly id: Id }): readonly Doc[] {
-  return state.docs.filter((d) => d.parentType === pai.type && d.parentId === pai.id).sort((a, b) => a.order - b.order);
+  return (state.docs ?? []).filter((d) => d.parentType === pai.type && d.parentId === pai.id).sort((a, b) => a.order - b.order);
 }
 
 /** B36 + D-19-11 — o Doc segue o pai: o mais restritivo entre o ciclo próprio e o efetivo do Espaço ou da Pasta. Ausente: `naLixeira`. */
 export function effectiveLifecycleOfDoc(state: DataState, docId: Id): Lifecycle {
-  const doc = state.docs.find((d) => d.id === docId);
+  const doc = (state.docs ?? []).find((d) => d.id === docId);
   if (!doc) return "naLixeira";
   return mostRestrictive(doc.lifecycle, effectiveLifecycleOfContainer(state, doc.parentType, doc.parentId));
 }
 
 /** D-19-08 — o Membro alcança o Doc se ele existe e alcança o pai (nunca pelo caminho exposto só pelo nome, RN-ESP-15). */
 export function memberReachesDoc(state: DataState, memberId: Id, docId: Id): boolean {
-  const doc = state.docs.find((d) => d.id === docId);
+  const doc = (state.docs ?? []).find((d) => d.id === docId);
   return doc !== undefined && memberReachesContainer(state, memberId, doc.parentType, doc.parentId);
 }
 

@@ -603,10 +603,12 @@ function descendantsOf(state: DataState, type: TipoDeConteiner, id: Id): { reado
   const listIds = new Set(type === "list" ? [id] : lists.map((l) => l.id));
   const tasks = state.tasks.filter((t) => listIds.has(t.listId));
   const pastaIds = new Set(folders.map((f) => f.id));
+  // `docs` ausente (web nova contra uma api sem a coleção, A9) é lista vazia: arquivar, mandar à lixeira e restaurar um
+  // Espaço ou uma Pasta não pode lançar na cópia local.
   const docs =
     type === "list"
       ? []
-      : state.docs.filter((d) => (d.parentType === type && d.parentId === id) || (d.parentType === "folder" && pastaIds.has(d.parentId)));
+      : (state.docs ?? []).filter((d) => (d.parentType === type && d.parentId === id) || (d.parentType === "folder" && pastaIds.has(d.parentId)));
   return { folders, lists, tasks, docs };
 }
 

@@ -326,4 +326,23 @@ describe("Documentos na cascata (D-19-11)", () => {
     expect(archiveContainer(state, THIAGO, "space", destino.id).ok).toBe(true);
     expect(effectiveLifecycleOfDoc(state, d.id)).toBe("arquivado");
   });
+
+  it("A9: contra uma api sem a coleção `docs`, arquivar, enviar à lixeira e restaurar Espaço e Pasta não lança", () => {
+    const { pasta, espaco } = caminho();
+    // O estado que a web nova monta ao hidratar de uma api que ainda não conhece o Documento: sem as duas chaves.
+    const semDocs = state as { docs?: unknown; corposDeDoc?: unknown };
+    delete semDocs.docs;
+    delete semDocs.corposDeDoc;
+    expect("docs" in state).toBe(false);
+
+    expect(archiveContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(unarchiveContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(trashContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(restoreContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(archiveContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    expect(unarchiveContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    expect(trashContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    expect(restoreContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    expect(effectiveLifecycleOfDoc(state, "dcm_inexistente")).toBe("naLixeira");
+  });
 });
