@@ -15,7 +15,7 @@ import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { maiorIdDe } from "@n1/dominio/operations";
 import { visibilidadePara } from "@n1/dominio/derive-visibilidade";
-import { estruturaDoEstado, fatiaDaTarefa, fatiaPorIds, ordensDaFatia, semInativos } from "@n1/dominio/fatias-do-estado";
+import { estruturaDoEstado, fatiaDaLista as fatiaDaListaDoDominio, fatiaDaTarefa, fatiaPorIds, ordensDaFatia, semInativos } from "@n1/dominio/fatias-do-estado";
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
@@ -63,6 +63,19 @@ export function criarServidorDeTarefas() {
     };
   });
 
+  // 18-15: a fatia da Lista (só a Atividade "Status alterado" das Tarefas dela), como `GET /listas/:id/tarefas` responde.
+  const fatiaDaLista = vi.fn<NonNullable<Transporte["fatiaDaLista"]>>(async (listId) => {
+    eventos.push(`lista:${listId}`);
+    if (!ativo.lists.some((l) => l.id === listId)) return { tipo: "naoEncontrado" };
+    const colecoes = fatiaDaListaDoDominio(ativo, listId);
+    return {
+      tipo: "fatia",
+      revisao: REVISAO,
+      sequencia: maiorIdDe(servidor),
+      fatia: structuredClone({ colecoes, ordens: ordensDaFatia(ordensDoServidor, colecoes) }),
+    };
+  });
+
   const transporte: Transporte = {
     gravar: vi.fn(async (pedido): Promise<RespostaDeGravacao> => {
       for (const chamada of pedido.chamadas) eventos.push(`gravar:${chamada.nome}`);
@@ -75,6 +88,7 @@ export function criarServidorDeTarefas() {
       return { data, ordens: {} as Ordens, revisao: REVISAO, sequencia: maiorIdDe(servidor), memberId: MEMBRO, fatiado: true as const };
     }),
     tarefa,
+    fatiaDaLista,
     tarefasPorIds: vi.fn<NonNullable<Transporte["tarefasPorIds"]>>(async (ids) => {
       for (const id of ids) eventos.push(`tarefa:${id}`);
       if (segura.ligado) await segura.porta;
@@ -124,6 +138,8 @@ export function criarServidorDeTarefas() {
     gravados,
     achadas,
     tarefa,
+    fatiaDaLista,
+    transporte,
     fetchFalso,
     segurarTarefas,
     liberarTarefas: () => segura.liberar(),
