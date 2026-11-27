@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 19
 current_phase_name: Documento nos Espaços e Pastas
 status: executing
-stopped_at: Completed 19-07-PLAN.md
-last_updated: "2026-11-27T23:18:29.503Z"
+stopped_at: Completed 19-08-PLAN.md
+last_updated: "2026-11-27T23:33:26.595Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 19 execution started
-state_head: 491017370e7f095ad82e588c79b281fbac8d1565
+state_head: 6bb9fa9c70f80b0883fffebf9b5996295e7edb14
 progress:
   total_phases: 19
   completed_phases: 6
   total_plans: 338
-  completed_plans: 331
+  completed_plans: 332
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 19 (Documento nos Espaços e Pastas) — EXECUTING
-Plan: 7 of 8
+Plan: 8 of 8
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 19 execution started
 
@@ -549,6 +549,7 @@ Progress: [██████░░░░] 63%
 | Phase 19 P04 | 10min | 3 tasks | 7 files |
 | Phase 19 P06 | 12min | 2 tasks | 10 files |
 | Phase 19 P07 | 20min | 2 tasks | 7 files |
+| Phase 19 P08 | 30min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -963,6 +964,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 19]: 19-06: o diálogo Novo Documento é próprio (só o título), não estende CreateContainerDialog, e é montado fora do aside; quem o fecha depois de criar é a navegação, que vai ao id devolvido pelo servidor
 - [Phase 19]: 19-06: cicloDeVidaIndexado lê state.docs ?? [] para a web nova não cair contra uma api sem a coleção (A9)
 - [Phase 19]: 19-07: a linha do Documento na Lixeira não mostra prazo de eliminação (só a Tarefa expira); o rótulo da Auditoria para doc é 'Documento da equipe'
+- [Phase 19]: 19-08: o seed não tem contêiner que A alcança e B não; a prova de banco dá a A uma concessão ver em spc_mkt antes de semear
 
 ### Pending Todos
 
@@ -1032,6 +1034,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T23:18:24.516Z
-Stopped at: Completed 19-07-PLAN.md
+Last session: 2026-11-27T23:33:26.362Z
+Stopped at: Completed 19-08-PLAN.md
 Resume file: None
