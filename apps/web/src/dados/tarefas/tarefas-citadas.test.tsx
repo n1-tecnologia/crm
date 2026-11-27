@@ -12,11 +12,16 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ApprovalRequest, Task } from "@n1/dominio/types";
 import AprovacoesPage from "@/app/(shell)/ia/aprovacoes/page";
 import ReuniaoPage from "@/app/(shell)/crm/reunioes/[reuniao]/page";
+import { useResumoDaTarefa } from "@/dados/crm/tarefas-conversacionais";
+import { useData } from "@/dados/store";
+import { ConversationThread } from "@/features/crm/conversation-thread";
+import { TarefasDoContato } from "@/features/crm/tarefas-do-contato";
 import { MEMBRO, criarServidorDeTarefas } from "./servidor-de-tarefas-de-teste";
 
 const { obterSessao, negocio } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
-  negocio: { proprietarioId: "mem_thiago" as string | null },
+  // `doContato`: os ids dos Negócios que `GET /negocios?contatoId=` devolve ao fio.
+  negocio: { proprietarioId: "mem_thiago" as string | null, doContato: [] as string[] },
 }));
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
@@ -30,6 +35,10 @@ vi.mock("next/navigation", () => ({
 
 // A Reunião também fala com as tabelas do CRM; nenhuma rede para elas aqui (o foco é a Tarefa por id).
 vi.mock("@/dados/crm/negocios", () => ({
+  useNegocios: () => ({
+    data: { itens: negocio.doContato.map((id) => ({ id, titulo: id, valor: null, moeda: "BRL" })), total: negocio.doContato.length },
+    isLoading: false,
+  }),
   useNegocio: (id: string | undefined) => ({
     data:
       id === undefined
@@ -81,6 +90,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_API_URL = "http://api";
   obterSessao.mockReset().mockResolvedValue({ data: { session: { access_token: "tok" } } });
   negocio.proprietarioId = "mem_thiago";
+  negocio.doContato = [];
   servidor = criarServidorDeTarefas();
   vi.stubGlobal("fetch", servidor.fetchFalso);
 });
@@ -220,5 +230,107 @@ describe("Reunião: a Tarefa por id e as próximas vindas do servidor (D-18-07, 
     });
     expect(await screen.findByRole("heading", { name: titulo(REUNIAO) })).toBeTruthy();
     expect(servidor.fetchFalso.mock.calls.some((c) => new URL(String(c[0])).pathname === "/tarefas")).toBe(false);
+  });
+});
+
+describe("Tarefa conversacional, fio da Conversa e Tarefas do Contato por Vínculo (D-18-08)", () => {
+  /** Uma Tarefa que a estrutura não tem (Lista não aberta): tem de ser pedida por id antes de aparecer. */
+  const TAREFA_FORA = "tsk_cr_saque_set";
+
+  function SondaDoResumo({ pausado = false }: { readonly pausado?: boolean }) {
+    useResumoDaTarefa(TAREFA_FORA, { pausado });
+    const presente = useData((d) => d.tasks.some((t) => t.id === TAREFA_FORA));
+    return <span data-testid="sonda">{presente ? "presente" : "ausente"}</span>;
+  }
+
+  it("useResumoDaTarefa garante a Tarefa por id antes de lê-la; pausado não pede nada", async () => {
+    render(
+      <servidor.Raiz>
+        <SondaDoResumo />
+      </servidor.Raiz>,
+    );
+    await waitFor(() => expect(screen.getByTestId("sonda").textContent).toBe("presente"));
+    expect(servidor.tarefa).toHaveBeenCalledTimes(1);
+    expect(servidor.tarefa).toHaveBeenCalledWith(TAREFA_FORA);
+    expect(servidor.fatiaDaLista).not.toHaveBeenCalled();
+
+    cleanup();
+    const outro = criarServidorDeTarefas();
+    render(
+      <outro.Raiz>
+        <SondaDoResumo pausado />
+      </outro.Raiz>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByTestId("sonda").textContent).toBe("ausente");
+    expect(outro.tarefa).not.toHaveBeenCalled();
+    expect(outro.transporte.tarefasPorIds).not.toHaveBeenCalled();
+  });
+
+  it("o fio pede, num POST /tarefas/por-ids, só as Tarefas ligadas (Vínculos) aos Negócios do Contato", async () => {
+    // `lnk_call` liga `tsk_call_ref` e `tsk_pv_5` liga a si mesma a `deal_sdr_1`; `tsk_seed_1` é do outro Negócio.
+    negocio.doContato = ["deal_sdr_1"];
+    render(
+      <servidor.Raiz>
+        <ConversationThread contatoId="cnt_35" />
+      </servidor.Raiz>,
+    );
+
+    await waitFor(() => expect(servidor.transporte.tarefasPorIds).toHaveBeenCalledTimes(1));
+    const [ids] = vi.mocked(servidor.transporte.tarefasPorIds!).mock.calls[0]!;
+    expect([...ids].sort()).toEqual(["tsk_call_ref", "tsk_pv_5"]);
+    expect(servidor.tarefa).not.toHaveBeenCalled();
+    expect(servidor.fatiaDaLista).not.toHaveBeenCalled();
+  });
+
+  it("o fio de um Contato sem Negócio não pede Tarefa nenhuma", async () => {
+    render(
+      <servidor.Raiz>
+        <ConversationThread contatoId="cnt_35" />
+      </servidor.Raiz>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(servidor.transporte.tarefasPorIds).not.toHaveBeenCalled();
+    expect(servidor.tarefa).not.toHaveBeenCalled();
+  });
+
+  it("as Tarefas do Contato: os ids dos Vínculos num pedido só, esqueleto até chegar, e só a conversacional é listada", async () => {
+    servidor.segurarTarefas();
+    render(
+      <servidor.Raiz>
+        <TarefasDoContato contatoId="cnt_2" />
+      </servidor.Raiz>,
+    );
+
+    // `lnk_3` liga `tsk_seed_3` (Lista comum) e o Pós-venda liga `tsk_pv_1` (Lista conversacional) ao mesmo Contato
+    await waitFor(() => expect(servidor.transporte.tarefasPorIds).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByText("Nenhuma Tarefa conversacional com este Contato.")).toBeNull();
+
+    await act(async () => {
+      servidor.liberarTarefas();
+    });
+    expect(await screen.findByText("Enviar cronograma do Elite")).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+
+    const [ids] = vi.mocked(servidor.transporte.tarefasPorIds!).mock.calls[0]!;
+    expect([...ids].sort()).toEqual(["tsk_pv_1", "tsk_seed_3"]);
+    expect(screen.queryByText(titulo("tsk_seed_3"))).toBeNull();
+    expect(servidor.tarefa).not.toHaveBeenCalled();
+  });
+
+  it("um Contato sem Tarefa mostra o vazio de sempre, sem esqueleto parado e sem pedir nada", async () => {
+    render(
+      <servidor.Raiz>
+        <TarefasDoContato contatoId="cnt_sem_tarefa" />
+      </servidor.Raiz>,
+    );
+    expect(await screen.findByText("Nenhuma Tarefa conversacional com este Contato.")).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(servidor.transporte.tarefasPorIds).not.toHaveBeenCalled();
   });
 });
