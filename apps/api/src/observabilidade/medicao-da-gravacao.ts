@@ -107,6 +107,11 @@ export interface ResumoDoGesto {
   readonly idasEVoltas: Estatistica;
   readonly linhasLidas: Estatistica;
   readonly linhasGravadas: Estatistica;
+  /**
+   * O acerto do cache do Espaço (Fase 18, D-18-13): quantas amostras foram `hit` entre as que trazem o campo `cache`.
+   * `null` quando nenhuma traz (linhas de antes da Fase 18), para o relatório não inventar um 0/0.
+   */
+  readonly acertoDoCache: { readonly hits: number; readonly amostras: number } | null;
   readonly regimes: readonly string[];
   readonly desfechos: Readonly<Record<string, number>>;
 }
@@ -212,6 +217,7 @@ export function resumirGesto(gesto: string, operacao: string, amostras: readonly
   const desfechos: Record<string, number> = {};
   for (const a of amostras) desfechos[a.medicao.desfecho] = (desfechos[a.medicao.desfecho] ?? 0) + 1;
 
+  const comCache = amostras.filter((a) => typeof a.medicao.cache === "string");
   return {
     gesto,
     operacao,
@@ -224,6 +230,7 @@ export function resumirGesto(gesto: string, operacao: string, amostras: readonly
     idasEVoltas: estatistica(amostras.map((a) => a.medicao.idasEVoltas ?? 0)),
     linhasLidas: estatistica(amostras.map((a) => a.medicao.linhasLidas)),
     linhasGravadas: estatistica(amostras.map((a) => a.medicao.linhasGravadas)),
+    acertoDoCache: comCache.length === 0 ? null : { hits: comCache.filter((a) => a.medicao.cache === "hit").length, amostras: comCache.length },
     regimes,
     desfechos,
   };
@@ -295,6 +302,7 @@ function secaoDoGesto(resumo: ResumoDoGesto): string[] {
     ...tabela(["etapa", "mediana", "pior"], corpo),
     `regimes: ${resumo.regimes.length === 0 ? "(a linha não traz)" : resumo.regimes.join(", ")}`,
     `desfechos: ${desfechos || "(nenhum)"}`,
+    ...(resumo.acertoDoCache ? [`acerto do cache: ${resumo.acertoDoCache.hits}/${resumo.acertoDoCache.amostras}`] : []),
   ];
 }
 

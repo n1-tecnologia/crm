@@ -90,7 +90,7 @@ vê, então a entrada vence sozinha em 60 s (T-18-07). Sem temporizador periódi
 usado (`consultar` conta como uso); uma entrada que sozinha passa do teto não entra. A medida da pesquisa: um Espaço
 de ~25 MB no banco custa ~104 MB de memória hidratado, e a unidade de produção tem `MemoryMax=1536M`
 (`apps/api/deploy/n1-crm-api.service`), então o teto cobre poucos Espaços de uma vez, de propósito (T-18-08).
-Esta fase só LÊ pelo cache: a gravação usa uma cópia dele (18-04), e sob `CACHE_DO_ESPACO_CONGELAR=1` (só testes) o
+A gravação (18-04, abaixo) usa uma CÓPIA do estado guardado, e sob `CACHE_DO_ESPACO_CONGELAR=1` (só testes) o
 estado guardado é congelado, para uma rota que o mute lançar em vez de contaminar as próximas (T-18-09).
 
 **Desligar: `CACHE_DO_ESPACO=off`**, por drop-in da unidade pelo dono (nada é publicado por este código); o padrão
@@ -495,3 +495,32 @@ tabela nova de `plataforma` nasce com RLS ligada e sem policy, e `n1_api` (sem
 trigger. Conferência antes de trocar a conexão do app:
 `select relname from pg_class where relnamespace = 'plataforma'::regnamespace and relkind = 'r' and relrowsecurity;`
 deve voltar 0 linhas.
+
+### A gravação pelo cache (Fase 18, 18-04, D-18-11)
+
+`executar()` no regime `travado` continua em DUAS idas. O que muda é a 3ª instrução do lote de entrada: com a entrada do
+Espaço no cache (capturada ANTES do envio), ela é `sqlDeHidratarSeMudou(espaco, revisaoGuardada)`. Ela roda depois da trava,
+na mesma mensagem e em READ COMMITTED, então a revisão comparada é a da linha que a trava segura: ninguém muda o Espaço entre
+a trava e a leitura. Voltou com 0 linhas e a trava achou o Espaço (`daTrava.revisao === entrada.revisao`, senão lança: invariante
+quebrado) → `acc.cache = "hit"`, `linhasLidas: 0`, e a operação roda sobre `structuredClone(entrada.estado.state)`; `original` e
+`ordem` são os da entrada, porque `planejarGravacao` só os lê. Voltou com linhas (outro processo subiu a revisão) → o caminho de
+sempre, `estadoDasLinhas`, e `miss`; nunca roda sobre estado velho. O pior caso é um erro de cache (uma releitura).
+
+**Depois do `commit`** do lote de saída, `aplicarGravacao(ws, { entrada, revisaoNova, plano })` (`cache-do-espaco.ts`) leva a
+entrada à revisão nova na mesma tarefa síncrona que recebeu a resposta do `commit`: aplica o `PlanoDeGravacao` ao estado
+IMACULADO (nunca o que a operação mutou): cada `upsert` vira `JSON.parse(json)` (a forma que o banco devolve) em `original`,
+`ordem` e na lista da coleção, que é reordenada por `ordem` como `hidratar()` (`order by colecao, ordem`); cada remoção sai.
+Só age se a entrada atual ainda é a capturada e `revisaoNova === entrada.revisao + 1`; senão invalida. NÃO muta a entrada
+antiga (copia o objeto de estado, as coleções tocadas e os `Map` delas; o resto é compartilhado), o `guardadaEm` NÃO é
+renovado (a validade de 60 s protege de quem escreve por fora, e uma gravação nossa não diz nada sobre eles) e a memória por
+Membro recomeça vazia. Remover uma entidade única (`workspace`, `inbox`) invalida em vez de aplicar. O teste de paridade
+(`unidade-de-trabalho-cache.test.ts`) compara, depois de 20 gravações variadas, cada registro por `canonico`, as ordens e a
+ordem de cada lista com o que `hidratar()` lê.
+
+**O que NÃO mexe no cache:** recusa do domínio, exceção na operação, conflito de trava (`55P03`) e `rollback`. **O que o
+invalida depois do `commit`:** o fim instrução por instrução (evento de saída ou `aoConfirmar`, que gravam mais do que o plano), o
+regime `otimista` e `semear()` (que não sobe a revisão). `CACHE_DO_ESPACO=off` deixa a mensagem de entrada texto por texto a de
+antes da Fase 18. A gravação NUNCA cria a entrada: só uma leitura povoa o cache. Medido em Postgres local com o Espaço do
+tamanho da pesquisa (46 mil registros): 5 gravações de uma Tarefa em 2068 ms com o cache desligado e 1392 ms com ele ligado
+(`inicioMs` de ~120 para ~2 ms; `hidratarMs` de ~127 para ~88 ms, que agora é o clone). O que sobra de grande é
+`planejarGravacao` (`canonico` de todos os registros, ~145 ms em `gravarMs`), que este plano não toca.

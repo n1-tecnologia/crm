@@ -466,6 +466,8 @@ async function abrirTravado(cliente: PoolClient, workspaceId: string, acc: Acumu
   const espaco = literalEntreDolares(workspaceId);
   const consulta = cacheLigado() ? cacheDoEspaco().consultar(workspaceId) : undefined;
   const capturada = consulta?.entrada;
+  // O motivo vale já aqui: um conflito ou uma exceção na entrada também diz o que o cache tinha.
+  acc.cache = consulta?.motivo ?? "desligado";
   const t = performance.now();
   let resultados: QueryResult[];
   try {

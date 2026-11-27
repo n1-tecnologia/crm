@@ -170,3 +170,28 @@ roda na VM, com o `api.env` (só com ordem dele):
   desconhecido, sai com 2 antes de ler o ambiente ou abrir conexão. `--json` imprime o objeto em vez do texto. Saída: 0 ok;
   2 argumento inválido; 1 erro. A lógica fica em `tamanho-do-espaco.ts` (`medirComposicao`, `formatarComposicao`,
   `lerArgumentosDoTamanho`) e o `.cli.ts` só liga as pontas, no molde de `medir-gravacao.cli.ts`.
+
+## O que o dono lê no journal da API (Fase 18, D-18-13)
+
+A API escreve duas linhas de medição, irmãs, e só números (nunca título, nome, e-mail nem valor; nada vai ao corpo nem a
+cabeçalho). Na VM, o dono as lê com (só com ordem dele):
+
+```
+sudo journalctl --no-pager -u n1-crm-api.service -n 80 | grep -E "leitura medida|gravacao medida"
+```
+
+- **`"leitura medida"`** (cada `GET /estado`, plano 18-03): `{ rota, medicao: { cache, idasEVoltas, sqlMs, hidratarMs,
+  visibilidadeMs, serializarMs, bytes, linhasLidas, totalMs } }`. Responde: o cache acertou (`cache: "hit"`, `linhasLidas: 0`)?
+  quanto custou a ida ao banco (`sqlMs`), montar o estado (`hidratarMs`), o recorte do Membro (`visibilidadeMs`, 0 quando veio
+  da memória) e serializar (`serializarMs`, `bytes`)?
+- **`"gravacao medida"`** (cada `POST /operacoes/:nome`, Fase 12; o campo `cache` entra no 18-04): `{ operacao, medicao: {
+  ...as etapas de executar(), idasEVoltas, desfecho, regime, cache, recorteMs?, totalMs } }`. Responde: quantas idas ao banco a
+  gravação fez (`idasEVoltas`; 2 no regime `travado` sem evento nem `aoConfirmar`), quanto custou montar o estado a operar
+  (`hidratarMs`: com `cache: "hit"` é só o clone do estado guardado, e `linhasLidas` é 0) e se o cache acertou.
+- **`cache`** é um de `hit` (a revisão travada era a guardada e a operação rodou sobre o estado guardado), `miss` (sem entrada,
+  ou o Espaço mudou por fora desta gravação: relido), `ttl` (a entrada passou de 60 s: relida) e `desligado` (`CACHE_DO_ESPACO=off`,
+  o regime `otimista`, ou um ambiente de teste). A linha nova só existe depois da publicação da API; as linhas antigas do journal
+  não trazem o campo, e `gravacao:medir` as lê do mesmo jeito.
+- **`gravacao:medir`** lê o campo novo e, para cada gesto que tem amostras com `cache`, imprime `acerto do cache: <hits>/<amostras>`
+  (amostras sem o campo não entram na conta; sem nenhuma, a linha some). Lembrete para ler o número: só uma LEITURA
+  (`GET /estado`) povoa o cache, a gravação nunca o cria; uma gravação num Espaço que ninguém leu desde o início do processo é `miss`.
