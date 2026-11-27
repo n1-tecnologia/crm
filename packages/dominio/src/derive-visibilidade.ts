@@ -52,7 +52,7 @@
  * com ele, para um registro oculto não entrar pela porta de trás.
  */
 
-import { containerAdminRefusal, containerPath, membroVeSessaoDeChat, memberReachesContainer, memberSeesTask } from "./derive";
+import { containerAdminRefusal, containerPath, membroVeSessaoDeChat, memberReachesContainer, memberSeesTaskRecord } from "./derive";
 import type { Diferenca, Ordens } from "./diferenca";
 import { arquivoSemConteudo } from "./operations/anexos-enviados";
 import { administraOEspaco, baseDoPapel } from "./operations/ia/permissoes-ia";
@@ -110,7 +110,9 @@ export function recortarRegistro<T>(colecao: string, dados: T, state: DataState,
 export function visibilidadePara(state: DataState, memberId: Id): Visibilidade {
   // Tarefas primeiro: uma Tarefa vista por concessão direta puxa o caminho da
   // Lista dela, mesmo que a Lista em si não seja alcançada.
-  const tarefasVisiveis = state.tasks.filter((t) => memberSeesTask(state, memberId, t.id));
+  // D-18-11: a decisão por Tarefa não procura a Tarefa no estado (já a tem) e lê o alcance de cada Lista uma vez.
+  const alcanceDaLista = new Map<Id, boolean>();
+  const tarefasVisiveis = state.tasks.filter((t) => memberSeesTaskRecord(state, memberId, t, alcanceDaLista));
   const alcancados = new Set<Id>();
   const puxarCaminho = (type: "space" | "folder" | "list", id: Id) => {
     for (const no of containerPath(state, type, id)) alcancados.add(no.id);
@@ -207,8 +209,10 @@ export function visibilidadePara(state: DataState, memberId: Id): Visibilidade {
     return !execOculta && !ocultos.has(a.object.targetResourceId);
   });
   // Um Arquivo que só Tarefas ocultas carregam sai junto (o nome e a chave do objeto também são informação).
+  // As Tarefas de cada Arquivo, num índice montado UMA vez (as mesmas três fontes de `tarefasComOArquivo`).
+  const donasDosArquivos = indiceDeArquivos(state);
   const files = state.files.filter((f) => {
-    const donas = tarefasComOArquivo(state, f.id);
+    const donas = donasDosArquivos.get(f.id) ?? [];
     if (donas.length === 0 ? arquivoOrfaoVisivel(state, memberId, f) : donas.some((t) => visiveis.has(t.id))) return true;
     ocultos.add(f.id);
     return false;
@@ -234,6 +238,30 @@ export function tarefasComOArquivo(state: DataState, fileId: Id): Task[] {
 }
 
 /**
+ * Fase 18, D-18-11 — `tarefasComOArquivo` para todos os Arquivos de uma vez: Arquivo → Tarefas que o carregam
+ * (anexo da Tarefa, anexo de Comentário, valor de Campo, inclusive valor em lista), na ordem do estado e sem
+ * repetir a Tarefa. Uma passada pelas Tarefas, em vez de uma por Arquivo.
+ */
+function indiceDeArquivos(state: DataState): Map<Id, Task[]> {
+  const indice = new Map<Id, Task[]>();
+  for (const t of state.tasks) {
+    const ids = new Set<Id>();
+    for (const a of t.attachments) ids.add(a.fileId);
+    for (const c of t.comments) for (const a of c.attachments) ids.add(a.fileId);
+    for (const v of t.fieldValues) {
+      if (typeof v.value === "string") ids.add(v.value);
+      else if (Array.isArray(v.value)) for (const item of v.value) if (typeof item === "string") ids.add(item);
+    }
+    for (const id of ids) {
+      const donas = indice.get(id);
+      if (donas) donas.push(t);
+      else indice.set(id, [t]);
+    }
+  }
+  return indice;
+}
+
+/**
  * R3 — o Arquivo que nenhuma Tarefa carrega (removido de uma Tarefa, ou o de um
  * envio público ainda não convertido). Com conteúdo real, é de quem o criou e
  * de quem administra o Espaço; o `legado/*` não tem o que baixar e segue aberto.
@@ -255,7 +283,7 @@ export function membroVeArquivo(state: DataState, memberId: Id, fileId: Id): boo
   if (!arquivo) return false;
   const tarefas = tarefasComOArquivo(state, fileId);
   if (tarefas.length === 0) return arquivoOrfaoVisivel(state, memberId, arquivo);
-  return tarefas.some((t) => memberSeesTask(state, memberId, t.id));
+  return tarefas.some((t) => memberSeesTaskRecord(state, memberId, t));
 }
 
 export function estadoVisivelPara(state: DataState, memberId: Id): DataState {

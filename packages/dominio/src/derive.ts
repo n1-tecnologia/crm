@@ -1220,11 +1220,29 @@ export function memberNamedOnTask(state: DataState, memberId: Id, task: Task): b
 export function memberSeesTask(state: DataState, memberId: Id, taskId: Id): boolean {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return false;
+  return memberSeesTaskRecord(state, memberId, task);
+}
+
+/**
+ * Fase 18, D-18-11 — a decisão de `memberSeesTask` para quem JÁ tem o registro da Tarefa na mão: sem o
+ * `state.tasks.find`, que num laço sobre as Tarefas vira O(N²). `memberSeesTask` delega aqui, então as duas
+ * decidem igual para toda Tarefa existente.
+ *
+ * `alcanceDaLista` é opcional: quem decide sobre muitas Tarefas passa um `Map` seu e o alcance de cada Lista é
+ * lido uma vez (o resultado depende só do Membro e da Lista, nunca da Tarefa). Sem ele, nada é memoizado.
+ */
+export function memberSeesTaskRecord(state: DataState, memberId: Id, task: Task, alcanceDaLista?: Map<Id, boolean>): boolean {
   if (grantsOn(state, memberId, task.id).length > 0) return true;
   if (task.rootTaskId && grantsOn(state, memberId, task.rootTaskId).length > 0) return true;
   // Nomeado num Campo que a Lista declarou: enxerga, e só enxerga.
   if (memberNamedOnTask(state, memberId, task)) return true;
-  return memberReachesContainer(state, memberId, "list", task.listId);
+  if (alcanceDaLista === undefined) return memberReachesContainer(state, memberId, "list", task.listId);
+  let alcanca = alcanceDaLista.get(task.listId);
+  if (alcanca === undefined) {
+    alcanca = memberReachesContainer(state, memberId, "list", task.listId);
+    alcanceDaLista.set(task.listId, alcanca);
+  }
+  return alcanca;
 }
 
 /**
