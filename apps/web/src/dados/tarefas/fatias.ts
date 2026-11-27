@@ -128,3 +128,37 @@ export function useGarantirTarefas(ids: readonly Id[]): EstadoDaTarefa {
   if (desfecho?.chave !== chave || desfecho.resultado === "pronta") return { situacao: "carregando" };
   return { situacao: situacaoDe(desfecho.resultado) };
 }
+
+/**
+ * D-18-08: a ficha da Tarefa aberta por id (link, popup `?tarefa=`, Busca, Notificação). Pede SEMPRE `GET /tarefas/:id`
+ * (a Tarefa de uma Lista carregada só tem a Atividade "Status alterado") e, enquanto a ficha está montada, mantém a Tarefa
+ * "completa" no store: a releitura recortada a relê por id, a mescla da Lista não apaga a Atividade dela e o teto de
+ * memória não a tira. Desmontar solta; a próxima mescla da Lista volta a guardar só "Status alterado".
+ *
+ * `carregando` só vale para quem ainda não tem a Tarefa: a ficha de uma Tarefa que já está no estado abre na hora e a
+ * linha do tempo completa chega por cima. `naoEncontrada` é o 404 uniforme do servidor (inexistente ou oculta).
+ * No modo `inteiro` o estado já é completo: responde `pronta` sem rede.
+ */
+export function useTarefaCompleta(id: Id | undefined): EstadoDaTarefa {
+  const fatias = useFatiasCarregadas();
+  const { carregarTarefaCompleta, abrirTarefaCompleta } = useAcoesDeFatias();
+  const fatiado = fatias.modo === "fatiado";
+  const [desfecho, setDesfecho] = useState<Desfecho | null>(null);
+
+  useEffect(() => {
+    if (id === undefined || !fatiado) return;
+    let vivo = true;
+    const soltar = abrirTarefaCompleta(id);
+    carregarTarefaCompleta(id).then((resultado) => {
+      if (vivo) setDesfecho({ chave: id, resultado });
+    });
+    return () => {
+      vivo = false;
+      soltar();
+    };
+  }, [id, fatiado, carregarTarefaCompleta, abrirTarefaCompleta]);
+
+  if (id === undefined || !fatiado) return { situacao: "pronta" };
+  if (desfecho?.chave !== id) return { situacao: "carregando" };
+  return { situacao: situacaoDe(desfecho.resultado) };
+}

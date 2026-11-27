@@ -102,6 +102,8 @@ import { useNegocios } from "@/dados/crm/negocios";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { useData, useIdsNaoConfirmados, useRehidratar, useRun, useSession } from "@/dados/store";
+import { useTarefaCompleta } from "@/dados/tarefas/fatias";
+import { EsqueletoDeTela } from "@/design/esqueletos";
 import {
   checklistProgress,
   containerAdminRefusal,
@@ -328,6 +330,9 @@ export function TarefaCompleta({
     `${contatoIdDoResumo ?? ""}:${canalNovo ?? ""}:${geracaoDoCanal}`,
     { pausado: !pedeMensagemDoCanal },
   );
+  // D-18-08 (18-15): a Tarefa por id, COMPLETA (Subtarefas, ancestrais e a Atividade inteira), sem carregar a Lista dela.
+  // O hook fica antes do retorno antecipado; no modo inteiro (rotas públicas) o estado já é completo e ele não pede nada.
+  const tarefaPorId = useTarefaCompleta(tarefa);
   // B38a — o que o Membro não alcança não existe para ele: a mesma tela de "não encontrada".
   const task = state.tasks.find(
     (t) => t.id === tarefa && memberSeesTask(state, memberId, t.id),
@@ -335,6 +340,21 @@ export function TarefaCompleta({
   const config = task ? effectiveListConfig(state, task.listId) : null;
 
   if (!task || !config) {
+    // Enquanto a Tarefa não chega, o esqueleto: decidir "não encontrada" antes da resposta do servidor seria mentira (H1).
+    if (tarefaPorId.situacao === "carregando") {
+      return (
+        <div aria-busy="true" className={modo === "popup" ? "min-h-[24rem]" : "h-full"}>
+          <EsqueletoDeTela forma="registro" />
+        </div>
+      );
+    }
+    if (tarefaPorId.situacao === "erro") {
+      return (
+        <div className="p-6">
+          <EmptyState title="Não foi possível abrir a Tarefa." hint="Confira a conexão e tente de novo." />
+        </div>
+      );
+    }
     if (modo === "popup") {
       return (
         <div className="p-6">

@@ -89,6 +89,7 @@ import {
   listasComDados,
   mesclarAvulsas,
   mesclarFatiaDaLista,
+  tarefasDaFicha,
   obsoletasExceto,
   removerTarefas,
   semLista,
@@ -150,7 +151,9 @@ type ItemDaFila =
   | { readonly tipo: "fatia"; readonly parte: ParteInativa; readonly lista: string | undefined; readonly concluir: () => void; readonly falhar: (erro: unknown) => void }
   // Fase 18 (D-18-01): a fatia de uma Lista (`GET /listas/:id/tarefas`) e as Tarefas pedidas por id; na mesma fila, pelo mesmo motivo.
   | { readonly tipo: "lista"; readonly listId: Id; readonly concluir: () => void; readonly falhar: (erro: unknown) => void }
-  | { readonly tipo: "tarefas"; readonly ids: readonly Id[]; readonly unica: boolean; readonly concluir: (resultado: ResultadoDaGarantia) => void };
+  | { readonly tipo: "tarefas"; readonly ids: readonly Id[]; readonly unica: boolean; readonly concluir: (resultado: ResultadoDaGarantia) => void }
+  // Fase 18 (18-15): a Tarefa por id da ficha, que a pede SEMPRE (a Tarefa de uma Lista carregada só tem "Status alterado").
+  | { readonly tipo: "completa"; readonly id: Id; readonly concluir: (resultado: ResultadoDaGarantia) => void };
 
 /** O desfecho de `garantirTarefa(s)`: a tela habilita o gesto em `pronta`, mostra "não encontrada" em `naoEncontrada` e o erro em `falha`. */
 export type ResultadoDaGarantia = "pronta" | "naoEncontrada" | "falha";
@@ -289,6 +292,17 @@ interface StoreShape {
   garantirTarefa: (id: Id) => Promise<ResultadoDaGarantia>;
   /** H1 em lote: só as que faltam, num `POST /tarefas/por-ids` (de 200 em 200). */
   garantirTarefas: (ids: readonly Id[]) => Promise<ResultadoDaGarantia>;
+  /**
+   * D-18-08 (18-15): a Tarefa por id da ficha, COMPLETA (Subtarefas, ancestrais, relacionadas e a Atividade inteira), por
+   * `GET /tarefas/:taskId`, pela fila. Pede mesmo quando a Tarefa já está no estado: a fatia da Lista leva só a Atividade
+   * "Status alterado". `naoEncontrada` é o 404 uniforme (inexistente ou oculta). No modo `inteiro` o estado já é completo.
+   */
+  carregarTarefaCompleta: (id: Id) => Promise<ResultadoDaGarantia>;
+  /**
+   * A ficha da Tarefa está aberta: enquanto houver quem a mantenha, ela é "completa" no store (a releitura recortada a
+   * relê por id, a mescla da Lista não apaga a Atividade dela e o teto de memória não a tira). Devolve quem solta.
+   */
+  abrirTarefaCompleta: (id: Id) => () => void;
 }
 
 export interface SessaoInicial {
@@ -487,6 +501,10 @@ export function criarStore(opcoes: {
     let relogioDeUso = 0;
     /** Os pedidos de Lista ainda na fila (por Lista): dois efeitos que pedem a mesma Lista esperam o mesmo pedido. */
     const pedidosDeLista = new Map<Id, Promise<void>>();
+    /** 18-15: as fichas abertas por Tarefa (a contagem é por montagem). Fora do estado: nenhuma tela lê isto, só o store. */
+    const tarefasCompletasAbertas = new Map<Id, number>();
+    /** O pedido de uma Tarefa completa ainda na fila: duas montagens da mesma ficha esperam o mesmo pedido. */
+    const pedidosDeTarefaCompleta = new Map<Id, Promise<ResultadoDaGarantia>>();
 
     /** Que Lista e que Tarefa uma gravação na fila cita: o teto nunca as tira (a gravação refeita por cima precisaria delas). */
     function citadosNaFila(): { readonly listas: Set<Id>; readonly tarefas: Set<Id> } {
@@ -514,6 +532,8 @@ export function criarStore(opcoes: {
       const { fatias, confirmado, ordens } = get();
       if (fatias.modo !== "fatiado") return false;
       const citados = citadosNaFila();
+      // 18-15: a ficha aberta (ela, as ancestrais e as Subtarefas) não sai do estado, nem com a Lista dela descartada.
+      const daFicha = tarefasDaFicha(confirmado, new Set(tarefasCompletasAbertas.keys()));
       let proximas = fatias;
       let mudou = false;
 
@@ -521,12 +541,18 @@ export function criarStore(opcoes: {
       if (listasFora.length > 0) {
         const fora = new Set(listasFora);
         const ids = new Set<Id>();
-        for (const tarefa of confirmado.tasks) if (fora.has(tarefa.listId) && !proximas.avulsas.has(tarefa.id)) ids.add(tarefa.id);
+        const viramAvulsas = new Set<Id>();
+        for (const tarefa of confirmado.tasks) {
+          if (!fora.has(tarefa.listId) || proximas.avulsas.has(tarefa.id)) continue;
+          if (daFicha.has(tarefa.id)) viramAvulsas.add(tarefa.id);
+          else ids.add(tarefa.id);
+        }
         removerTarefas(confirmado, ordens, ids);
         for (const id of listasFora) proximas = semLista(proximas, id);
+        if (viramAvulsas.size > 0) proximas = { ...proximas, avulsas: new Set([...proximas.avulsas, ...viramAvulsas]) };
         mudou = true;
       }
-      const avulsasFora = aplicarTetoDeAvulsas(proximas, new Set<Id>([...protegidas, ...citados.tarefas]));
+      const avulsasFora = aplicarTetoDeAvulsas(proximas, new Set<Id>([...protegidas, ...citados.tarefas, ...daFicha]));
       if (avulsasFora.length > 0) {
         const fora = new Set(avulsasFora);
         removerTarefas(confirmado, ordens, fora);
@@ -557,7 +583,7 @@ export function criarStore(opcoes: {
 
     function aplicarFatiaDeLista(listId: Id, r: { readonly revisao: number; readonly sequencia: number; readonly fatia: FatiaDoEstado }): void {
       const { confirmado, ordens, fatias } = get();
-      const { daLista } = mesclarFatiaDaLista(confirmado, ordens, listId, r.fatia);
+      const { daLista } = mesclarFatiaDaLista(confirmado, ordens, listId, r.fatia, new Set(tarefasCompletasAbertas.keys()));
       const carregadas = listasComDados(fatias);
       carregadas.add(listId);
       // As da Lista passam a ser dela, não avulsas; as relacionadas de Lista que não está carregada ficam avulsas.
@@ -676,6 +702,28 @@ export function criarStore(opcoes: {
       return ids.every((id) => doEstado.has(id)) ? "pronta" : "naoEncontrada";
     }
 
+    /**
+     * 18-15: `GET /tarefas/:id` da ficha. Mesma regra de revisão de `buscarTarefas` (uma fatia mais velha é pedida de novo
+     * uma vez). Um 404 de uma Tarefa que o estado tinha (apagada ou fora do alcance desde a última leitura) a tira do
+     * estado: a ficha aberta passa a mostrar "não encontrada".
+     */
+    async function buscarCompleta(id: Id): Promise<ResultadoDaGarantia> {
+      const resultado = await buscarTarefas([id], true, false);
+      if (resultado === "naoEncontrada" && get().confirmado.tasks.some((t) => t.id === id)) esquecerAvulsas([id]);
+      return resultado;
+    }
+
+    /** A releitura das fichas abertas, depois da Lista aberta: a Atividade completa não envelhece. Nunca lança. */
+    async function relerCompletas(): Promise<void> {
+      for (const id of [...tarefasCompletasAbertas.keys()]) {
+        try {
+          await buscarCompleta(id);
+        } catch {
+          // a ficha segue com o que tem
+        }
+      }
+    }
+
     /** A releitura das avulsas (as que não vieram com a estrutura). Nunca lança: a tela segue com o que tem. */
     async function relerAvulsas(): Promise<void> {
       if (!transporte.tarefasPorIds) return;
@@ -731,6 +779,7 @@ export function criarStore(opcoes: {
         }
       }
       await relerAvulsas();
+      await relerCompletas();
       await repedirPartesInativas();
     }
 
@@ -980,6 +1029,19 @@ export function criarStore(opcoes: {
             item.concluir(resultado);
             continue;
           }
+          if (item.tipo === "completa") {
+            let resultado: ResultadoDaGarantia = "falha";
+            try {
+              resultado = await buscarCompleta(item.id);
+              descartarExcedentes(new Set([item.id]));
+              refazerPendentes(false);
+            } catch {
+              resultado = "falha";
+            }
+            sairDaFila(item);
+            item.concluir(resultado);
+            continue;
+          }
           try {
             await hidratarAgora();
             sairDaFila(item);
@@ -1201,6 +1263,38 @@ export function criarStore(opcoes: {
 
       garantirTarefa: (id) => garantir([id], true),
       garantirTarefas: (ids) => garantir(ids, false),
+
+      carregarTarefaCompleta: (id) => {
+        if (get().fatias.modo !== "fatiado") {
+          // O estado inteiro já tem a Atividade completa: o que não está nele não existe (ou o Membro não vê).
+          return Promise.resolve(get().data.tasks.some((t) => t.id === id) ? "pronta" : "naoEncontrada");
+        }
+        if (!transporte.tarefa || !transporte.tarefasPorIds) return Promise.resolve("falha");
+        const emEspera = pedidosDeTarefaCompleta.get(id);
+        if (emEspera) return emEspera;
+        const promessa = new Promise<ResultadoDaGarantia>((resolve) => {
+          fila.push({ tipo: "completa", id, concluir: resolve });
+        });
+        const limpar = (): void => {
+          pedidosDeTarefaCompleta.delete(id);
+        };
+        pedidosDeTarefaCompleta.set(id, promessa);
+        void promessa.then(limpar, limpar);
+        void processarFila();
+        return promessa;
+      },
+
+      abrirTarefaCompleta: (id) => {
+        tarefasCompletasAbertas.set(id, (tarefasCompletasAbertas.get(id) ?? 0) + 1);
+        let solta = false;
+        return () => {
+          if (solta) return;
+          solta = true;
+          const restam = (tarefasCompletasAbertas.get(id) ?? 1) - 1;
+          if (restam <= 0) tarefasCompletasAbertas.delete(id);
+          else tarefasCompletasAbertas.set(id, restam);
+        };
+      },
     };
   });
 }
@@ -1355,7 +1449,9 @@ export function useAcoesDeFatias() {
   const carregarLista = useStore((state) => state.carregarLista);
   const garantirTarefa = useStore((state) => state.garantirTarefa);
   const garantirTarefas = useStore((state) => state.garantirTarefas);
-  return { abrirLista, fecharLista, carregarLista, garantirTarefa, garantirTarefas };
+  const carregarTarefaCompleta = useStore((state) => state.carregarTarefaCompleta);
+  const abrirTarefaCompleta = useStore((state) => state.abrirTarefaCompleta);
+  return { abrirLista, fecharLista, carregarLista, garantirTarefa, garantirTarefas, carregarTarefaCompleta, abrirTarefaCompleta };
 }
 
 /** Fase 18: o que o store tem carregado (o modo e a situação de cada Lista). */

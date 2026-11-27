@@ -214,12 +214,16 @@ function ordensDaColecao(ordens: Ordens, colecao: string): Record<string, number
  * Mescla a fatia de UMA Lista em `confirmado`: purga as Tarefas com aquele `listId` e a Atividade de Tarefa delas e
  * insere o que veio. As que a fatia traz com outro `listId` são as relacionadas (dependências, pai e raiz): ficam no
  * estado, e `deOutraLista` as devolve para o store decidir se são avulsas. Muta `confirmado` e `ordens` em lugar.
+ *
+ * `completas` (18-15) são as Tarefas que uma ficha aberta mantém "completas" (com a Atividade inteira, que veio pela
+ * Tarefa por id): a fatia da Lista leva só "Status alterado", então a Atividade delas NÃO é purgada.
  */
 export function mesclarFatiaDaLista(
   confirmado: DataState,
   ordens: Ordens,
   listId: Id,
   fatia: FatiaDoEstado,
+  completas: ReadonlySet<Id> = SEM_IDS,
 ): { readonly daLista: readonly Id[]; readonly deOutraLista: readonly Id[] } {
   const tarefas = fatia.colecoes.tasks ?? [];
   const antes = new Set<Id>();
@@ -229,7 +233,7 @@ export function mesclarFatiaDaLista(
   substituirNaColecao(
     confirmado.activity as ActivityRecord[],
     ordensDaColecao(ordens, "activity"),
-    (a) => a.objectType === "task" && antes.has(a.objectId),
+    (a) => a.objectType === "task" && antes.has(a.objectId) && !completas.has(a.objectId),
     fatia.colecoes.activity ?? [],
     fatia.ordens.activity,
   );
@@ -260,6 +264,36 @@ export function mesclarAvulsas(confirmado: DataState, ordens: Ordens, fatia: Fat
     );
   }
   return tarefas.filter((t) => !carregadas.has(t.listId)).map((t) => t.id);
+}
+
+/**
+ * O que uma ficha aberta precisa no estado além dela: os ancestrais (o caminho), as descendentes (as Subtarefas) e a
+ * própria Tarefa. O teto de memória não tira nenhuma delas enquanto a ficha está aberta (18-15). `completas` vazio
+ * devolve um conjunto vazio sem varrer o estado.
+ */
+export function tarefasDaFicha(confirmado: DataState, completas: ReadonlySet<Id>): Set<Id> {
+  const protegidas = new Set<Id>();
+  if (completas.size === 0) return protegidas;
+  const porId = new Map<Id, Task>();
+  const filhosDe = new Map<Id, Id[]>();
+  for (const t of confirmado.tasks) {
+    porId.set(t.id, t);
+    if (t.parentTaskId === undefined) continue;
+    const irmaos = filhosDe.get(t.parentTaskId);
+    if (irmaos) irmaos.push(t.id);
+    else filhosDe.set(t.parentTaskId, [t.id]);
+  }
+  for (const id of completas) {
+    if (!porId.has(id)) continue;
+    const pilha: Id[] = [id];
+    for (let atual = pilha.pop(); atual !== undefined; atual = pilha.pop()) {
+      if (protegidas.has(atual)) continue;
+      protegidas.add(atual);
+      for (const filho of filhosDe.get(atual) ?? []) pilha.push(filho);
+    }
+    for (let pai = porId.get(id)?.parentTaskId; pai !== undefined && !protegidas.has(pai); pai = porId.get(pai)?.parentTaskId) protegidas.add(pai);
+  }
+  return protegidas;
 }
 
 /** Tira Tarefas do estado (e a Atividade delas), em lugar. */
