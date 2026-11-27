@@ -28,15 +28,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useData, useSession } from "@/dados/store";
-import {
-  effectiveLifecycleOfTask,
-  isTerminalCategory,
-  memberReachesContainer,
-  memberSeesTask,
-  statusCategory,
-} from "@n1/dominio/derive";
-import type { DataState } from "@n1/dominio/state";
-import type { Id, Task } from "@n1/dominio/types";
+import { tarefasCompartilhadasCom } from "@n1/dominio/fatias-do-estado";
 
 /**
  * Com a visibilidade derivada do Campo, o conjunto deixou de ser "as quatro
@@ -50,35 +42,13 @@ export const MAXIMO_COMPARTILHADAS = 10;
 /**
  * Tarefas que este Membro vê (por Grant ou por ser a Pessoa nomeada num
  * Campo) e cuja Lista ele NÃO alcança pela árvore — o conjunto que
- * "Compartilhadas comigo" existe para mostrar. Puro, sem React.
+ * "Compartilhadas comigo" existe para mostrar.
+ *
+ * A regra é UMA só (18-18, D-18-07): a do domínio, a mesma com que o servidor
+ * monta a estrutura do Espaço (`estruturaDoEstado`, 18-09) e que já traz as
+ * compartilhadas na abertura. Aqui só se reexporta, para o que importava daqui.
  */
-export function tarefasCompartilhadasCom(state: DataState, memberId: Id): readonly Task[] {
-  // Memoizado por Lista, não recalculado por Tarefa: a Lista de Contas a
-  // pagar tem milhares de Tarefas e `memberReachesContainer` varre o caminho
-  // de contêineres e `state.grants` a cada chamada.
-  const alcancePorLista = new Map<Id, boolean>();
-  const alcancaLista = (listId: Id): boolean => {
-    let alcanca = alcancePorLista.get(listId);
-    if (alcanca === undefined) {
-      alcanca = memberReachesContainer(state, memberId, "list", listId);
-      alcancePorLista.set(listId, alcanca);
-    }
-    return alcanca;
-  };
-
-  const tarefas = state.tasks
-    .filter((task) => effectiveLifecycleOfTask(state, task.id) === "ativo")
-    .filter((task) => !alcancaLista(task.listId))
-    .filter((task) => memberSeesTask(state, memberId, task.id))
-    .filter((task) => !isTerminalCategory(statusCategory(state, task)));
-
-  // Vencida/próxima primeiro; sem data vai ao fim — mesmo comparador de
-  // `estrutura/tarefas/page.tsx`.
-  return [...tarefas].sort((a, b) => {
-    const chave = (task: Task) => String(task.dueDate?.value ?? "9999");
-    return chave(a).localeCompare(chave(b));
-  });
-}
+export { tarefasCompartilhadasCom };
 
 export function TarefasCompartilhadas() {
   const { memberId } = useSession();

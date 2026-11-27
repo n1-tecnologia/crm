@@ -23,6 +23,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bot } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useUsosDaConfiguracao } from "@/dados/tarefas/consultas-raras";
 import {
   apagarItemDeMemoria,
   arquivarAgente,
@@ -116,6 +117,9 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   const record = state.agents.find((a) => a.id === agentId);
   // As Conversas atribuídas vivem em plataforma.conversas: o total vem da api, não do store (15-21).
   const conversasAtribuidas = useConversasDoAgente(record?.id);
+  // As Tarefas atribuídas também vêm do servidor (`GET /tarefas/usos`, 18-18), e só quando o diálogo de arquivar ou de
+  // lixeira abre: é o único lugar onde o número aparece. `undefined` até chegar (a frase diz "as", como nas Conversas).
+  const usos = useUsosDaConfiguracao({ pausado: dialogo?.tipo !== "arquivar" && dialogo?.tipo !== "lixeira" });
   if (!record) {
     return (
       <div className="flex h-full flex-col">
@@ -172,8 +176,8 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   const execucoes = state.agentExecutions.filter((e) => e.agentId === record.id).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const versoes = [...record.versions].sort((a, b) => b.number - a.number);
   const activity = state.activity.filter((a) => a.objectId === record.id);
-  const tarefasAtribuidas = state.tasks.filter((t) => t.assignees.some((a) => a.kind === "agent" && a.id === record.id)).length;
-  const liberacao = `${tarefasAtribuidas} Tarefa(s) e ${conversasAtribuidas ?? "as"} Conversa(s) ficam sem este Responsável no ato (RN-AGE-20)`;
+  const tarefasAtribuidas = usos === undefined ? undefined : (usos.agentes[record.id] ?? 0);
+  const liberacao = `${tarefasAtribuidas ?? "as"} Tarefa(s) e ${conversasAtribuidas ?? "as"} Conversa(s) ficam sem este Responsável no ato (RN-AGE-20)`;
 
   const fechar = () => setDialogo(null);
   const ativar = () => report(run((data, me) => ativarAgente(data, me, record.id)), `${record.name} ativado.`);

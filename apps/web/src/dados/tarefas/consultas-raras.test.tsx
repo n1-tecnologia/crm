@@ -36,6 +36,7 @@ import { StoreProvider, useRehidratar } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import TagsPage from "@/app/(shell)/configuracoes/tags/page";
 import CamposPage from "@/app/(shell)/configuracoes/campos/page";
+import { AgenteCompleto } from "@/features/ia/agentes/agente-completo";
 import { FieldDefinitionsEditor, StatusSetEditor, TaskTypesEditor } from "@/features/estrutura/configuration-editors";
 import { tarefasCompartilhadasCom } from "@/features/shell/compartilhadas-comigo";
 import { useUsosDaConfiguracao } from "./consultas-raras";
@@ -311,9 +312,9 @@ describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servido
 
     await aguardarOPedido();
     await act(async () => {
-      liberar(usos({ tipos: { tt_tarefa_com: 12, tt_marco_com: 0 } }));
+      liberar(usos({ tipos: { tt_reuniao_com: 12, tt_marco_com: 0 } }));
     });
-    await waitFor(() => expect(linhaDo("Tarefa").textContent).toMatch(/12 Tarefa\(s\)/));
+    await waitFor(() => expect(linhaDo("Reunião").textContent).toMatch(/12 Tarefa\(s\)/));
     expect(linhaDo("Marco").textContent).toMatch(/0 Tarefa\(s\)/);
   });
 
@@ -337,6 +338,27 @@ describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servido
       liberar(usos({ campos: { fd_cliente: { filled: 4, archived: 2 } } }));
     });
     await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefa\(s\) preservam o valor gravado/));
+  });
+});
+
+describe("a ficha do Agente com os usos do servidor (D-18-07)", () => {
+  it("o diálogo de arquivar diz quantas Tarefas ficam sem o Agente pelo servidor, e só pede os usos quando abre", async () => {
+    // A ficha também pede as Conversas do Agente (`GET /conversas`); o teste só controla a rota das Tarefas.
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes("/tarefas/usos") ? usos({ agentes: { agt_sdr: 6 } }) : resposta(200, { ok: true, itens: [], total: 3 }),
+    );
+    render(
+      <Raiz>
+        <AgenteCompleto agentId="agt_sdr" />
+      </Raiz>,
+    );
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/conversas"))).toBe(true));
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/tarefas/usos"))).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
+    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefa\(s\) e 3 Conversa\(s\) ficam sem este Responsável/));
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/tarefas/usos"))).toHaveLength(1);
   });
 });
 

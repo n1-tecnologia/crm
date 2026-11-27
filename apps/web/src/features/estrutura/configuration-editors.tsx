@@ -10,6 +10,7 @@
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useUsosDaConfiguracao } from "@/dados/tarefas/consultas-raras";
 import {
   addStatus,
   archiveFieldDefinition,
@@ -30,7 +31,7 @@ import { blockedAbove } from "@n1/dominio/operations/configuration";
 import { containerAdminRefusal, containerPath, effectiveContainerConfig, effectiveListConfig } from "@n1/dominio/derive";
 import { FIELD_TYPE_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { RequisitosDoStatusDialog } from "@/features/estrutura/requisitos-do-status-dialog";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Segmentos, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConfirmDialog, EmptyState, Esqueleto, Field, Icone, MultiSelect, Segmentos, Select, TextInput, Toggle } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { EnabledFeatures, FieldDefinition, FieldRequirement, FieldType, StatusCategory, StatusSet } from "@n1/dominio/types";
 
@@ -93,6 +94,8 @@ export function StatusSetEditor({
 }) {
   const run = useRun();
   const state = useData((data) => data);
+  // Quantas Tarefas estão em cada Status vem do servidor (`GET /tarefas/usos`, 18-18); `undefined` até chegar.
+  const usos = useUsosDaConfiguracao();
   const bloqueio = useMayConfigure(containerType, containerId);
   const bloqueadoAcima = useBlockedAbove(containerType, containerId, "statusSet");
   const ids = useId();
@@ -121,12 +124,13 @@ export function StatusSetEditor({
   // Só as Tarefas das Listas que consomem ESTE Conjunto: uma cópia sobrescrita
   // abaixo preserva os ids, e contá-la aqui inflaria o número.
   const listasDoConjunto = new Set(state.lists.filter((l) => effectiveListConfig(state, l.id)?.statusSet.id === set.id).map((l) => l.id));
-  const tarefasEm = state.tasks
-    .filter((t) => listasDoConjunto.has(t.listId))
-    .reduce<Record<string, number>>((acc, t) => {
-      acc[t.statusId] = (acc[t.statusId] ?? 0) + 1;
-      return acc;
-    }, {});
+  const tarefasEm: Record<string, number> | undefined =
+    usos === undefined
+      ? undefined
+      : [...listasDoConjunto].reduce<Record<string, number>>((acc, listId) => {
+          for (const [statusId, quantas] of Object.entries(usos.statusPorLista[listId] ?? {})) acc[statusId] = (acc[statusId] ?? 0) + quantas;
+          return acc;
+        }, {});
 
   const mover = (statusId: string, delta: -1 | 1) => {
     const ordem = definicoes.map((d) => d.id);
@@ -196,7 +200,8 @@ export function StatusSetEditor({
   }
 
   const aRemover = definicoes.find((d) => d.id === removendo);
-  const emUso = aRemover ? (tarefasEm[aRemover.id] ?? 0) : 0;
+  const emUso = aRemover ? (tarefasEm?.[aRemover.id] ?? 0) : 0;
+  const conferindoOUso = tarefasEm === undefined;
   const emRegra = definicoes.find((d) => d.id === regraDe);
   const foraDoEspaco = (emRegra?.entryAllowedMemberIds ?? []).filter((id) => !membros.some((m) => m.id === id));
 
@@ -208,13 +213,19 @@ export function StatusSetEditor({
         open={removendo !== null}
         title={`Remover o Status “${aRemover?.name ?? ""}”?`}
         description={
-          emUso > 0
-            ? `${emUso} Tarefa(s) estão nele e precisam de um destino. Cada uma ganha um Registro de Atividade.`
-            : "Nenhuma Tarefa está neste Status."
+          conferindoOUso
+            ? "Conferindo o uso…"
+            : emUso > 0
+              ? `${emUso} Tarefa(s) estão nele e precisam de um destino. Cada uma ganha um Registro de Atividade.`
+              : "Nenhuma Tarefa está neste Status."
         }
         confirmLabel="Remover"
         destructive
-        {...(emUso > 0 && destino === "" ? { confirmDisabledReason: "Escolha o Status de destino." } : {})}
+        {...(conferindoOUso
+          ? { confirmDisabledReason: "Conferindo o uso…" }
+          : emUso > 0 && destino === ""
+            ? { confirmDisabledReason: "Escolha o Status de destino." }
+            : {})}
         onConfirm={() => {
           if (aRemover) {
             report(
@@ -354,7 +365,7 @@ export function StatusSetEditor({
                   </span>
                   <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
                     {STATUS_CATEGORY_LABEL[definition.category] ?? definition.category}
-                    {tarefasEm[definition.id] ? ` · ${tarefasEm[definition.id]} Tarefa(s)` : ""}
+                    {tarefasEm?.[definition.id] ? ` · ${tarefasEm[definition.id]} Tarefa(s)` : ""}
                   </span>
                   <label className="sr-only" htmlFor={`${ids}-cor-${definition.id}`}>
                     Cor de {definition.name}
@@ -502,11 +513,13 @@ export function FieldDefinitionsEditor({
 }) {
   const run = useRun();
   const state = useData((data) => data);
+  // `GET /tarefas/usos` (18-18): quantas Tarefas guardam valor do Campo; `undefined` até chegar. Só pede com o diálogo de arquivar aberto.
+  const [arquivando, setArquivando] = useState<string | null>(null);
+  const usos = useUsosDaConfiguracao({ pausado: arquivando === null });
   const bloqueio = useMayConfigure(containerType, containerId);
   const bloqueadoAcima = useBlockedAbove(containerType, containerId, "fieldDefinitions");
   const [aberto, setAberto] = useState(false);
   const [novo, setNovo] = useState(CAMPO_VAZIO);
-  const [arquivando, setArquivando] = useState<string | null>(null);
   const [editando, setEditando] = useState<string | null>(null);
   const [edicao, setEdicao] = useState({ name: "", description: "", options: "" });
   const ids = useId();
@@ -516,7 +529,12 @@ export function FieldDefinitionsEditor({
   );
   const selecao = novo.type === "singleSelect" || novo.type === "multiSelect";
   const aArquivar = state.fieldDefinitions.find((d) => d.id === arquivando);
-  const valoresDe = (definitionId: string) => state.tasks.filter((t) => t.fieldValues.some((v) => v.definitionId === definitionId)).length;
+  const valoresDe = (definitionId: string): number | undefined => {
+    if (usos === undefined) return undefined;
+    const conta = usos.campos[definitionId];
+    return conta === undefined ? 0 : conta.filled + conta.archived;
+  };
+  const valoresDoArquivando = valoresDe(arquivando ?? "");
   const separar = (texto: string) => texto.split(/[\n,]/).map((o) => o.trim()).filter(Boolean);
 
   const abrirEdicao = (definition: FieldDefinition) => {
@@ -529,8 +547,13 @@ export function FieldDefinitionsEditor({
       <ConfirmDialog
         open={arquivando !== null}
         title={`Arquivar o Campo “${aArquivar?.name ?? ""}”?`}
-        description={`Ele some das Listas deste caminho; ${valoresDe(arquivando ?? "")} Tarefa(s) preservam o valor gravado, só leitura. Dá para restaurá-lo depois em Configurações › Campos.`}
+        description={
+          valoresDoArquivando === undefined
+            ? "Conferindo o uso…"
+            : `Ele some das Listas deste caminho; ${valoresDoArquivando} Tarefa(s) preservam o valor gravado, só leitura. Dá para restaurá-lo depois em Configurações › Campos.`
+        }
         confirmLabel="Arquivar"
+        {...(valoresDoArquivando === undefined ? { confirmDisabledReason: "Conferindo o uso…" } : {})}
         destructive
         onConfirm={() => {
           if (arquivando) report(run((data, me) => archiveFieldDefinition(data, me, arquivando)), "Campo arquivado.");
@@ -800,6 +823,8 @@ export function TaskTypesEditor({
 }) {
   const run = useRun();
   const state = useData((data) => data);
+  // `GET /tarefas/usos` (18-18): quantas Tarefas são de cada Tipo; `undefined` até chegar, e remover fica desligado.
+  const usosDaConfiguracao = useUsosDaConfiguracao();
   const bloqueio = useMayConfigure(containerType, containerId);
   const bloqueadoAcima = useBlockedAbove(containerType, containerId, "taskTypes");
   const [nome, setNome] = useState("");
@@ -808,7 +833,7 @@ export function TaskTypesEditor({
   const [removendo, setRemovendo] = useState<string | null>(null);
 
   const proprios = state.taskTypes.filter((t) => t.definedAtType === containerType && t.definedAtId === containerId);
-  const emUso = (taskTypeId: string) => state.tasks.filter((t) => t.taskTypeId === taskTypeId).length;
+  const emUso = (taskTypeId: string): number | undefined => (usosDaConfiguracao === undefined ? undefined : (usosDaConfiguracao.tipos[taskTypeId] ?? 0));
   const aRemover = proprios.find((t) => t.id === removendo);
 
   return (
@@ -835,9 +860,11 @@ export function TaskTypesEditor({
             const usos = emUso(taskType.id);
             const naoRemove = taskType.isPlatformDefault
               ? "O Tipo padrão da plataforma não pode ser removido."
-              : usos > 0
-                ? `${usos} Tarefa(s) são deste Tipo. Troque o Tipo delas antes.`
-                : undefined;
+              : usos === undefined
+                ? "Conferindo o uso…"
+                : usos > 0
+                  ? `${usos} Tarefa(s) são deste Tipo. Troque o Tipo delas antes.`
+                  : undefined;
             return (
               <li key={taskType.id} className="item-solto flex-wrap" data-estatico="true" style={{ paddingBlock: "var(--e-2)" }}>
                 {editando === taskType.id ? (
@@ -864,7 +891,7 @@ export function TaskTypesEditor({
                       {taskType.name}
                     </span>
                     <span className="app-sm app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
-                      {taskType.isPlatformDefault ? "padrão da plataforma" : `${usos} Tarefa(s)`}
+                      {taskType.isPlatformDefault ? "padrão da plataforma" : usos === undefined ? <Esqueleto largura="4rem" altura="0.875rem" /> : `${usos} Tarefa(s)`}
                     </span>
                     <ActionMenu
                       label={`Ações de ${taskType.name}`}
