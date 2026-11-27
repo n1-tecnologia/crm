@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-18-PLAN.md
-last_updated: "2026-11-27T14:36:06.341Z"
+stopped_at: Completed 18-19-PLAN.md
+last_updated: "2026-11-27T14:43:37.256Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: 8a9ac0908814eb156fb91de771e08fe21f438f34
+state_head: e6c3b308bf2c819ef1e85ae520cd872ccc570dfd
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 322
+  completed_plans: 323
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 18 of 20
+Plan: 19 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -541,6 +541,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P15 | 20 min | 2 tasks | 9 files |
 | Phase 18 P17 | 70min | 3 tasks | 12 files |
 | Phase 18 P18 | 20 min | 3 tasks | 13 files |
+| Phase 18 P19 | 12 min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -943,6 +944,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: Os usos só são pedidos quando a tela os mostra; o arquivar de Campo e o do Agente ficam pausados até o diálogo abrir (18-18)
 - [Phase 18]: A lista de Membros também usa a prévia de /tarefas/sucessao e o diálogo de remoção só abre com ela (T-18-55, 18-18)
 - [Phase 18]: A Auditoria junta por id estrutura, Tarefas e CRM, e a rota de Atividade pagina com limite+1 e cursor da última linha mostrada (18-18)
+- [Phase 18]: 18-19 (OQ-1, D-18-12): o dono escolheu em 2026-11-27 o teto de 200 linhas por grupo com Mostrar mais nas tabelas grandes (FinanceTable e TabelaDeTarefas), sem perfil do Chrome; o 18-20 mede e o FinanceCards (versao estreita, ainda desenha tudo) e o primeiro suspeito se o clique passar de 1 s
 
 ### Pending Todos
 
@@ -1004,6 +1006,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T14:36:06.000Z
-Stopped at: Completed 18-18-PLAN.md
+Last session: 2026-11-27T14:43:36.904Z
+Stopped at: Completed 18-19-PLAN.md
 Resume file: None
