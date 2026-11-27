@@ -1,7 +1,7 @@
 /**
  * `GET /estado` sem inativos e `GET /estado/inativos` (Fase 18, 18-05, D-18-09 dentro de D-18-11).
  *
- * Com Postgres local (`describeComBanco`): a carga normal deixa de levar Espaço, Pasta, Lista e Tarefa de ciclo de
+ * Com Postgres local (`describeComBanco`): a carga normal deixa de levar Espaço, Pasta, Lista, Documento e Tarefa de ciclo de
  * vida EFETIVO diferente de `ativo` (e a Atividade deles); a rota nova devolve o que saiu, recortado pela mesma
  * `visibilidadePara`. Para cada perfil, `GET /estado` mais `GET /estado/inativos?parte=tudo` somam exatamente o que
  * `visibilidadePara` entrega, sem repetir registro, e o segredo do link público chega como `recortarRegistro` daria.
@@ -26,7 +26,7 @@ import {
 
 type Perfil = "proprietario" | "administrador" | "a" | "b" | "convidado";
 const PERFIS: readonly Perfil[] = ["proprietario", "administrador", "a", "b", "convidado"];
-const COLECOES = ["spaces", "folders", "lists", "tasks"] as const;
+const COLECOES = ["spaces", "folders", "lists", "docs", "tasks"] as const;
 
 type Colecoes = Partial<Record<(typeof COLECOES)[number] | "activity", Array<{ id: Id; secret?: string; publicShare?: { secret: string } }>>>;
 interface CorpoDeEstado {
@@ -54,6 +54,10 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
   let maeArquivada: Id;
   let filhaDeArquivada: Id;
   let listaOcultaParaB: Id;
+  /** Fase 19: um Doc ativo, um arquivado por si num Espaço ativo e um dentro da Pasta arquivada (efetivo arquivado). */
+  let docAtivo: Id;
+  let docArquivado: Id;
+  let docDaPastaArquivada: Id;
 
   const membro = (perfil: Perfil): Member => espaco.membros[perfil];
   const pedir = (url: string, token?: string) =>
@@ -101,6 +105,16 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
     const oculta = e.lists.find((l) => !visivelParaB.has(l.id));
     if (!oculta) throw new Error("o seed precisa de uma Lista que B não alcança");
     listaOcultaParaB = oculta.id;
+    // Fase 19: Docs com corpo, num Espaço ativo e na Pasta arquivada; o corpo nunca pode sair em `GET /estado`.
+    const umDoc = (id: Id, parentType: "space" | "folder", parentId: Id, lifecycle: "ativo" | "arquivado", order: number) => {
+      const agora = new Date().toISOString();
+      e.docs.push({ id, workspaceId: e.workspace.id, createdBy: { kind: "member", id: dono }, createdAt: agora, lifecycle, title: `Doc ${id}`, parentType, parentId, order, updatedAt: agora, updatedByMemberId: dono });
+      e.corposDeDoc.push({ id, text: `CORPO-${id}` });
+      return id;
+    };
+    docAtivo = umDoc("dcm_ativo1", "space", "spc_com", "ativo", 1);
+    docArquivado = umDoc("dcm_arquiv", "space", "spc_com", "arquivado", 2);
+    docDaPastaArquivada = umDoc("dcm_naparq", "folder", "fld_propostas", "ativo", 3);
     await semearEspacoDeVazamento(espaco);
   });
 
@@ -134,6 +148,7 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
           ...espaco.estado.folders.filter((f) => ciclo.doConteiner("folder", f.id) !== "ativo").map((f) => f.id),
           ...espaco.estado.lists.filter((l) => ciclo.daLista(l.id) !== "ativo").map((l) => l.id),
           ...espaco.estado.tasks.filter((t) => ciclo.daTarefa(t.id) !== "ativo").map((t) => t.id),
+          ...espaco.estado.docs.filter((d) => ciclo.doDoc(d.id) !== "ativo").map((d) => d.id),
         ]);
         expect(inativos.size).toBeGreaterThan(5);
         const corpo = await estadoDe("proprietario");
@@ -145,6 +160,11 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
         expect(corpo.sequencia).toBe(maiorIdDe(espaco.estado));
         // `ordens` não traz id de registro que saiu
         for (const colecao of COLECOES) for (const id of Object.keys(corpo.ordens[colecao] ?? {})) expect(inativos.has(id), `ordens.${colecao} ${id}`).toBe(false);
+        // Fase 19 (D-19-03): o Doc ativo viaja, os inativos não, e o corpo nunca viaja
+        expect(ids(corpo.data.docs)).toEqual([docAtivo]);
+        expect(corpo.data.corposDeDoc).toEqual([]);
+        expect(JSON.stringify(corpo)).not.toContain("CORPO-dcm_");
+        expect(Object.keys(corpo.ordens)).not.toContain("corposDeDoc");
         // as mesmas chaves de sempre: a web publicada hoje não percebe a diferença
         expect(Object.keys(corpo)).toEqual(["data", "revisao", "ordens", "sequencia", "sessao"]);
       });
@@ -192,7 +212,14 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
 
       it("parte=conteineres traz só Espaços, Pastas e Listas inativos, sem Tarefa nem Atividade", async () => {
         const corpo = await inativosDe("proprietario", "?parte=conteineres");
-        expect(Object.keys(corpo.fatia.colecoes).sort()).toEqual(["folders", "lists", "spaces"]);
+        expect(Object.keys(corpo.fatia.colecoes).sort()).toEqual(["docs", "folders", "lists", "spaces"]);
+        // Fase 19 (D-19-11): o Doc arquivado e o da Pasta arquivada voltam por aqui, o ativo não; o corpo nunca
+        expect(ids(corpo.fatia.colecoes.docs)).toEqual([docArquivado, docDaPastaArquivada].sort());
+        expect(JSON.stringify(corpo)).not.toContain("CORPO-dcm_");
+        expect(Object.keys(corpo.fatia.ordens).sort()).not.toContain("corposDeDoc");
+        // e `parte=lista` nunca leva Doc (ele não é de Lista)
+        const daLista = await inativosDe("proprietario", "?parte=lista&lista=lst_propostas");
+        expect(daLista.fatia.colecoes.docs).toBeUndefined();
         expect(ids(corpo.fatia.colecoes.spaces)).toContain("spc_mkt");
         expect(ids(corpo.fatia.colecoes.folders)).toContain("fld_propostas");
         expect(ids(corpo.fatia.colecoes.lists)).toContain("lst_propostas");

@@ -117,9 +117,19 @@ interface RecorteDoMembro {
   readonly sequencia: number;
 }
 
+/**
+ * D-19-03: o corpo do Doc não viaja em `GET /estado` nem nas ordens da estrutura, nem como id. Uma CÓPIA rasa sem a
+ * chave `corposDeDoc`: as ordens vêm do `EstadoHidratado` guardado no cache e nunca são mutadas. Quem lê o corpo é
+ * `GET /docs/:docId/corpo` (19-04), sobre `visivel`, que continua com ele.
+ */
+function semCorposDeDoc(ordens: ReturnType<typeof filtrarOrdens>): ReturnType<typeof filtrarOrdens> {
+  const { corposDeDoc: _corpos, ...resto } = ordens;
+  return resto;
+}
+
 function recorteDe(estado: EstadoHidratado, memberId: string): RecorteDoMembro {
   const { estado: visivel, ocultos } = visibilidadePara(estado.state, memberId);
-  const ordens = filtrarOrdens(ordensComoObjeto(estado.ordem), ocultos);
+  const ordens = semCorposDeDoc(filtrarOrdens(ordensComoObjeto(estado.ordem), ocultos));
   // D-18-09: o corte de ciclo de vida roda SOBRE o estado já recortado por acesso (T-18-05), nunca sobre o inteiro.
   const { estado: ativoEstado, fora } = semInativos(visivel);
   return {
