@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-12-PLAN.md
-last_updated: "2026-11-27T12:15:12.652Z"
+stopped_at: Completed 18-13-PLAN.md
+last_updated: "2026-11-27T13:41:42.794Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: b461e42fe16157a0532fbfdbb401bfb4bbb9e657
+state_head: 1b0feeb392090ee27a46caad7e2d7847b5f0ef85
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 317
+  completed_plans: 318
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 13 of 20
+Plan: 14 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -536,6 +536,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P11 | 17 min | 3 tasks | 8 files |
 | Phase 18 P10 | 10 min | 3 tasks | 7 files |
 | Phase 18 P12 | 30 min | 2 tasks | 8 files |
+| Phase 18 P13 | 10 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -929,6 +930,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-10: o digesto é lembrado por Membro, revisão e minuto; a Busca parte do estado ativo (visível com inativos só com incluirArquivadas) e a lixeira só sai por /estado/inativos
 - [Phase 18]: 18-12: carregarEstadoInicial cai para GET /estado quando /estado/estrutura responde 404, para a web poder subir antes da api (D-18-11)
 - [Phase 18]: 18-12: a casca autenticada já nasce em modo fatiado; telas que leem state.tasks de várias Listas só ficam corretas ao serem migradas nos planos 18-13 a 18-18
+- [Phase 18]: 18-13: as contagens por Lista vêm de GET /listas/contagens (SWR com chave [caminho, revisaoDoServidor], keepPreviousData); sem dado a tela não mostra número e o interruptor do modelo de Tarefa fica desabilitado
 
 ### Pending Todos
 
@@ -990,6 +992,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T12:15:12.310Z
-Stopped at: Completed 18-12-PLAN.md
+Last session: 2026-11-27T13:41:42.436Z
+Stopped at: Completed 18-13-PLAN.md
 Resume file: None
