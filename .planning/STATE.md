@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-07-PLAN.md (Tasks 1-2; Task 3 adiada pelo dono)
-last_updated: "2026-11-27T10:58:54.737Z"
+stopped_at: Completed 18-08-PLAN.md
+last_updated: "2026-11-27T11:12:32.565Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: 561826a3ad2cb91c38d9ef36f05c4ceb2a5f7ddc
+state_head: d95a1faef7c49fa82cb10ddcb6710cd725ae5aff
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 312
+  completed_plans: 313
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 8 of 20
+Plan: 9 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -531,6 +531,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P05 | 12 min | 2 tasks | 5 files |
 | Phase 18 P06 | 16 min | 2 tasks | 11 files |
 | Phase 18 P07 | 2 sessoes | 2 tasks | 7 files |
+| Phase 18 P08 | 11 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -917,6 +918,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-06: a re-solicitação das partes de inativos observadas por uma tela mora em hidratarAgora (cobre re-hidratação de conflito e de revisão divergente), antes de refazerPendentes
 - [Phase 18]: 18-06: a Lista inativa aberta pelo endereço procura nos contêineres inativos (parte=conteineres) antes de dizer 'Lista não encontrada'; 404 de GET /estado/inativos = semRota (web antes da api)
 - [Phase 18]: 18-07: o dono decidiu (2026-11-27) fazer a fase inteira e publicar tudo de uma única vez no fim (18-20 Task 3); a medida de produção do Degrau 1 (Task 3 do 18-07) foi adiada, sem nenhum número de produção
+- [Phase 18]: 18-08: a Atividade de Tarefa viaja com a Tarefa (fatia da Lista so Status alterado, fatia da Tarefa a completa, estrutura sem nenhuma); suposicao do planejador a confirmar pelo dono — Nenhuma decisao D-18 nomeia a Atividade, que e o maior peso medido; recomendacao da pesquisa
 
 ### Pending Todos
 
@@ -978,6 +980,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T10:58:54.423Z
-Stopped at: Completed 18-07-PLAN.md (Tasks 1-2; Task 3 adiada pelo dono)
+Last session: 2026-11-27T11:12:22.378Z
+Stopped at: Completed 18-08-PLAN.md
 Resume file: None
