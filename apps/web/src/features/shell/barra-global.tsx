@@ -14,7 +14,7 @@
  * É casca: fica fora do invólucro de chegada, nunca remonta na troca de rota
  * e não anima — só o número que mudou surge (150ms). As contagens dependem de
  * "hoje" (`isOverdue`) e do seed do processo, por isso só entram depois da
- * hidratação — o badge, o `title` e o texto do leitor de tela, todos: a barra
+ * hidratação e do digesto do servidor (18-17) — o badge, o `title` e o texto do leitor de tela, todos: a barra
  * vai no HTML do servidor, e um servidor de desenvolvimento que atravessa a
  * meia-noite UTC descreveria ontem ali, contra o hoje do navegador (erro de
  * hidratação em toda tela, porque a barra é casca).
@@ -22,10 +22,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Bell, ListTodo, Search, type LucideIcon } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
-import { isOverdue, tarefasAbertasDoMembro } from "@n1/dominio/derive";
+import { useDigestoDoMembro } from "@/dados/tarefas/digesto";
 import { ActionMenu, ActorAvatar } from "@/design/components";
 import { Icone } from "@/design/icone";
 import { useHidratado } from "./hidratado";
@@ -49,11 +49,12 @@ export function BarraGlobal() {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const member = state.members.find((m) => m.id === memberId);
-  // "Hoje" é fixado na montagem: as contagens não mudam sozinhas à meia-noite (nem precisam).
-  const [now] = useState(() => new Date());
 
-  const abertas = tarefasAbertasDoMembro(state, memberId);
-  const vencidas = abertas.filter((task) => isOverdue(state, task, now));
+  // As Tarefas do Membro em TODAS as Listas não estão no store fatiado: o número vem do digesto do servidor (18-17,
+  // D-18-01). `abertas` é o das atribuídas a mim e `vencidas` o das abertas vencidas, como eram sobre `state.tasks`.
+  const digesto = useDigestoDoMembro();
+  const abertas = digesto?.abertas.total;
+  const vencidas = digesto?.grupos.vencidas;
   const notificacoes = useNotificacoesDoMembro();
 
   /*
@@ -103,9 +104,9 @@ export function BarraGlobal() {
           prefixo
           icone={ListTodo}
           rotulo="Minhas Tarefas"
-          contagem={hidratado ? vencidas.length : 0}
-          {...(hidratado ? { detalhe: `${abertas.length} atribuídas, ${vencidas.length} vencidas` } : {})}
-          {...(hidratado && vencidas.length > 0 ? { tom: "erro" as const } : {})}
+          contagem={hidratado ? (vencidas ?? 0) : 0}
+          {...(hidratado && abertas !== undefined && vencidas !== undefined ? { detalhe: `${abertas} atribuídas, ${vencidas} vencidas` } : {})}
+          {...(hidratado && vencidas !== undefined && vencidas > 0 ? { tom: "erro" as const } : {})}
         />
         <ItemDaBarra
           href="/notificacoes"
@@ -113,7 +114,7 @@ export function BarraGlobal() {
           rotulo="Notificações"
           soIcone
           contagem={hidratado ? notificacoes.total : 0}
-          {...(hidratado ? { detalhe: `${notificacoes.total} item(ns)` } : {})}
+          {...(hidratado && notificacoes.digestoPronto ? { detalhe: `${notificacoes.total} item(ns)` } : {})}
         />
         {/* Avatar e nome, e nada mais: o Papel e a Disponibilidade vivem em /minha-conta. */}
         <ActionMenu

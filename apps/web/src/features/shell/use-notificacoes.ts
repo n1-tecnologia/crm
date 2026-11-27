@@ -5,39 +5,68 @@
  * barra global, a página de Notificações e o panorama do robô leem DAQUI, então os números
  * nunca discordam.
  *
- * Só as Conversas atribuídas vêm do CRM novo, por HTTP: duas consultas a `GET /conversas`
- * (`situacao=aberta` e `situacao=pendente`, as duas "não resolvidas"), do Membro da sessão.
- * O `total` da api é o que entra na soma — `limite: 20` só dá a página que a tela lista, e o
- * selo não pode parar em 20. Aprovações, Tarefas vencidas e bloqueadas, menções e comentários
- * observados seguem derivados do store (`notificacoesDoMembro`).
+ * Duas fontes, cada uma com o seu número exato:
+ *  - Aprovações, Tarefas vencidas e bloqueadas, menções, comentários observados e Execuções
+ *    que falharam vêm do digesto do servidor (`useDigestoDoMembro`, 18-17, D-18-01): o
+ *    store fatiado não tem as Tarefas de todas as Listas, então ninguém as soma no
+ *    navegador. As listas chegam cortadas em 50 por grupo; `totais` traz o tamanho inteiro
+ *    de cada uma e é ele (não o comprimento da lista) que a tela mostra como contagem.
+ *  - As Conversas atribuídas vêm do CRM novo, por HTTP: duas consultas a `GET /conversas`
+ *    (`situacao=aberta` e `situacao=pendente`, as duas "não resolvidas"), do Membro da
+ *    sessão. O `total` da api é o que entra na soma — `limite: 20` só dá a página que a
+ *    tela lista, e o selo não pode parar em 20.
  *
- * "Hoje" é fixado na montagem: as contagens não mudam sozinhas à meia-noite (nem precisam).
- * Sem resposta da api (carregando, ou recusa), nenhuma Conversa entra no total: o selo não
- * inventa número. O SWR reaproveita a mesma chave entre o painel, a barra e a página.
+ * `total` = `digesto.notificacoes.total` (sem Conversas) + o `total` das Conversas: o mesmo
+ * número que `notificacoesDoMembro` dava com o estado inteiro.
+ *
+ * Sem o digesto (carregando, ou recusa) o `total` é 0 e `carregando` é verdadeiro: o selo não
+ * inventa número, nem somando só as Conversas. `digestoPronto` diz se as seções de Tarefas já
+ * podem ser desenhadas. O SWR reaproveita as mesmas chaves entre o painel, a barra e a página.
  */
 
-import { useState } from "react";
-import { notificacoesDoMembro, type NotificacoesDoMembro } from "@n1/dominio/derive";
+import type { NotificacoesDoMembro } from "@n1/dominio/derive";
+import type { DigestoDoMembro } from "@n1/dominio/digesto-do-membro";
 import { useConversas } from "@/dados/crm/conversas";
-import { useData, useSession } from "@/dados/store";
+import { useSession } from "@/dados/store";
+import { useDigestoDoMembro } from "@/dados/tarefas/digesto";
 
 /** Quantas Conversas a página de Notificações lista; o selo usa o `total` da api, não este número. */
 const CONVERSAS_NA_PAGINA = 20;
 
-export function useNotificacoesDoMembro(): NotificacoesDoMembro & { readonly carregando: boolean } {
-  const estado = useData((data) => data);
+export type TotaisDasNotificacoes = DigestoDoMembro["notificacoes"]["totais"];
+
+const SEM_TOTAIS: TotaisDasNotificacoes = { aprovacoes: 0, mencoes: 0, observadas: 0, vencidas: 0, bloqueadas: 0, execucoesFalhas: 0 };
+
+export function useNotificacoesDoMembro(): NotificacoesDoMembro & {
+  readonly carregando: boolean;
+  /** O digesto já chegou: as seções de Tarefas, Aprovações e menções têm o que mostrar. */
+  readonly digestoPronto: boolean;
+  /** O tamanho inteiro de cada lista (as listas vêm cortadas em 50). */
+  readonly totais: TotaisDasNotificacoes;
+} {
+  const digesto = useDigestoDoMembro();
   const { memberId } = useSession();
-  const [agora] = useState(() => new Date());
   const abertas = useConversas({ atribuidoId: memberId, situacao: "aberta", limite: CONVERSAS_NA_PAGINA });
   const pendentes = useConversas({ atribuidoId: memberId, situacao: "pendente", limite: CONVERSAS_NA_PAGINA });
 
-  const itens = [...(abertas.data?.itens ?? []), ...(pendentes.data?.itens ?? [])].sort((a, b) =>
+  const conversas = [...(abertas.data?.itens ?? []), ...(pendentes.data?.itens ?? [])].sort((a, b) =>
     b.atualizadoEm.localeCompare(a.atualizadoEm),
   );
-  const total = (abertas.data?.total ?? 0) + (pendentes.data?.total ?? 0);
+  const conversasTotal = (abertas.data?.total ?? 0) + (pendentes.data?.total ?? 0);
+  const n = digesto?.notificacoes;
 
   return {
-    ...notificacoesDoMembro(estado, memberId, agora, { itens, total }),
-    carregando: abertas.isLoading || pendentes.isLoading,
+    aprovacoes: n?.aprovacoes ?? [],
+    mencoes: n?.mencoes ?? [],
+    observadas: n?.observadas ?? [],
+    conversas,
+    conversasTotal,
+    vencidas: n?.vencidas ?? [],
+    bloqueadas: n?.bloqueadas ?? [],
+    execucoesFalhas: n?.execucoesFalhas ?? [],
+    totais: n?.totais ?? SEM_TOTAIS,
+    total: n ? n.total + conversasTotal : 0,
+    carregando: digesto === undefined || abertas.isLoading || pendentes.isLoading,
+    digestoPronto: digesto !== undefined,
   };
 }
