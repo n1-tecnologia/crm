@@ -57,9 +57,10 @@ import type { DataState, OperationResult, Session } from "@n1/dominio/state";
 import * as operations from "@n1/dominio/operations";
 import { gravarChamadas, syncIdSequence, type ChamadaDeOperacao } from "@n1/dominio/operations";
 import { OPERACOES } from "@n1/dominio/operations/registro";
-import { aplicarDiferenca, type Ordens } from "@n1/dominio";
+import { aplicarDiferenca, type Diferenca, type Ordens, type RegistroGravado } from "@n1/dominio";
+import type { FatiaDoEstado, ParteInativa } from "@n1/dominio/fatias-do-estado";
 import type { Id } from "@n1/dominio/types";
-import type { PedidoDeGravacao, RespostaDeGravacao, Transporte } from "./transporte";
+import type { PedidoDeGravacao, RespostaDeGravacao, RespostaDeInativos, Transporte } from "./transporte";
 import { esperaOServidor } from "./operacoes-que-esperam";
 import { instalarGuardaDeNavegacao } from "./guarda-de-navegacao";
 import { AcompanhanteDoTempoReal } from "./tempo-real";
@@ -105,11 +106,33 @@ interface Pendente {
  * vez (ou em voo, quando é o primeiro); `rehidratar` é um `GET /estado` pedido
  * de fora (`useRehidratar`, `verificarRevisao`) que espera o pedido em voo
  * responder antes de buscar — senão o estado já traria o que a pendente gravou
- * e a reconstrução a faria duas vezes (Pitfall 3).
+ * e a reconstrução a faria duas vezes (Pitfall 3). Fase 18: `fatia` é um `GET /estado/inativos` pedido
+ * por uma tela (a Lixeira, os interruptores de arquivados) e espera a mesma vez, pelo mesmo motivo.
  */
 type ItemDaFila =
   | { readonly tipo: "gravar"; readonly pendente: Pendente }
-  | { readonly tipo: "rehidratar"; readonly concluir: () => void; readonly falhar: (erro: unknown) => void };
+  | { readonly tipo: "rehidratar"; readonly concluir: () => void; readonly falhar: (erro: unknown) => void }
+  | { readonly tipo: "fatia"; readonly parte: ParteInativa; readonly lista: string | undefined; readonly concluir: () => void; readonly falhar: (erro: unknown) => void };
+
+/** A chave de uma parte dos inativos: `conteineres`, `tudo` ou `lista:<id>`. */
+function chaveDaParte(parte: ParteInativa, lista: string | undefined): string {
+  return parte === "lista" ? `lista:${lista ?? ""}` : parte;
+}
+
+/**
+ * Fase 18 (D-18-09): a fatia que `GET /estado/inativos` devolveu, como a `Diferenca` que `aplicarDiferenca` já
+ * sabe aplicar — upsert por id, na posição da `ordem` que o servidor deu. Registro sem ordem na fatia vai ao fim.
+ */
+export function fatiaComoDiferenca(fatia: FatiaDoEstado): Diferenca {
+  const gravados: RegistroGravado[] = [];
+  for (const [colecao, registros] of Object.entries(fatia.colecoes) as Array<[string, ReadonlyArray<{ readonly id: Id }> | undefined]>) {
+    if (!registros) continue;
+    for (const registro of registros) {
+      gravados.push({ colecao, id: registro.id, dados: registro, ordem: fatia.ordens[colecao]?.[registro.id] ?? Number.MAX_SAFE_INTEGER });
+    }
+  }
+  return { gravados, removidos: [] };
+}
 
 /**
  * D-13: a cópia aceita vira `data` na hora quando registrou ao menos uma chamada
@@ -186,6 +209,18 @@ interface StoreShape {
    * revisão nova. `true` quando re-hidratou.
    */
   verificarRevisao: () => Promise<boolean>;
+  /**
+   * Fase 18 (D-18-09): o ÚNICO caminho dos arquivados e da lixeira. A carga normal (`GET /estado`) não os
+   * traz; quem precisa pede a parte por `GET /estado/inativos` e a fatia entra no `confirmado` pela fila,
+   * depois da gravação em voo. Resolve sem mudar nada quando o transporte não tem a rota (`semRota`: a api
+   * de antes do corte ainda manda os inativos em `GET /estado`). Rejeita quando o servidor não respondeu.
+   */
+  carregarInativos: (parte: ParteInativa, lista?: string) => Promise<void>;
+  /**
+   * Registra que uma tela está de olho nesta parte: enquanto houver quem a observe, cada re-hidratação
+   * (que troca o `confirmado` por uma carga sem inativos) pede a parte de novo. Devolve quem desregistra.
+   */
+  observarInativos: (parte: ParteInativa, lista?: string) => () => void;
 }
 
 export interface SessaoInicial {
@@ -221,6 +256,8 @@ export function criarStore(opcoes: {
      */
     const fila: ItemDaFila[] = [];
     let emVoo = false;
+    /** Fase 18: as partes dos inativos que alguma tela aberta observa (chave → quantas), para pedir de novo depois de re-hidratar. */
+    const partesInativasPedidas = new Map<string, { readonly parte: ParteInativa; readonly lista: string | undefined; contagem: number }>();
 
     /** As gravações na fila, na ordem do clique (a primeira pode estar em voo). */
     function gravacoesNaFila(): Pendente[] {
@@ -321,6 +358,42 @@ export function criarStore(opcoes: {
         sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, r.sequencia ?? 0),
         revision: estado.revision + 1,
       }));
+      // Fase 18: a carga normal não traz os inativos. O que a tela aberta tinha pedido saiu junto com o
+      // `confirmado` antigo; pede de novo, ainda nesta passada da fila e antes de `refazerPendentes`.
+      await repedirPartesInativas();
+    }
+
+    /**
+     * Fase 18 (D-18-09): `GET /estado/inativos` para a parte pedida, mesclado no `confirmado`. `true` quando
+     * entrou. Uma fatia com revisão menor que a do servidor é de antes de uma gravação própria: é pedida de novo
+     * uma vez e, se continuar menor, descartada. Uma revisão MAIOR não é tratada aqui: a revisão do servidor
+     * não sobe por fatia, e a pergunta periódica da revisão re-hidrata (e pede a parte outra vez).
+     */
+    async function mesclarInativos(parte: ParteInativa, lista: string | undefined): Promise<boolean> {
+      if (!transporte.inativos) return false;
+      for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+        const r: RespostaDeInativos = await transporte.inativos(parte, lista);
+        if (r.tipo === "semRota") return false;
+        if (r.tipo === "falha") throw new Error(r.erro);
+        if (r.revisao < get().revisaoDoServidor) continue;
+        aplicarDiferenca(get().confirmado, get().ordens, fatiaComoDiferenca(r.fatia));
+        set((estado) => ({ sequenciaDoServidor: Math.max(estado.sequenciaDoServidor, r.sequencia), revision: estado.revision + 1 }));
+        return true;
+      }
+      return false;
+    }
+
+    /** Pede de novo as partes que alguma tela aberta observa. Nunca lança: é um reforço, não pode derrubar a re-hidratação. */
+    async function repedirPartesInativas(): Promise<void> {
+      if (!transporte.inativos) return;
+      for (const { parte, lista, contagem } of [...partesInativasPedidas.values()]) {
+        if (contagem <= 0) continue;
+        try {
+          await mesclarInativos(parte, lista);
+        } catch {
+          // a tela que pediu a parte mostra o erro dela quando pede por `carregarInativos`; aqui só segue
+        }
+      }
     }
 
     /** `hidratarAgora()` que nunca lança: para quem já tem outro erro a mostrar (o servidor pode ter gravado antes de a resposta se perder). */
@@ -521,6 +594,18 @@ export function criarStore(opcoes: {
             }
             continue;
           }
+          if (item.tipo === "fatia") {
+            try {
+              const entrou = await mesclarInativos(item.parte, item.lista);
+              sairDaFila(item);
+              if (entrou) refazerPendentes(false);
+              item.concluir();
+            } catch (erro) {
+              sairDaFila(item);
+              item.falhar(erro);
+            }
+            continue;
+          }
           try {
             await hidratarAgora();
             sairDaFila(item);
@@ -654,6 +739,29 @@ export function criarStore(opcoes: {
           fila.push({ tipo: "rehidratar", concluir: resolve, falhar: reject });
           void processarFila();
         }),
+
+      // Fase 18: sem `transporte.inativos` (rotas públicas) não há o que pedir; a promessa resolve na hora.
+      carregarInativos: (parte, lista) => {
+        if (!transporte.inativos) return Promise.resolve();
+        return new Promise<void>((resolve, reject) => {
+          fila.push({ tipo: "fatia", parte, lista, concluir: resolve, falhar: reject });
+          void processarFila();
+        });
+      },
+
+      observarInativos: (parte, lista) => {
+        const chave = chaveDaParte(parte, lista);
+        const registro = partesInativasPedidas.get(chave) ?? { parte, lista, contagem: 0 };
+        registro.contagem += 1;
+        partesInativasPedidas.set(chave, registro);
+        let solto = false;
+        return () => {
+          if (solto) return;
+          solto = true;
+          registro.contagem -= 1;
+          if (registro.contagem <= 0) partesInativasPedidas.delete(chave);
+        };
+      },
     };
   });
 }
@@ -792,6 +900,13 @@ export function useCurrentMember() {
 
 export function useRun() {
   return useStore((state) => state.run);
+}
+
+/** Fase 18: as duas ações dos inativos, para `useInativos` (`dados/inativos.ts`). */
+export function useAcoesDeInativos() {
+  const carregarInativos = useStore((state) => state.carregarInativos);
+  const observarInativos = useStore((state) => state.observarInativos);
+  return { carregarInativos, observarInativos };
 }
 
 /** `run()` com a confirmação do servidor — ver `StoreShape.runConfirmado`. */

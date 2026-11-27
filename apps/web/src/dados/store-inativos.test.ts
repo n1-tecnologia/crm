@@ -295,7 +295,7 @@ describe("partes pedidas e a re-hidratação", () => {
 
   it("enquanto a tela que pediu está aberta, cada re-hidratação pede a parte de novo, antes de refazer as pendentes", async () => {
     transporte.inativosMock.mockResolvedValue(respostaDaFatia(cenario.fatia, 8));
-    transporte.hidratarMock.mockResolvedValue(hidratacaoDoServidor(8));
+    transporte.hidratarMock.mockImplementation(async () => hidratacaoDoServidor(8));
 
     const soltar = store.getState().observarInativos("tudo");
     await store.getState().carregarInativos("tudo");
@@ -319,7 +319,7 @@ describe("partes pedidas e a re-hidratação", () => {
 
   it("duas telas na mesma parte contam duas vezes: só a última a fechar deixa de pedir", async () => {
     transporte.inativosMock.mockResolvedValue(respostaDaFatia(cenario.fatia, 8));
-    transporte.hidratarMock.mockResolvedValue(hidratacaoDoServidor(8));
+    transporte.hidratarMock.mockImplementation(async () => hidratacaoDoServidor(8));
 
     const soltarA = store.getState().observarInativos("lista", "lst_x");
     const soltarB = store.getState().observarInativos("lista", "lst_x");
@@ -335,7 +335,7 @@ describe("partes pedidas e a re-hidratação", () => {
 
   it("uma falha ao pedir de novo não derruba a re-hidratação", async () => {
     transporte.inativosMock.mockResolvedValue({ tipo: "falha", erro: "fora do ar" });
-    transporte.hidratarMock.mockResolvedValue(hidratacaoDoServidor(8));
+    transporte.hidratarMock.mockImplementation(async () => hidratacaoDoServidor(8));
     store.getState().observarInativos("conteineres");
 
     await expect(store.getState().rehidratar()).resolves.toBeUndefined();
@@ -343,7 +343,7 @@ describe("partes pedidas e a re-hidratação", () => {
   });
 
   it("sem tela observando, a re-hidratação não pede nada (nem com transporte em memória)", async () => {
-    transporte.hidratarMock.mockResolvedValue(hidratacaoDoServidor(8));
+    transporte.hidratarMock.mockImplementation(async () => hidratacaoDoServidor(8));
     await store.getState().rehidratar();
     expect(transporte.inativosMock).not.toHaveBeenCalled();
   });

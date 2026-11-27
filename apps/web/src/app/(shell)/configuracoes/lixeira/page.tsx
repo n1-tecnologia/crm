@@ -16,11 +16,18 @@
  * Listas, Agentes, Automações) segue do store e das operações de hoje. Os resumos de
  * Contato, Empresa e Negócio não trazem o instante em que foram à lixeira: "Enviado
  * em" e a contagem usam `atualizadoEm`, que não muda depois que o registro está lá.
+ *
+ * Fase 18 (D-18-09, D-18-07) — a carga normal do Espaço não traz mais o que está na lixeira: ao abrir,
+ * a tela pede `GET /estado/inativos?parte=tudo` (`useInativos`) e mostra o esqueleto enquanto não chega.
+ * Restaurar e eliminar só ficam à mão depois da fatia (T-18-18): o gesto local roda sobre o registro, e
+ * sem ele a cópia recusaria por falta do registro, uma recusa falsa. O servidor continua a autoridade.
  */
 
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useData, useRun } from "@/dados/store";
+import { useInativos } from "@/dados/inativos";
+import { EsqueletoDeTela } from "@/design/esqueletos";
 import {
   restoreAgent,
   restoreAutomation,
@@ -70,6 +77,8 @@ export default function LixeiraPage() {
   const [restaurando, setRestaurando] = useState<ReadonlySet<string>>(new Set());
   // PARD-10 — "eliminar agora": só Tarefa, por enquanto; definitivo, por isso confirma.
   const [eliminando, setEliminando] = useState<TrashedRow | null>(null);
+
+  const inativos = useInativos("tudo", undefined, true);
 
   const retentionDays = state.workspace.trashPolicy.retentionDays;
 
@@ -266,6 +275,8 @@ export default function LixeiraPage() {
     return total;
   };
 
+  if (inativos.carregando) return <EsqueletoDeTela forma="lista" />;
+
   return (
     <div className="flex h-full flex-col">
       {eliminando ? (
@@ -314,6 +325,7 @@ export default function LixeiraPage() {
           </Toast>
         ) : null}
         {recusaDaLista ? <Toast tone="error">Não foi possível ler o CRM: {recusaDaLista.message}</Toast> : null}
+        {inativos.erro ? <Toast tone="error">Não foi possível ler tudo o que está na lixeira: {inativos.erro}</Toast> : null}
 
         <Section title="Na lixeira" count={sorted.length}>
           {sorted.length === 0 && carregandoCrm ? (

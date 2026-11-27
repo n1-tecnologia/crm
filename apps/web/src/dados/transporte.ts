@@ -18,6 +18,7 @@
 
 import type { DataState, OperationResult } from "@n1/dominio/state";
 import type { Diferenca, Ordens } from "@n1/dominio";
+import type { FatiaDoEstado, ParteInativa } from "@n1/dominio/fatias-do-estado";
 import type { Id } from "@n1/dominio/types";
 import type { ChamadaDeOperacao } from "@n1/dominio/operations";
 import { serializarArgumentos } from "@n1/dominio/operations";
@@ -58,6 +59,15 @@ export interface PedidoDeGravacao {
   readonly resultado: OperationResult<unknown>;
 }
 
+/**
+ * Fase 18 (D-18-09): o que `GET /estado/inativos` responde. `semRota` é a api de antes do corte (404): ela
+ * ainda manda os inativos em `GET /estado`, então "nada a acrescentar" — é o que deixa a web subir primeiro (D-18-11).
+ */
+export type RespostaDeInativos =
+  | { readonly tipo: "fatia"; readonly revisao: number; readonly sequencia: number; readonly fatia: FatiaDoEstado }
+  | { readonly tipo: "semRota" }
+  | { readonly tipo: "falha"; readonly erro: string };
+
 export interface Transporte {
   /**
    * D-11: as duas implementações reais (`transporteHttp`, `transporteEmMemoria`)
@@ -75,6 +85,11 @@ export interface Transporte {
    * públicas não têm servidor.
    */
   revisaoAtual?(): Promise<number | undefined>;
+  /**
+   * Fase 18 (D-18-09): os arquivados e a lixeira que a carga normal deixou de levar, por `GET /estado/inativos`.
+   * Opcional como `revisaoAtual`: as rotas públicas não têm servidor, e sem ele não há nada a acrescentar.
+   */
+  inativos?(parte: ParteInativa, lista?: string): Promise<RespostaDeInativos>;
 }
 
 interface CorpoDeOperacao {
@@ -254,6 +269,42 @@ export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obter
         memberId: corpo.sessao.memberId,
         ...(typeof corpo.sequencia === "number" ? { sequencia: corpo.sequencia } : {}),
       };
+    },
+
+    async inativos(parte, lista) {
+      const token = await tokenComPrazo(obterToken);
+      if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
+      if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
+
+      const consulta = new URLSearchParams({ parte });
+      if (lista !== undefined) consulta.set("lista", lista);
+
+      let resposta: Response;
+      try {
+        resposta = await fetch(`${apiUrl}/estado/inativos?${consulta.toString()}`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS),
+        });
+      } catch (erro) {
+        return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
+      }
+      // A api de antes do corte não conhece a rota (e ainda manda os inativos em `GET /estado`). Uma Lista
+      // que o Membro não alcança também responde 404 na api nova: nos dois casos, não há nada a acrescentar.
+      if (resposta.status === 404) return { tipo: "semRota" };
+      if (!resposta.ok) return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
+
+      let corpo: { revisao?: unknown; sequencia?: unknown; fatia?: { colecoes?: unknown; ordens?: unknown } };
+      try {
+        corpo = (await resposta.json()) as typeof corpo;
+      } catch (erro) {
+        if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO };
+        return { tipo: "falha", erro: "O servidor respondeu algo que a tela não entende." };
+      }
+      const { revisao, sequencia, fatia } = corpo;
+      if (typeof revisao !== "number" || !fatia || typeof fatia.colecoes !== "object" || fatia.colecoes === null || typeof fatia.ordens !== "object" || fatia.ordens === null) {
+        return { tipo: "falha", erro: "O servidor respondeu algo que a tela não entende." };
+      }
+      return { tipo: "fatia", revisao, sequencia: typeof sequencia === "number" ? sequencia : 0, fatia: fatia as FatiaDoEstado };
     },
 
     async revisaoAtual() {
