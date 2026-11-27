@@ -21,7 +21,7 @@ import { digestoDoMembro, type DigestoDoMembro } from "@n1/dominio/digesto-do-me
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
 
-const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
+const { obterSessao, parametrosDaUrl } = vi.hoisted(() => ({ obterSessao: vi.fn(), parametrosDaUrl: { atual: new URLSearchParams() } }));
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
   clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
@@ -29,7 +29,7 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => parametrosDaUrl.atual,
 }));
 
 import { StoreProvider, useRehidratar } from "@/dados/store";
@@ -82,6 +82,7 @@ const transporte: Transporte = {
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_API_URL = "http://api";
+  parametrosDaUrl.atual = new URLSearchParams();
   digestoDoServidor = digestoFalso();
   conversasAbertas = 5;
   fetchMock = vi.fn(async (url: string) => {
@@ -404,5 +405,149 @@ describe("o Início com o digesto do servidor (D-18-01)", () => {
     expect(pedido?.searchParams.get("periodo")).toBe("semana");
     expect(pedido?.searchParams.has("membroId")).toBe(false);
     expect(diaCivilNoFuso(new Date(), "America/Sao_Paulo")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+/* ───────────────────────────── 18-17 Task 3: Minhas Tarefas paginada pelo servidor ───────────────────────────── */
+
+import { fireEvent, within } from "@testing-library/react";
+import type { RecorteDasMinhas } from "@n1/dominio/digesto-do-membro";
+import TarefasPage from "@/app/(shell)/estrutura/tarefas/page";
+
+describe("Minhas Tarefas paginada pelo servidor (D-18-01)", () => {
+  const CONTAGENS: Record<RecorteDasMinhas, number> = { minhas: 130, abertas: 120, vencidas: 7, hoje: 2, semana: 9, todas: 400 };
+
+  /** `n` Tarefas do seed clonadas com id e título próprios, na Lista da primeira Tarefa do seed (que a estrutura traz). */
+  function tarefasDeTeste(prefixo: string, n: number): Task[] {
+    const base = servidorDoEstado.tasks[0]!;
+    return Array.from({ length: n }, (_, i) => ({ ...structuredClone(base), id: `tsk_${prefixo}_${i}`, title: `${prefixo} ${i}` }));
+  }
+
+  let doRecorte: Record<RecorteDasMinhas, Task[]>;
+
+  function roteadorDasMinhas(): void {
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname !== "/tarefas/minhas") return resposta(200, { ok: true, itens: [], total: 0 });
+      const recorte = (alvo.searchParams.get("recorte") ?? "minhas") as RecorteDasMinhas;
+      const limite = Number(alvo.searchParams.get("limite"));
+      const deslocamento = Number(alvo.searchParams.get("deslocamento"));
+      return resposta(200, {
+        ok: true,
+        revisao: REVISAO,
+        itens: doRecorte[recorte].slice(deslocamento, deslocamento + limite),
+        total: CONTAGENS[recorte],
+        contagens: CONTAGENS,
+      });
+    });
+  }
+
+  const pedidosDasMinhas = (): URL[] => fetchMock.mock.calls.map((c) => new URL(c[0] as string)).filter((u) => u.pathname === "/tarefas/minhas");
+  const titulosNaTela = (prefixo: string): number => screen.queryAllByText(new RegExp(`^${prefixo} \\d+$`)).length;
+
+  beforeEach(() => {
+    doRecorte = {
+      minhas: tarefasDeTeste("minha", 130),
+      abertas: tarefasDeTeste("aberta", 120),
+      vencidas: tarefasDeTeste("vencida", 7),
+      hoje: tarefasDeTeste("hoje", 2),
+      semana: tarefasDeTeste("semana", 9),
+      todas: tarefasDeTeste("todas", 400),
+    };
+    roteadorDasMinhas();
+  });
+
+  it("a primeira página são as 50 primeiras do recorte, o contador de cada aba é o total do servidor e o cabeçalho diz \"N de M\"", async () => {
+    render(
+      <Raiz>
+        <TarefasPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(50));
+    const [primeiro] = pedidosDasMinhas();
+    expect(primeiro?.searchParams.get("recorte")).toBe("minhas");
+    expect(primeiro?.searchParams.get("limite")).toBe("50");
+    expect(primeiro?.searchParams.get("deslocamento")).toBe("0");
+    expect(primeiro?.searchParams.has("membroId")).toBe(false);
+    for (const [aba, total] of [["Atribuídas a mim", 130], ["Abertas", 120], ["Vencidas", 7], ["Hoje", 2], ["Esta semana", 9], ["Todas que eu vejo", 400]] as const) {
+      expect(within(screen.getByRole("tab", { name: new RegExp(aba) })).getByText(String(total))).toBeTruthy();
+    }
+    expect(screen.getByText("130 de 400 Tarefas ativas")).toBeTruthy();
+    expect(screen.getByText("Mostrando 50 de 130")).toBeTruthy();
+  });
+
+  it("\"Mostrar mais\" pede o deslocamento seguinte e acrescenta; ao fim das Tarefas o botão some", async () => {
+    render(
+      <Raiz>
+        <TarefasPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(50));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar mais" }));
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(100));
+    expect(pedidosDasMinhas().map((u) => u.searchParams.get("deslocamento"))).toEqual(expect.arrayContaining(["0", "50"]));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar mais" }));
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(130));
+    expect(screen.queryByRole("button", { name: "Mostrar mais" })).toBeNull();
+    expect(screen.getByText("Mostrando 130 de 130")).toBeTruthy();
+  });
+
+  it("enquanto a próxima página não chega o botão fica desabilitado e as Tarefas que já estavam continuam à vista", async () => {
+    render(
+      <Raiz>
+        <TarefasPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(50));
+    const resposta0 = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (new URL(url).searchParams.get("deslocamento") === "50") return new Promise<Response>(() => undefined);
+      return resposta0(url);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar mais" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Mostrar mais" }) as HTMLButtonElement).disabled).toBe(true));
+    expect(titulosNaTela("minha")).toBe(50);
+  });
+
+  it("trocar de aba volta ao começo do recorte novo e o contador não perde o que já tinha", async () => {
+    render(
+      <Raiz>
+        <TarefasPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(50));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar mais" }));
+    await waitFor(() => expect(titulosNaTela("minha")).toBe(100));
+    fireEvent.click(screen.getByRole("tab", { name: /Vencidas/ }));
+    await waitFor(() => expect(titulosNaTela("vencida")).toBe(7));
+    expect(titulosNaTela("minha")).toBe(0);
+    const ultimo = pedidosDasMinhas().at(-1);
+    expect(ultimo?.searchParams.get("recorte")).toBe("vencidas");
+    expect(ultimo?.searchParams.get("deslocamento")).toBe("0");
+    expect(screen.getByText("7 de 400 Tarefas ativas")).toBeTruthy();
+  });
+
+  it("?recorte= da URL continua escolhendo a aba inicial", async () => {
+    parametrosDaUrl.atual = new URLSearchParams({ recorte: "semana" });
+    render(
+      <Raiz>
+        <TarefasPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(titulosNaTela("semana")).toBe(9));
+    expect(pedidosDasMinhas()[0]?.searchParams.get("recorte")).toBe("semana");
+    expect(screen.getByRole("tab", { name: /Esta semana/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("antes da primeira página as abas não têm número e o cabeçalho não diz quantas Tarefas há", async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => undefined));
+    render(
+      <Raiz>
+        <TarefasPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(within(screen.getByRole("tab", { name: /Todas que eu vejo/ })).queryByText(/\d/)).toBeNull();
+    expect(screen.queryByText(/Tarefas ativas/)).toBeNull();
   });
 });
