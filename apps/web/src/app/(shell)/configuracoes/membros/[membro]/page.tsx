@@ -16,7 +16,7 @@ import { use, useState } from "react";
 import { useSucessaoNoCrm } from "@/dados/crm/sucessao";
 import { useData, useRun, useSession } from "@/dados/store";
 import { useAtividadeDeTarefas, useSucessaoNasTarefas } from "@/dados/tarefas/consultas-raras";
-import { alterarEmailDoConvite, alterarPapelDoMembro } from "@n1/dominio/operations";
+import { alterarEmailDoConvite, alterarPapelDoMembro, renomearMembro, TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
 import { AcessoDoMembro } from "@/features/membros/acesso-do-membro";
 import { AVAILABILITY_LABEL, PERMISSION_ORIGIN_LABEL, RESOURCE_TYPE_LABEL } from "@/features/shell/format";
@@ -70,6 +70,8 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   const [notice, setNotice] = useState<string | null>(null);
   /** O e-mail do convite em edição — só para Membro sem login (ver `alterarEmailDoConvite`). */
   const [novoEmail, setNovoEmail] = useState<string | null>(null);
+  /** O nome em edição, preso ao id do Membro: trocar de ficha nunca carrega o texto digitado em outra. */
+  const [rascunhoDoNome, setRascunhoDoNome] = useState<{ readonly membroId: string; readonly valor: string } | null>(null);
 
   const member = state.members.find((m) => m.id === membro);
   const acting = state.members.find((m) => m.id === memberId);
@@ -185,6 +187,40 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   // O e-mail só se altera aqui enquanto o Membro não tem login: depois disso ele é o da conta.
   const podeAlterarEmail = mayGovern && !removed && !member.userId;
 
+  // O nome mostrado no campo é o rascunho desta ficha ou, sem ele, o `displayName` de agora.
+  const nomeNoCampo = rascunhoDoNome?.membroId === member.id ? rascunhoDoNome.valor : member.displayName;
+  const nomeAparado = nomeNoCampo.trim();
+  const podeRenomear = mayGovern && !removed;
+  const passouDoTeto = nomeAparado.length > TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO;
+  /** A mesma frase serve de ajuda do campo e de motivo do controle desligado (§11). */
+  const nomeNote = removed
+    ? "Uma participação encerrada não muda de nome."
+    : !mayGovern
+      ? "Só um Administrador ou o Proprietário ativo muda o nome de um Membro."
+      : `É o nome que aparece na saudação, em "Criada por" e na Atividade. No máximo ${TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO} caracteres.`;
+  const motivoDoSalvarNome = !podeRenomear
+    ? nomeNote
+    : !nomeAparado
+      ? "Informe o nome."
+      : passouDoTeto
+        ? `O nome tem no máximo ${TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO} caracteres.`
+        : nomeAparado === member.displayName
+          ? "O nome é o mesmo de agora."
+          : undefined;
+
+  const salvarNome = () => {
+    if (motivoDoSalvarNome) return;
+    const r = run((data, me) => renomearMembro(data, me, { memberId: member.id, nome: nomeNoCampo }));
+    if (r.ok) {
+      setError(null);
+      setNotice(`Nome alterado para ${r.value.displayName}.`);
+      setRascunhoDoNome(null);
+    } else {
+      setNotice(null);
+      setError(r.error);
+    }
+  };
+
   /** A mesma frase serve de ajuda do campo e de motivo do controle desligado (§11). */
   const roleNote = isOwner
     ? "O Papel do Proprietário muda pela transferência de propriedade, não por aqui."
@@ -239,6 +275,37 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
 
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
           <div className="grid min-w-0 content-start gap-3">
+            <Painel>
+              <CabecalhoDePainel titulo="Nome" />
+              <form
+                className="p-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  salvarNome();
+                }}
+              >
+                <div className="grid max-w-sm gap-2">
+                  <Field label="Nome neste Espaço de Trabalho" hint={nomeNote}>
+                    {(id) => (
+                      <TextInput
+                        id={id}
+                        value={nomeNoCampo}
+                        onChange={(valor) => setRascunhoDoNome({ membroId: member.id, valor })}
+                        invalid={passouDoTeto}
+                        disabled={!podeRenomear}
+                        disabledReason={nomeNote}
+                      />
+                    )}
+                  </Field>
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="primary" type="submit" disabled={motivoDoSalvarNome !== undefined} disabledReason={motivoDoSalvarNome}>
+                      Salvar nome
+                    </Button>
+                  </span>
+                </div>
+              </form>
+            </Painel>
+
             <Painel>
               <CabecalhoDePainel titulo="Papel" />
               <div className="p-4">
