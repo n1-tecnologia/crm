@@ -1363,6 +1363,15 @@ export function useFatiasCarregadas(): FatiasCarregadas {
   return useStore((state) => state.fatias);
 }
 
+/**
+ * Fase 18 (D-18-06): a revisão do servidor que o store já viu. Muda a cada gravação confirmada e a cada leitura mais
+ * nova; quem lê do servidor o que o estado parcial não traz (as contagens por Lista) usa-a na chave do SWR para reler
+ * quando o Espaço mudou.
+ */
+export function useRevisaoDoServidor(): number {
+  return useStore((state) => state.revisaoDoServidor);
+}
+
 /** `run()` com a confirmação do servidor — ver `StoreShape.runConfirmado`. */
 export function useRunConfirmado() {
   return useStore((state) => state.runConfirmado);

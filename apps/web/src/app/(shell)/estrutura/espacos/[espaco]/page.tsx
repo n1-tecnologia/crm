@@ -16,13 +16,8 @@ import { use, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Folder, LayoutDashboard, List, Lock, Plus, Settings } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
-import {
-  effectiveLifecycleOfList,
-  irmaosOrdenados,
-  isTerminalCategory,
-  memberReachesContainer,
-  statusCategory,
-} from "@n1/dominio/derive";
+import { useContagensDasListas } from "@/dados/tarefas/contagens";
+import { effectiveLifecycleOfList, irmaosOrdenados, memberReachesContainer } from "@n1/dominio/derive";
 import type { Folder as Pasta, List as Lista } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -47,6 +42,8 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
   const [vendoAcessos, setVendoAcessos] = useState(false);
   const fmt = useFormat();
   const { openCreate } = useCreateContainerDialog();
+  // D-18-06: o "N abertas" de cada Lista vem do servidor; sem a resposta (ou sem a Lista nela) o número não aparece.
+  const contagens = useContagensDasListas();
   const record = state.spaces.find((s) => s.id === espaco);
 
   // B38 — privado sem concessão: não existe para quem não alcança, nem o nome.
@@ -67,11 +64,6 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
   const pastas = irmaosOrdenados(state, "folder", pai).filter((f) => memberReachesContainer(state, memberId, "folder", f.id)) as Pasta[];
   const atalhos = record.shortcuts ?? [];
   const paineis = state.panels.filter((p) => p.anchor?.id === record.id);
-
-  const abertasEm = (listId: string) =>
-    state.tasks.filter(
-      (t) => t.listId === listId && !t.parentTaskId && t.lifecycle === "ativo" && !isTerminalCategory(statusCategory(state, t)),
-    ).length;
 
   // A22 — sem Lista nem Pasta: um só estado vazio no lugar das duas seções.
   const vazio = listas.length + atalhos.length === 0 && pastas.length === 0;
@@ -150,7 +142,7 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                 ) : (
                   <ul className="pilha-solta">
                     {listas.map((list) => {
-                      const abertas = abertasEm(list.id);
+                      const abertas = contagens?.[list.id]?.abertas;
                       const efetivo = effectiveLifecycleOfList(state, list.id);
                       const periodo = list.plannedPeriod?.start
                         ? `${fmt.civilDate(list.plannedPeriod.start)}${list.plannedPeriod.end ? ` a ${fmt.civilDate(list.plannedPeriod.end)}` : ""}`
@@ -174,9 +166,11 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                               {periodo ? <span className="app-meta app-numero block">{periodo}</span> : null}
                             </span>
                             {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
-                            <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
-                              {abertas} {abertas === 1 ? "aberta" : "abertas"}
-                            </span>
+                            {abertas !== undefined ? (
+                              <span className="app-sm app-numero shrink-0" style={{ color: abertas > 0 ? "var(--texto-1)" : "var(--texto-4)" }}>
+                                {abertas} {abertas === 1 ? "aberta" : "abertas"}
+                              </span>
+                            ) : null}
                           </Link>
                         </li>
                       );
