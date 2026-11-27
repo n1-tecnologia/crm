@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-14-PLAN.md
-last_updated: "2026-11-27T13:56:46.652Z"
+stopped_at: Completed 18-15-PLAN.md
+last_updated: "2026-11-27T14:07:58.749Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: d3eb25be02c003835c17dfb5501e7570136446da
+state_head: aa767eda6de8cd188cfda98a87e051a871d5229d
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 319
+  completed_plans: 320
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 15 of 20
+Plan: 16 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -538,6 +538,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P12 | 30 min | 2 tasks | 8 files |
 | Phase 18 P13 | 10 min | 2 tasks | 9 files |
 | Phase 18 P14 | 25 min | 2 tasks | 12 files |
+| Phase 18 P15 | 20 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -934,6 +935,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-13: as contagens por Lista vêm de GET /listas/contagens (SWR com chave [caminho, revisaoDoServidor], keepPreviousData); sem dado a tela não mostra número e o interruptor do modelo de Tarefa fica desabilitado
 - [Phase 18]: 18-14: useBuscaDeTarefas sem keepPreviousData: durante a pausa e a releitura data é undefined (a resposta de um termo antigo nunca ocupa o lugar do atual); a Busca mostra 'Buscando…' em vez de 'Nada encontrado'
 - [Phase 18]: 18-14: os seletores de Tarefa (Âncora do chat, ensaio do Agente, candidatas a Dependência) exigem 2 letras digitadas e garantem a Tarefa escolhida (useGarantirTarefa) antes de habilitar o gesto; a Dependência chama garantirTarefa de novo antes de addDependency
+- [Phase 18]: 18-15: a ficha da Tarefa pede SEMPRE GET /tarefas/:id (não garantirTarefa) para ter a Atividade completa; enquanto aberta a Tarefa é 'completa' no store e o teto de memória não tira a Tarefa, os ancestrais nem as Subtarefas
 
 ### Pending Todos
 
@@ -995,6 +997,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T13:56:46.300Z
-Stopped at: Completed 18-14-PLAN.md
+Last session: 2026-11-27T14:07:58.415Z
+Stopped at: Completed 18-15-PLAN.md
 Resume file: None

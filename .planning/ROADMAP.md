@@ -1019,7 +1019,7 @@ Plans:
 **Goal:** A Mary abre o CRM em até 2 a 3 s e troca de Lista em menos de 1 s, mesmo com as 6.504 Tarefas ativas do espelho do ClickUp (hoje: abertura de 31 s, HTML de 32,5 MB, clique de 1,8 s a 8 s com a página travada). Relato do time de 2026-11-23, medido no Chrome com a conta de administrador. A causa está no código: o layout do shell espera `GET /estado` inteiro (sem cache) antes de mostrar qualquer coisa e embute o `DataState` na página; as Tarefas não têm rota por recurso; arquivados e lixeira não saem de `hidratar()`. Entram o passo 2 da Fase 13 (cache que pula a releitura quando a revisão não mudou), tirar arquivados e lixeira da carga e carregar só a Lista aberta; o passo 3 da Fase 13 (API perto do banco) segue decisão de infra do dono. A busca que perde letras (`buscar/page.tsx`) e a barra lateral ficam fora, em tarefas rápidas próprias.
 **Requirements**: TBD (rastreio pelas decisões D-18-01..D-18-13 de `18-CONTEXT.md`)
 **Depends on:** Phase 17
-**Plans:** 14/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
+**Plans:** 15/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
 
 Plans:
 **Wave 1**
@@ -1053,7 +1053,7 @@ Plans:
 **Wave 9** *(blocked on Wave 8 completion)*
 - [x] 18-13-PLAN.md — Web: contagens do servidor em Espaço, Pasta, Sprint e diálogos de contêiner
 - [x] 18-14-PLAN.md — Web: Busca no servidor ("Incluir arquivadas") e os seletores de Tarefa
-- [ ] 18-15-PLAN.md — Web: Tarefa por id (ficha, gaveta da Conta, mover)
+- [x] 18-15-PLAN.md — Web: Tarefa por id (ficha, gaveta da Conta, mover)
 - [ ] 18-17-PLAN.md — Web: selo, sino, Notificações, Início e Minhas Tarefas pelo digesto
 - [ ] 18-18-PLAN.md — Web: telas raras sob demanda (Tags, Campos, editores, Agente, Auditoria, Membro) e Compartilhadas comigo
 - [ ] 18-19-PLAN.md — OQ-1: decisão do dono e o teto de linhas em Contas a pagar e na tabela
