@@ -201,6 +201,22 @@ export function visibilidadePara(state: DataState, memberId: Id): Visibilidade {
   const skillGrants = semIA(state.skillGrants);
   const collectionGrants = semIA(state.collectionGrants);
 
+  // Fase 19 (D-19-09): o Doc segue o acesso do PAI, lido por `memberReachesContainer` (uma vez por pai) — nunca por
+  // `alcancados`, que também guarda os ancestrais expostos só pelo nome (RN-ESP-15): o Espaço aparece, o Doc dele não.
+  // O corpo sai com o Doc (e o corpo órfão também). Antes do filtro de `activity`: a Atividade do Doc oculto some.
+  const alcanceDoPai = new Map<string, boolean>();
+  const docs = state.docs.filter((d) => {
+    const chave = `${d.parentType}:${d.parentId}`;
+    let alcanca = alcanceDoPai.get(chave);
+    if (alcanca === undefined) {
+      alcanca = memberReachesContainer(state, memberId, d.parentType, d.parentId);
+      alcanceDoPai.set(chave, alcanca);
+    }
+    return alcanca || !ocultos.add(d.id);
+  });
+  const docsQueFicam = new Set(docs.map((d) => d.id));
+  const corposDeDoc = state.corposDeDoc.filter((c) => docsQueFicam.has(c.id) || !ocultos.add(c.id));
+
   const activity = state.activity.filter((a) => !ocultos.has(a.objectId));
   // CR-01 (residual, 09-21): a aprovação de uma Execução de agente oculta carrega `object.input` dela —
   // o `targetResourceId` sozinho não basta, porque pode ser de um objeto diferente e visível.
@@ -218,7 +234,7 @@ export function visibilidadePara(state: DataState, memberId: Id): Visibilidade {
     return false;
   });
   return {
-    estado: { ...state, members, views, spaces, folders, lists, tasks, forms, activity, approvals, files, chatSessions, chatFolders, agentExecutions, automationExecutions, agents, automations, documents, collections, skills, skillGrants, collectionGrants },
+    estado: { ...state, members, views, spaces, folders, lists, tasks, docs, corposDeDoc, forms, activity, approvals, files, chatSessions, chatFolders, agentExecutions, automationExecutions, agents, automations, documents, collections, skills, skillGrants, collectionGrants },
     ocultos,
   };
 }

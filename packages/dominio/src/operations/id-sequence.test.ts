@@ -94,6 +94,8 @@ describe("syncIdSequence", () => {
       comunidades: [],
       linksDeCaptacao: [],
       flows: [],
+      docs: [],
+      corposDeDoc: [],
       workspace: { id: "ws_x" } as DataState["workspace"],
       members: [],
       teams: [],

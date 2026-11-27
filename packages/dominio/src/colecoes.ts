@@ -40,6 +40,8 @@ const TODAS: Record<ChaveDeColecao, true> = {
   folders: true,
   lists: true,
   tasks: true,
+  docs: true,
+  corposDeDoc: true,
   queues: true,
   conversations: true,
   chatFolders: true,

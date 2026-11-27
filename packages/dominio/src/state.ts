@@ -17,6 +17,8 @@ import type {
   CollectionGrant,
   Comunidade,
   ConversaDeGrupo,
+  CorpoDeDoc,
+  Doc,
   FieldDefinition,
   Flow,
   Folder,
@@ -73,6 +75,10 @@ export interface DataState {
   folders: Folder[];
   lists: List[];
   tasks: Task[];
+  /** Fase 19: os Documentos de Espaço e Pasta; o texto de cada um fica em `corposDeDoc` (D-19-03). */
+  docs: Doc[];
+  /** O corpo do Doc, mesmo id; nunca sai na carga do Membro (só `GET /docs/:docId/corpo`). */
+  corposDeDoc: CorpoDeDoc[];
 
   inbox: Inbox;
   queues: Queue[];

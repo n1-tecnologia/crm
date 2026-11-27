@@ -42,7 +42,7 @@ export interface FatiaDoEstado {
 /**
  * A carga normal: o estado sem Espaço, Pasta, Lista e Tarefa de ciclo de vida efetivo diferente de `ativo`, e
  * sem a Atividade desses objetos. `fora` são os ids que saíram (Espaço, Pasta, Lista e Tarefa). Todas as outras
- * coleções saem com os mesmos registros, e `estado` nunca é o mesmo objeto da entrada, que não é mutada.
+ * coleções saem com os mesmos registros, salvo `corposDeDoc`, que sai vazio (D-19-03); e `estado` nunca é o mesmo objeto da entrada, que não é mutada.
  *
  * Recebe SEMPRE um estado já recortado por `visibilidadePara`: o corte de ciclo de vida nunca substitui o de acesso.
  */
@@ -55,7 +55,9 @@ export function semInativos(estado: DataState): { readonly estado: DataState; re
   const lists = estado.lists.filter((l) => ativo(ciclo.daLista(l.id), l.id));
   const tasks = estado.tasks.filter((t) => ativo(ciclo.daTarefa(t.id), t.id));
   const activity = estado.activity.filter((a) => !fora.has(a.objectId));
-  return { estado: { ...estado, spaces, folders, lists, tasks, activity }, fora };
+  // D-19-03: o corpo do Doc nunca viaja na carga do Membro; quem o lê é `GET /docs/:docId/corpo`.
+  const corposDeDoc = estado.corposDeDoc.length === 0 ? estado.corposDeDoc : [];
+  return { estado: { ...estado, spaces, folders, lists, tasks, corposDeDoc, activity }, fora };
 }
 
 /**
@@ -151,6 +153,8 @@ export function tarefasCompartilhadasCom(state: DataState, memberId: Id): readon
 export function estruturaDoEstado(ativo: DataState, memberId: Id): DataState {
   return {
     ...ativo,
+    // D-19-03: o corpo do Doc nunca viaja na estrutura (o Doc, que é leve, viaja).
+    corposDeDoc: ativo.corposDeDoc.length === 0 ? ativo.corposDeDoc : [],
     tasks: [...tarefasCompartilhadasCom(ativo, memberId)],
     activity: ativo.activity.filter((a) => a.objectType !== "task"),
   };

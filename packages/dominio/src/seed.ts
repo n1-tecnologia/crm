@@ -781,6 +781,8 @@ export function buildSeed(): DataState {
     comunidades: [],
     linksDeCaptacao: [],
     flows: [],
+    docs: [],
+    corposDeDoc: [],
     links: [
       { id: "lnk_1", fromType: "task", fromId: "tsk_seed_1", toType: "deal", toId: "deal_fim_1", createdBy: member("mem_thiago"), createdAt: at(10) },
       { id: "lnk_2", fromType: "conversation", fromId: "cnv_1", toType: "deal", toId: "deal_fim_1", createdBy: member("mem_julia"), createdAt: at(5) },

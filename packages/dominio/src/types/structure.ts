@@ -302,6 +302,29 @@ export interface List extends StructuralContainerBase {
   sharedWithDefinitionIds?: readonly Id[];
 }
 
+/**
+ * Fase 19 (D-19-01) — o Documento: uma folha pendurada num Espaço ou numa Pasta, ao lado das Listas. NÃO entra em
+ * `TipoDeConteiner`: não tem Tarefa, Campo nem Status, e a ordem dele é o terceiro grupo de irmãos (`docsOrdenados`).
+ *
+ * `updatedAt` e `updatedByMemberId` são o carimbo do CORPO (A3): renomear, mover e arquivar não os mudam; nascem iguais
+ * a `createdAt` e ao criador. `title` tem 1..120 caracteres e é único entre os Docs do mesmo pai fora da lixeira — a
+ * regra é da operação (D-19-02). O texto mora em `CorpoDeDoc`, à parte.
+ */
+export interface Doc extends RecordBase {
+  title: string;
+  parentType: "space" | "folder";
+  parentId: Id;
+  order: number;
+  updatedAt: Instant;
+  updatedByMemberId: Id;
+}
+
+/** O corpo do Doc: o MESMO id do Doc. Nunca viaja na estrutura, em `GET /estado` nem nas ordens (D-19-03). */
+export interface CorpoDeDoc {
+  readonly id: Id;
+  text: string;
+}
+
 type CivilDateLike = string;
 
 /** B2 — internal component of the Task, without external identity. */
