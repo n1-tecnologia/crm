@@ -13,8 +13,10 @@ import { buildProductSeed } from "./seed-produto";
 import {
   METRICAS_DO_RESUMO,
   PERIODOS_DO_RESUMO,
+  estatisticasComConcluidas,
   estatisticasDoMembro,
   janelaDoResumo,
+  tarefasConcluidasDoMembro,
   janelasDeConsultaDoCrm,
   juntarEstatisticasDoCrm,
   mensagensNovasDasConversas,
@@ -502,5 +504,53 @@ describe("recortesDeTarefas — os números das abas de Minhas Tarefas", () => {
     // Vencimento mais próximo primeiro; sem data ao fim.
     const chaves = tarde.minhas.map((t) => String(t.dueDate?.value ?? "9999"));
     expect(chaves).toEqual([...chaves].sort());
+  });
+});
+
+describe("tarefasConcluidasDoMembro e estatisticasComConcluidas (18-08)", () => {
+  /** O estado do caso "tarefasConcluidas" acima: concluídas hoje, há 3 dias, na semana anterior, de outro, na lixeira. */
+  function estadoComConcluidas(): DataState {
+    const state = buildProductSeed();
+    const base = baseDoSeed(state);
+    const posVenda = state.tasks.filter((t) => t.listId === "lst_pos_venda");
+    const concluir = (task: Task, quando: number, responsaveis: ActorRef[] = [thiago]) => {
+      task.completedAt = iso(quando);
+      task.assignees = responsaveis;
+    };
+    const [hoje, haTres, anterior, deOutro, naLixeira] = posVenda;
+    concluir(exigir(hoje, "tarefa"), base + HORA);
+    concluir(exigir(haTres, "tarefa"), base - 3 * DIA);
+    concluir(exigir(anterior, "tarefa"), base - 8 * DIA);
+    concluir(exigir(deOutro, "tarefa"), base - DIA, [{ kind: "member", id: "mem_julia" }]);
+    concluir(exigir(naLixeira, "tarefa"), base - DIA);
+    exigir(naLixeira, "tarefa").lifecycle = "naLixeira";
+    return state;
+  }
+
+  it("estatisticasDoMembro é a composição das duas: os instantes do Membro e a leitura deles", () => {
+    const state = estadoComConcluidas();
+    const base = baseDoSeed(state);
+    const agora = agoraDoSeed(state);
+    const fuso = state.workspace.locale.timezone;
+    for (const periodo of PERIODOS_DO_RESUMO) {
+      const janela = janelaDoResumo(periodo, agora, fuso);
+      const concluidas = tarefasConcluidasDoMembro(state, THIAGO, janela.anteriorInicio.getTime(), janela.fim.getTime());
+      expect(estatisticasComConcluidas(concluidas, fuso, periodo, agora, undefined), periodo).toEqual(estatisticasDoMembro(state, THIAGO, periodo, agora, undefined));
+    }
+    const semana = janelaDoResumo("semana", agora, fuso);
+    // Hoje, há 3 dias e a semana anterior: três instantes de Thiago; a de Júlia e a da lixeira ficam de fora.
+    expect(tarefasConcluidasDoMembro(state, THIAGO, semana.anteriorInicio.getTime(), semana.fim.getTime()).sort()).toEqual([base + HORA, base - 3 * DIA, base - 8 * DIA].sort());
+    // Fora da janela não entra.
+    expect(tarefasConcluidasDoMembro(state, THIAGO, base + 2 * HORA, base + 3 * HORA)).toEqual([]);
+  });
+
+  it("estatisticasComConcluidas leva o CRM como estatisticasDoMembro levava", () => {
+    const state = estadoComConcluidas();
+    const agora = agoraDoSeed(state);
+    const fuso = state.workspace.locale.timezone;
+    const crm = crmDoMembro({ mensagensEnviadas: [{ dia: diaDe(baseDoSeed(state)), quantidade: 3 }] });
+    const janela = janelaDoResumo("mes", agora, fuso);
+    const concluidas = tarefasConcluidasDoMembro(state, THIAGO, janela.anteriorInicio.getTime(), janela.fim.getTime());
+    expect(estatisticasComConcluidas(concluidas, fuso, "mes", agora, crm)).toEqual(estatisticasDoMembro(state, THIAGO, "mes", agora, crm));
   });
 });
