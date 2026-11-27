@@ -499,13 +499,13 @@ describe("Minhas Tarefas paginada pelo servidor (D-18-01)", () => {
       </Raiz>,
     );
     await waitFor(() => expect(titulosNaTela("minha")).toBe(50));
-    const resposta0 = fetchMock.getMockImplementation()!;
+    const resposta0 = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
     fetchMock.mockImplementation(async (url: string) => {
       if (new URL(url).searchParams.get("deslocamento") === "50") return new Promise<Response>(() => undefined);
       return resposta0(url);
     });
     fireEvent.click(screen.getByRole("button", { name: "Mostrar mais" }));
-    await waitFor(() => expect((screen.getByRole("button", { name: "Mostrar mais" }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Mostrar mais/ }).getAttribute("aria-disabled")).toBe("true"));
     expect(titulosNaTela("minha")).toBe(50);
   });
 

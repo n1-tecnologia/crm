@@ -17,6 +17,10 @@
  * que nasce num controle (link, botão, campo, menu) é dele; arrastar para
  * selecionar texto não abre; Ctrl/Cmd abre numa aba nova. O teclado continua
  * pelo link do nome, na primeira coluna.
+ *
+ * Quem pagina no servidor (Minhas Tarefas, 18-17) passa `aoMostrarMais`: `items` é o que já chegou, `total` o tamanho
+ * do conjunto e a lista não corta de novo de 25 em 25 — o rodapé diz "Mostrando N de M" com o total do servidor e o
+ * botão pede a página seguinte (desabilitado enquanto ela carrega).
  */
 
 import Link from "next/link";
@@ -44,6 +48,9 @@ export function RecordList<T extends { readonly id: string }>({
   emptyTitle,
   emptyHint,
   emptyAction,
+  total,
+  aoMostrarMais,
+  carregandoMais = false,
 }: {
   readonly items: readonly T[];
   readonly columns: ReadonlyArray<Column<T>>;
@@ -51,6 +58,12 @@ export function RecordList<T extends { readonly id: string }>({
   readonly emptyTitle: string;
   readonly emptyHint?: string;
   readonly emptyAction?: ReactNode;
+  /** Paginação do servidor: o tamanho do conjunto inteiro (`items` é só o que já chegou). */
+  readonly total?: number;
+  /** Paginação do servidor: pede a próxima página. Com ele a lista mostra todos os `items`, sem o corte local. */
+  readonly aoMostrarMais?: () => void;
+  /** A próxima página ainda não chegou: o botão fica desabilitado. */
+  readonly carregandoMais?: boolean;
 }) {
   const [shown, setShown] = useState(PAGE_SIZE);
   // Só a linha do último resultado acende (`data-recente`), por --dur-realce.
@@ -61,7 +74,9 @@ export function RecordList<T extends { readonly id: string }>({
     return <EmptyState title={emptyTitle} {...(emptyHint ? { hint: emptyHint } : {})} {...(emptyAction ? { action: emptyAction } : {})} />;
   }
 
-  const visible = items.slice(0, shown);
+  const doServidor = aoMostrarMais !== undefined;
+  const visible = doServidor ? items : items.slice(0, shown);
+  const tamanho = doServidor ? Math.max(total ?? items.length, items.length) : items.length;
 
   // ARMADILHA: um wrapper com `overflow-x: auto` vira contêiner de rolagem nos
   // DOIS eixos, e aí o `thead` fixo passa a grudar num box de altura automática
@@ -117,9 +132,15 @@ export function RecordList<T extends { readonly id: string }>({
 
       <div className="flex items-center justify-between gap-4 px-1 pt-2">
         <span className="app-meta app-numero">
-          Mostrando {visible.length} de {items.length}
+          Mostrando {visible.length} de {tamanho}
         </span>
-        {shown < items.length ? (
+        {doServidor ? (
+          visible.length < tamanho ? (
+            <Button variant="ghost" size="sm" carregando={carregandoMais} disabledReason="Carregando as próximas…" onClick={aoMostrarMais}>
+              Mostrar mais
+            </Button>
+          ) : null
+        ) : shown < items.length ? (
           <Button variant="ghost" size="sm" onClick={() => setShown((value) => value + PAGE_SIZE)}>
             Mostrar mais
           </Button>

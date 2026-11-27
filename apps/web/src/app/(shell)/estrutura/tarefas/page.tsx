@@ -13,13 +13,24 @@
  * Início cair direto no recorte que a fez existir. "Abertas" (2026-09-24) é
  * o recorte do atalho "Tarefas abertas" do Início: as atribuídas a mim fora de
  * categoria terminal — a mesma conta da barra global (`tarefasAbertasDoMembro`).
+ *
+ * 18-17 (D-18-01): os recortes saem do servidor (`GET /tarefas/minhas`, via `useMinhasTarefas`), que conta com as
+ * mesmas funções do domínio sobre o que o Membro alcança. A aba ativa traz 50 por vez ("Mostrar mais" pede o
+ * deslocamento seguinte e acrescenta); o contador de cada aba e o "N de M" do cabeçalho são os totais exatos do
+ * servidor. Trocar de aba volta ao começo. As colunas Lista, Status e Categoria vêm da estrutura (Listas e Status estão
+ * no store), não das Tarefas. O Estado é sempre "ativo": todo recorte já descarta o que está arquivado ou na lixeira.
  */
 
-import { useState } from "react";
+/** Quantas Tarefas cada página pede (a página padrão da rota). */
+const POR_PAGINA = 50;
+
+
+import { useState, type CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
-import { useData, useSession } from "@/dados/store";
-import { effectiveLifecycleOfTask, isOverdue, statusCategory, statusDefinition } from "@n1/dominio/derive";
-import { recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
+import { useData } from "@/dados/store";
+import { useMinhasTarefas, type PaginaDasMinhas } from "@/dados/tarefas/digesto";
+import { isOverdue, statusCategory, statusDefinition } from "@n1/dominio/derive";
+import type { Task } from "@n1/dominio/types";
 import { PRIORITY_LABEL, STATUS_CATEGORY_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
@@ -41,7 +52,6 @@ const PARAMETRO_DO_RECORTE = "recorte";
 
 export default function TarefasPage() {
   const state = useData((data) => data);
-  const { memberId } = useSession();
   const fmt = useFormat();
   const query = useSearchParams();
   const [recorte, setRecorte] = useState<Recorte>(() => {
@@ -49,22 +59,35 @@ export default function TarefasPage() {
     return RECORTES.find((r) => r.value === pedido)?.value ?? "minhas";
   });
   const [now] = useState(() => new Date());
+  // As páginas que já chegaram do recorte aberto (a atual vem do hook), onde a próxima começa e as seis contagens da
+  // última resposta: enquanto a página nova carrega, o contador das abas não some.
+  const [anteriores, setAnteriores] = useState<readonly Task[]>([]);
+  const [deslocamento, setDeslocamento] = useState(0);
+  const [guardadas, setGuardadas] = useState<PaginaDasMinhas["contagens"] | undefined>(undefined);
 
-  // A conta dos recortes (e a ordem de cada um) mora em `recortesDeTarefas`,
+  // A conta dos recortes (e a ordem de cada um) mora em `recortesDeTarefas`, no servidor,
   // para o Início ler os mesmos números que estas abas mostram.
-  const recortes = recortesDeTarefas(state, memberId, now);
+  const pagina = useMinhasTarefas(recorte, POR_PAGINA, deslocamento);
+  const contagem = pagina?.contagens ?? guardadas;
 
-  const contagem: Record<Recorte, number> = {
-    minhas: recortes.minhas.length,
-    abertas: recortes.abertas.length,
-    vencidas: recortes.vencidas.length,
-    hoje: recortes.hoje.length,
-    semana: recortes.semana.length,
-    todas: recortes.todas.length,
-  };
   // Cada recorte já vem na ordem da tela: vencida primeiro, depois pelo
   // vencimento mais próximo, sem data ao fim; na agenda de hoje, a do relógio.
-  const ordenadas = recortes[recorte];
+  const jaVistas = new Set(anteriores.map((task) => task.id));
+  const ordenadas = [...anteriores, ...(pagina?.itens ?? []).filter((task) => !jaVistas.has(task.id))];
+  const carregandoAPrimeira = pagina === undefined && anteriores.length === 0;
+
+  const trocarDeAba = (novo: Recorte) => {
+    setGuardadas(contagem);
+    setAnteriores([]);
+    setDeslocamento(0);
+    setRecorte(novo);
+  };
+  const mostrarMais = () => {
+    if (!pagina) return;
+    setGuardadas(pagina.contagens);
+    setAnteriores(ordenadas);
+    setDeslocamento((atual) => atual + POR_PAGINA);
+  };
 
   const vazio: Record<Recorte, { readonly titulo: string; readonly dica: string }> = {
     minhas: { titulo: "Nada atribuído a você.", dica: "Uma Tarefa aparece aqui quando alguém a atribui a você." },
@@ -77,71 +100,82 @@ export default function TarefasPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Tarefas" meta={`${ordenadas.length} de ${recortes.todas.length} Tarefas ativas`} />
+      <PageHeader title="Tarefas" {...(contagem ? { meta: `${contagem[recorte]} de ${contagem.todas} Tarefas ativas` } : {})} />
 
       {/* O recorte é aba, não botão de cabeçalho: o total de cada um fica no contador. */}
       <Abas
         rotulo="Recorte das Tarefas"
-        abas={RECORTES.map((opcao) => ({ chave: opcao.value, rotulo: opcao.label, contador: contagem[opcao.value] }))}
+        abas={RECORTES.map((opcao) => ({ chave: opcao.value, rotulo: opcao.label, ...(contagem ? { contador: contagem[opcao.value] } : {}) }))}
         ativa={recorte}
-        aoTrocar={(chave) => setRecorte(chave as Recorte)}
+        aoTrocar={(chave) => trocarDeAba(chave as Recorte)}
       />
 
       <CorpoDeTela semRespiro>
-        <RecordList
-          items={ordenadas}
-          hrefOf={(task) => `/estrutura/tarefas/${task.id}`}
-          emptyTitle={vazio[recorte].titulo}
-          emptyHint={vazio[recorte].dica}
-          columns={[
-            { key: "titulo", label: "Título", render: (task) => task.title },
-            {
-              key: "lista",
-              label: "Lista",
-              render: (task) => state.lists.find((l) => l.id === task.listId)?.name ?? "—",
-            },
-            {
-              key: "status",
-              label: "Status",
-              render: (task) => statusDefinition(state, task.listId, task.statusId)?.name ?? "—",
-            },
-            {
-              key: "categoria",
-              label: "Categoria",
-              render: (task) => {
-                const categoria = statusCategory(state, task);
-                return categoria ? (STATUS_CATEGORY_LABEL[categoria] ?? categoria) : "—";
+        {carregandoAPrimeira ? (
+          <div role="status" aria-label="Carregando as Tarefas" className="pilha-solta px-4 pt-3">
+            {[0, 1, 2, 3, 4].map((k) => (
+              <span key={k} aria-hidden="true" className="esqueleto block" style={{ width: "100%", height: "var(--linha-altura)", "--i": k } as CSSProperties} />
+            ))}
+          </div>
+        ) : (
+          <RecordList
+            items={ordenadas}
+            total={pagina?.total ?? contagem?.[recorte] ?? ordenadas.length}
+            aoMostrarMais={mostrarMais}
+            carregandoMais={pagina === undefined}
+            hrefOf={(task) => `/estrutura/tarefas/${task.id}`}
+            emptyTitle={vazio[recorte].titulo}
+            emptyHint={vazio[recorte].dica}
+            columns={[
+              { key: "titulo", label: "Título", render: (task) => task.title },
+              {
+                key: "lista",
+                label: "Lista",
+                render: (task) => state.lists.find((l) => l.id === task.listId)?.name ?? "—",
               },
-            },
-            {
-              key: "prioridade",
-              label: "Prioridade",
-              render: (task) =>
-                task.priority ? (PRIORITY_LABEL[task.priority] ?? task.priority) : "—",
-            },
-            {
-              key: "vencimento",
-              label: "Vencimento",
-              render: (task) =>
-                task.dueDate ? (
-                  <span
-                    className="app-numero"
-                    style={isOverdue(state, task, now) ? { color: "var(--erro)" } : undefined}
-                  >
-                    {fmt.taskDate(task.dueDate)}
-                    {isOverdue(state, task, now) ? " · vencida" : ""}
-                  </span>
-                ) : (
-                  "—"
-                ),
-            },
-            {
-              key: "estado",
-              label: "Estado",
-              render: (task) => <StateSeal state={effectiveLifecycleOfTask(state, task.id)} />,
-            },
-          ]}
-        />
+              {
+                key: "status",
+                label: "Status",
+                render: (task) => statusDefinition(state, task.listId, task.statusId)?.name ?? "—",
+              },
+              {
+                key: "categoria",
+                label: "Categoria",
+                render: (task) => {
+                  const categoria = statusCategory(state, task);
+                  return categoria ? (STATUS_CATEGORY_LABEL[categoria] ?? categoria) : "—";
+                },
+              },
+              {
+                key: "prioridade",
+                label: "Prioridade",
+                render: (task) =>
+                  task.priority ? (PRIORITY_LABEL[task.priority] ?? task.priority) : "—",
+              },
+              {
+                key: "vencimento",
+                label: "Vencimento",
+                render: (task) =>
+                  task.dueDate ? (
+                    <span
+                      className="app-numero"
+                      style={isOverdue(state, task, now) ? { color: "var(--erro)" } : undefined}
+                    >
+                      {fmt.taskDate(task.dueDate)}
+                      {isOverdue(state, task, now) ? " · vencida" : ""}
+                    </span>
+                  ) : (
+                    "—"
+                  ),
+              },
+              {
+                key: "estado",
+                label: "Estado",
+                render: () => <StateSeal state="ativo" />,
+              },
+            ]}
+          />
+        )}
       </CorpoDeTela>
     </div>
   );
