@@ -343,6 +343,16 @@ um pedido por conjunto de ids); as Tarefas de uma Lista → `useEstadoDaLista(li
 ou `erro`; abre a Lista ao montar e a larga ao desmontar); várias Listas → uma rota do servidor, nunca `state.tasks`. No
 modo inteiro os três respondem `pronta` na hora, sem rede.
 
+**A ficha da Tarefa por id (18-15, D-18-08).** `TarefaCompleta` (a página `/estrutura/tarefas/[tarefa]` e o popup `?tarefa=`)
+usa `useTarefaCompleta(taskId)`: pede SEMPRE `GET /tarefas/:taskId` (Subtarefas, ancestrais, relacionadas e a Atividade
+inteira), sem a Lista dela, porque a fatia da Lista leva só a Atividade "Status alterado" e `garantirTarefa` devolve `pronta`
+sem rede para uma Tarefa que já está no estado. Enquanto a ficha está montada a Tarefa é "completa" no store
+(`abrirTarefaCompleta`): a re-hidratação recortada a relê por id depois da Lista aberta, `mesclarFatiaDaLista` não apaga a
+Atividade dela e o teto de memória não tira a Tarefa, os ancestrais nem as Subtarefas (`tarefasDaFicha`). Uma Tarefa que já
+está no estado abre na hora e a linha do tempo completa chega por cima; uma ausente mostra `EsqueletoDeTela forma="registro"`
+até o servidor responder, e o 404 (inexistente ou oculta, igual) cai na tela de "não encontrada" de sempre. A gaveta da Conta
+e o diálogo de mover usam `useGarantirTarefa`: esqueleto (ou "Conferindo a Tarefa…") até a Tarefa chegar, sem recusa falsa.
+
 ## Quem vê o quê na tela
 
 `GET /estado` hidrata o Espaço de Trabalho **inteiro**, sem filtro de
