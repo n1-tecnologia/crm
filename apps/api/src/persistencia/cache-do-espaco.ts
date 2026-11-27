@@ -46,6 +46,9 @@ function contarRegistros(estado: EstadoHidratado): number {
 
 export interface OpcoesDoCache {
   readonly agora?: () => number;
+  readonly ttlMs?: number;
+  readonly maxRegistros?: number;
+  readonly congelar?: boolean;
 }
 
 export function criarCacheDoEspaco(opcoes: OpcoesDoCache = {}): CacheDoEspaco {
