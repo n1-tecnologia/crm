@@ -5,10 +5,10 @@ current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
 stopped_at: Completed 18-16-PLAN.md
-last_updated: "2026-11-27T15:00:15.132Z"
-last_activity: 2026-11-26
+last_updated: "2026-11-27T17:38:14.372Z"
+last_activity: 2026-11-27
 last_activity_desc: Phase 18 execution started
-state_head: 3b3641bb92f468cd7e14ecb7692e6eb86ab2067d
+state_head: 5268eba2fbf58c73a5151b5c727ae3f7dc47a4f8
 progress:
   total_phases: 18
   completed_phases: 6
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
 Plan: 20 of 20
 Status: Ready to execute
-Last activity: 2026-11-26 — Phase 18 execution started
+Last activity: 2026-11-27 - Completed quick task 261127-jxk: Busca perde letras ao digitar (bug do time, item 4)
 
 > Nota: `phase.complete` apontou a Fase 2 como "próxima" por ela estar sem `[x]` no ROADMAP; corrigido à mão para a Fase 16 (que declara `Depends on: Phase 15`). As Fases 2, 4 e 8 seguem abertas no ROADMAP e não foram tocadas.
 
@@ -981,6 +981,12 @@ Nenhum em `.planning/todos/` ainda. Decisões com prazo (ver ROADMAP.md "Decisõ
 - Plan 03-15 (Compartilhadas comigo + busca/tarefas filtradas por visibilidade): Tasks 1-2 completas e commitadas (96efff0, 2d1636e, f84bc07, a5b0317) -- compartilhadas-comigo.tsx re-keyed em memberSeesTask, buscar/page.tsx e estrutura/tarefas/page.tsx filtrados, 16 testes novos verdes. Task 3 (checkpoint bloqueante de producao: login real como Pedro/Lucas/Rafael/Maryane contra apps/api + apps/web no ar e o Supabase da plataforma) PARADA -- sem VPS, sem credenciais de Auth reais, apps/api/.env bloqueado pelo sandbox de permissoes desta sessao. Mesma familia de pendencia que 03-07 (Task 4)/03-08 (identidade de producao)/03-10 (Task 4)/03-11 (Task 3). Ver 03-15-SUMMARY.md.
 - Plan 03-13 (o gesto de lote vira uma chamada + gatilho de D3-08): Tasks 1-3 completas e commitadas (c33a37f, 9814117, 58ea740) -- BulkStatusBar chama alterarStatusEmLote (03-12) uma vez, RelatorioDeLotePainel renderiza os quatro resultados (parcial em bloco proprio, T-3-55 estrutural), painel-aprovacao.tsx ganha o botao "Converter em Conta a pagar" (D3-08). 12+5 testes novos verdes (140 no total em @n1/web); npm run typecheck/lint/verificar:tokens verdes nos tres workspaces. Task 4 (checkpoint bloqueante: lote de 61 contra o banco real, login como mem_maryane/mem_marcos_paulo/mem_walter, aba de rede, conversao de Solicitacao real) PARADA -- mesma familia de pendencia que 03-07/03-08/03-10/03-11/03-15 (sem VPS, sem browser, sem credenciais reais, apps/api/.env bloqueado pelo sandbox desta sessao). Achado carregado do proprio plano (nao corrigido aqui, ja registrado em 03-05/03-15): a Pessoa da conta enxerga a Tarefa pelo dominio mas [lista]/page.tsx fecha a Lista para quem nao passa em memberReachesContainer -- e PAG-06, nao PAG-05. Ver 03-13-SUMMARY.md.
 - Plan 03-14 (a conferencia do Ensaio, o relatorio e o runbook do corte -- fecha a fase): Tasks 1-3 completas e commitadas (afbba99 de sessao anterior, 6bec6c4, d6b0946) -- compararEnsaio/PREFIXO_LANCAMENTO_HUMANO/LIMIAR_DA_CANETA no dominio; DialogoLancamentoNoOmie captura o lancamento humano em texto livre (T-3-67, sem mostrar a resposta do Agente); npm run ensaio:relatorio -w @n1/api (coberturaDaJanela/agregar/renderizar) computa os sete portoes G1-G7 e foi RODADO DE VERDADE contra ws_n1 de producao (janela 2026-09-01/23): saiu INCONCLUSIVO (exit 2) porque plataforma.automacao_agenda nao tem nenhuma linha ainda -- prova de que o relatorio nao inventa taxa sobre dado que nao existe (o artefato dessa corrida foi descartado antes do commit, precedente de 03-10). 10 testes novos em @n1/api (9 puros + 1 contra Postgres real), 4 em @n1/web; dominio 480, web 144; npm run typecheck/lint/verificar:tokens verdes nos tres workspaces. Task 4 (o runbook do corte, docs/08-migracao-financeiro/06-runbook-de-corte.md, 1167a83) tem o DOCUMENTO escrito com os onze passos, dono e condicao verificavel -- mas NAO EXECUTADO: exige a importacao historica real (03-10 Task 4), a ponte HTTP do Agente ligada em producao (03-11 Task 3, mesmo PLATAFORMA_LANCAMENTO_TOKEN de 03-07 Task 4), uma semana de calendario inteira de operacao real do Financeiro, e o arquivamento IRREVERSIVEL da Lista 901107637383 -- nenhuma dessas quatro condicoes e alcancavel neste ambiente, e a ultima nunca deveria ser executada autonomamente de qualquer forma. Deliberadamente NAO executado nem o passo 3 do runbook (inventario read-only de Grants gr_cp_pessoa_*), porque so faz sentido depois do passo 2 (importacao real), que tambem nao rodou -- executar um passo isolado de 11 sequenciais produziria um estado parcial sem decisao nenhuma tomada. Ver 03-14-SUMMARY.md.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261127-jxk | Busca perde letras ao digitar: campo com estado local e uma pausa só (bug do time, item 4) | 2026-11-27 | 5268eba | [261127-jxk-busca-perde-letras-ao-digitar-estado-loc](./quick/261127-jxk-busca-perde-letras-ao-digitar-estado-loc/) |
 
 ## Deferred Items
 
