@@ -35,6 +35,7 @@
     "outbox:limpar-testes": "vite-node src/persistencia/limpar-outbox-de-teste.cli.ts",
     "reconciliar": "vite-node src/observabilidade/reconciliacao.cli.ts",
     "gravacao:medir": "vite-node src/observabilidade/medir-gravacao.cli.ts",
+    "espaco:tamanho": "vite-node src/observabilidade/tamanho-do-espaco.cli.ts",
     "migrar:crm-antigo": "vite-node src/migracao-crm/migrar.cli.ts",
     "canal:segredo-de-teste": "vite-node src/bootstrap/canal-segredo-de-teste.cli.ts",
     "canal:ligar-evolution": "vite-node src/bootstrap/canal-ligar-evolution.cli.ts",
