@@ -405,24 +405,44 @@ export function estatisticasDoMembro(
 ): EstatisticasDoMembro {
   const fuso = state.workspace.locale.timezone;
   const janela = janelaDoResumo(periodo, agora, fuso);
-  const desde = janela.anteriorInicio.getTime();
-  const ate = janela.fim.getTime();
-  // Recorte barato primeiro: só o que cai numa das duas janelas passa às
-  // regras caras (permissão, estado efetivo). Fora delas, `null`.
-  const noAlcance = (instante: Instant | undefined): number | null => {
-    if (instante === undefined) return null;
-    const t = Date.parse(instante);
-    return t >= desde && t <= ate ? t : null;
-  };
+  const concluidas = tarefasConcluidasDoMembro(state, memberId, janela.anteriorInicio.getTime(), janela.fim.getTime());
+  return estatisticasComConcluidas(concluidas, fuso, periodo, agora, crm);
+}
 
-  const tarefasConcluidas: Ocorrencia[] = [];
+/**
+ * Os instantes de conclusão (ms) das Tarefas de que o Membro é Responsável, concluídas em `[desde, ate]`, fora
+ * da lixeira (estado efetivo, B36) e que ele VÊ hoje: nunca se conta o que quem olha não vê (RN-PAI-10; B103).
+ * É o laço de `estatisticasDoMembro` fora dela, para o servidor devolver só os instantes (`GET /tarefas/estatisticas`)
+ * e a tela montar a leitura com `estatisticasComConcluidas`, sem baixar as Tarefas.
+ *
+ * Recorte barato primeiro: só o que cai na janela passa às regras caras (permissão, estado efetivo).
+ */
+export function tarefasConcluidasDoMembro(state: DataState, memberId: Id, desde: number, ate: number): number[] {
+  const instantes: number[] = [];
   for (const task of state.tasks) {
-    const t = noAlcance(task.completedAt);
-    if (t === null || !task.assignees.some((a) => doMembro(a, memberId))) continue;
+    if (task.completedAt === undefined) continue;
+    const t = Date.parse(task.completedAt);
+    if (!(t >= desde && t <= ate) || !task.assignees.some((a) => doMembro(a, memberId))) continue;
     if (effectiveLifecycleOfTask(state, task.id) === "naLixeira") continue;
     if (!memberSeesTask(state, memberId, task.id)) continue;
-    tarefasConcluidas.push({ instante: t });
+    instantes.push(t);
   }
+  return instantes;
+}
+
+/**
+ * A leitura das quatro métricas a partir dos instantes de `tarefasConcluidasDoMembro` e do CRM por argumento.
+ * `estatisticasDoMembro` é exatamente `tarefasConcluidasDoMembro` seguida desta, com a janela do período.
+ */
+export function estatisticasComConcluidas(
+  concluidas: readonly number[],
+  fuso: string,
+  periodo: PeriodoDoResumo,
+  agora: Date,
+  crm: EstatisticasDoCrm | undefined,
+): EstatisticasDoMembro {
+  const janela = janelaDoResumo(periodo, agora, fuso);
+  const tarefasConcluidas: Ocorrencia[] = concluidas.map((instante) => ({ instante }));
 
   const inicioDoDiaDoCrm = (dia: string): number | null =>
     /^\d{4}-\d{2}-\d{2}$/.test(dia) ? inicioDoDiaNoFuso(dia, fuso).getTime() : null;

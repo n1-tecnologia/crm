@@ -23,7 +23,9 @@ Pela porta da frente, `@n1/dominio`:
 | `@n1/dominio/operations/registro` | `OPERACOES` (a allowlist que `POST /operacoes/:nome` despacha) e o gravador de chamadas (`gravarChamadas`/`instrumentar`) que o `run()` do web usa para saber o que mandar ao servidor |
 | `@n1/dominio/diferenca` | A forma do diff que a persistência devolve (`RegistroGravado`/`RegistroRemovido`) e `aplicarDiferenca`, que o cliente usa para aplicá-lo respeitando a `ordem` fracionária |
 | `@n1/dominio/derive` | O que **recompõe**: leituras que nunca são armazenadas |
-| `@n1/dominio/fatias-do-estado` | O corte por ciclo de vida efetivo da carga recortada: `semInativos`, `inativosDe`, `cicloDeVidaIndexado`, `ordensDaFatia` (Fase 18) |
+| `@n1/dominio/fatias-do-estado` | O corte por ciclo de vida efetivo da carga recortada (`semInativos`, `inativosDe`, `cicloDeVidaIndexado`, `ordensDaFatia`) e as cargas do Degrau 2: `estruturaDoEstado`, `fatiaDaLista`, `fatiaDaTarefa`, `fatiaPorIds`, `contagensPorLista`, `tarefasCompartilhadasCom` (Fase 18) |
+| `@n1/dominio/consultas-de-tarefas` | As consultas de Tarefa que o servidor responde: `buscarTarefas`, `usosDaConfiguracao`, `atividadeDeTarefas` e os validadores dos filtros (Fase 18) |
+| `@n1/dominio/digesto-do-membro` | O que o selo, o sino, a barra e o Início leem: `digestoDoMembro`, `minhasTarefas` por recorte (Fase 18) |
 | `@n1/dominio/seed*` | Os dados fictícios do protótipo |
 | `@n1/dominio/bootstrap-gestao` | `buildGestaoBootstrap()` — o estado inicial de produção do Espaço "Gestão": a configuração do Financeiro, sem fixtures |
 
@@ -45,6 +47,36 @@ conjunto `fora` dos ids que saíram; `inativosDe(estado, "conteineres" | "lista"
 parte pedida; `ordensDaFatia(ordens, colecoes)` leva só as ordens dos ids da fatia. As duas partes somam o Espaço
 inteiro, sem repetir registro. Todas recebem SEMPRE o estado já recortado por `visibilidadePara`: o corte de ciclo de vida
 nunca substitui o de acesso. O formato do `DataState` não muda e nenhuma operação muda (D-DEC-06): são leituras derivadas.
+**As cargas do Degrau 2 (Fase 18, plano 18-08).** A tela deixa de baixar o Espaço inteiro, e cada carga recortada tem uma
+definição pura aqui, que a api usa para responder e os testes usam para provar paridade com o que a tela calculava.
+`estruturaDoEstado(ativo, memberId)` devolve o `DataState` ativo sem Tarefas (menos `tarefasCompartilhadasCom`, que mudou
+da barra lateral para cá com a mesma regra e a mesma ordem) e sem Atividade de Tarefa (`objectType === "task"`, que
+carrega conteúdo); `fatiaDaLista(ativo, listId)` traz as Tarefas da Lista (raízes e Subtarefas), as relacionadas de
+fora que elas citam (`dependencies[].taskId`, `parentTaskId`, `rootTaskId`, uma vez só) e a Atividade `"Status alterado"`
+das Tarefas dela (`ACAO_DA_FATIA_DA_LISTA`, o que a Lente do Financeiro lê para o `pagoEm`); as duas somam, sem sobrar
+nem faltar, as Tarefas de `ativo`, e `isBlocked` e `subtaskProgress` dão sobre `estrutura + fatia` o que dariam sobre
+`ativo`. `fatiaDaTarefa(visivel, taskId)` traz a Tarefa, as descendentes, os ancestrais, as relacionadas e a Atividade
+COMPLETA da Tarefa e das descendentes (`undefined` se ela não está em `visivel`: a rota responde 404 igual para "não existe"
+e "não pode ver"); `fatiaPorIds` traz as pedidas que existem, sem Atividade. `contagensPorLista(visivel)` dá `{ total,
+abertas, todas }` por Lista, com `abertas` igual à conta literal de `abertasEm` das páginas de Espaço, Pasta e Sprint.
+`consultas-de-tarefas.ts` tem a busca (substring literal sem caixa, nunca regex; termo de 2 a 100 caracteres, `limite` de 1 a
+50, ciclo EFETIVO `ativo` e, com `incluirArquivadas`, `arquivado`, nunca `naLixeira`), os usos de configuração (Tags, Campos,
+Tipos, Status por Lista, Agentes) e a Atividade de Tarefa com cursor composto `(at, id)`. `digesto-do-membro.ts` tem o
+digesto (as listas cortadas em `LIMITE_DO_DIGESTO = 50` e o total exato ao lado; o `total` das notificações NÃO inclui as
+Conversas, que a tela soma de `GET /conversas`) e Minhas Tarefas por recorte; ele chama as funções de sempre uma vez
+cada, sem regra nova. `derive-resumo.ts` separou `estatisticasDoMembro` em `tarefasConcluidasDoMembro` (os instantes, que o
+servidor devolve) e `estatisticasComConcluidas`; a assinatura e a saída de `estatisticasDoMembro` não mudaram.
+`cicloDeVidaIndexado` mora em `ciclo-de-vida.ts` (reexportado por `fatias-do-estado`) para `derive.ts` o usar sem importação
+circular: `pendingMentions`, `comentariosObservados`, `tarefasAbertasDoMembro` e `recortesDeTarefas` deixaram de procurar a
+Tarefa no array a cada Tarefa, com a mesma saída (o digesto roda no servidor a cada revisão).
+
+**Suposição do planejador, a confirmar pelo dono:** nenhuma decisão D-18 nomeia a Atividade, que é a maior parte do peso medido.
+Adotada a recomendação da pesquisa: a Atividade de Tarefa viaja com a Tarefa (na Lista só `"Status alterado"`, na Tarefa a
+completa) e fica fora da estrutura. `links` e `files` ficam na estrutura (A8); se pesarem, entram por Tarefa num plano futuro.
+
+**Regra das fatias:** toda função de fatia, consulta e digesto recebe o estado JÁ recortado por `visibilidadePara`; a api
+nunca passa o estado inteiro (aplicada ao inteiro, devolveria o que o Membro não pode ler, T-18-23).
+
 Junto, `visibilidadePara` ficou O(N) (`memberSeesTaskRecord` em `derive.ts`, a decisão de `memberSeesTask` para quem já tem a
 Tarefa na mão, mais um índice Arquivo → Tarefas montado uma vez), com a mesma saída de antes.
 
