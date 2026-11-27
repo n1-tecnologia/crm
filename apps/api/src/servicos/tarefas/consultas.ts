@@ -16,10 +16,19 @@ import {
   validarFiltroDaBusca,
   type FiltroDaBusca,
 } from "@n1/dominio/consultas-de-tarefas";
+import { janelaDoResumo, type PeriodoDoResumo, tarefasConcluidasDoMembro } from "@n1/dominio/derive-resumo";
+import {
+  digestoDoMembro,
+  minhasTarefas,
+  validarPaginaDasMinhas,
+  type DigestoDoMembro,
+  type RecorteDasMinhas,
+} from "@n1/dominio/digesto-do-membro";
 import type { Task } from "@n1/dominio";
 import { pool } from "../../persistencia/conexao";
+import { cacheDoEspaco } from "../../persistencia/cache-do-espaco";
 import { lerEspacoParaMembro, type LeituraDoMembro } from "../../persistencia/leitura-do-espaco";
-import type { Relogio } from "../../testes/relogio";
+import { relogioDoSistema, type Relogio } from "../../testes/relogio";
 import { recusa, sucesso, type ResultadoCrm } from "../crm/resultado";
 import type { LeituraMedida, MembroQueLe } from "./leitura";
 
@@ -47,10 +56,35 @@ export interface CorpoDaBusca {
   readonly total: number;
 }
 
+export interface CorpoDoDigesto {
+  readonly ok: true;
+  readonly revisao: number;
+  readonly digesto: DigestoDoMembro;
+}
+
+export interface CorpoDasMinhas {
+  readonly ok: true;
+  readonly revisao: number;
+  readonly itens: Task[];
+  readonly total: number;
+  readonly contagens: Readonly<Record<RecorteDasMinhas, number>>;
+}
+
+export interface CorpoDasEstatisticas {
+  readonly ok: true;
+  readonly revisao: number;
+  /** Os instantes (ms) das Tarefas concluídas do Membro de `anteriorInicio` até `agora`: as duas janelas do período. */
+  readonly concluidas: number[];
+}
+
+const SEPARADOR = "\u0000";
+const UM_MINUTO = 60_000;
+
 const valorInvalido = (error: string, campo: string) => recusa<never>(400, error, { codigo: "VALOR_INVALIDO", campo });
 
 export function criarConsultasDeTarefas(deps: DependenciasDasConsultas = {}) {
   const conectar = deps.conectar ?? (() => pool().connect());
+  const relogio = deps.relogio ?? relogioDoSistema;
 
   /** Uma leitura do Espaço para o Membro, com o cliente solto no fim (uma ida ao banco, ou nenhuma com o cache em dia). */
   async function ler(membro: MembroQueLe): Promise<LeituraDoMembro> {
@@ -60,6 +94,11 @@ export function criarConsultasDeTarefas(deps: DependenciasDasConsultas = {}) {
     } finally {
       cliente.release();
     }
+  }
+
+  /** O resultado de um cálculo por Membro, lembrado com a entrada do cache (some quando a revisão sobe). */
+  function lembrado<T>(leitura: LeituraDoMembro, membro: MembroQueLe, nome: string, calcular: () => T): T {
+    return leitura.entrada ? cacheDoEspaco().memoDoMembro(leitura.entrada, membro.id + SEPARADOR + nome, calcular) : calcular();
   }
 
   return {
@@ -84,6 +123,45 @@ export function criarConsultasDeTarefas(deps: DependenciasDasConsultas = {}) {
       const leitura = await ler(membro);
       const { itens, total } = buscarTarefas(pedido.incluirArquivadas ? leitura.visivel : leitura.ativo.estado, filtro);
       return sucesso({ corpo: { ok: true, revisao: leitura.revisao, itens, total }, medicao: leitura.medicao });
+    },
+
+    /**
+     * D-18-06: o que o selo, a barra global, o sino e o Início leem sobre as Tarefas do Membro, calculado sobre o estado
+     * que ele alcança (com os inativos: as contas do domínio já descartam o que está na lixeira). O `agora` é o do
+     * servidor e o resultado é lembrado por Membro, revisão e minuto: a regra de "vencida" muda de minuto a minuto, e
+     * o selo de cada aba não paga a conta de novo.
+     */
+    async digesto(membro: MembroQueLe): Promise<LeituraMedida<CorpoDoDigesto>> {
+      const leitura = await ler(membro);
+      const agora = relogio.agora();
+      const minuto = Math.floor(agora.getTime() / UM_MINUTO);
+      const digesto = lembrado(leitura, membro, `digesto${SEPARADOR}${minuto}`, () => digestoDoMembro(leitura.visivel, membro.id, agora));
+      return { corpo: { ok: true, revisao: leitura.revisao, digesto }, medicao: leitura.medicao };
+    },
+
+    /** D-18-06: uma página de um recorte de Minhas Tarefas (inclusive "Todas que eu vejo"), com as seis contagens exatas. */
+    async minhas(
+      membro: MembroQueLe,
+      recorte: RecorteDasMinhas,
+      limite: number,
+      deslocamento: number,
+    ): Promise<ResultadoCrm<LeituraMedida<CorpoDasMinhas>>> {
+      const pagina = validarPaginaDasMinhas(limite, deslocamento);
+      if (!pagina.ok) return valorInvalido(pagina.error, pagina.field ?? "limite");
+      const leitura = await ler(membro);
+      const { itens, total, contagens } = minhasTarefas(leitura.visivel, membro.id, relogio.agora(), recorte, limite, deslocamento);
+      return sucesso({ corpo: { ok: true, revisao: leitura.revisao, itens, total, contagens }, medicao: leitura.medicao });
+    },
+
+    /**
+     * D-18-06: os instantes das Tarefas concluídas do Membro nas DUAS janelas do período (a atual e a anterior, de mesma
+     * duração): a tela monta as quatro métricas com `estatisticasComConcluidas` sem baixar as Tarefas.
+     */
+    async estatisticas(membro: MembroQueLe, periodo: PeriodoDoResumo): Promise<LeituraMedida<CorpoDasEstatisticas>> {
+      const leitura = await ler(membro);
+      const janela = janelaDoResumo(periodo, relogio.agora(), leitura.visivel.workspace.locale.timezone);
+      const concluidas = tarefasConcluidasDoMembro(leitura.visivel, membro.id, janela.anteriorInicio.getTime(), janela.fim.getTime());
+      return { corpo: { ok: true, revisao: leitura.revisao, concluidas }, medicao: leitura.medicao };
     },
   };
 }

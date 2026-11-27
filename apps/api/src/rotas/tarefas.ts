@@ -19,6 +19,8 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { PERIODOS_DO_RESUMO } from "@n1/dominio/derive-resumo";
+import { LIMITES_DAS_MINHAS, type RecorteDasMinhas } from "@n1/dominio/digesto-do-membro";
 import { criarConsultasDeTarefas, type ConsultasDeTarefas } from "../servicos/tarefas/consultas";
 import { criarLeituraDeTarefas, type LeituraDeTarefas } from "../servicos/tarefas/leitura";
 import { responder } from "./crm/comum";
@@ -44,6 +46,17 @@ const QUERY_DA_BUSCA = z
     limite: z.coerce.number().int().min(1).max(50).default(10),
   })
   .strict();
+
+/** Os seis recortes de Minhas Tarefas. O Membro é sempre o da sessão: não existe parâmetro de Membro (T-18-33). */
+const RECORTES_DAS_MINHAS = ["minhas", "abertas", "vencidas", "hoje", "semana", "todas"] as const satisfies readonly RecorteDasMinhas[];
+const QUERY_DAS_MINHAS = z
+  .object({
+    recorte: z.enum(RECORTES_DAS_MINHAS).default("minhas"),
+    limite: z.coerce.number().int().min(1).max(LIMITES_DAS_MINHAS.paginaMaxima).default(LIMITES_DAS_MINHAS.paginaPadrao),
+    deslocamento: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+const QUERY_DAS_ESTATISTICAS = z.object({ periodo: z.enum(PERIODOS_DO_RESUMO) }).strict();
 
 export interface OpcoesDeTarefas {
   /** SÓ PARA TESTE: troca a leitura (o padrão lê o Espaço pelo cache). */
@@ -75,6 +88,28 @@ export async function rotasDeTarefas(app: FastifyInstance, opcoes: OpcoesDeTaref
 
   // `contagens` não colide com `:listId`: a rota das Tarefas de uma Lista tem o sufixo `/tarefas`, e o Fastify prefere o caminho
   // estático. `GET /listas/contagens/tarefas` é só uma Lista chamada `contagens` que não existe (404).
+  // D-18-06: o digesto que alimenta o selo, a barra global, o sino e o Início (achado 1 da pesquisa: sem ele o recorte
+  // quebra o selo em toda tela). Sem parâmetros: o Membro é o da sessão.
+  rotas.get("/tarefas/digesto", { schema: { querystring: SEM_QUERY } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { corpo, medicao } = await consultas.digesto(request.membro);
+    return responderComMedida(request, reply, "GET /tarefas/digesto", corpo, medicao, inicio);
+  });
+
+  rotas.get("/tarefas/minhas", { schema: { querystring: QUERY_DAS_MINHAS } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { recorte, limite, deslocamento } = request.query;
+    const resultado = await consultas.minhas(request.membro, recorte, limite, deslocamento);
+    if (!resultado.ok) return responder(reply, resultado);
+    return responderComMedida(request, reply, "GET /tarefas/minhas", resultado.valor.corpo, resultado.valor.medicao, inicio);
+  });
+
+  rotas.get("/tarefas/estatisticas", { schema: { querystring: QUERY_DAS_ESTATISTICAS } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { corpo, medicao } = await consultas.estatisticas(request.membro, request.query.periodo);
+    return responderComMedida(request, reply, "GET /tarefas/estatisticas", corpo, medicao, inicio);
+  });
+
   rotas.get("/listas/contagens", { schema: { querystring: SEM_QUERY } }, async (request, reply) => {
     const inicio = performance.now();
     const { corpo, medicao } = await leitura.contagens(request.membro);
