@@ -149,3 +149,24 @@ texto). O MESMO comando, sem mudança, mede o "depois" em 12-10.
   bytes e milissegundos (o teste varre contra título de Tarefa e `@`). Se o banco
   recusar a consulta de tamanho (permissão), a saída diz para rodar à mão no `psql`.
 
+
+## Composição do Espaço (Fase 18, D-18-13)
+
+`npm run espaco:tamanho -w @n1/api -- --workspace=ws_n1 [--json]` diz do que um Espaço de Trabalho é feito, para
+saber quanto a carga de `GET /estado` encolhe ao tirar os arquivados dela (D-18-09) antes de prometer o número. O dono o
+roda na VM, com o `api.env` (só com ordem dele):
+`ssh … 'cd /opt/n1-crm/current && PATH=/opt/n1-crm/node/bin:$PATH npm run --silent espaco:tamanho -w @n1/api -- --workspace=ws_n1'`.
+
+- **O comando só lê.** Tudo roda numa transação `begin transaction read only` (o Postgres recusa escrita) fechada com
+  `rollback`; o teste confere a primeira e a última instrução e que nenhuma casa `insert`, `update` nem `delete`. É a
+  diferença para `gravacao:medir`, que GRAVA `ZZ-MEDICAO-*` no Espaço: este não deixa rastro nenhum.
+- **O que ele lê, em cinco consultas:** registros e bytes por coleção (`medirTamanho`, o mesmo de `gravacao:medir`);
+  Tarefas, Listas, Pastas e Espaços por `lifecycle`; Tarefas e bytes por `list_id`, da mais pesada para a mais leve; a
+  Atividade de Tarefa contra o total da Atividade; e o peso de `links` e `files`.
+- **O que NÃO imprime:** título, descrição, nome, e-mail nem valor. Só nomes de coleção, ids de Lista, contagens e KB (o dono
+  cola a saída na conversa; o teste procura títulos de Tarefa no texto). Se o banco negar a leitura (`42501`), a saída diz
+  para rodar as consultas à mão.
+- **Argumentos e saída.** `--workspace=<id>` é OBRIGATÓRIO: não existe Espaço padrão. Sem ele, ou com argumento
+  desconhecido, sai com 2 antes de ler o ambiente ou abrir conexão. `--json` imprime o objeto em vez do texto. Saída: 0 ok;
+  2 argumento inválido; 1 erro. A lógica fica em `tamanho-do-espaco.ts` (`medirComposicao`, `formatarComposicao`,
+  `lerArgumentosDoTamanho`) e o `.cli.ts` só liga as pontas, no molde de `medir-gravacao.cli.ts`.

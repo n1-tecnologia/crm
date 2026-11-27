@@ -95,3 +95,24 @@ repetiriam: uma caixa do dublê, o Canal de e-mail conectado a ela por senha (cu
 `127.0.0.1`, o provedor, o processador de entrada e `criarLeitor` já ligado a tudo. O leitor lista as contas de TODOS os Espaços e o
 Postgres de teste é um só: por isso a bancada limita cada leitor ao Canal do cenário (`filtrarContas`), senão ele tentaria abrir
 os Canais dos cenários anteriores, que ficam no banco até o `afterAll` do arquivo.
+
+## O Espaço grande (Fase 18)
+
+`espaco-grande.ts` monta, sem rede e sem aleatório, o Espaço de Trabalho do tamanho do `ws_n1` de produção para os gates de
+escala da Fase 18: `montarEspacoGrande(opcoes?)` devolve o seed mais 6.504 Tarefas ativas (Contas a pagar 2.861,
+Solicitações de pagamento 1.700, Contas a receber 1.500 e 443 na Lista comum, a de mais Tarefas fora da Pasta do
+Financeiro), cerca de 6 Atividades por Tarefa nova e ~1,5 KB de JSON por Tarefa. `ESPACO_GRANDE_PADRAO` guarda esses
+números. Com `{ arquivadas, naLixeira, listaArquivada }` acrescenta Tarefas arquivadas, na lixeira e uma Lista arquivada
+com Tarefas dentro (para os planos que cortam o arquivado da carga).
+
+- **Determinístico e acima do seed.** Duas chamadas devolvem o mesmo JSON (nada de sorteio nem de relógio; os instantes
+  partem de um fixo). Todo id novo segue `prefixo_xxxxxx` (base 36), único e acima de `maiorIdDe(buildSeed())`, como o
+  servidor gera. A exceção é a Lista Solicitações de pagamento, que o seed não tem: é clonada da de Contas a pagar com o id
+  fixo de `estruturas-fixas`.
+- **`semearEspacoGrande(workspaceId, estado)` só grava em Postgres local** (`hostEhLocal(DATABASE_URL)`); em qualquer outro
+  banco lança sem abrir conexão. `limparEspacoGrande` é o `limparEspaco` de `banco-crm.ts`. Semear ~49 mil registros leva
+  poucos segundos num Postgres de Docker.
+- **De onde veio.** Dos scripts da pesquisa (`.planning/phases/18-…/18-RESEARCH-medidas/01..05`), que clonavam Tarefas
+  reais de `~/n1-ensaio`; esta versão não precisa do dump (o dado real não entra no repositório). **A distribuição por Lista
+  é a hipótese A2 da pesquisa** até o dono rodar `espaco:tamanho` em produção (ver `observabilidade/CONTEXT.md`): se o `ws_n1`
+  real divergir, ajuste `ESPACO_GRANDE_PADRAO` e os gates seguintes.
