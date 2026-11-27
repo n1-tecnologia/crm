@@ -67,6 +67,10 @@ export const OBJECT_TYPE_LABEL: Record<string, string> = {
   flow: "Flow",
   linkDeCaptacao: "Link de Captação",
   participacao: "Participação",
+  // A Auditoria já tem a opção "Documento", que é o `document` do Conhecimento (RESOURCE_TYPE_LABEL): só o rótulo do
+  // Documento de Espaço e Pasta (`doc`) leva o complemento, para as duas não se repetirem (D-19-13). Decisão do
+  // planejador que o dono pode trocar.
+  doc: "Documento da equipe",
 };
 
 /**

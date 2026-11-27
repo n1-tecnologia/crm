@@ -79,7 +79,14 @@ import { useArrastarNaArvore, type NoDaArvore, type PropsDeArrasto } from "./arr
 
 import { useData, useIdsNaoConfirmados, useRun, useRunConfirmado, useSession } from "@/dados/store";
 import { useInativos } from "@/dados/inativos";
-import { moveChatSessionToFolder, recusaDeReordenar, reorderContainers, type PaiDeConteiner } from "@n1/dominio/operations";
+import {
+  moveChatSessionToFolder,
+  recusaDeReordenar,
+  recusaDoCicloDoDoc,
+  reorderContainers,
+  trashDoc,
+  type PaiDeConteiner,
+} from "@n1/dominio/operations";
 import { useChatFolderDialogs } from "@/features/ia/chat-folder-dialogs";
 import {
   containerAdminRefusal,
@@ -703,7 +710,7 @@ function StructureTree({
   }
 
   return (
-    <OrdemDaArvoreContext.Provider value={{ ocupado: gravando, irmaos, reordenar, arrastar: arrasto.propsDaLinha }}>
+    <OrdemDaArvoreContext.Provider value={{ ocupado: gravando, irmaos, reordenar, arrastar: arrasto.propsDaLinha, gravar, avisar: onAviso }}>
       <ul aria-busy={gravando || undefined} {...arrasto.propsDaArvore}>
         {visibleSpaces.map((space) => (
           <TreeSpace
@@ -735,6 +742,10 @@ interface OrdemDaArvore {
   readonly reordenar: (tipo: TipoDoGrupo, pai: PaiDeConteiner, id: Id, passo: -1 | 1) => void;
   /** O gesto de arrastar da linha (10-13); `undefined` onde a linha não participa. */
   readonly arrastar: (no: NoDaArvore) => PropsDeArrasto | undefined;
+  /** 19-07: o MESMO `gravar` da árvore (uma gravação por vez, `aria-busy`, Toast de erro); as linhas de Documento gravam por ele. */
+  readonly gravar: (comando: (estado: DataState, quem: Id) => OperationResult<unknown>, aoGravar?: () => void) => void;
+  /** O Toast de sucesso da barra lateral. */
+  readonly avisar: (frase: string) => void;
 }
 const OrdemDaArvoreContext = createContext<OrdemDaArvore | null>(null);
 
@@ -766,6 +777,21 @@ function useMenuDeOrdem(tipo: TipoDoGrupo, id: Id, pai: PaiDeConteiner, inert: b
     { label: "Subir", onSelect: () => ordem.reordenar(tipo, pai, id, -1), ...(subir ? { disabledReason: subir } : {}) },
     { label: "Descer", onSelect: () => ordem.reordenar(tipo, pai, id, 1), ...(descer ? { disabledReason: descer } : {}) },
   ];
+}
+
+/**
+ * O menu "⋯" da linha do Documento (D-19-12). Vazio para o Convidado (árvore inerte) e para a árvore sem `StructureTree`.
+ * Cada item vem desligado com a frase do domínio, e todos durante uma gravação; o servidor recusa de novo (T-19-28).
+ */
+function useMenuDoDoc(doc: Doc, inert: boolean): ReadonlyArray<ItemDeLinha> {
+  const ordem = useContext(OrdemDaArvoreContext);
+  const { memberId } = useSession();
+  const data = useData((current) => current);
+  if (!ordem || inert) return [];
+  const gravando = ordem.ocupado ? MOTIVO_GRAVANDO : undefined;
+  const ciclo = recusaDoCicloDoDoc(data, memberId, doc.id) ?? gravando;
+  const comCiclo = (label: string, onSelect: () => void): ItemDeLinha => ({ label, onSelect, ...(ciclo ? { disabledReason: ciclo } : {}) });
+  return [comCiclo("Enviar à Lixeira", () => ordem.gravar((estado, quem) => trashDoc(estado, quem, doc.id), () => ordem.avisar("Documento enviado à Lixeira.")))];
 }
 
 /**
@@ -868,7 +894,7 @@ function TreeSpace({
             <TreeList key={list.id} list={list} depth={1} inert={inert} openMover={openMover} />
           ))}
           {directDocs.map((doc) => (
-            <TreeDoc key={doc.id} doc={doc} depth={1} />
+            <TreeDoc key={doc.id} doc={doc} depth={1} inert={inert} />
           ))}
         </ul>
       ) : null}
@@ -1005,7 +1031,7 @@ function TreeFolder({
             <TreeList key={list.id} list={list} depth={depth + 1} inert={inert} openMover={openMover} enderecos={enderecos} />
           ))}
           {childDocs.map((doc) => (
-            <TreeDoc key={doc.id} doc={doc} depth={depth + 1} />
+            <TreeDoc key={doc.id} doc={doc} depth={depth + 1} inert={inert} />
           ))}
         </ul>
       ) : null}
@@ -1077,13 +1103,14 @@ function TreeList({
 
 /**
  * A linha do Documento (19-06, D-19-12): ícone próprio, o nome completo no `title` e o link para a página dele. Enquanto o
- * servidor não devolve o id verdadeiro, a linha é «Salvando…» e não leva a lugar nenhum. O menu da linha (Renomear, Mover,
- * Subir, Descer, Arquivar, Lixeira) é do 19-07; sem `creatable`, porque dentro de um Documento não se cria nada.
+ * servidor não devolve o id verdadeiro, a linha é «Salvando…» e não leva a lugar nenhum. O menu da linha é `useMenuDoDoc`
+ * (19-07); sem `creatable`, porque dentro de um Documento não se cria nada. A árvore inerte do Convidado não tem menu.
  */
-function TreeDoc({ doc, depth }: { readonly doc: Doc; readonly depth: number }) {
+function TreeDoc({ doc, depth, inert }: { readonly doc: Doc; readonly depth: number; readonly inert: boolean }) {
   const pathname = usePathname();
   const salvando = useIdsNaoConfirmados().has(doc.id);
   const href = `/estrutura/documentos/${doc.id}`;
+  const menu = useMenuDoDoc(doc, inert || salvando);
   return (
     <li>
       <TreeRow
@@ -1096,6 +1123,7 @@ function TreeDoc({ doc, depth }: { readonly doc: Doc; readonly depth: number }) 
         icon={<FileText className="size-3.5 text-[var(--cor-tinta-fraca)]" aria-hidden="true" />}
         archived={doc.lifecycle === "arquivado"}
         active={pathname === href}
+        menu={menu}
       />
     </li>
   );

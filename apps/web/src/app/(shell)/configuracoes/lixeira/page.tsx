@@ -32,6 +32,7 @@ import {
   restoreAgent,
   restoreAutomation,
   restoreContainer,
+  restoreDoc,
   restoreList,
   restoreTask,
   purgeTask,
@@ -127,6 +128,18 @@ export default function LixeiraPage() {
         restorable: true,
         restoreHint: "Volta com as Tarefas que foram à lixeira junto com ela; as que já estavam lá antes continuam lá.",
       })),
+    // Fase 19 (D-19-11): o Documento é folha de Espaço ou Pasta; `docs` ausente (api sem a coleção) é lista vazia.
+    ...(state.docs ?? [])
+      .filter((doc) => doc.lifecycle === "naLixeira")
+      .map((doc) => ({
+        id: doc.id,
+        family: "Documento",
+        name: doc.title,
+        href: `/estrutura/documentos/${doc.id}`,
+        trashedAt: doc.trashedAt,
+        restorable: true,
+        restoreHint: "Volta para o Espaço ou a Pasta onde estava; se ele também estiver na lixeira, restaure-o antes.",
+      })),
     ...(contatosNaLixeira.data?.itens ?? []).map((contato) => ({
       id: contato.id,
       family: "Contato",
@@ -209,7 +222,7 @@ export default function LixeiraPage() {
   };
 
   const rotuloRestaurado = (row: TrashedRow): string =>
-    `${row.family} ${row.family === "Espaço" || row.family === "Negócio" || row.family === "Contato" || row.family === "Agente" ? "restaurado" : "restaurada"}: ${row.name}.`;
+    `${row.family} ${row.family === "Espaço" || row.family === "Negócio" || row.family === "Contato" || row.family === "Agente" || row.family === "Documento" ? "restaurado" : "restaurada"}: ${row.name}.`;
 
   /** CRM: a rota decide. Recusa da api (segunda restauração, Empresa sem admin…) vai para o aviso, e a lista não é relida. */
   const restoreNoCrm = async (row: TrashedRow, restaurar: () => Promise<unknown>) => {
@@ -244,6 +257,7 @@ export default function LixeiraPage() {
       Espaço: (data, memberId) => restoreContainer(data, memberId, "space", row.id),
       Pasta: (data, memberId) => restoreContainer(data, memberId, "folder", row.id),
       Lista: (data, memberId) => restoreList(data, memberId, row.id),
+      Documento: (data, memberId) => restoreDoc(data, memberId, row.id),
       Agente: (data, memberId) => restoreAgent(data, memberId, row.id),
       Automação: (data, memberId) => restoreAutomation(data, memberId, row.id),
     };
@@ -350,7 +364,8 @@ export default function LixeiraPage() {
               </thead>
               <tbody>
                 {sorted.map((row) => {
-                  const remaining = daysLeft(row.trashedAt);
+                  // Só a Tarefa expira por prazo (a agenda da Lista a elimina): o Documento não promete eliminação.
+                  const remaining = row.family === "Documento" ? null : daysLeft(row.trashedAt);
                   return (
                     <tr key={`${row.family}-${row.id}`}>
                       <td>

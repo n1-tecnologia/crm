@@ -920,3 +920,34 @@ describe("Documento na Pasta e na Subpasta — árvore e páginas (19-06, D-19-1
     expect(screen.getByText("Nenhum Documento aqui.")).toBeTruthy();
   });
 });
+
+describe("O menu da linha do Documento (19-07, D-19-12) — o traçador: «Enviar à Lixeira»", () => {
+  it("«Enviar à Lixeira» grava `trashDoc` com o id, a linha some da árvore e o aviso de sucesso aparece", async () => {
+    const d = documento("Ata da reunião", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+
+    abrirMenuDaLinha(d);
+    fireEvent.click(item("Enviar à Lixeira"));
+
+    await screen.findByText("Documento enviado à Lixeira.");
+    expect(servidor.gravar).toHaveBeenCalledTimes(1);
+    const chamada = servidor.gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("trashDoc");
+    expect(chamada?.args).toEqual([d]);
+    await waitFor(() => expect(temLinha(d)).toBe(false));
+  });
+
+  it("a recusa do servidor vai ao Toast de erro e a linha volta", async () => {
+    const d = documento("Ata da reunião", "spc_com");
+    servidor.recusarCom("Outra pessoa mexeu neste Documento.");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+
+    abrirMenuDaLinha(d);
+    fireEvent.click(item("Enviar à Lixeira"));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Outra pessoa mexeu neste Documento.");
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+  });
+});
