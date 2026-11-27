@@ -48,7 +48,7 @@ export function CabecalhoDeTela({
       {antes}
 
       <h1 className="app-md flex min-w-0 shrink items-center gap-2" style={{ color: "var(--texto)", fontWeight: 600 }}>
-        <span className="truncate">{titulo}</span>
+        <span className="truncate" title={titulo}>{titulo}</span>
         {selo}
       </h1>
 
