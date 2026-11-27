@@ -68,6 +68,7 @@ import {
 import { PRIORITY_LABEL } from "@/features/shell/format";
 import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
 import { LinhasDoGrupo } from "@/features/estrutura/linhas-do-grupo";
+import { useLinhasPorVez } from "@/features/estrutura/linhas-por-vez";
 import { useFormat } from "@/features/shell/use-format";
 import { PilulaDaConferencia } from "@/features/tarefa/painel-conferencia-do-resumo";
 import {
@@ -1013,11 +1014,20 @@ export function FinanceCards({
   const recente = useRecente();
   const now = new Date();
   const config = tasks[0] ? effectiveListConfig(state, tasks[0].listId) : null;
+  // Teto de desenho (D-18-12, mesmo de FinanceTable): a versão estreita fica no
+  // DOM em qualquer largura (`sm:hidden` só esconde por CSS), então ela também
+  // desenha 200 por vez. O Hook vem antes do retorno antecipado; a chave (Lista
+  // e total filtrado) volta ao teto quando a Lista ou o filtro mudam.
+  const { visiveis, restantes, mostrarMais } = useLinhasPorVez(
+    tasks.length,
+    `${tasks[0]?.listId ?? ""}:${tasks.length}`,
+  );
   if (tasks.length === 0)
     return <EmptyState compact title="Nenhuma conta passa pelos filtros." />;
+  const desenhadas = restantes === 0 ? tasks : tasks.slice(0, visiveis);
   return (
     <ul className="cascata pilha-solta">
-      {tasks.map((task) => {
+      {desenhadas.map((task) => {
         const grupo = profile.groupOf(state, task, now);
         return (
           <li key={task.id} className="min-w-0">
@@ -1061,6 +1071,13 @@ export function FinanceCards({
           </li>
         );
       })}
+      {restantes > 0 ? (
+        <li data-faixa="true" className="min-w-0">
+          <button type="button" className="btn btn-sm" onClick={mostrarMais}>
+            Mostrar mais ({restantes} restantes)
+          </button>
+        </li>
+      ) : null}
     </ul>
   );
 }
