@@ -11,7 +11,13 @@
  * nasce desligado: 43 arquivos escrevem em `plataforma.registros` direto no SQL entre dois pedidos, sem subir a revisão do
  * Espaço (um escritor fora de `executar()`), e um cache ligado serviria o estado de antes da escrita. O cache provado
  * tem teste próprio (`rotas/estado-cache.test.ts`, `persistencia/cache-do-espaco.test.ts`), que o liga explicitamente.
+ *
+ * `TZ` (Fase 18, 18-10): a unidade systemd da api roda com `America/Sao_Paulo`, e o digesto do Membro (o que está vencido
+ * hoje) depende do dia local. `rotas/tarefas-digestos.test.ts` exige esse fuso e lançava no `beforeAll` quando o
+ * `npm test` rodava sem a variável exportada, o que derrubava o arquivo inteiro. O ambiente de teste a fixa quando o
+ * ambiente não a define.
  */
 
 process.env.PERMITIR_CONEXAO_SIMULADA ??= "true";
 process.env.CACHE_DO_ESPACO ??= "off";
+process.env.TZ ??= "America/Sao_Paulo";
