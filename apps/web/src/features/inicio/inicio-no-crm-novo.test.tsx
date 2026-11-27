@@ -550,6 +550,16 @@ describe("Início › um relógio só para a tela (Terceira passada · P3-2)", (
     vi.useRealTimers();
   });
 
+  /*
+   * O relógio falso parte do DIA REAL: parte do app lê a data verdadeira antes do relógio falso (a seed e o "hoje" de
+   * módulo), e os casos fixavam 26/11/2026, caindo no dia seguinte. A hora do caso continua a mesma.
+   */
+  const hojeAs = (h: number, m: number, s: number): Date => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, s);
+  };
+  const diaCivil = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
   /**
    * A barra global, o Resumo e o robô na mesma montagem, com o relógio falso no instante pedido e uma Tarefa aberta do
    * Thiago com o vencimento do caso. Devolve os quatro números (o selo de Minhas Tarefas, o card Vencidas e as duas
@@ -602,7 +612,7 @@ describe("Início › um relógio só para a tela (Terceira passada · P3-2)", (
     // A r2: com a aba aberta antes da meia-noite, o selo, o sino e "O que espera por mim?" ficavam no dia anterior (87)
     // e o card e "quantas Tarefas vencidas?" já no novo (104). Os quatro contam agora no mesmo instante.
     // A Tarefa vence hoje, sem hora: passa a vencida na virada da meia-noite.
-    const { numeros } = await montarOsQuatro(new Date(2026, 10, 26, 23, 59, 30), { form: "civilDay", value: "2026-11-26" });
+    const { numeros } = await montarOsQuatro(hojeAs(23, 59, 30), { form: "civilDay", value: diaCivil(hojeAs(0, 0, 0)) });
     const antes = numeros();
     expect(antes[0]).toBeGreaterThan(0);
     expect(new Set(antes).size).toBe(1);
@@ -619,9 +629,9 @@ describe("Início › um relógio só para a tela (Terceira passada · P3-2)", (
     // Vence às 10:00:40; a tela está no minuto das 10:00. Às 10:00:45 o robô contava com `new Date()` e já dizia uma
     // vencida a mais que o card; agora os quatro esperam a virada das 10:01. No meio do minuto, a tela redesenha por
     // outro motivo (uma revisão do store): quem contasse com `new Date()` no desenho também sairia do passo.
-    const { numeros, redesenhar } = await montarOsQuatro(new Date(2026, 10, 26, 10, 0, 30), {
+    const { numeros, redesenhar } = await montarOsQuatro(hojeAs(10, 0, 30), {
       form: "instant",
-      value: new Date(2026, 10, 26, 10, 0, 40).toISOString(),
+      value: hojeAs(10, 0, 40).toISOString(),
     });
     const antes = numeros();
     expect(new Set(antes).size).toBe(1);

@@ -4,16 +4,18 @@ import { MONOGRAMA } from "./marca";
 /**
  * CARREGADOR — a espera no centro da tela.
  *
- * Só o monograma da marca (a mesma forma do Login e do trilho), pequeno, no
- * acento e com o pulso lento do esqueleto. Sem aro, sem brilho, sem ícones
- * trocando e sem texto à vista: o rótulo fica para o leitor de tela, dentro do
- * `role=status`. Tudo CSS (`.carregador*` em componentes.css), sem hooks nem
- * store: o fallback do layout o renderiza no servidor.
+ * A área da tela fica no cinza chapado da página, opaca (nada da tela velha
+ * nem do esqueleto aparece por baixo), e só o monograma da marca (a mesma
+ * forma do Login e do trilho) fica no centro: pequeno, inteiro, no acento,
+ * respirando de leve no tamanho. Sem aro, sem brilho, sem ícones trocando,
+ * sem transparência e sem texto à vista: o rótulo fica para o leitor de tela,
+ * dentro do `role=status`. Tudo CSS (`.carregador*` em componentes.css), sem
+ * hooks nem store: o fallback do layout o renderiza no servidor.
  *
  * Onde entra: no carregamento duro (dentro da casca em silhueta), na espera
  * da hidratação (sobre o esqueleto da família) e numa navegação que passa da
- * carência (`tardio`: só aparece depois de `--dur-1`, sem escurecer a tela
- * velha e sem tomar o ponteiro). Movimento reduzido: a marca fica parada.
+ * carência (`tardio`: só aparece depois de `--dur-1`; cobre a área da tela,
+ * não a barra global). Movimento reduzido: a marca fica parada.
  */
 export function Carregador({
   rotulo = "Carregando…",

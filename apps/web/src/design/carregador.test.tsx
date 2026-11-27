@@ -39,10 +39,18 @@ describe("Carregador: o monograma discreto", () => {
     expect(screen.getByRole("status").getAttribute("data-tardio")).toBe("true");
   });
 
-  it("o CSS pulsa a marca no acento e a deixa parada no movimento reduzido", () => {
-    const regra = css.match(/\.carregador-marca \{([^}]*)\}/)?.[1] ?? "";
-    expect(regra).toContain("color: var(--acento)");
-    expect(regra).toContain("animation: pulso");
+  it("o CSS cobre a área da tela no cinza da página e deixa a marca inteira, sem transparência", () => {
+    const caixa = css.match(/\.carregador \{([^}]*)\}/)?.[1] ?? "";
+    expect(caixa).toContain("background: var(--page)");
+    expect(caixa).toContain("z-index: var(--z-carregador)");
+    expect(caixa).not.toContain("pointer-events: none");
+    const marca = css.match(/\.carregador-marca \{([^}]*)\}/)?.[1] ?? "";
+    expect(marca).toContain("color: var(--acento)");
+    expect(marca).toContain("animation: carregador-respira");
+    expect(marca).not.toContain("opacity");
+    const respira = css.match(/@keyframes carregador-respira \{([\s\S]*?)\n  \}/)?.[1] ?? "";
+    expect(respira).toContain("scale(");
+    expect(respira).not.toContain("opacity");
     expect(css).toMatch(/:root\[data-movimento="minimo"\] \.carregador-marca \{\s*animation: none;/);
     expect(css).not.toContain("ciclo-icone");
   });

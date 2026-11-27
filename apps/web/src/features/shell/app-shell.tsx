@@ -409,13 +409,15 @@ function TituloDaAba({ pathname }: { readonly pathname: string }) {
 function ConteudoDaTela({ children }: { readonly children: React.ReactNode }) {
   const navegando = useNavegando();
   return (
-    <>
+    // O invólucro só dá ao carregador a caixa da área da tela: ele cobre o <main> e não a barra global.
+    // Sem transform, overflow nem container-type (Lei 2): os diálogos fixed de dentro do <main> não mudam.
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <main id={ID_DO_CONTEUDO} aria-busy={navegando || undefined} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" style={{ background: "var(--page)" }}>
         {children}
       </main>
-      {/* Navegação que passa da carência: os ícones no centro, sobre a tela velha (que continua inteira e responsiva). Irmã de <main>: não rola. */}
+      {/* Navegação que passa da carência: a área da tela fica no cinza da página, só com a marca no centro. Irmã de <main>: não rola. */}
       {navegando ? <Carregador tardio /> : null}
-    </>
+    </div>
   );
 }
 

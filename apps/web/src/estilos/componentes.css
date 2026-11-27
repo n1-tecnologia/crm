@@ -547,39 +547,49 @@
   }
 
   /* ── Carregador ───────────────────────────────────────────────────────────
-     A espera no centro da tela (design/carregador.tsx): só o monograma da
-     marca, pequeno, no acento, com o pulso lento do esqueleto. Sobreposto ao
-     que está por baixo, sem escurecer e sem tomar o ponteiro. `tardio`: espera
-     a carência de --dur-1 (navegação curta nunca o mostra). Em movimento
-     reduzido a marca fica parada, na opacidade do meio do pulso.            */
+     A espera no centro da tela (design/carregador.tsx). A área da tela fica
+     no cinza chapado da página (--page), opaca: nada da tela velha nem do
+     esqueleto aparece por baixo, e o ponteiro não chega ao que está escondido.
+     Só o monograma da marca, inteiro, no acento, respirando de leve no
+     tamanho (sem transparência). Acima do cabeçalho sticky da tela
+     (--z-carregador), abaixo da barra global, do robô, dos menus e dos
+     diálogos. `tardio`: espera a carência de --dur-1 (navegação curta nunca o
+     mostra). Em movimento reduzido a marca fica parada.                     */
   .carregador {
     position: absolute;
     inset: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    pointer-events: none;
-    z-index: var(--z-conteudo);
+    background: var(--page);
+    z-index: var(--z-carregador);
   }
   .carregador[data-tardio="true"] {
-    animation: aparecer var(--dur-2) var(--easing) backwards;
+    animation: aparecer var(--dur-1) var(--easing) backwards;
     animation-delay: var(--dur-1);
   }
   .carregador-marca {
     width: var(--carregador-tam);
     height: var(--carregador-tam);
     color: var(--acento);
-    animation: pulso calc(2 * var(--dur-pulso)) ease-in-out infinite;
+    animation: carregador-respira calc(2 * var(--dur-pulso)) ease-in-out infinite;
+  }
+  @keyframes carregador-respira {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.08);
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .carregador-marca {
       animation: none;
-      opacity: 0.6;
     }
   }
   :root[data-movimento="minimo"] .carregador-marca {
     animation: none;
-    opacity: 0.6;
   }
 
   /* ── Marca-d'água e a marca do Login ─────────────────────────────────────

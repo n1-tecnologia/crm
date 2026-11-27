@@ -413,7 +413,9 @@ describe("Terceira passada · P3-5 — o Resumo da conta na página cheia (U-167
     await abrirAPaginaDa(CONTA);
     const resumo = screen.getByRole("region", { name: "Resumo da conta" });
     const nota = within(resumo).getByRole("note");
-    expect(nota.textContent).toBe("O Campo “Data Vencimento” diz 05/10/2026, mas o vencimento desta conta é 17/12/2026: é este que a Lista usa nos grupos e nos avisos.");
+    // O vencimento da seed anda com o dia de hoje: a data esperada sai da própria conta (era fixa e caía na virada do dia).
+    const [ano, mes, dia] = String(conta.dueDate?.value ?? "").slice(0, 10).split("-");
+    expect(nota.textContent).toBe(`O Campo “Data Vencimento” diz 05/10/2026, mas o vencimento desta conta é ${dia}/${mes}/${ano}: é este que a Lista usa nos grupos e nos avisos.`);
     // Uma vez só: a ficha não repete o aviso fora do Resumo numa conta.
     expect(screen.getAllByRole("note")).toHaveLength(1);
   });

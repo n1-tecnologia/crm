@@ -64,17 +64,22 @@ function ItemDoResumo({
   readonly destaque?: boolean;
 }) {
   const vazio = valor === "";
+  // Ajuste pedido pelo dono: o item numa linha só ("Rótulo valor · detalhe"), sem o rótulo em cima nem o valor grande.
   return (
-    <div className="min-w-0">
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
       <dt className="app-meta">{rotulo}</dt>
       <dd
-        className={destaque && !vazio ? "ed-subtitulo app-numero" : "app-base [overflow-wrap:anywhere]"}
+        className={destaque && !vazio ? "app-base app-numero font-[var(--peso-forte)]" : "app-base [overflow-wrap:anywhere]"}
         style={{ color: vazio ? "var(--texto-4)" : "var(--texto)" }}
       >
         {vazio ? "não informado" : valor}
       </dd>
       {detalhe ? (
-        <dd className="app-meta app-numero [overflow-wrap:anywhere]" style={detalheEmAviso ? { color: "var(--aviso)" } : undefined}>
+        // O "·" é do CSS (::before): fica fora do texto do detalhe, que o leitor de tela e os testes leem inteiro.
+        <dd
+          className="app-meta app-numero [overflow-wrap:anywhere] before:mr-1.5 before:content-['·']"
+          style={detalheEmAviso ? { color: "var(--aviso)" } : undefined}
+        >
           {detalhe}
         </dd>
       ) : null}
@@ -128,10 +133,11 @@ export function ResumoDaConta({
   return (
     <section
       aria-label="Resumo da conta"
-      className="shrink-0 px-6 py-3"
+      className="shrink-0 px-6 py-2"
       style={{ borderBottom: "1px solid var(--linha)", background: "var(--superficie-1)" }}
     >
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 md:grid-cols-3 xl:grid-cols-5">
+      {/* Uma faixa de uma linha: os itens seguem lado a lado e só descem quando não cabem. */}
+      <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
         {/* Sem o Campo Valor preenchido, "não informado": a conta recém-criada não vale R$ 0,00. */}
         <ItemDoResumo rotulo="Valor" valor={valor === undefined ? "" : fmt.money({ amount: valor, currency: "BRL" })} destaque />
         <ItemDoResumo rotulo="Vencimento" valor={task.dueDate ? fmt.taskDate(task.dueDate) : ""} />

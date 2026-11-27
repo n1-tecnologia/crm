@@ -560,6 +560,7 @@
   --z-fundo: 0;
   --z-conteudo: 10;
   --z-cabecalho: 30;
+  --z-carregador: 31;          /* a espera cobre a área da tela e o cabeçalho sticky dela, sob a barra global (32) */
   --z-barra-global: 32;         /* o menu da conta sobre o cabeçalho sticky (30), sob o fio de rota (35) */
   --z-progresso: 35;            /* barra de rota: sobre o cabeçalho sticky    */
   --z-flutuante: 38;            /* o robô flutuante: sobre o cabeçalho sticky e a barra de rota, SOB a gaveta e o modal (o véu deles o cobre) */

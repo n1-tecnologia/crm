@@ -4736,3 +4736,20 @@ dele e "Carregando…" à vista) e escolheu o **monograma N1 discreto**. O `Carr
 Desatualizado em docs/ (só leitura aqui): `docs/05-design-system/COMPONENTES.md` ("`.carregador` /
 `CarregadorDeIcones`") e `docs/05-design-system/DIRECAO-VISUAL.md` ("carregador de ícones (aro e ciclo)" nos laços
 infinitos permitidos).
+
+### Segundo ajuste do dono · carregador opaco e o Resumo da conta numa linha
+
+- **Carregador:** "tudo no cinza, só a logo, sem transparência". O `.carregador` agora pinta `--page` (opaco) e pega o
+  ponteiro: nada da tela velha nem do esqueleto aparece ou recebe clique por baixo. A marca fica inteira (sem
+  opacidade) e respira no tamanho (`@keyframes carregador-respira`, `scale` 1 a 1,08, `calc(2 * var(--dur-pulso))`).
+  Camada nova `--z-carregador: 31`: acima do cabeçalho sticky da tela (30), abaixo da barra global (32), do robô, dos
+  menus e dos diálogos. Na navegação, o `ConteudoDaTela` (app-shell.tsx) embrulha o `<main>` e o carregador num
+  invólucro `relative` (sem transform, overflow nem container-type: Lei 2), para a capa cobrir só a área da tela e
+  não a barra global. O `tardio` aparece em `--dur-1`.
+- **Resumo da conta** (`conta-drawer.tsx`, popup e página cheia): "tomando muito espaço". Virou uma faixa de uma
+  linha (`dl` em `flex flex-wrap`): cada item é "Rótulo valor · detalhe" lado a lado, sem o rótulo em cima nem o
+  Valor grande (fica `app-base` em `--peso-forte`). O "·" antes do detalhe é `::before` (fora do texto lido). Medido
+  no navegador: 37 px de altura em 1366 (antes, cerca de 90).
+- Testes ligados à data real (caíram na virada para 27/11, também sem estas mudanças): o caso da data divergente em
+  `tarefa-completa-conta.test.tsx` lê o vencimento da própria conta, e os dois casos do relógio em
+  `inicio-no-crm-novo.test.tsx` partem do dia real (`hojeAs`), com a mesma hora do caso.
