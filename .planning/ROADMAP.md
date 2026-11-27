@@ -1019,7 +1019,7 @@ Plans:
 **Goal:** A Mary abre o CRM em até 2 a 3 s e troca de Lista em menos de 1 s, mesmo com as 6.504 Tarefas ativas do espelho do ClickUp (hoje: abertura de 31 s, HTML de 32,5 MB, clique de 1,8 s a 8 s com a página travada). Relato do time de 2026-11-23, medido no Chrome com a conta de administrador. A causa está no código: o layout do shell espera `GET /estado` inteiro (sem cache) antes de mostrar qualquer coisa e embute o `DataState` na página; as Tarefas não têm rota por recurso; arquivados e lixeira não saem de `hidratar()`. Entram o passo 2 da Fase 13 (cache que pula a releitura quando a revisão não mudou), tirar arquivados e lixeira da carga e carregar só a Lista aberta; o passo 3 da Fase 13 (API perto do banco) segue decisão de infra do dono. A busca que perde letras (`buscar/page.tsx`) e a barra lateral ficam fora, em tarefas rápidas próprias.
 **Requirements**: TBD (rastreio pelas decisões D-18-01..D-18-13 de `18-CONTEXT.md`)
 **Depends on:** Phase 17
-**Plans:** 5/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
+**Plans:** 6/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
 
 Plans:
 **Wave 1**
@@ -1034,7 +1034,7 @@ Plans:
 - [x] 18-05-PLAN.md — Arquivados e lixeira fora de `GET /estado`; `GET /estado/inativos` com paridade por perfil
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 18-06-PLAN.md — Web: Lixeira, "Mostrar arquivados" e "Mostrar arquivadas" pedindo os inativos sob demanda
+- [x] 18-06-PLAN.md — Web: Lixeira, "Mostrar arquivados" e "Mostrar arquivadas" pedindo os inativos sob demanda
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 18-07-PLAN.md — Gate do Degrau 1 na escala do relato, gzip de JSON (modelo do nginx), docs e a publicação + medida do dono
