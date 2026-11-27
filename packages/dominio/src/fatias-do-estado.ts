@@ -16,9 +16,10 @@
  * provada por teste de paridade registro a registro.
  */
 
+import { isTerminalCategory, memberReachesContainer, memberSeesTaskRecord, statusCategory } from "./derive";
 import type { Ordens } from "./diferenca";
 import type { DataState } from "./state";
-import type { Folder, Id, Lifecycle, List, Space, Task } from "./types";
+import type { ActivityRecord, Folder, Id, Lifecycle, List, Space, StatusCategory, Task } from "./types";
 
 /** Qual parte do que saiu da carga normal: Espaços, Pastas e Listas; as Tarefas de uma Lista; ou tudo (sem Atividade). */
 export type ParteInativa = "conteineres" | "lista" | "tudo";
@@ -198,4 +199,146 @@ export function ordensDaFatia(ordens: Ordens, colecoes: FatiaDeColecoes): Ordens
     saida[colecao] = filtrado;
   }
   return saida;
+}
+
+/* ───────────────────────── As cargas do Degrau 2 (D-18-01, D-18-06, D-18-07, D-18-08) ───────────────────────── */
+
+/**
+ * A Atividade de Tarefa que viaja com a fatia da Lista: só esta ação, porque a Lente do Financeiro lê o `pagoEm`
+ * por ela (`lens.ts`). A Atividade completa de uma Tarefa viaja com a fatia DA Tarefa, e a estrutura não leva nenhuma.
+ */
+export const ACAO_DA_FATIA_DA_LISTA = "Status alterado";
+
+/**
+ * "Compartilhadas comigo": as Tarefas que o Membro vê, de ciclo de vida efetivo `ativo`, fora de categoria
+ * terminal, cuja Lista ele NÃO alcança pela árvore — o que a barra lateral mostra e a estrutura leva (D-18-07).
+ * Vencida/próxima primeiro; sem data vai ao fim, e o empate fica na ordem do estado (`sort` é estável).
+ *
+ * Mesma regra e mesma ordem de antes (`features/shell/compartilhadas-comigo.tsx`), sem o `find` por Tarefa:
+ * o ciclo de vida sai de mapas por id e o alcance de cada Lista é lido uma vez. Recebe SEMPRE o estado já
+ * recortado por `visibilidadePara`.
+ */
+export function tarefasCompartilhadasCom(state: DataState, memberId: Id): readonly Task[] {
+  const ciclo = cicloDeVidaIndexado(state);
+  const alcance = new Map<Id, boolean>();
+  const alcancaLista = (listId: Id): boolean => {
+    let alcanca = alcance.get(listId);
+    if (alcanca === undefined) {
+      alcanca = memberReachesContainer(state, memberId, "list", listId);
+      alcance.set(listId, alcanca);
+    }
+    return alcanca;
+  };
+  const tarefas: Task[] = [];
+  for (const task of state.tasks) {
+    if (ciclo.daTarefa(task.id) !== "ativo") continue;
+    if (alcancaLista(task.listId)) continue;
+    if (!memberSeesTaskRecord(state, memberId, task, alcance)) continue;
+    if (isTerminalCategory(statusCategory(state, task))) continue;
+    tarefas.push(task);
+  }
+  const chave = (task: Task): string => String(task.dueDate?.value ?? "9999");
+  return tarefas.sort((a, b) => chave(a).localeCompare(chave(b)));
+}
+
+/**
+ * A estrutura do Espaço (D-18-01): o `DataState` ativo SEM Tarefas — fica só o que a barra lateral mostra, as
+ * compartilhadas com o Membro — e sem a Atividade de Tarefa (`objectType === "task"`, T-18-24: a Atividade
+ * carrega conteúdo de Tarefa). Todas as outras coleções saem com os mesmos registros.
+ *
+ * `ativo` é o estado já recortado por `visibilidadePara` e sem inativos (`semInativos`): nunca o inteiro (T-18-23).
+ * Com `fatiaDaLista` de cada Lista da estrutura, recompõe as Tarefas de `ativo`.
+ */
+export function estruturaDoEstado(ativo: DataState, memberId: Id): DataState {
+  return {
+    ...ativo,
+    tasks: [...tarefasCompartilhadasCom(ativo, memberId)],
+    activity: ativo.activity.filter((a) => a.objectType !== "task"),
+  };
+}
+
+/** Um índice de Tarefas por id, sem `find` por consulta (o primeiro registro de um id vence, como em `cicloDeVidaIndexado`). */
+function tarefasPorId(tasks: readonly Task[]): Map<Id, Task> {
+  const mapa = new Map<Id, Task>();
+  for (const t of tasks) if (!mapa.has(t.id)) mapa.set(t.id, t);
+  return mapa;
+}
+
+/**
+ * As Tarefas de uma Lista (raízes e Subtarefas, na ordem do estado) e as relacionadas de fora dela que as
+ * telas leem junto: o que `dependencies[].taskId`, `parentTaskId` e `rootTaskId` citam, para `isBlocked` e
+ * `subtaskProgress` darem em `estrutura + fatia` o que dariam em `ativo`. A relacionada só entra se existe em
+ * `ativo`, e uma vez só.
+ */
+function tarefasDaListaComRelacionadas(ativo: DataState, listId: Id): Task[] {
+  const porId = tarefasPorId(ativo.tasks);
+  const daLista: Task[] = [];
+  for (const t of ativo.tasks) if (t.listId === listId) daLista.push(t);
+  const presentes = new Set<Id>(daLista.map((t) => t.id));
+  const saida = [...daLista];
+  const puxar = (id: Id | undefined): void => {
+    if (id === undefined || presentes.has(id)) return;
+    const relacionada = porId.get(id);
+    if (!relacionada) return;
+    presentes.add(id);
+    saida.push(relacionada);
+  };
+  for (const t of daLista) {
+    for (const d of t.dependencies) puxar(d.taskId);
+    puxar(t.parentTaskId);
+    puxar(t.rootTaskId);
+  }
+  return saida;
+}
+
+/**
+ * A fatia de uma Lista (D-18-01): as Tarefas dela, as relacionadas de fora (`tarefasDaListaComRelacionadas`) e a
+ * Atividade `ACAO_DA_FATIA_DA_LISTA` das Tarefas DA Lista. Recebe SEMPRE o estado já recortado por `visibilidadePara`
+ * e sem inativos. Uma passada sobre as Tarefas, sem `find` por Tarefa.
+ */
+export function fatiaDaLista(ativo: DataState, listId: Id): FatiaDeColecoes {
+  const tasks = tarefasDaListaComRelacionadas(ativo, listId);
+  const daLista = new Set<Id>();
+  for (const t of tasks) if (t.listId === listId) daLista.add(t.id);
+  const activity: ActivityRecord[] = [];
+  for (const a of ativo.activity) if (a.objectType === "task" && a.action === ACAO_DA_FATIA_DA_LISTA && daLista.has(a.objectId)) activity.push(a);
+  return { tasks, activity };
+}
+
+/** O que as páginas de Espaço, Pasta e Sprint contam de uma Lista. */
+export interface ContagemDaLista {
+  /** Raízes (sem `parentTaskId`) de `lifecycle` próprio `ativo`. */
+  readonly total: number;
+  /** As de `total` fora de categoria terminal: a conta literal de `abertasEm` das páginas. */
+  readonly abertas: number;
+  /** Toda Tarefa com aquele `listId`, em qualquer ciclo de vida e nível (a conta do diálogo de mover e das configurações). */
+  readonly todas: number;
+}
+
+/**
+ * As contagens de cada Lista numa passada só (D-18-06), sobre o estado visível ao Membro COM os inativos (`todas`
+ * conta a lixeira, como `container-settings` conta). `statusCategory` é lido uma vez por (Lista, Status).
+ * Toda Lista de `visivel.lists` tem entrada, mesmo vazia.
+ */
+export function contagensPorLista(visivel: DataState): Readonly<Record<Id, ContagemDaLista>> {
+  const contas = new Map<Id, { total: number; abertas: number; todas: number }>();
+  for (const l of visivel.lists) contas.set(l.id, { total: 0, abertas: 0, todas: 0 });
+  const categorias = new Map<string, StatusCategory | undefined>();
+  const categoriaDe = (t: Task): StatusCategory | undefined => {
+    const chave = `${t.listId}\u0000${t.statusId}`;
+    if (!categorias.has(chave)) categorias.set(chave, statusCategory(visivel, t));
+    return categorias.get(chave);
+  };
+  for (const t of visivel.tasks) {
+    let c = contas.get(t.listId);
+    if (!c) {
+      c = { total: 0, abertas: 0, todas: 0 };
+      contas.set(t.listId, c);
+    }
+    c.todas++;
+    if (t.parentTaskId || t.lifecycle !== "ativo") continue;
+    c.total++;
+    if (!isTerminalCategory(categoriaDe(t))) c.abertas++;
+  }
+  return Object.fromEntries(contas);
 }
