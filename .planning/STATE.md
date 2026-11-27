@@ -557,6 +557,7 @@ Progress: [██████░░░░] 63%
 - Phase 17 added (2026-11-19): E-mail — Sessão 9 do cronograma (`docs/09-planejamento/TAREFAS-POR-SESSAO.md`, 9.1 a 9.4): conectar a caixa por senha ou senha de app e por login do Google e da Microsoft (decidido pelo dono em 19/11), receber por IMAP e enviar por SMTP no mesmo fio. As Sessões 4, 5 e 7 não passaram pelo roadmap do GSD; a Fase 17 é a primeira fase nova desde a 16.
 
 - Phase 18 added (2026-11-26): Lentidão do CRM — relato do time de 2026-11-23 (abertura de 31 s, clique de 1,8 s a 8 s, HTML de 32,5 MB com 6.504 Tarefas ativas). Cache da hidratação (passo 2 da Fase 13), arquivados e lixeira fora da carga e só a Lista aberta; a busca que perde letras e a barra lateral viram tarefas rápidas fora da fase; Documento nos Espaços, Marcos Paulo sem login e "Esqueci a senha" seguem em trilhas próprias (spec-phase e passos do dono)
+- Phase 19 added (2026-11-27): Documento nos Espaços e Pastas — bug 1 do relato do time de 2026-11-23 (o CRM não tem onde guardar um Doc do ClickUp; a Pasta "00 - Documentos" importada está vazia). A Mary respondeu "pode criar da forma que achar melhor"; o dono quer tudo publicado de uma vez com a Fase 18, no ramo `fase-18/lentidao-do-crm`. Fora: o "Documento" de IA → Conhecimento.
 
 ### Decisions
 

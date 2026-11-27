@@ -1064,5 +1064,15 @@ Plans:
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 18-20-PLAN.md — Gate do Degrau 2, guarda dos leitores de Tarefa, docs e a medida de fechamento do dono (D-18-12)
 
+### Phase 19: Documento nos Espaços e Pastas
+
+**Goal:** A equipe cria, escreve e guarda um Documento (página de texto da equipe, como o Doc do ClickUp) dentro de um Espaço ou de uma Pasta. Origem: bug 1 do relato do time de 23/11 (a Pasta "00 - Documentos" importada do ClickUp está vazia porque o CRM não tem onde guardar Docs). A Mary respondeu que pode ser criado "da forma que achar melhor". Fica fora o "Documento" de IA → Conhecimento, que é outra coisa (texto que alimenta o robô).
+**Requirements**: TBD
+**Depends on:** Phase 18
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 19 to break down)
+
 ---
 *Roadmap created: 2026-09-15 a partir de `.planning/intel/` (ingest de 9 documentos, 0 blockers) e `.planning/codebase/`*
