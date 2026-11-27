@@ -1016,11 +1016,13 @@ export function FinanceCards({
   const config = tasks[0] ? effectiveListConfig(state, tasks[0].listId) : null;
   // Teto de desenho (D-18-12, mesmo de FinanceTable): a versão estreita fica no
   // DOM em qualquer largura (`sm:hidden` só esconde por CSS), então ela também
-  // desenha 200 por vez. O Hook vem antes do retorno antecipado; a chave (Lista
-  // e total filtrado) volta ao teto quando a Lista ou o filtro mudam.
+  // desenha 200 por vez. O Hook vem antes do retorno antecipado; a chave é só a
+  // Lista, como a de `FinanceTable` (o grupo): o hook já limita ao total, então
+  // um filtro que encolhe a lista não precisa voltar ao teto, e uma conta que
+  // chega por tempo real não recolhe o que a pessoa expandiu.
   const { visiveis, restantes, mostrarMais } = useLinhasPorVez(
     tasks.length,
-    `${tasks[0]?.listId ?? ""}:${tasks.length}`,
+    tasks[0]?.listId ?? "",
   );
   if (tasks.length === 0)
     return <EmptyState compact title="Nenhuma conta passa pelos filtros." />;
