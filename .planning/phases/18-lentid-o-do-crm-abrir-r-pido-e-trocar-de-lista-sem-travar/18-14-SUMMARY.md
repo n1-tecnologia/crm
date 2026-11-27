@@ -163,7 +163,7 @@ RED e GREEN presentes nas duas Tasks (`test(18-14)` antes de `feat(18-14)`). Tas
 - **Issue:** `visibilidade-na-tela.test.tsx` (casos h e i e a guarda "sem falar com apps/api") provava a visibilidade da Tarefa pela tela contra `buildSeed()`, e `busca-e-lixeira-do-crm.test.tsx` esperava "Incluir arquivados e na lixeira" e consultas `na_lixeira`. Nenhum dos dois estava em `files_modified`, e ambos passariam a falhar pelo contrato que o plano manda.
 - **Fix:** (h) e (i) passam a provar que a tela mostra o que a rota devolve a cada sessão e nada do que o store tem a mais (a tela não decide acesso); a guarda passa a exigir que a Busca só leia (`GET /tarefas`), sem gravar nem re-hidratar; o caso das consultas do CRM virou "só o arquivado, e a lixeira nunca".
 - **Files modified:** apps/web/src/features/shell/visibilidade-na-tela.test.tsx, apps/web/src/features/shell/busca-e-lixeira-do-crm.test.tsx
-- **Verification:** os dois arquivos passam (28 casos); a paridade real por perfil já é provada no servidor (18-10).
+- **Verification:** os dois arquivos passam (21 casos); a paridade real por perfil já é provada no servidor (18-10).
 - **Commit:** db9d505
 
 **2. [Rule 3 - Blocking] Servidor falso de Tarefas compartilhado pelos três testes de seletor**

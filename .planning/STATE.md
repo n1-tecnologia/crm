@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-13-PLAN.md
-last_updated: "2026-11-27T13:41:42.794Z"
+stopped_at: Completed 18-14-PLAN.md
+last_updated: "2026-11-27T13:56:46.652Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: 1b0feeb392090ee27a46caad7e2d7847b5f0ef85
+state_head: d3eb25be02c003835c17dfb5501e7570136446da
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 318
+  completed_plans: 319
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 14 of 20
+Plan: 15 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -537,6 +537,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P10 | 10 min | 3 tasks | 7 files |
 | Phase 18 P12 | 30 min | 2 tasks | 8 files |
 | Phase 18 P13 | 10 min | 2 tasks | 9 files |
+| Phase 18 P14 | 25 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -931,6 +932,8 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-12: carregarEstadoInicial cai para GET /estado quando /estado/estrutura responde 404, para a web poder subir antes da api (D-18-11)
 - [Phase 18]: 18-12: a casca autenticada já nasce em modo fatiado; telas que leem state.tasks de várias Listas só ficam corretas ao serem migradas nos planos 18-13 a 18-18
 - [Phase 18]: 18-13: as contagens por Lista vêm de GET /listas/contagens (SWR com chave [caminho, revisaoDoServidor], keepPreviousData); sem dado a tela não mostra número e o interruptor do modelo de Tarefa fica desabilitado
+- [Phase 18]: 18-14: useBuscaDeTarefas sem keepPreviousData: durante a pausa e a releitura data é undefined (a resposta de um termo antigo nunca ocupa o lugar do atual); a Busca mostra 'Buscando…' em vez de 'Nada encontrado'
+- [Phase 18]: 18-14: os seletores de Tarefa (Âncora do chat, ensaio do Agente, candidatas a Dependência) exigem 2 letras digitadas e garantem a Tarefa escolhida (useGarantirTarefa) antes de habilitar o gesto; a Dependência chama garantirTarefa de novo antes de addDependency
 
 ### Pending Todos
 
@@ -992,6 +995,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T13:41:42.436Z
-Stopped at: Completed 18-13-PLAN.md
+Last session: 2026-11-27T13:56:46.300Z
+Stopped at: Completed 18-14-PLAN.md
 Resume file: None
