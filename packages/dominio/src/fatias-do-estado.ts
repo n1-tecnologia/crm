@@ -342,3 +342,84 @@ export function contagensPorLista(visivel: DataState): Readonly<Record<Id, Conta
   }
   return Object.fromEntries(contas);
 }
+
+/**
+ * Quem a Tarefa cita e a tela lê junto: o que `dependencies[].taskId`, `parentTaskId` e `rootTaskId` apontam.
+ * Só entra o que existe em `porId`, e `acrescentar` decide o que fazer com cada achado.
+ */
+function relacionadasDe(tarefa: Task, porId: ReadonlyMap<Id, Task>, acrescentar: (id: Id) => void): void {
+  for (const d of tarefa.dependencies) if (porId.has(d.taskId)) acrescentar(d.taskId);
+  if (tarefa.parentTaskId !== undefined && porId.has(tarefa.parentTaskId)) acrescentar(tarefa.parentTaskId);
+  if (tarefa.rootTaskId !== undefined && porId.has(tarefa.rootTaskId)) acrescentar(tarefa.rootTaskId);
+}
+
+/**
+ * A fatia de UMA Tarefa (D-18-08): ela, as descendentes por `parentTaskId` em qualquer nível, os ancestrais, as
+ * relacionadas (dependências, pai e raiz) delas e a Atividade COMPLETA (qualquer ação) da Tarefa e das
+ * descendentes. Na ordem do estado. `undefined` se a Tarefa não está em `visivel`: a rota responde 404, igual
+ * para "não existe" e "não pode ver".
+ *
+ * `visivel` é o estado já recortado por `visibilidadePara`, com os inativos: abrir uma Tarefa arquivada ou na
+ * lixeira também é uma leitura permitida ao Membro que a vê.
+ */
+export function fatiaDaTarefa(visivel: DataState, taskId: Id): FatiaDeColecoes | undefined {
+  const porId = tarefasPorId(visivel.tasks);
+  const alvo = porId.get(taskId);
+  if (!alvo) return undefined;
+
+  const filhosDe = new Map<Id, Task[]>();
+  for (const t of visivel.tasks) {
+    if (t.parentTaskId === undefined) continue;
+    const irmaos = filhosDe.get(t.parentTaskId);
+    if (irmaos) irmaos.push(t);
+    else filhosDe.set(t.parentTaskId, [t]);
+  }
+  const nucleo = new Set<Id>([taskId]);
+  const pilha: Id[] = [taskId];
+  for (let id = pilha.pop(); id !== undefined; id = pilha.pop()) {
+    for (const filho of filhosDe.get(id) ?? []) {
+      if (nucleo.has(filho.id)) continue;
+      nucleo.add(filho.id);
+      pilha.push(filho.id);
+    }
+  }
+
+  const incluidas = new Set<Id>(nucleo);
+  const vistos = new Set<Id>([taskId]);
+  for (let paiId = alvo.parentTaskId; paiId !== undefined && !vistos.has(paiId); ) {
+    vistos.add(paiId);
+    const pai = porId.get(paiId);
+    if (!pai) break;
+    incluidas.add(pai.id);
+    paiId = pai.parentTaskId;
+  }
+  for (const id of nucleo) {
+    const t = porId.get(id);
+    if (t) relacionadasDe(t, porId, (rel) => incluidas.add(rel));
+  }
+
+  const tasks: Task[] = [];
+  for (const t of visivel.tasks) if (incluidas.has(t.id)) tasks.push(t);
+  const activity: ActivityRecord[] = [];
+  for (const a of visivel.activity) if (a.objectType === "task" && nucleo.has(a.objectId)) activity.push(a);
+  return { tasks, activity };
+}
+
+/**
+ * As Tarefas pedidas por id que existem em `visivel` (sem repetir e sem acusar as que não), mais as relacionadas
+ * delas, na ordem do estado, e nenhuma Atividade (D-18-08). É o que o Início, os Painéis e os Campos de relação
+ * leem quando precisam de poucas Tarefas de Listas que a tela ainda não abriu.
+ */
+export function fatiaPorIds(visivel: DataState, ids: readonly Id[]): FatiaDeColecoes {
+  const porId = tarefasPorId(visivel.tasks);
+  const incluidas = new Set<Id>();
+  for (const id of ids) {
+    const t = porId.get(id);
+    if (!t) continue;
+    incluidas.add(id);
+    relacionadasDe(t, porId, (rel) => incluidas.add(rel));
+  }
+  const tasks: Task[] = [];
+  for (const t of visivel.tasks) if (incluidas.has(t.id)) tasks.push(t);
+  return { tasks };
+}

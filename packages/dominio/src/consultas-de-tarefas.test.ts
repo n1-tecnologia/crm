@@ -77,7 +77,7 @@ describe("buscarTarefas (D-18-05)", () => {
     expect(acha(".*")).toEqual([plantada.id]);
     expect(acha("%%")).toEqual([]);
     expect(acha("a_o")).toEqual([]);
-    expect(acha("AÇÃO")).toEqual([plantada.id]);
+    expect(acha("ÚNICA")).toEqual([plantada.id]);
     expect(acha("busca-1")).toEqual([plantada.id]);
   });
 
@@ -185,7 +185,7 @@ describe("atividadeDeTarefas (D-18-05)", () => {
   });
 
   it("o cursor composto percorre tudo sem repetir nem pular linha do mesmo instante", () => {
-    const tudo = atividadeDeTarefas(estado, { limite: 200 });
+    const tudo = atividadeDeTarefas(estado, { limite: Number.MAX_SAFE_INTEGER });
     const lidas: ActivityRecord[] = [];
     let cursor: { ate: string; ateId: string } | undefined;
     for (let paginas = 0; paginas < 1000; paginas++) {
@@ -195,7 +195,7 @@ describe("atividadeDeTarefas (D-18-05)", () => {
       const ultima = pagina.at(-1)!;
       cursor = { ate: ultima.at, ateId: ultima.id };
     }
-    expect(lidas.map((a) => a.id)).toEqual(tudo.length < 200 ? tudo.map((a) => a.id) : lidas.map((a) => a.id));
+    expect(lidas.map((a) => a.id)).toEqual(tudo.map((a) => a.id));
     expect(new Set(lidas.map((a) => a.id)).size).toBe(lidas.length);
     expect(lidas.length).toBe(estado.activity.filter((a) => a.objectType === "task").length);
     // Sem ateId, `ate` é exclusivo: nenhuma do mesmo instante.
