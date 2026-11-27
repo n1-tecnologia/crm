@@ -15,8 +15,8 @@ import { fail, ok, type DataState, type OperationResult } from "../state";
 import type { Id, Member } from "../types";
 import { memberActor, recordActivity } from "./activity";
 import { recusaDeGovernanca } from "./governanca";
+import { TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO } from "./members";
 
-const TAMANHO_MAXIMO_DO_NOME = 80;
 
 /**
  * Quem chama é o próprio convidado: um Membro `pendente` que já tem Usuário
@@ -29,7 +29,9 @@ export function aceitarConvite(state: DataState, actingMemberId: Id, input: { re
   if (!membro || membro.state !== "pendente" || !membro.userId) return fail("Não há convite pendente para aceitar.");
   const nome = input.nome.trim();
   if (!nome) return fail("Informe o seu nome.", "nome");
-  if (nome.length > TAMANHO_MAXIMO_DO_NOME) return fail(`O nome tem no máximo ${TAMANHO_MAXIMO_DO_NOME} caracteres.`, "nome");
+  if (nome.length > TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO) {
+    return fail(`O nome tem no máximo ${TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO} caracteres.`, "nome");
+  }
 
   membro.state = "ativo";
   membro.joinedAt = new Date().toISOString();

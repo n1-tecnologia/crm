@@ -7,8 +7,12 @@ import { fail, ok, type DataState, type OperationResult } from "../state";
 import type { Id, Member, PermissionAction, Role } from "../types";
 import { memberActor, nextId, recordActivity, systemActor } from "./activity";
 import { memberReachesContainer } from "../derive";
+import { recusaDeGovernanca } from "./governanca";
 
 const now = (): string => new Date().toISOString();
+
+/** Teto do nome do Membro: o mesmo do aceite do convite e do campo de nome da tela de nova senha. */
+export const TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO = 80;
 
 /** What the removal will transfer and what it will release — shown before the act. */
 export interface SuccessionPreview {
@@ -210,6 +214,43 @@ export function alterarPapelDoMembro(
     objectName: membro.displayName,
     before: antes,
     after: papel.name,
+  });
+  return ok(membro);
+}
+
+/**
+ * Troca o nome (`displayName`) de um Membro que já existe. Existe porque um Membro criado sem nome aparecia como
+ * e-mail na saudação do Início e em "Criada por", e até aqui só o aceite do convite gravava o `displayName`.
+ * Muda SÓ o `displayName` (e-mail do convite, `userId`, Papel e estado ficam como estão). Quem governa Membros
+ * (Administrador ou Proprietário ATIVO) renomeia qualquer Membro não removido, inclusive o Proprietário e a si
+ * mesmo: o nome não é autoridade. Quem não governa não renomeia nem a si mesmo, porque o domínio não tem regra de
+ * nome único e a pessoa poderia tomar o nome de outra na Atividade, nos comentários e em "Criada por".
+ */
+export function renomearMembro(
+  state: DataState,
+  actingMemberId: Id,
+  input: { readonly memberId: Id; readonly nome: string },
+): OperationResult<Member> {
+  const recusa = recusaDeGovernanca(state, actingMemberId, "muda o nome de um Membro");
+  if (recusa) return fail(recusa);
+  const membro = state.members.find((m) => m.id === input.memberId);
+  if (!membro || membro.state === "removido") return fail("Membro não encontrado.");
+  const nome = input.nome.trim();
+  if (!nome) return fail("Informe o nome.", "nome");
+  if (nome.length > TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO) {
+    return fail(`O nome tem no máximo ${TAMANHO_MAXIMO_DO_NOME_DO_MEMBRO} caracteres.`, "nome");
+  }
+  if (membro.displayName === nome) return ok(membro);
+  const antes = membro.displayName;
+  membro.displayName = nome;
+  recordActivity(state, {
+    actor: memberActor(actingMemberId),
+    action: "Nome alterado",
+    objectType: "member",
+    objectId: membro.id,
+    objectName: nome,
+    before: antes,
+    after: nome,
   });
   return ok(membro);
 }
