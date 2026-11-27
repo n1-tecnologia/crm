@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-19-PLAN.md
-last_updated: "2026-11-27T14:43:37.256Z"
+stopped_at: Completed 18-16-PLAN.md
+last_updated: "2026-11-27T15:00:15.132Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: e6c3b308bf2c819ef1e85ae520cd872ccc570dfd
+state_head: 3b3641bb92f468cd7e14ecb7692e6eb86ab2067d
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 323
+  completed_plans: 324
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 19 of 20
+Plan: 20 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -542,6 +542,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P17 | 70min | 3 tasks | 12 files |
 | Phase 18 P18 | 20 min | 3 tasks | 13 files |
 | Phase 18 P19 | 12 min | 3 tasks | 6 files |
+| Phase 18 P16 | 15 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -945,6 +946,8 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: A lista de Membros também usa a prévia de /tarefas/sucessao e o diálogo de remoção só abre com ela (T-18-55, 18-18)
 - [Phase 18]: A Auditoria junta por id estrutura, Tarefas e CRM, e a rota de Atividade pagina com limite+1 e cursor da última linha mostrada (18-18)
 - [Phase 18]: 18-19 (OQ-1, D-18-12): o dono escolheu em 2026-11-27 o teto de 200 linhas por grupo com Mostrar mais nas tabelas grandes (FinanceTable e TabelaDeTarefas), sem perfil do Chrome; o 18-20 mede e o FinanceCards (versao estreita, ainda desenha tudo) e o primeiro suspeito se o clique passar de 1 s
+- [Phase 18]: 18-16: as próximas da Reunião não filtram por tipoId (a tela lista Tarefas abertas do Proprietário de qualquer Tipo e o seed tem dois Tipos Reunião); limite=50 para a ordenação por vencimento não depender de corte arbitrário. O dono confirma.
+- [Phase 18]: 18-16: o store muda as coleções no lugar; índice de Tarefas com useMemo fica velho quando a Tarefa chega, então é montado a cada renderização.
 
 ### Pending Todos
 
@@ -1006,6 +1009,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T14:43:36.904Z
-Stopped at: Completed 18-19-PLAN.md
+Last session: 2026-11-27T15:00:14.800Z
+Stopped at: Completed 18-16-PLAN.md
 Resume file: None
