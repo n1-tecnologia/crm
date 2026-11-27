@@ -18,6 +18,8 @@ import type { DataState } from "@n1/dominio";
 import {
   estruturaDoEstado,
   fatiaDaLista,
+  fatiaDaTarefa,
+  fatiaPorIds,
   ordensDaFatia,
   type FatiaDeColecoes,
   type FatiaDoEstado,
@@ -123,6 +125,34 @@ export function criarLeituraDeTarefas(deps: DependenciasDaLeitura = { conectar: 
         },
         medicao: leitura.medicao,
       });
+    },
+
+    /**
+     * D-18-08: a Tarefa com descendentes, ancestrais, Atividade completa e relacionadas. Parte do estado visível COM os
+     * inativos (abrir uma Tarefa arquivada ou na lixeira é permitido a quem a vê). Oculta e inexistente: o mesmo 404.
+     */
+    async tarefa(membro: MembroQueLe, taskId: string): Promise<ResultadoCrm<LeituraMedida<CorpoDeFatia>>> {
+      const leitura = await ler(membro);
+      const colecoes = fatiaDaTarefa(leitura.visivel, taskId);
+      if (colecoes === undefined) return recusa(404, "Tarefa não encontrada.", { codigo: "NAO_ENCONTRADO" });
+      return sucesso({
+        corpo: { ok: true, revisao: leitura.revisao, sequencia: leitura.sequencia, fatia: fatia(colecoes, leitura.ordens) },
+        medicao: leitura.medicao,
+      });
+    },
+
+    /** D-18-08: só as Tarefas pedidas que o Membro vê, mais as relacionadas; nunca diz quais faltaram (T-18-27). */
+    async porIds(membro: MembroQueLe, ids: readonly string[]): Promise<LeituraMedida<CorpoDeFatia>> {
+      const leitura = await ler(membro);
+      return {
+        corpo: {
+          ok: true,
+          revisao: leitura.revisao,
+          sequencia: leitura.sequencia,
+          fatia: fatia(fatiaPorIds(leitura.visivel, ids), leitura.ordens),
+        },
+        medicao: leitura.medicao,
+      };
     },
   };
 }
