@@ -5,10 +5,10 @@ current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
 stopped_at: Completed 18-16-PLAN.md
-last_updated: "2026-11-27T17:38:14.372Z"
+last_updated: "2026-11-27T18:00:34.614Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 18 execution started
-state_head: 5268eba2fbf58c73a5151b5c727ae3f7dc47a4f8
+state_head: 27407eeab2b9cf09d3cc3068ad799421ea297351
 progress:
   total_phases: 18
   completed_phases: 6
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
 Plan: 20 of 20
 Status: Ready to execute
-Last activity: 2026-11-27 - Completed quick task 261127-jxk: Busca perde letras ao digitar (bug do time, item 4)
+Last activity: 2026-11-27 - Completed quick task 261127-kc0: Barra lateral com largura ajustável e nome completo ao passar o mouse (bug do time, Bug 3)
 
 > Nota: `phase.complete` apontou a Fase 2 como "próxima" por ela estar sem `[x]` no ROADMAP; corrigido à mão para a Fase 16 (que declara `Depends on: Phase 15`). As Fases 2, 4 e 8 seguem abertas no ROADMAP e não foram tocadas.
 
@@ -987,6 +987,7 @@ Nenhum em `.planning/todos/` ainda. Decisões com prazo (ver ROADMAP.md "Decisõ
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261127-jxk | Busca perde letras ao digitar: campo com estado local e uma pausa só (bug do time, item 4) | 2026-11-27 | 5268eba | [261127-jxk-busca-perde-letras-ao-digitar-estado-loc](./quick/261127-jxk-busca-perde-letras-ao-digitar-estado-loc/) |
+| 261127-kc0 | Barra lateral: largura ajustável arrastando a borda e nome completo ao passar o mouse (bug do time, Bug 3) | 2026-11-27 | 27407ee | [261127-kc0-barra-lateral-nomes-de-pastas-e-listas-c](./quick/261127-kc0-barra-lateral-nomes-de-pastas-e-listas-c/) |
 
 ## Deferred Items
 
