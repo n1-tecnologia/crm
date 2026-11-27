@@ -21,14 +21,28 @@
  * de volta por nenhuma tela hoje (T-02-14).
  */
 
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import type { WorkspaceFile } from "@n1/dominio";
 import { membroVeArquivo } from "@n1/dominio/derive-visibilidade";
+import { inativosDe, ordensDaFatia } from "@n1/dominio/fatias-do-estado";
 import { arquivoSemConteudo } from "@n1/dominio/operations/anexos-enviados";
 import { pool } from "../persistencia/conexao";
 import { lerEspaco, lerEspacoParaMembro } from "../persistencia/leitura-do-espaco";
 import { responderComMedida } from "./leitura-medida";
 import { urlDeDownload } from "../servicos/storage-uploads";
+
+/**
+ * `parte` diz o que pedir do que saiu da carga normal (D-18-09): os contêineres (a árvore da Lixeira e do Arquivo), as
+ * Tarefas de UMA Lista (abrir uma Lista com arquivadas) ou tudo. `.strict()`: qualquer outra chave é 400 antes do serviço.
+ */
+const QUERY_DE_INATIVOS = z
+  .object({
+    parte: z.enum(["conteineres", "lista", "tudo"]).default("tudo"),
+    lista: z.string().min(1).max(64).optional(),
+  })
+  .strict();
 
 export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
   app.get("/estado", async (request, reply) => {
@@ -49,11 +63,48 @@ export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
         reply,
         "GET /estado",
         {
-          data: leitura.visivel,
+          // Fase 18, D-18-09: sem o que está arquivado ou na lixeira (pelo ciclo EFETIVO); quem precisa disso pede a
+          // `GET /estado/inativos`. `sequencia` segue sendo a do Espaço INTEIRO.
+          data: leitura.ativo.estado,
           revisao: leitura.revisao,
-          ordens: leitura.ordens,
+          ordens: leitura.ativo.ordens,
           sequencia: leitura.sequencia,
           sessao: { memberId: request.membro.id },
+        },
+        leitura.medicao,
+        inicio,
+      );
+    } finally {
+      cliente.release();
+    }
+  });
+
+  // Fase 18 (D-18-09) — o que saiu de `GET /estado`, sob demanda. O corte de ciclo de vida roda sobre o estado que o
+  // Membro já alcança (`leitura.visivel`), nunca sobre o inteiro: o acesso vem antes. Sem SQL e sem regra aqui.
+  const rotas = app.withTypeProvider<ZodTypeProvider>();
+  rotas.get("/estado/inativos", { schema: { querystring: QUERY_DE_INATIVOS } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { parte, lista } = request.query;
+    if (parte === "lista" && lista === undefined) {
+      return reply.status(400).send({ ok: false, error: "Diga qual Lista.", codigo: "VALOR_INVALIDO" });
+    }
+    const cliente = await pool().connect();
+    try {
+      const leitura = await lerEspacoParaMembro(cliente, request.membro.workspaceId, request.membro.id);
+      // Lista oculta e Lista inexistente respondem o MESMO 404: a resposta não é um oráculo de existência (T-18-15).
+      if (parte === "lista" && !leitura.visivel.lists.some((l) => l.id === lista)) {
+        return reply.status(404).send({ ok: false, error: "Lista não encontrada.", codigo: "NAO_ENCONTRADO" });
+      }
+      const colecoes = inativosDe(leitura.visivel, parte, lista);
+      return responderComMedida(
+        request,
+        reply,
+        "GET /estado/inativos",
+        {
+          ok: true,
+          revisao: leitura.revisao,
+          sequencia: leitura.sequencia,
+          fatia: { colecoes, ordens: ordensDaFatia(leitura.ordens, colecoes) },
         },
         leitura.medicao,
         inicio,

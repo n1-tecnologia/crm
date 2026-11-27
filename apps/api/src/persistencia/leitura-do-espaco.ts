@@ -11,6 +11,8 @@
 import type { PoolClient } from "pg";
 import type { DataState } from "@n1/dominio";
 import { filtrarOrdens, visibilidadePara } from "@n1/dominio/derive-visibilidade";
+import { semInativos } from "@n1/dominio/fatias-do-estado";
+import type { Id } from "@n1/dominio";
 import { maiorIdDe } from "@n1/dominio/operations";
 import { cacheDoEspaco, cacheLigado, type EntradaDoEspaco, type MotivoDoCache } from "./cache-do-espaco";
 import { estadoDasLinhas, ordensComoObjeto, sqlDeHidratar, type EstadoHidratado, type LinhaDoEspaco } from "./repositorio";
@@ -32,12 +34,24 @@ export interface LeituraDoEspaco {
   readonly medicao: MedicaoDaLeitura;
 }
 
+/** A carga normal do Membro (Fase 18, D-18-09): o recorte dele sem o que está arquivado ou na lixeira pelo ciclo EFETIVO. */
+export interface CargaAtiva {
+  readonly estado: DataState;
+  /** Os ids de Espaço, Pasta, Lista e Tarefa que saíram. */
+  readonly fora: ReadonlySet<Id>;
+  /** As ordens do recorte, sem os ids que saíram. */
+  readonly ordens: ReturnType<typeof filtrarOrdens>;
+}
+
 export interface LeituraDoMembro {
   readonly revisao: number;
   /** O Espaço inteiro (o estado guardado): quem precisa de mais que o recorte lê daqui, sem mutar. */
   readonly inteiro: DataState;
+  /** O que o Membro alcança, inativos incluídos: base de `GET /estado/inativos` (o corte de acesso vem antes do de ciclo de vida). */
   readonly visivel: DataState;
   readonly ordens: ReturnType<typeof filtrarOrdens>;
+  /** `visivel` sem os inativos: o que `GET /estado` entrega. Calculado uma vez por Membro e lembrado com o recorte. */
+  readonly ativo: CargaAtiva;
   readonly sequencia: number;
   readonly entrada?: EntradaDoEspaco;
   readonly medicao: MedicaoDaLeitura;
@@ -99,12 +113,21 @@ export async function lerEspaco(cliente: PoolClient, workspaceId: string, env: N
 interface RecorteDoMembro {
   readonly visivel: DataState;
   readonly ordens: ReturnType<typeof filtrarOrdens>;
+  readonly ativo: CargaAtiva;
   readonly sequencia: number;
 }
 
 function recorteDe(estado: EstadoHidratado, memberId: string): RecorteDoMembro {
   const { estado: visivel, ocultos } = visibilidadePara(estado.state, memberId);
-  return { visivel, ordens: filtrarOrdens(ordensComoObjeto(estado.ordem), ocultos), sequencia: maiorIdDe(estado.state) };
+  const ordens = filtrarOrdens(ordensComoObjeto(estado.ordem), ocultos);
+  // D-18-09: o corte de ciclo de vida roda SOBRE o estado já recortado por acesso (T-18-05), nunca sobre o inteiro.
+  const { estado: ativoEstado, fora } = semInativos(visivel);
+  return {
+    visivel,
+    ordens,
+    ativo: { estado: ativoEstado, fora, ordens: filtrarOrdens(ordens, fora) },
+    sequencia: maiorIdDe(estado.state),
+  };
 }
 
 /** `lerEspaco` mais o recorte do Membro (memo da entrada por `memberId`). */
@@ -128,6 +151,7 @@ export async function lerEspacoParaMembro(
     inteiro: estado.state,
     visivel: recorte.visivel,
     ordens: recorte.ordens,
+    ativo: recorte.ativo,
     sequencia: recorte.sequencia,
     entrada,
     medicao: { ...medicao, visibilidadeMs },

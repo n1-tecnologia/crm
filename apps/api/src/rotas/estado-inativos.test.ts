@@ -166,7 +166,8 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
           // o segredo do link público chega como `recortarRegistro` daria (vazio para quem não administra a Lista)
           const uniao = [...normal.data.tasks, ...(inativos.fatia.colecoes.tasks ?? [])];
           const comLink = uniao.filter((t) => t.publicShare !== undefined);
-          expect(comLink.map((t) => t.id)).toContain(maeArquivada);
+          // a Tarefa arquivada com link só existe para quem a alcança; para quem alcança, o segredo está na união
+          if (ids(esperado.tasks).includes(maeArquivada)) expect(comLink.map((t) => t.id)).toContain(maeArquivada);
           for (const tarefa of comLink) {
             const original = espaco.estado.tasks.find((t) => t.id === tarefa.id)!;
             const recortada = recortarRegistro("tasks", original, espaco.estado, membro(perfil).id);
@@ -207,10 +208,13 @@ describeComBanco("GET /estado sem inativos e GET /estado/inativos — contra o b
         const atividade = espaco.estado.activity.filter((a) => esperadas.includes(a.objectId)).map((a) => a.id).sort();
         expect(ids(propostas.fatia.colecoes.activity)).toEqual(atividade);
         expect(propostas.fatia.colecoes.lists).toBeUndefined();
-        // lst_prospeccao é ativa: só a mãe na lixeira e a Subtarefa dela saem
+        // lst_prospeccao é ativa: saem só as Tarefas não ativas pelo efetivo (as do seed, mais a mãe na lixeira e a Subtarefa dela)
+        const ciclo = cicloDeVidaIndexado(espaco.estado);
+        const naoAtivas = espaco.estado.tasks.filter((t) => t.listId === "lst_prospeccao" && ciclo.daTarefa(t.id) !== "ativo").map((t) => t.id).sort();
+        expect(naoAtivas).toEqual(expect.arrayContaining([maeNaLixeira, filhaDeMae]));
         const prospeccao = await inativosDe("proprietario", "?parte=lista&lista=lst_prospeccao");
-        expect(ids(prospeccao.fatia.colecoes.tasks)).toEqual([maeNaLixeira, filhaDeMae].sort());
-        expect(Object.keys(prospeccao.fatia.ordens.tasks ?? {}).sort()).toEqual([maeNaLixeira, filhaDeMae].sort());
+        expect(ids(prospeccao.fatia.colecoes.tasks)).toEqual(naoAtivas);
+        expect(Object.keys(prospeccao.fatia.ordens.tasks ?? {}).sort()).toEqual(naoAtivas);
       });
 
       it("parte=lista sem `lista` é 400 VALOR_INVALIDO", async () => {
