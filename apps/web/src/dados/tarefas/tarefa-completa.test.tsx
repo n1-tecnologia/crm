@@ -12,6 +12,8 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { tarefasDaFicha } from "@/dados/fatias";
 import { useAcoesDeFatias, useData, useRehidratar } from "@/dados/store";
 import { TarefaCompleta } from "@/features/estrutura/tarefa-completa";
+import { ContaDrawer } from "@/features/estrutura/financeiro/conta-drawer";
+import { MoveTaskDialog } from "@/features/estrutura/move-task-dialog";
 import { criarServidorDeTarefas } from "./servidor-de-tarefas-de-teste";
 
 const { resumo } = vi.hoisted(() => ({ resumo: { atual: undefined as unknown } }));
@@ -279,5 +281,82 @@ describe("tarefasDaFicha: o que o teto não tira (18-15)", () => {
     expect(tarefasDaFicha(servidor.servidor, new Set()).size).toBe(0);
     expect(tarefasDaFicha(servidor.servidor, new Set(["tsk_que_nao_existe"])).size).toBe(0);
     expect(LISTA_DO_PAI).toBe(tarefas.find((t) => t.id === PAI)?.listId);
+  });
+});
+
+/** Uma Conta a pagar do seed, de uma Lista que o navegador não abriu. */
+const CONTA_A_PAGAR = "tsk_cp_trafego";
+
+describe("a gaveta da Conta e o mover Tarefa garantem a Tarefa antes do gesto (T-18-48)", () => {
+  it("ContaDrawer com uma Conta que o navegador não tem: esqueleto, sem recusa falsa e sem o botão de Status; depois a Conta e o botão", async () => {
+    servidor.segurarTarefas();
+    render(
+      <servidor.Raiz>
+        <ContaDrawer taskId={CONTA_A_PAGAR} onClose={() => undefined} report={() => undefined} />
+      </servidor.Raiz>,
+    );
+
+    await waitFor(() => expect(servidor.tarefa).toHaveBeenCalledWith(CONTA_A_PAGAR));
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByText(/Conta não encontrada/)).toBeNull();
+    expect(screen.queryByText("Abrir em página cheia")).toBeNull();
+
+    await act(async () => {
+      servidor.liberarTarefas();
+    });
+    expect(await screen.findByText("Abrir em página cheia")).toBeTruthy();
+    expect(screen.queryByText(/Conta não encontrada/)).toBeNull();
+    const principal = screen.getAllByRole("button").find((b) => /Autorizar pagamento|Marcar como paga/.test(b.textContent ?? ""));
+    expect(principal).toBeDefined();
+    expect(servidor.fatiaDaLista).not.toHaveBeenCalled();
+  });
+
+  it("ContaDrawer com uma Conta que o servidor não devolve (404): a recusa de sempre, só depois da resposta", async () => {
+    render(
+      <servidor.Raiz>
+        <ContaDrawer taskId="tsk_que_nao_existe" onClose={() => undefined} report={() => undefined} />
+      </servidor.Raiz>,
+    );
+    expect(await screen.findByText(/Conta não encontrada, ou você não tem permissão para vê-la\./)).toBeTruthy();
+    expect(servidor.tarefa).toHaveBeenCalledWith("tsk_que_nao_existe");
+  });
+
+  it("MoveTaskDialog: enquanto confere a Tarefa, 'Mover' fica desligado; depois mostra a Tarefa, as Subtarefas e as Listas da estrutura", async () => {
+    servidor.segurarTarefas();
+    render(
+      <servidor.Raiz>
+        <MoveTaskDialog taskId={PAI} onClose={() => undefined} onDone={() => undefined} />
+      </servidor.Raiz>,
+    );
+    await waitFor(() => expect(servidor.tarefa).toHaveBeenCalledWith(PAI));
+    expect(screen.getAllByText("Conferindo a Tarefa…").length).toBeGreaterThan(0);
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    const mover = screen.getAllByRole("button").find((b) => b.textContent === "Mover");
+    expect(mover).toBeDefined();
+    expect(mover!.hasAttribute("disabled") || mover!.getAttribute("aria-disabled") === "true").toBe(true);
+
+    await act(async () => {
+      servidor.liberarTarefas();
+    });
+    // a árvore inteira (descendentes em qualquer nível) é o que o diálogo conta
+    const arvore = [...tarefasDaFicha(servidor.servidor, new Set([PAI]))].filter((id) => id !== PAI);
+    const ancestrais = servidor.servidor.tasks.find((t) => t.id === PAI)?.parentTaskId === undefined ? 0 : 1;
+    const filhas = arvore.length - ancestrais;
+    expect(filhas).toBeGreaterThan(0);
+    expect(await screen.findByText(new RegExp(`as suas ${filhas} Subtarefa`))).toBeTruthy();
+    expect(screen.queryAllByText("Conferindo a Tarefa…")).toHaveLength(0);
+    // as Listas de destino vêm da estrutura: nada de Lista carregada para escolher o destino
+    expect(servidor.fatiaDaLista).not.toHaveBeenCalled();
+  });
+
+  it("MoveTaskDialog com uma Tarefa que o servidor não devolve: nada aparece", async () => {
+    const { container } = render(
+      <servidor.Raiz>
+        <MoveTaskDialog taskId="tsk_que_nao_existe" onClose={() => undefined} onDone={() => undefined} />
+      </servidor.Raiz>,
+    );
+    await waitFor(() => expect(servidor.tarefa).toHaveBeenCalledWith("tsk_que_nao_existe"));
+    await waitFor(() => expect(screen.queryAllByText("Conferindo a Tarefa…")).toHaveLength(0));
+    expect(container.textContent).toBe("");
   });
 });
