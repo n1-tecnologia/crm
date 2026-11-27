@@ -12,6 +12,12 @@
  *
  * Extraído de `rotas/operacoes.ts`, não copiado (T-14-07): duas cópias divergem
  * na primeira mudança de visibilidade, e a divergência vaza registro oculto.
+ *
+ * Fase 19 (D-19-03, Pitfall 4): o corpo do Documento (`corposDeDoc`) nunca volta ao
+ * autor. Ele já tem o texto que acabou de salvar, a linha de base dele vem de
+ * `value.updatedAt` (o `Doc` que `updateDoc` devolve) e o corpo só se lê por
+ * `GET /docs/:docId/corpo`; devolvê-lo custaria até 100.000 caracteres por salvamento
+ * e acumularia corpos no estado confirmado da tela.
  */
 
 import type { DataState, Diferenca, Id } from "@n1/dominio";
@@ -19,14 +25,26 @@ import { recortarDiferenca, recortarValor, visibilidadePara } from "@n1/dominio/
 import { maiorIdDe } from "@n1/dominio/operations";
 import type { ResultadoTransacao } from "../persistencia/unidade-de-trabalho";
 
+const COLECAO_DO_CORPO = "corposDeDoc";
+
 /** O que `executar()` devolve quando não houve conflito: a recusa do domínio também traz a `diferenca` (vazia). */
 type ResultadoComDiferenca<T> = Extract<ResultadoTransacao<T>, { readonly diferenca: Diferenca }>;
+
+/** Tira de `gravados` e de `removidos` todo registro de `corposDeDoc`; sem nenhum, devolve a MESMA diferença. */
+function semCorposDeDoc(diferenca: Diferenca): Diferenca {
+  const temCorpo = diferenca.gravados.some((g) => g.colecao === COLECAO_DO_CORPO) || diferenca.removidos.some((r) => r.colecao === COLECAO_DO_CORPO);
+  if (!temCorpo) return diferenca;
+  return {
+    gravados: diferenca.gravados.filter((g) => g.colecao !== COLECAO_DO_CORPO),
+    removidos: diferenca.removidos.filter((r) => r.colecao !== COLECAO_DO_CORPO),
+  };
+}
 
 export function recortarResposta<T>(resultado: ResultadoComDiferenca<T>, depois: DataState, membroId: Id) {
   const { ocultos } = visibilidadePara(depois, membroId);
   return {
     ...resultado,
-    diferenca: recortarDiferenca(resultado.diferenca, depois, membroId, ocultos),
+    diferenca: semCorposDeDoc(recortarDiferenca(resultado.diferenca, depois, membroId, ocultos)),
     ...(resultado.ok ? { value: recortarValor(resultado.value, depois, membroId, ocultos) } : {}),
     sequencia: maiorIdDe(depois),
   };
