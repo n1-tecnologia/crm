@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id, Member } from "@n1/dominio";
 import { buscarTarefas } from "@n1/dominio/consultas-de-tarefas";
+import { isTerminalCategory, statusCategory } from "@n1/dominio/derive";
 import { recortarRegistro, visibilidadePara } from "@n1/dominio/derive-visibilidade";
 import { semInativos } from "@n1/dominio/fatias-do-estado";
 import { CP } from "@n1/dominio/operations";
@@ -74,7 +75,9 @@ describeComBanco("GET /tarefas?q= — a Busca de Tarefas no servidor, contra o b
     if (!comLink) throw new Error("o seed precisa da Tarefa com link público");
     comLink.title = `${comLink.title} ${TERMO_LINK}`;
     // as Reuniões do Thiago: Tipo + Responsável, sem `q`
-    const reuniao = e.tasks.find((t) => t.taskTypeId === "tt_reuniao_com" && t.assignees.some((a) => a.id === "mem_thiago"));
+    const reuniao = e.tasks.find(
+      (t) => t.taskTypeId === "tt_reuniao_com" && t.lifecycle === "ativo" && t.assignees.some((a) => a.id === "mem_thiago") && !isTerminalCategory(statusCategory(e, t)),
+    );
     if (!reuniao) throw new Error("o seed precisa de uma Reunião do Thiago");
     reuniaoDoThiago = reuniao.id;
     await semearEspacoDeVazamento(espaco);

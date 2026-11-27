@@ -19,6 +19,7 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { criarConsultasDeTarefas, type ConsultasDeTarefas } from "../servicos/tarefas/consultas";
 import { criarLeituraDeTarefas, type LeituraDeTarefas } from "../servicos/tarefas/leitura";
 import { responder } from "./crm/comum";
 import { responderComMedida } from "./leitura-medida";
@@ -29,14 +30,48 @@ const SEM_QUERY = z.object({}).strict();
 /** Teto de 200 ids por pedido: o Início, os Painéis e os Campos de relação pedem poucas Tarefas de cada vez (T-18-27). */
 const CORPO_POR_IDS = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(200) }).strict();
 
+/** `"0"`/`"1"` da query: a tela manda número, o zod devolve booleano. */
+const BOOLEANO_DA_QUERY = z.enum(["0", "1"]).transform((valor) => valor === "1");
+
+/** D-18-05: `q` de 2 a 100 caracteres (o tamanho mínimo é conferido pelo domínio, que diz a frase), `limite` de 1 a 50. */
+const QUERY_DA_BUSCA = z
+  .object({
+    q: z.string().max(100).optional(),
+    incluirArquivadas: BOOLEANO_DA_QUERY.optional(),
+    responsavelId: z.string().min(1).max(64).optional(),
+    tipoId: z.string().min(1).max(64).optional(),
+    abertas: BOOLEANO_DA_QUERY.optional(),
+    limite: z.coerce.number().int().min(1).max(50).default(10),
+  })
+  .strict();
+
 export interface OpcoesDeTarefas {
   /** SÓ PARA TESTE: troca a leitura (o padrão lê o Espaço pelo cache). */
   readonly leitura?: LeituraDeTarefas;
+  /** SÓ PARA TESTE: troca as consultas de várias Listas (o padrão lê o Espaço pelo cache e usa o relógio do sistema). */
+  readonly consultas?: ConsultasDeTarefas;
 }
 
 export async function rotasDeTarefas(app: FastifyInstance, opcoes: OpcoesDeTarefas = {}): Promise<void> {
   const rotas = app.withTypeProvider<ZodTypeProvider>();
   const leitura = opcoes.leitura ?? criarLeituraDeTarefas();
+  const consultas = opcoes.consultas ?? criarConsultasDeTarefas();
+
+  // D-18-05/D-18-10: a Busca de Tarefas. As rotas estáticas `/tarefas/digesto` etc. não colidem com `/tarefas/:taskId`.
+  rotas.get("/tarefas", { schema: { querystring: QUERY_DA_BUSCA } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { q, incluirArquivadas, responsavelId, tipoId, abertas, limite } = request.query;
+    const resultado = await consultas.buscar(request.membro, {
+      incluirArquivadas: incluirArquivadas ?? false,
+      limite,
+      ...(q !== undefined ? { q } : {}),
+      ...(responsavelId !== undefined ? { responsavelId } : {}),
+      ...(tipoId !== undefined ? { tipoId } : {}),
+      ...(abertas !== undefined ? { abertas } : {}),
+    });
+    if (!resultado.ok) return responder(reply, resultado);
+    return responderComMedida(request, reply, "GET /tarefas", resultado.valor.corpo, resultado.valor.medicao, inicio);
+  });
 
   // `contagens` não colide com `:listId`: a rota das Tarefas de uma Lista tem o sufixo `/tarefas`, e o Fastify prefere o caminho
   // estático. `GET /listas/contagens/tarefas` é só uma Lista chamada `contagens` que não existe (404).
