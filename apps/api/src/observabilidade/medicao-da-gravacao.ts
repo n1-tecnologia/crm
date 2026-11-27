@@ -74,6 +74,8 @@ export interface MedicaoLida {
   readonly regime?: string;
   /** Quantas vezes a gravação foi ao banco; só depois da Fase 13 (antes, a linha não traz e vale 0). */
   readonly idasEVoltas?: number;
+  /** O que o cache do Espaço fez (`hit`, `miss`, `ttl` ou `desligado`); só depois da Fase 18 (18-04). */
+  readonly cache?: string;
 }
 
 export interface LinhaDeMedicao {

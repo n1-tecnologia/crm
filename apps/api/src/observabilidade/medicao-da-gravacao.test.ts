@@ -138,6 +138,41 @@ describe("resumirGesto", () => {
   });
 });
 
+describe("o acerto do cache (Fase 18, D-18-13)", () => {
+  const lida = (cache?: string) => lerLinhaDeMedicao(JSON.stringify({ msg: "gravacao medida", operacao: "createList", medicao: medicao(cache === undefined ? {} : { cache }) }));
+
+  it("lê a linha com e sem o campo cache (as linhas antigas do journal continuam válidas)", () => {
+    expect(lida()?.medicao.cache).toBeUndefined();
+    expect(lida("hit")?.medicao.cache).toBe("hit");
+  });
+
+  it("resumirGesto conta os acertos só entre as amostras que trazem o campo; sem nenhuma, é null", () => {
+    const antiga: AmostraDoGesto = { medicao: medicao(), pedidoMs: 40 };
+    const nova = (cache: string): AmostraDoGesto => ({ medicao: medicao({ cache }), pedidoMs: 40 });
+    expect(resumirGesto("g", "createList", [antiga, nova("hit"), nova("hit"), nova("miss")]).acertoDoCache).toEqual({ hits: 2, amostras: 3 });
+    expect(resumirGesto("g", "createList", [nova("desligado")]).acertoDoCache).toEqual({ hits: 0, amostras: 1 });
+    expect(resumirGesto("g", "createList", [antiga, antiga]).acertoDoCache).toBeNull();
+    expect(resumirGesto("g", "createList", []).acertoDoCache).toBeNull();
+  });
+
+  it("o relatório mostra `acerto do cache` como <hits>/<amostras> só quando o campo existe", () => {
+    const base = relatorio(120);
+    const com = {
+      ...base,
+      gestos: [
+        resumirGesto("mudar Status", "changeTaskStatus", [
+          { medicao: medicao(), pedidoMs: 40 },
+          { medicao: medicao({ cache: "hit" }), pedidoMs: 40 },
+          { medicao: medicao({ cache: "hit" }), pedidoMs: 40 },
+          { medicao: medicao({ cache: "miss" }), pedidoMs: 40 },
+        ]),
+      ],
+    };
+    expect(formatarRelatorio(com)).toMatch(/acerto do cache: 2\/3/);
+    expect(formatarRelatorio(base)).not.toContain("acerto do cache");
+  });
+});
+
 describe("ETAPAS_DA_GRAVACAO e LIMITE_DO_HIDRATAR_MS", () => {
   it("o limite da sessão C é 300 ms (D-07)", () => {
     expect(LIMITE_DO_HIDRATAR_MS).toBe(300);

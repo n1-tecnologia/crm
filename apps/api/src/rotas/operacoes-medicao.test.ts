@@ -100,6 +100,15 @@ function appComLogCapturado() {
   return { app, linhas };
 }
 
+/** Fase 18 (D-18-13): o que o cache do Espaço fez nesta gravação. No ambiente de teste ele nasce desligado. */
+const MOTIVOS_DO_CACHE = ["hit", "miss", "ttl", "desligado"];
+
+/** A linha de medição traz o motivo do cache, como texto de um destes quatro, e nada mais além de números. */
+function esperarMotivoDoCache(medicao: Record<string, unknown> | undefined): void {
+  expect(MOTIVOS_DO_CACHE).toContain(medicao?.cache);
+  expect(medicao?.cache).toBe("desligado");
+}
+
 /** As linhas de medição do log, já em objeto. */
 function linhasDeMedicao(linhas: readonly string[]) {
   return linhas
@@ -138,6 +147,7 @@ describe("POST /operacoes/:nome — a linha de medição (D-02/D-03)", () => {
     expect(typeof linha.medicao?.totalMs).toBe("number");
     expect(linha.medicao?.desfecho).toBe("gravou");
     expect(linha.medicao?.regime).toBe("travado");
+    esperarMotivoDoCache(linha.medicao);
 
     // T-12-02 — o nome da Lista que a pessoa digitou nunca entra no log de medição.
     const crua = linhas.find((l) => l.includes("gravacao medida"))!;
@@ -156,6 +166,7 @@ describe("POST /operacoes/:nome — a linha de medição (D-02/D-03)", () => {
     expect(medidas).toHaveLength(1);
     expect(medidas[0]!.medicao?.desfecho).toBe("recusou");
     expect(typeof medidas[0]!.medicao?.totalMs).toBe("number");
+    esperarMotivoDoCache(medidas[0]!.medicao);
   });
 
   it("409 (a trava esgotou, 55P03 no select … for update): corpo sem medicao, linha com desfecho conflito, tentativas 1 e regime travado", async () => {
@@ -174,6 +185,7 @@ describe("POST /operacoes/:nome — a linha de medição (D-02/D-03)", () => {
     expect(medidas[0]!.medicao?.desfecho).toBe("conflito");
     expect(medidas[0]!.medicao?.tentativas).toBe(1);
     expect(medidas[0]!.medicao?.regime).toBe("travado");
+    esperarMotivoDoCache(medidas[0]!.medicao);
   });
 
   it("500 (exceção no meio da transação): corpo opaco sem medicao, linha com desfecho excecao", async () => {
@@ -188,6 +200,7 @@ describe("POST /operacoes/:nome — a linha de medição (D-02/D-03)", () => {
     const medidas = linhasDeMedicao(linhas);
     expect(medidas).toHaveLength(1);
     expect(medidas[0]!.medicao?.desfecho).toBe("excecao");
+    esperarMotivoDoCache(medidas[0]!.medicao);
   });
 
   it("inviteMember (por SERVICOS): 200 sem medicao no corpo, linha com a operação e sem o e-mail do convite", async () => {
