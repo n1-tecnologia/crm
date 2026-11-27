@@ -44,6 +44,23 @@ de cache falharam; o arquivo foi restaurado e passou de novo. Junto dos arquivos
 Como o seed não tem contêiner que A alcance e B não, o teste dá a A uma concessão `ver` na subárvore de `spc_mkt` (Espaço
 privado) antes de semear; o Proprietário alcança por ser administrador dele.
 
+### O gate da fase (19-08, Task 3)
+
+Rodado em 2026-11-27, no ramo `fase-18/lentidao-do-crm`, sem filtrar a saída de nenhum comando:
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 (0 erros, 2 avisos de variável não usada em `features/ia/conhecimento/rotulos.ts` e `features/shell/app-shell.tsx`, arquivos que a Fase 19 não criou) |
+| `npm run verificar:tokens` | exit 0 (446 definidos, 458 arquivos, 0 falhas) |
+| `npm run test -w @n1/dominio` | 148 arquivos, 2.858 testes, passaram |
+| `npm run test -w @n1/web` | 180 arquivos, 2.031 testes, passaram |
+| `META_APP_SECRET= npx vitest run` em `apps/api`, contra o Postgres 16 do contêiner próprio (001 a 017) | 301 arquivos passaram, 2 pulados (303); 4.374 testes passaram, 22 pulados, 1 `todo`, 2 falhas esperadas; nenhuma falha, nem as ambientais conhecidas |
+| `git diff 229826a -- apps/api/migracoes` | vazio |
+
+Os 2 arquivos inteiros pulados são `dois-servicos` e `falhas-injetadas` (dependem do repositório irmão `financeiro-tria`, que não está
+na máquina); os outros 5 testes pulados são de 5 arquivos (um em cada) que se desligam sozinhos sem o ambiente (Evolution de homologação, importações do ClickUp, contrato da integração). `operacoes-docs.test.ts` rodou com banco (10 testes) e `custo-do-corpo-do-doc.test.ts` também (2).
+
 ## Medidas
 
 **Onde:** `apps/api/src/persistencia/custo-do-corpo-do-doc.test.ts`, sem banco. **Ambiente:** Node 24.14.0, macOS arm64
