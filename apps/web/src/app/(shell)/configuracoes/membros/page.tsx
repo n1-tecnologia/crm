@@ -14,8 +14,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { invalidarCrmDaSucessao, useSucessaoNoCrm } from "@/dados/crm/sucessao";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useSucessaoNasTarefas } from "@/dados/tarefas/consultas-raras";
 import { AVAILABILITY_LABEL } from "@/features/shell/format";
-import { inviteMember, previewSuccession, removeMember } from "@n1/dominio/operations";
+import { inviteMember, removeMember } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
 import {
   Button,
@@ -41,8 +42,8 @@ import {
 
 /**
  * Contatos, Empresas e Negócios do CRM NÃO estão aqui: a prévia deles vem das
- * tabelas (`useSucessaoNoCrm`, 14-10), não do estado em memória. O que sobra de
- * `previewSuccession` são os donos de Agentes, Automações, Painéis, Coleções e Formulários.
+ * tabelas (`useSucessaoNoCrm`, 14-10), não do estado em memória. O que sobra da prévia
+ * (`useSucessaoNasTarefas`, 18-18) são os donos de Agentes, Automações, Painéis, Coleções e Formulários.
  */
 const TRANSFER_LABEL: Record<string, string> = {
   agent: "Agente",
@@ -69,7 +70,7 @@ const RELEASE_LABEL: Record<string, string> = {
   checklistItem: "Item de Checklist",
 };
 
-/** O que `previewSuccession` conta e que agora é lido nas tabelas do CRM. */
+/** O que a prévia da sucessão conta e que agora é lido nas tabelas do CRM. */
 const TIPOS_DO_CRM_NAS_TABELAS = new Set(["contact", "company", "deal", "conversation"]);
 
 export default function MembrosPage() {
@@ -120,7 +121,10 @@ export default function MembrosPage() {
   const atLimit = active.length >= limit;
 
   const target = removing ? state.members.find((m) => m.id === removing) : undefined;
-  const preview = target ? previewSuccession(state, target.id) : null;
+  // 18-18 (D-18-07, T-18-55): a prévia vem do servidor (`GET /tarefas/sucessao`), porque as Tarefas do Membro não estão todas
+  // na memória. O diálogo só abre com ela carregada: sem a prévia não se afirma o que passa ao Sucessor nem o que se libera.
+  const { previa: previaDoServidor, erro: erroDaPrevia } = useSucessaoNasTarefas(target?.id);
+  const preview = target ? (previaDoServidor ?? null) : null;
   // 14-16 (3.2.8): Contatos, Empresas, Negócios e Conversas (D-15-08: passam ao Sucessor) vêm das tabelas pela api; o resto, do estado.
   const sucessaoNoCrm = useSucessaoNoCrm(target?.id);
   const aTransferir = preview?.transfers.filter((item) => !TIPOS_DO_CRM_NAS_TABELAS.has(item.type)) ?? [];
@@ -297,6 +301,17 @@ export default function MembrosPage() {
               </div>
             </div>
           </Painel>
+        ) : null}
+        {target && !preview ? (
+          erroDaPrevia ? (
+            <Toast tone="error" onDismiss={() => setRemoving(null)}>
+              Não foi possível conferir o que passa ao Sucessor: {erroDaPrevia.message}
+            </Toast>
+          ) : (
+            <p role="status" className="app-base mb-3 px-1" style={{ color: "var(--texto-3)" }}>
+              Conferindo o que passa ao Sucessor…
+            </p>
+          )
         ) : null}
         {target && preview ? (
           <ConfirmDialog

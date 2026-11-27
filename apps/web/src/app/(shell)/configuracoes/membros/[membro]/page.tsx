@@ -15,7 +15,8 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useSucessaoNoCrm } from "@/dados/crm/sucessao";
 import { useData, useRun, useSession } from "@/dados/store";
-import { alterarEmailDoConvite, alterarPapelDoMembro, previewSuccession } from "@n1/dominio/operations";
+import { useAtividadeDeTarefas, useSucessaoNasTarefas } from "@/dados/tarefas/consultas-raras";
+import { alterarEmailDoConvite, alterarPapelDoMembro } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
 import { AcessoDoMembro } from "@/features/membros/acesso-do-membro";
 import { AVAILABILITY_LABEL, PERMISSION_ORIGIN_LABEL, RESOURCE_TYPE_LABEL } from "@/features/shell/format";
@@ -24,6 +25,7 @@ import {
   CabecalhoDePainel,
   CorpoDeTela,
   EmptyState,
+  Esqueleto,
   Field,
   PageHeader,
   Painel,
@@ -50,10 +52,13 @@ const OWNED_LABEL: Record<string, string> = {
 
 /**
  * Contatos, Empresas, Negócios e Conversas do CRM NÃO vêm de `previewSuccession`: a prévia
- * deles é lida das tabelas (`useSucessaoNoCrm`, D-15-08). Do estado em memória sobra o que
- * mora em `registros` (Agentes, Automações, Painéis, Coleções, Formulários).
+ * deles é lida das tabelas (`useSucessaoNoCrm`, D-15-08). O resto (Agentes, Automações, Painéis,
+ * Coleções, Formulários e as Tarefas que ficam sem Responsável) vem de `GET /tarefas/sucessao`
+ * (`useSucessaoNasTarefas`, 18-18): as Tarefas do Membro não estão todas na memória.
  */
 const TIPOS_DO_CRM_NAS_TABELAS = new Set(["contact", "company", "deal", "conversation"]);
+
+const ATIVIDADE_MOSTRADA = 15;
 
 export default function MembroPage({ params }: { params: Promise<{ membro: string }> }) {
   const { membro } = use(params);
@@ -73,6 +78,10 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   // Só Administrador ou Proprietário ativo lê a sucessão (403 aos demais), e um Membro removido já não tem o que passar.
   const consultaOCrm = mayGovern && member !== undefined && member.state !== "removido";
   const sucessaoNoCrm = useSucessaoNoCrm(consultaOCrm ? member.id : undefined);
+  // A prévia do que mora em `registros` (e das Tarefas) vem do servidor; a de um Membro encerrado não tem o que passar.
+  const { previa: preview, erro: erroDaPrevia } = useSucessaoNasTarefas(member !== undefined && member.state !== "removido" ? member.id : undefined);
+  // A Atividade do Membro: a da estrutura (ator) soma com a de Tarefa do servidor. Uma linha além das 15 mostradas diz que há mais.
+  const { itens: atividadeDeTarefas, erro: erroDaAtividade } = useAtividadeDeTarefas({ limite: ATIVIDADE_MOSTRADA + 1, ator: membro, pausado: member === undefined });
 
   if (!member) {
     return (
@@ -91,7 +100,6 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   const role = state.roles.find((r) => r.id === member.roleId);
   const isOwner = state.workspace.ownerMemberId === member.id;
   const removed = member.state === "removido";
-  const preview = previewSuccession(state, member.id);
   const teams = state.teams.filter((team) => team.memberIds.includes(member.id));
   const queues = state.queues.filter(
     (queue) =>
@@ -101,15 +109,22 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   const grants = state.grants.filter(
     (grant) => grant.subjectKind === "member" && grant.subjectId === member.id,
   );
-  const activity = state.activity.filter(
+  const daEstrutura = state.activity.filter(
     (record) => record.actor.kind === "member" && record.actor.id === member.id,
   );
+  // No modo inteiro a estrutura já traz a Atividade de Tarefa e a rota a repete: junta por id.
+  const juntas = new Map(daEstrutura.map((record) => [record.id, record]));
+  for (const record of atividadeDeTarefas ?? []) juntas.set(record.id, record);
+  const activity = [...juntas.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  // A rota devolveu a linha a mais: há Atividade de Tarefa além do que a tela leu.
+  const haMaisDeTarefas = (atividadeDeTarefas?.length ?? 0) > ATIVIDADE_MOSTRADA;
+  const contagemDaAtividade = haMaisDeTarefas ? `${activity.length}+` : activity.length;
   const successor = state.members.find((m) => m.id === member.successorId);
 
   const noCrm = sucessaoNoCrm.data;
   // O que mora em `registros` vem do estado; o do CRM, das tabelas (nada é contado em dobro).
-  const transferenciasDoEstado = preview.transfers.filter((item) => !TIPOS_DO_CRM_NAS_TABELAS.has(item.type));
-  const soltasDoEstado = preview.releases.filter((item) => !TIPOS_DO_CRM_NAS_TABELAS.has(item.type));
+  const transferenciasDoEstado = preview?.transfers.filter((item) => !TIPOS_DO_CRM_NAS_TABELAS.has(item.type)) ?? [];
+  const soltasDoEstado = preview?.releases.filter((item) => !TIPOS_DO_CRM_NAS_TABELAS.has(item.type)) ?? [];
   const owned = transferenciasDoEstado.reduce<Record<string, number>>((counts, item) => {
     counts[item.type] = (counts[item.type] ?? 0) + 1;
     return counts;
@@ -130,6 +145,12 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
   const changeRole = (roleId: string) => {
     const nextRole = state.roles.find((r) => r.id === roleId);
     if (!nextRole) return;
+    // Sem a prévia do servidor não se sabe o que o Membro possui: o gesto espera (o servidor decide de qualquer jeito, H2).
+    if (nextRole.base === "convidado" && !removed && preview === undefined) {
+      setNotice(null);
+      setError(erroDaPrevia ? `Não foi possível conferir o que este Membro possui: ${erroDaPrevia.message}` : "Conferindo o que este Membro possui…");
+      return;
+    }
     if (nextRole.base === "convidado" && registrosDePropriedade > 0) {
       setNotice(null);
       setError(
@@ -189,7 +210,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
         }
         title={member.displayName}
         seal={<StateSeal state={member.state} />}
-        meta={`${activity.length} Registro(s) de Atividade`}
+        meta={`${contagemDaAtividade} Registro(s) de Atividade`}
       />
 
       {removed ? (
@@ -262,7 +283,7 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             <Painel>
               <CabecalhoDePainel titulo="O que este Membro possui" contagem={totalPossuido} />
               <div className="p-3">
-                {totalPossuido === 0 && !sucessaoNoCrm.error && !(consultaOCrm && !noCrm) ? (
+                {totalPossuido === 0 && !sucessaoNoCrm.error && !(consultaOCrm && !noCrm) && (preview !== undefined || removed) ? (
                   <EmptyState
                     compact
                     title="Este Membro não é Proprietário de nada."
@@ -289,9 +310,17 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                 ) : consultaOCrm && !noCrm ? (
                   <p className="app-base mt-2 px-1" style={{ color: "var(--texto-3)" }}>Contando o que está no CRM…</p>
                 ) : null}
+                {erroDaPrevia ? (
+                  <p role="alert" className="app-base mt-2 px-1" style={{ color: "var(--erro)" }}>
+                    Não foi possível contar o que mora nos registros: {erroDaPrevia.message}
+                  </p>
+                ) : !removed && preview === undefined ? (
+                  <p className="app-base mt-2 px-1" style={{ color: "var(--texto-3)" }}>Contando o que está nos registros…</p>
+                ) : null}
                 <p className="app-meta mt-2 px-1">
                   Encerrar a participação transfere tudo isto ao Sucessor, e libera{" "}
-                  {soltasDoEstado.length} atribuição(ões) sem Responsável (Tarefas e itens de Checklist); as
+                  {preview === undefined && !removed ? <Esqueleto largura="2rem" altura="0.75rem" className="inline-block align-middle" /> : soltasDoEstado.length}{" "}
+                  atribuição(ões) sem Responsável (Tarefas e itens de Checklist); as
                   Conversas que ele atende passam ao Sucessor como Atribuído.{" "}
                   <Link href="/configuracoes/membros" className="underline">
                     Encerrar a partir da lista de Membros
@@ -302,13 +331,13 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
             </Painel>
 
             <Painel>
-              <CabecalhoDePainel titulo="Atividade recente" contagem={activity.length} />
+              <CabecalhoDePainel titulo="Atividade recente" contagem={contagemDaAtividade} />
               <div className="p-3">
                 {activity.length === 0 ? (
                   <EmptyState compact title="Nenhum Registro de Atividade deste Membro." />
                 ) : (
                   <ul className="pilha-solta">
-                    {activity.slice(0, 15).map((record) => (
+                    {activity.slice(0, ATIVIDADE_MOSTRADA).map((record) => (
                       <li key={record.id} className="item-solto" data-estatico="true">
                         <span className="app-meta app-numero shrink-0">{fmt.instant(record.at)}</span>
                         <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto-1)" }}>
@@ -319,9 +348,17 @@ export default function MembroPage({ params }: { params: Promise<{ membro: strin
                     ))}
                   </ul>
                 )}
-                {activity.length > 15 ? (
+                {atividadeDeTarefas === undefined && !erroDaAtividade ? (
+                  <p className="app-meta mt-2 px-1">Conferindo a Atividade nas Tarefas…</p>
+                ) : null}
+                {erroDaAtividade ? (
+                  <p className="app-meta mt-2 px-1" role="status">
+                    A Atividade das Tarefas não carregou agora; só aparecem os Registros que já estavam no Espaço.
+                  </p>
+                ) : null}
+                {activity.length > ATIVIDADE_MOSTRADA ? (
                   <p className="app-meta app-numero mt-2 px-1">
-                    Mostrando 15 de {activity.length}.{" "}
+                    Mostrando {ATIVIDADE_MOSTRADA} de {contagemDaAtividade}.{" "}
                     <Link href="/configuracoes/auditoria" className="underline">
                       Ver tudo na Auditoria
                     </Link>

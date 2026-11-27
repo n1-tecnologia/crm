@@ -13,7 +13,8 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { useAtividadesDoCrm } from "@/dados/crm/atividades";
 import { useData } from "@/dados/store";
-import { actorLabel, newestFirst } from "@n1/dominio/derive";
+import { useAtividadeDeTarefas } from "@/dados/tarefas/consultas-raras";
+import { actorLabel } from "@n1/dominio/derive";
 import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
 import { OBJECT_TYPE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
@@ -61,10 +62,16 @@ export default function AuditoriaPage() {
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
   const { governedResourceId, openGovernance, closeGovernance } = useGovernanceAccessDialog();
-  // Cursor da fonte nova: a primeira página não tem; "Mostrar mais" põe `(at, id)` da última linha dela.
+  // Três fontes se juntam aqui: a Atividade da estrutura (`state.activity`, tudo menos Tarefa no estado parcial), a de
+  // Tarefa (`GET /tarefas/atividade`, 18-18) e a do CRM novo (`GET /atividades`). As duas últimas são paginadas por
+  // cursor composto `(at, id)`: a primeira página não tem cursor, "Mostrar mais" põe o da última linha mostrada.
   const [cursor, setCursor] = useState<{ ate: string; ateId: string } | undefined>(undefined);
+  const [cursorDasTarefas, setCursorDasTarefas] = useState<{ ate: string; ateId: string } | undefined>(undefined);
   const [doCrm, setDoCrm] = useState<ReadonlyMap<string, ActivityRecord>>(new Map());
+  const [dasTarefas, setDasTarefas] = useState<ReadonlyMap<string, ActivityRecord>>(new Map());
   const { data: paginaDoCrm, error: erroDoCrm } = useAtividadesDoCrm({ limite: PAGE_SIZE, ...(cursor ?? {}) });
+  // Pede UMA linha a mais que a página: a rota devolve só o array, e a sobra é o aviso de que há mais atrás.
+  const { itens: paginaDasTarefas, erro: erroDasTarefas } = useAtividadeDeTarefas({ limite: PAGE_SIZE + 1, ...(cursorDasTarefas ?? {}) });
   const [resourceProbe, setResourceProbe] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const idAtor = useId();
@@ -72,7 +79,7 @@ export default function AuditoriaPage() {
   const idResultado = useId();
   const idBusca = useId();
 
-  // As páginas já lidas da fonte nova se acumulam por id; a página que chega soma, nunca troca.
+  // As páginas já lidas das fontes novas se acumulam por id; a página que chega soma, nunca troca.
   // Estado derivado durante a renderização (sem efeito): só atualiza quando há id ainda não visto,
   // então a renderização seguinte já não encontra novidade e o laço termina.
   if (paginaDoCrm && !paginaDoCrm.itens.every((item) => doCrm.has(item.id))) {
@@ -80,13 +87,24 @@ export default function AuditoriaPage() {
     for (const item of paginaDoCrm.itens) proximas.set(item.id, item);
     setDoCrm(proximas);
   }
+  const mostradasDasTarefas = paginaDasTarefas?.slice(0, PAGE_SIZE);
+  if (mostradasDasTarefas && !mostradasDasTarefas.every((item) => dasTarefas.has(item.id))) {
+    const proximas = new Map(dasTarefas);
+    for (const item of mostradasDasTarefas) proximas.set(item.id, item);
+    setDasTarefas(proximas);
+  }
 
-  // A página cheia pode ter mais atrás dela; uma curta (ou nenhuma) é o fim da fonte nova.
+  // A página cheia pode ter mais atrás dela; uma curta (ou nenhuma) é o fim da fonte.
   const ultimaDoCrm = paginaDoCrm?.itens.at(-1);
   const haMaisNoCrm = (paginaDoCrm?.itens.length ?? 0) >= PAGE_SIZE && ultimaDoCrm !== undefined;
+  const ultimaDasTarefas = mostradasDasTarefas?.at(-1);
+  const haMaisNasTarefas = (paginaDasTarefas?.length ?? 0) > PAGE_SIZE && ultimaDasTarefas !== undefined;
 
-  // Mistura por `at`: a ordenação é estável, então o empate fica com a ordem de cada fonte.
-  const todas = [...newestFirst(state.activity), ...doCrm.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  // Junta por id (no modo inteiro a estrutura já traz a Atividade de Tarefa, e a rota a repete) e mistura por `at`:
+  // a ordenação é estável, então o empate fica com a ordem de cada fonte.
+  const juntas = new Map<string, ActivityRecord>();
+  for (const fonte of [state.activity, dasTarefas.values(), doCrm.values()]) for (const registro of fonte) juntas.set(registro.id, registro);
+  const todas = [...juntas.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const objectTypes = [...new Set(todas.map((record) => record.objectType))].sort();
 
   const term = query.trim().toLowerCase();
@@ -264,6 +282,11 @@ export default function AuditoriaPage() {
             A linha do tempo do CRM novo não carregou agora; só aparecem os Registros que já estavam no Espaço.
           </p>
         ) : null}
+        {erroDasTarefas ? (
+          <p className="app-meta mb-2" role="status">
+            A Atividade das Tarefas não carregou agora; só aparecem os Registros que já foram lidos.
+          </p>
+        ) : null}
 
         {filtered.length === 0 ? (
           <EmptyState
@@ -325,15 +348,16 @@ export default function AuditoriaPage() {
               <span className="app-meta app-numero">
                 Mostrando {visible.length} de {filtered.length}
               </span>
-              {shown < filtered.length || haMaisNoCrm ? (
+              {shown < filtered.length || haMaisNoCrm || haMaisNasTarefas ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     setShown((value) => value + PAGE_SIZE);
                     // Só busca atrás quando o que já veio não basta para a próxima fatia.
-                    if (haMaisNoCrm && ultimaDoCrm !== undefined && shown + PAGE_SIZE >= filtered.length) {
-                      setCursor({ ate: ultimaDoCrm.at, ateId: ultimaDoCrm.id });
+                    if (shown + PAGE_SIZE >= filtered.length) {
+                      if (haMaisNoCrm && ultimaDoCrm !== undefined) setCursor({ ate: ultimaDoCrm.at, ateId: ultimaDoCrm.id });
+                      if (haMaisNasTarefas && ultimaDasTarefas !== undefined) setCursorDasTarefas({ ate: ultimaDasTarefas.at, ateId: ultimaDasTarefas.id });
                     }
                   }}
                 >
