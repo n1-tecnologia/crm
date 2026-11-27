@@ -37,6 +37,7 @@ export * from "./conversao-de-solicitacao";
 export * from "./lote";
 export * from "./members";
 export * from "./structure";
+export * from "./docs";
 export * from "./importacao";
 export * from "./importacao-contas-a-pagar";
 export * from "./importacao-contas-a-receber";
@@ -221,6 +222,10 @@ export const archiveContainer = instrumentar("archiveContainer");
 export const unarchiveContainer = instrumentar("unarchiveContainer");
 export const trashContainer = instrumentar("trashContainer");
 export const restoreContainer = instrumentar("restoreContainer");
+
+// docs.ts
+export const createDoc = instrumentar("createDoc");
+export const updateDoc = instrumentar("updateDoc");
 
 // ferramentas/notas.ts
 export const adicionarNotaNoAtivo = instrumentar("adicionarNotaNoAtivo");

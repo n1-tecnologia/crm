@@ -22,7 +22,7 @@ import { aplicarConfiguracaoEfetiva, frasePedindoMapeamento, statusSemMapeamento
 const now = (): string => new Date().toISOString();
 
 /** Quem cria contêiner precisa de Papel que administre a Estrutura (17.2). */
-function mayBuild(state: DataState, actingMemberId: Id, parent?: { readonly type: "space" | "folder"; readonly id: Id }): string | undefined {
+export function mayBuild(state: DataState, actingMemberId: Id, parent?: { readonly type: "space" | "folder"; readonly id: Id }): string | undefined {
   const member = state.members.find((m) => m.id === actingMemberId);
   if (!member || member.state !== "ativo") return "Só um Membro ativo cria contêiner.";
   const base = state.roles.find((r) => r.id === member.roleId)?.base;
@@ -36,7 +36,7 @@ function mayBuild(state: DataState, actingMemberId: Id, parent?: { readonly type
   return undefined;
 }
 
-function nameTaken(existing: ReadonlyArray<{ name: string; lifecycle: string }>, name: string): boolean {
+export function nameTaken(existing: ReadonlyArray<{ name: string; lifecycle: string }>, name: string): boolean {
   const norm = (value: string) => value.trim().toLocaleLowerCase("pt-BR");
   return existing.some((item) => item.lifecycle !== "naLixeira" && norm(item.name) === norm(name));
 }
@@ -47,7 +47,7 @@ function nameTaken(existing: ReadonlyArray<{ name: string; lifecycle: string }>,
  * destino; criar com `length` repetiria a `order` de qualquer grupo que tenha um
  * buraco (dado antigo, ou um irmão que saiu). A lixeira conta, como sempre.
  */
-function proximaOrdem(irmaos: ReadonlyArray<{ readonly order: number }>): number {
+export function proximaOrdem(irmaos: ReadonlyArray<{ readonly order: number }>): number {
   return irmaos.length === 0 ? 0 : Math.max(...irmaos.map((c) => c.order)) + 1;
 }
 

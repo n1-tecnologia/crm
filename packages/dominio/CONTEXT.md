@@ -184,6 +184,7 @@ O que cada nome de recusa quer dizer, em uma linha:
 - `listWriteRefusal` (`tasks.ts`): Membro ativo, não Convidado, que alcança a Lista (criar Tarefa).
 - `containerAdminRefusal` (`derive.ts`): Administrador ou Proprietário que alcança o contêiner, ou concessão `administrar` nele ou acima. `mayConfigure` e `sprintFolder` a embrulham. `containerTrashRefusal` (`structure.ts`) aceita também a concessão `excluir`.
 - `mayBuild` (`structure.ts`): criar contêiner. Membro ativo, não Convidado, que alcança o pai.
+- `recusaDeEditarDoc` / `recusaDoCicloDoDoc` (`docs.ts`, Fase 19): `mayBuild` no pai do Documento (A1: quem constrói no pai também manda à lixeira e restaura); a primeira acrescenta que o Documento esteja efetivamente ativo. Documento que o ator não alcança responde "Documento não encontrado.", a mesma frase de inexistente.
 - `templateAdminRefusal` / `recusaDeGerirTags`: Administrador ou Proprietário ativo (catálogo de Templates), ou quem administra o Espaço (Tags). `recusaDeGerirCanais` saiu na 15-32 com `criarCanal` e `configurarCanal`: o Canal grava pelas rotas `/canais`.
 - `mayEditView`: o dono da Visão pessoal, ou `containerAdminRefusal` na compartilhada.
 - `recusaDeEscritaNoCrmAntigo` (`operations/ferramentas/conversa-de-grupo.ts`, 09-03; era `crm-antigo.ts`): Membro ativo de Papel base diferente de Convidado. Só as cinco operações da Conversa de grupo na Caixa a usam depois da 15-32.
@@ -332,6 +333,8 @@ O que cada nome de recusa quer dizer, em uma linha:
 | `unarchiveContainer` | `operations/structure.ts` | `containerAdminRefusal` |  |
 | `trashContainer` | `operations/structure.ts` | `containerTrashRefusal` |  |
 | `restoreContainer` | `operations/structure.ts` | `containerTrashRefusal` |  |
+| `createDoc` | `operations/docs.ts` | `mayBuild` (pai) | Documento de Espaço ou Pasta (Fase 19); o pai precisa estar efetivamente ativo; título aparado, até 120 e único entre os Docs do pai fora da lixeira (D-19-02); id `dcm_`; o corpo não nasce aqui |
+| `updateDoc` | `operations/docs.ts` | `mayBuild` (pai) | via `recusaDeEditarDoc`; `baseUpdatedAt` obrigatório com `body` e recusa SEM EFEITO quando difere do `updatedAt` do Doc (D-19-07); corpo até 100.000 caracteres (D-19-04); salvar o corpo não registra Atividade e só ele muda `updatedAt` (D-19-13); renomear registra "Documento renomeado"; nunca devolve o corpo |
 | `adicionarNotaNoAtivo` | `operations/ferramentas/notas.ts` | `recusaDeMembroAtivo` |  |
 | `criarLinkDeCaptacao` | `operations/ferramentas/captacao.ts` | `recusaDeMembroAtivo` |  |
 | `editarLinkDeCaptacao` | `operations/ferramentas/captacao.ts` | `recusaDeMembroAtivo` |  |
