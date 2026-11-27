@@ -81,3 +81,20 @@ export function definirLarguraDoPainel(px: number | null, { gravar }: { readonly
   }
   return valor;
 }
+
+/**
+ * O texto do `<script>` que o layout raiz põe no `<head>`. Roda enquanto o navegador
+ * ainda lê o HTML, antes da primeira pintura: o servidor não sabe o que está no
+ * `localStorage`, e o esqueleto da casca é o único HTML que ele entrega até a
+ * estrutura chegar. Escrever o token no `<html>` aqui faz o esqueleto já nascer na
+ * largura escolhida (padrão "Themes" do guia `preventing-flash-before-hydration.md`
+ * do Next desta versão).
+ *
+ * A regra de leitura TEM de ser a de `larguraGuardadaDe` (parseInt de base 10,
+ * `NaN` descartado, preso entre os limites); o teste de paridade em
+ * `largura-do-painel.test.tsx` é quem segura as duas iguais. É ES5, sem import,
+ * e só números e a chave fixa (por `JSON.stringify`) entram no texto: nenhum dado
+ * de pedido, sessão ou pessoa. Um CSP futuro sem `'unsafe-inline'` vai pedir nonce
+ * ou hash para ele.
+ */
+export const SCRIPT_DA_LARGURA_DO_PAINEL = `(function(){try{var t=window.localStorage.getItem(${JSON.stringify(CHAVE_DA_LARGURA_DO_PAINEL)});var n=parseInt(t,10);if(isNaN(n))return;n=Math.min(${LARGURA_MAXIMA_DO_PAINEL},Math.max(${LARGURA_MINIMA_DO_PAINEL},Math.round(n)));document.documentElement.style.setProperty(${JSON.stringify(PROPRIEDADE)},n+"px")}catch(e){}})()`;

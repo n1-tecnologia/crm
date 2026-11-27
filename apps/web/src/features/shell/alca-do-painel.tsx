@@ -11,11 +11,12 @@
  * só o `useState` de `arrastando` muda, no início e no fim do gesto.
  */
 
-import { useLayoutEffect, useRef, useState, type PointerEvent as PointerEventDoReact } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as PointerEventDoReact } from "react";
 import {
   LARGURA_DO_PAINEL_SEM_MEDIDA,
   LARGURA_MAXIMA_DO_PAINEL,
   LARGURA_MINIMA_DO_PAINEL,
+  PASSO_DA_LARGURA_DO_PAINEL,
   aplicarLarguraDoPainel,
   definirLarguraDoPainel,
   lerLarguraDoPainel,
@@ -87,6 +88,24 @@ export function AlcaDoPainel({ controla }: { readonly controla: string }) {
     setArrastando(false);
   }
 
+  function aoTeclar(evento: KeyboardEvent<HTMLDivElement>) {
+    let alvo: number;
+    if (evento.key === "ArrowRight") alvo = larguraAtual() + PASSO_DA_LARGURA_DO_PAINEL;
+    else if (evento.key === "ArrowLeft") alvo = larguraAtual() - PASSO_DA_LARGURA_DO_PAINEL;
+    else if (evento.key === "Home") alvo = LARGURA_MINIMA_DO_PAINEL;
+    else if (evento.key === "End") alvo = LARGURA_MAXIMA_DO_PAINEL;
+    else return;
+    evento.preventDefault();
+    const aplicada = definirLarguraDoPainel(alvo, { gravar: true });
+    if (aplicada !== null) mostrar(aplicada);
+  }
+
+  /** O padrão do token é responsivo (14.5rem a 19rem): voltar a ele é tirar a propriedade, não gravar 232. */
+  function aoDarDuploClique() {
+    definirLarguraDoPainel(null, { gravar: true });
+    mostrar(larguraAtual());
+  }
+
   return (
     <div
       ref={alca}
@@ -96,12 +115,15 @@ export function AlcaDoPainel({ controla }: { readonly controla: string }) {
       aria-controls={controla}
       aria-valuemin={LARGURA_MINIMA_DO_PAINEL}
       aria-valuemax={LARGURA_MAXIMA_DO_PAINEL}
-      title="Arraste para mudar a largura do menu."
+      tabIndex={0}
+      title="Arraste ou use as setas para mudar a largura do menu. Duplo clique volta à largura padrão."
       data-arrastando={arrastando ? "" : undefined}
       onPointerDown={aoApertar}
       onPointerMove={aoMover}
       onPointerUp={aoSoltar}
       onPointerCancel={aoSoltar}
+      onKeyDown={aoTeclar}
+      onDoubleClick={aoDarDuploClique}
       className="group/alca absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none select-none"
     >
       <span

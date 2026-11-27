@@ -259,7 +259,7 @@
   --conversa-empilhada-min: 10rem; /* 160px — o fio de Mensagens quando a Conversa empilha sob a ficha da Tarefa: dois balões, nunca menos */
   --barra-filtros-h: 2.5rem;    /* 40px — a faixa de busca e chips            */
   --trilha-w: 3.5rem;           /* 56px — etapa 1 da navegação (assuntos)     */
-  --painel-nav-w: 14.5rem;      /* 232px — etapa 2 (telas do assunto)         */
+  --painel-nav-w: 14.5rem;      /* 232px — etapa 2 (telas do assunto); a pessoa alarga ou estreita arrastando a borda, e `largura-do-painel.ts` sobrescreve este token no `style` do <html> */
   --item-trilha: 2.25rem;       /* 36px — o quadrado clicável da trilha       */
   --item-nav-h: 1.75rem;        /* 28px — a linha do painel de navegação      */
 

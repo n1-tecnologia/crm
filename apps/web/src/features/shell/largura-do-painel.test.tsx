@@ -40,6 +40,13 @@ vi.mock("next/navigation", async () => {
   };
 });
 
+// O layout raiz importa `next/font/google` e o CSS global: os dois ficam de fora do teste (caso f).
+vi.mock("next/font/google", () => ({
+  Inter: () => ({ variable: "--font-sans" }),
+  JetBrains_Mono: () => ({ variable: "--font-mono" }),
+}));
+vi.mock("@/app/globals.css", () => ({}));
+
 const CHAVE = "n1:largura-do-menu";
 const PROPRIEDADE = "--painel-nav-w";
 
@@ -177,5 +184,155 @@ describe("a casca de verdade e o esqueleto leem o mesmo token (e)", () => {
     const painelDoEsqueleto = esqueleto.querySelector<HTMLElement>("[style*='--painel-nav-w']");
     expect(painelDoEsqueleto).not.toBeNull();
     expect(painelDoEsqueleto?.style.width).toBe(aside.style.width);
+  });
+});
+
+describe("teclado e duplo clique (b)", () => {
+  async function montarAlca() {
+    const c = await carregar();
+    c.rtl.render(
+      <aside id="painel-teste">
+        <c.AlcaDoPainel controla="painel-teste" />
+      </aside>,
+    );
+    return { ...c, alca: c.rtl.screen.getByRole("separator", { name: "Largura do menu" }) };
+  }
+
+  it("a alça entra na ordem do Tab", async () => {
+    const { alca } = await montarAlca();
+    expect(alca.getAttribute("tabindex")).toBe("0");
+  });
+
+  it("setas somam e subtraem 16, End vai ao máximo, Home ao mínimo, e gravam", async () => {
+    const { rtl, alca } = await montarAlca();
+    rtl.fireEvent.keyDown(alca, { key: "ArrowRight" });
+    expect(noHtml()).toBe("248px");
+    expect(alca.getAttribute("aria-valuenow")).toBe("248");
+    expect(window.localStorage.getItem(CHAVE)).toBe("248");
+    rtl.fireEvent.keyDown(alca, { key: "ArrowLeft" });
+    rtl.fireEvent.keyDown(alca, { key: "ArrowLeft" });
+    expect(noHtml()).toBe("216px");
+    rtl.fireEvent.keyDown(alca, { key: "End" });
+    expect(noHtml()).toBe("480px");
+    expect(alca.getAttribute("aria-valuenow")).toBe("480");
+    rtl.fireEvent.keyDown(alca, { key: "Home" });
+    expect(noHtml()).toBe("192px");
+    expect(window.localStorage.getItem(CHAVE)).toBe("192");
+  });
+
+  it("outra tecla passa sem mudar nada", async () => {
+    const { rtl, alca } = await montarAlca();
+    const livre = rtl.fireEvent.keyDown(alca, { key: "a" });
+    expect(livre).toBe(true);
+    expect(noHtml()).toBe("");
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+
+  it("duplo clique volta ao padrão do token: tira a propriedade, apaga a chave e devolve a largura medida", async () => {
+    const { rtl, alca } = await montarAlca();
+    rtl.fireEvent.keyDown(alca, { key: "End" });
+    expect(noHtml()).toBe("480px");
+    rtl.fireEvent.doubleClick(alca);
+    expect(noHtml()).toBe("");
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+    expect(alca.getAttribute("aria-valuenow")).toBe("232");
+  });
+});
+
+describe("a largura guardada antes da primeira pintura (c)", () => {
+  function executarOScript(texto: string) {
+    new Function(texto)();
+  }
+
+  it("reabrir: o script deixa o <html> em 320px antes de qualquer render e a alça mostra 320", async () => {
+    window.localStorage.setItem(CHAVE, "320");
+    const { rtl, modulo, AlcaDoPainel } = await carregar();
+    expect(noHtml()).toBe("");
+    executarOScript(modulo.SCRIPT_DA_LARGURA_DO_PAINEL);
+    expect(noHtml()).toBe("320px");
+    rtl.render(
+      <aside id="painel-teste">
+        <AlcaDoPainel controla="painel-teste" />
+      </aside>,
+    );
+    expect(rtl.screen.getByRole("separator", { name: "Largura do menu" }).getAttribute("aria-valuenow")).toBe("320");
+  });
+
+  it("Strict Mode: com o <html> limpo, montar a alça reaplica a largura guardada", async () => {
+    window.localStorage.setItem(CHAVE, "320");
+    const { rtl, AlcaDoPainel } = await carregar();
+    expect(noHtml()).toBe("");
+    rtl.render(
+      <aside id="painel-teste">
+        <AlcaDoPainel controla="painel-teste" />
+      </aside>,
+    );
+    expect(noHtml()).toBe("320px");
+  });
+
+  it("paridade: o script lê igual a larguraGuardadaDe, inclusive para lixo", async () => {
+    const { modulo } = await carregar();
+    const casos: ReadonlyArray<[string | null, string]> = [
+      ["320", "320px"],
+      ["9999", "480px"],
+      ["10", "192px"],
+      ["300.7", "300px"],
+      ["320px", "320px"],
+      ["abc", ""],
+      ["", ""],
+      [null, ""],
+    ];
+    for (const [guardado, esperado] of casos) {
+      document.documentElement.style.removeProperty(PROPRIEDADE);
+      window.localStorage.clear();
+      if (guardado !== null) window.localStorage.setItem(CHAVE, guardado);
+      executarOScript(modulo.SCRIPT_DA_LARGURA_DO_PAINEL);
+      const lido = modulo.larguraGuardadaDe(guardado);
+      expect(noHtml(), `script para ${JSON.stringify(guardado)}`).toBe(esperado);
+      expect(lido === null ? "" : `${lido}px`, `larguraGuardadaDe para ${JSON.stringify(guardado)}`).toBe(esperado);
+    }
+  });
+});
+
+describe("com o localStorage lançando (d)", () => {
+  it("o script não lança, a alça monta e responde nesta sessão", async () => {
+    const lancar = () => {
+      throw new Error("armazenamento bloqueado");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(lancar);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(lancar);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(lancar);
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { rtl, modulo, AlcaDoPainel } = await carregar();
+    expect(() => new Function(modulo.SCRIPT_DA_LARGURA_DO_PAINEL)()).not.toThrow();
+    rtl.render(
+      <aside id="painel-teste">
+        <AlcaDoPainel controla="painel-teste" />
+      </aside>,
+    );
+    const alca = rtl.screen.getByRole("separator", { name: "Largura do menu" });
+    expect(() => rtl.fireEvent.keyDown(alca, { key: "ArrowRight" })).not.toThrow();
+    expect(noHtml()).toBe("248px");
+    expect(alca.getAttribute("aria-valuenow")).toBe("248");
+    expect(aviso).toHaveBeenCalled();
+  });
+});
+
+describe("o layout raiz traz o script no <head> (f)", () => {
+  it("há um <script> no <head> cujo texto é exatamente a constante, e o <html> aceita a diferença na hidratação", async () => {
+    vi.resetModules();
+    const { default: RootLayout } = await import("@/app/layout");
+    const { SCRIPT_DA_LARGURA_DO_PAINEL } = await import("./largura-do-painel");
+    const html = renderToStaticMarkup(
+      <RootLayout>
+        <p>corpo</p>
+      </RootLayout>,
+    );
+    const documento = new DOMParser().parseFromString(html, "text/html");
+    const scripts = [...documento.head.querySelectorAll("script")];
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]?.textContent).toBe(SCRIPT_DA_LARGURA_DO_PAINEL);
+    expect(documento.body.textContent).toContain("corpo");
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { SCRIPT_DA_LARGURA_DO_PAINEL } from "@/features/shell/largura-do-painel";
 import "./globals.css";
 
 /**
@@ -34,7 +35,20 @@ export const viewport: Viewport = {
  */
 export default function RootLayout({ children }: { readonly children: ReactNode }) {
   return (
-    <html lang="pt-BR" className={`${sans.variable} ${mono.variable} h-full antialiased`}>
+    <html lang="pt-BR" className={`${sans.variable} ${mono.variable} h-full antialiased`} suppressHydrationWarning>
+      {/*
+        A largura da barra lateral que a pessoa escolheu (`localStorage`) tem de valer antes da
+        primeira pintura: o esqueleto da casca é o HTML que o servidor entrega e o servidor não sabe
+        da escolha. Este script roda enquanto o navegador ainda lê o HTML e escreve `--painel-nav-w`
+        no `style` do `<html>` (padrão "Themes" do guia preventing-flash-before-hydration do Next).
+        `suppressHydrationWarning` cobre só os atributos do próprio `<html>` (um nível), que mudam
+        antes de o React hidratar; os filhos seguem conferidos. O texto é uma constante montada só
+        de números e da chave fixa: nenhum dado de pedido, sessão ou pessoa entra nele. Um CSP futuro
+        sem 'unsafe-inline' vai pedir nonce ou hash para ele.
+      */}
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_DA_LARGURA_DO_PAINEL }} />
+      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );
