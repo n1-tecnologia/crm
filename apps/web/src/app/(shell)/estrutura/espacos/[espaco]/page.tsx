@@ -3,18 +3,20 @@
 /**
  * O ESPAÇO — o ponto mais alto da Estrutura, no mesmo formato da página da
  * Pasta (2.1.9, D-17): o que ele CONTÉM, em réguas — as Listas diretas (com os
- * atalhos da Caixa de Entrada) e depois as Pastas. Uma coluna só: os atributos
+ * atalhos da Caixa de Entrada), as Pastas e os Documentos (19-06, D-19-10).
+ * Uma coluna só: os atributos
  * que moravam num painel ao lado agora são o selo «Privado» no título e a aba
  * Geral das Configurações.
  *
  * Cada grupo vem de `irmaosOrdenados`, a mesma ordenação da árvore, para o
  * arrastar de lá aparecer aqui. Criar Lista e Pasta usa o MESMO diálogo da
- * árvore: ele vive na casca e abre por parâmetro de URL, então aqui basta pedir.
+ * árvore: ele vive na casca e abre por parâmetro de URL, então aqui basta pedir;
+ * o Documento tem o diálogo dele (`documento-dialogs.tsx`), no mesmo parâmetro.
  */
 
 import { use, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Folder, LayoutDashboard, List, Lock, Plus, Settings } from "lucide-react";
+import { ExternalLink, FileText, Folder, LayoutDashboard, List, Lock, Plus, Settings } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import { useContagensDasListas } from "@/dados/tarefas/contagens";
 import { effectiveLifecycleOfList, irmaosOrdenados, memberReachesContainer } from "@n1/dominio/derive";
@@ -34,6 +36,7 @@ import {
 import { shortcutHref } from "@/features/estrutura/shortcuts";
 import { useCreateContainerDialog } from "@/features/estrutura/create-container-dialog";
 import { AcessosDoConteinerDialog } from "@/features/estrutura/acessos-do-conteiner-dialog";
+import { documentosDoPai, LinhaDeDocumento } from "@/features/estrutura/linha-de-documento";
 
 export default function EspacoPage({ params }: { params: Promise<{ espaco: string }> }) {
   const { espaco } = use(params);
@@ -62,11 +65,12 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
   const pai = { type: "space", id: record.id } as const;
   const listas = irmaosOrdenados(state, "list", pai).filter((l) => memberReachesContainer(state, memberId, "list", l.id)) as Lista[];
   const pastas = irmaosOrdenados(state, "folder", pai).filter((f) => memberReachesContainer(state, memberId, "folder", f.id)) as Pasta[];
+  const documentos = documentosDoPai(state, memberId, pai);
   const atalhos = record.shortcuts ?? [];
   const paineis = state.panels.filter((p) => p.anchor?.id === record.id);
 
-  // A22 — sem Lista nem Pasta: um só estado vazio no lugar das duas seções.
-  const vazio = listas.length + atalhos.length === 0 && pastas.length === 0;
+  // A22 — sem Lista, Pasta nem Documento: um só estado vazio no lugar das três seções.
+  const vazio = listas.length + atalhos.length === 0 && pastas.length === 0 && documentos.length === 0;
   const contagem = `${listas.length} ${listas.length === 1 ? "Lista" : "Listas"} · ${pastas.length} ${pastas.length === 1 ? "Pasta" : "Pastas"}`;
 
   return (
@@ -108,6 +112,7 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                 items={[
                   { label: "Lista", onSelect: () => openCreate("lista", "space", record.id) },
                   { label: "Pasta", onSelect: () => openCreate("pasta", "space", record.id) },
+                  { label: "Documento", onSelect: () => openCreate("documento", "space", record.id) },
                 ]}
               />
             ) : null}
@@ -124,7 +129,7 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
               compact
               icon={<Icone de={List} tamanho="lg" />}
               title="Este Espaço está vazio."
-              hint="Crie uma Lista ou uma Pasta pelo botão Criar."
+              hint="Crie uma Lista, uma Pasta ou um Documento pelo botão Criar."
               action={
                 ativo ? (
                   <Button size="sm" variant="primary" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => openCreate("lista", "space", record.id)}>
@@ -225,6 +230,25 @@ export default function EspacoPage({ params }: { params: Promise<{ espaco: strin
                 )}
               </section>
 
+              {/* ------------------------------------------------------ documentos
+                  A mesma régua das Listas; a ordem é a gravada (D-19-10). */}
+              <section>
+                <ReguaDeSecao rotulo="Documentos" contagem={documentos.length} />
+                {documentos.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={<Icone de={FileText} tamanho="lg" />}
+                    title="Nenhum Documento aqui."
+                    hint={ativo ? "Crie um Documento pelo botão Criar." : undefined}
+                  />
+                ) : (
+                  <ul className="pilha-solta">
+                    {documentos.map((doc) => (
+                      <LinhaDeDocumento key={doc.id} estado={state} doc={doc} />
+                    ))}
+                  </ul>
+                )}
+              </section>
             </>
           )}
 

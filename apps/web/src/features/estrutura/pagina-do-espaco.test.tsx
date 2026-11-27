@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { memberReachesContainer } from "@n1/dominio/derive";
-import { archiveContainer, createFolder, createList, createSpace } from "@n1/dominio/operations";
+import { documentosDoPai } from "@/features/estrutura/linha-de-documento";
+import { archiveContainer, archiveDoc, createDoc, createFolder, createList, createSpace, trashDoc } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
@@ -105,17 +106,26 @@ describe("Página do Espaço — formato da Pasta (2.1.9)", () => {
     expect(linksDe("/estrutura/listas/")).toEqual(["lst_pos_venda", "lst_indicadores", "lst_prospeccao"]);
   });
 
-  it("o menu «Criar neste Espaço» tem Lista e Pasta, nessa ordem, e «Lista» abre o diálogo com o Espaço já escolhido", async () => {
+  it("o menu «Criar neste Espaço» tem Lista, Pasta e Documento, nessa ordem, e «Lista» abre o diálogo com o Espaço já escolhido", async () => {
     await montar(COMERCIAL);
     abrirMenuCriar();
 
     const itens = screen.getAllByRole("menuitem").map((i) => i.textContent?.trim());
-    expect(itens).toEqual(["Lista", "Pasta"]);
+    expect(itens).toEqual(["Lista", "Pasta", "Documento"]);
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Lista" }));
     expect(replace).toHaveBeenCalledTimes(1);
     const destino = new URL(String(replace.mock.calls[0]![0]), "http://x");
     expect(destino.searchParams.get("criar")).toBe(`lista:space:${COMERCIAL}`);
+  });
+
+  it("«Documento» pede o diálogo do Documento com o Espaço como pai (D-19-12)", async () => {
+    await montar(COMERCIAL);
+    abrirMenuCriar();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Documento" }));
+    expect(replace).toHaveBeenCalledTimes(1);
+    const destino = new URL(String(replace.mock.calls[0]![0]), "http://x");
+    expect(destino.searchParams.get("criar")).toBe(`documento:space:${COMERCIAL}`);
   });
 
   it("«Pasta» pede a criação de uma Pasta dentro do Espaço", async () => {
@@ -189,7 +199,7 @@ describe("Página do Espaço — Painéis, vazios e plural (2.1.9)", () => {
     await montar(id);
 
     expect(screen.getByText("Este Espaço está vazio.")).toBeTruthy();
-    expect(screen.getByText("Crie uma Lista ou uma Pasta pelo botão Criar.")).toBeTruthy();
+    expect(screen.getByText("Crie uma Lista, uma Pasta ou um Documento pelo botão Criar.")).toBeTruthy();
     // Um só aviso: nenhuma das duas réguas, nem as linhas de grupo vazio.
     expect(screen.queryByText("Nenhuma Lista.")).toBeNull();
     expect(screen.queryByText("Nenhuma Pasta.")).toBeNull();
@@ -241,5 +251,83 @@ describe("Página do Espaço — Painéis, vazios e plural (2.1.9)", () => {
     await montar(id);
     expect(screen.queryByText("Este Espaço está vazio.")).toBeNull();
     expect(screen.getByText(/Caixa de Entrada do CRM/)).toBeTruthy();
+  });
+});
+
+/** Um Documento no estado de teste, sob o pai dado. */
+function documento(titulo: string, parentId: string, parentType: "space" | "folder" = "space"): string {
+  const r = createDoc(state, THIAGO, { title: titulo, parentType, parentId });
+  if (!r.ok) throw new Error(r.error);
+  return r.value.id;
+}
+
+describe("Página do Espaço — a seção «Documentos» (19-06, D-19-10, D-19-12)", () => {
+  it("lista os Documentos do Espaço na ordem gravada, com link, `title` com o nome completo e a data da última alteração", async () => {
+    const longo = "Ata da reunião de planejamento do segundo semestre com todas as áreas comerciais e de entrega";
+    const a = documento(longo, COMERCIAL);
+    const b = documento("Briefing", COMERCIAL);
+    state.docs.find((d) => d.id === a)!.order = 9;
+    state.docs.find((d) => d.id === b)!.order = 2;
+    await montar(COMERCIAL);
+
+    expect(linksDe("/estrutura/documentos/")).toEqual([b, a]);
+    const link = document.querySelector<HTMLAnchorElement>(`a[href="/estrutura/documentos/${a}"]`)!;
+    expect(link.querySelector("[title]")?.getAttribute("title")).toBe(longo);
+    expect(link.textContent).toContain("Atualizado em");
+    const regua = screen.getByText("Documentos");
+    expect(regua.parentElement?.textContent).toContain("2");
+  });
+
+  it("a seção vem depois das Pastas e antes dos Painéis", async () => {
+    documento("Manual", "spc_ops");
+    await montar("spc_ops");
+    const pastas = screen.getAllByText("Pastas")[0]!;
+    const documentos = screen.getByText("Documentos");
+    const paineis = screen.getByText("Painéis");
+    expect(pastas.compareDocumentPosition(documentos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(documentos.compareDocumentPosition(paineis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("sem Documento, a seção diz «Nenhum Documento aqui.» com a dica do botão Criar", async () => {
+    await montar(COMERCIAL);
+    expect(screen.getByText("Documentos")).toBeTruthy();
+    expect(screen.getByText("Nenhum Documento aqui.")).toBeTruthy();
+    expect(screen.getByText("Crie um Documento pelo botão Criar.")).toBeTruthy();
+  });
+
+  it("um Espaço só com Documento não está vazio", async () => {
+    const id = espacoCom("So documento", 0, 0);
+    documento("Único", id);
+    await montar(id);
+    expect(screen.queryByText("Este Espaço está vazio.")).toBeNull();
+    expect(linksDe("/estrutura/documentos/")).toHaveLength(1);
+  });
+
+  it("o Documento arquivado leva o selo «arquivado»; o da lixeira não aparece", async () => {
+    const arquivado = documento("Antigo", COMERCIAL);
+    const naLixeira = documento("Descartado", COMERCIAL);
+    expect(archiveDoc(state, THIAGO, arquivado).ok).toBe(true);
+    expect(trashDoc(state, THIAGO, naLixeira).ok).toBe(true);
+    await montar(COMERCIAL);
+
+    const link = document.querySelector<HTMLAnchorElement>(`a[href="/estrutura/documentos/${arquivado}"]`)!;
+    expect(within(link).getByText("arquivado")).toBeTruthy();
+    expect(document.querySelector(`a[href="/estrutura/documentos/${naLixeira}"]`)).toBeNull();
+    expect(screen.queryByText("Descartado")).toBeNull();
+  });
+
+  it("um estado sem a coleção `docs` mostra a seção vazia e não quebra a página (A9)", async () => {
+    delete (state as { docs?: unknown }).docs;
+    await montar(COMERCIAL);
+    expect(screen.getByText("Nenhum Documento aqui.")).toBeTruthy();
+  });
+
+  it("segunda barreira: o Documento de um pai que o Membro não alcança não entra na lista (T-19-26)", () => {
+    const privada = createFolder(state, THIAGO, { name: "Reservada", parentType: "space", parentId: COMERCIAL, isPrivate: true });
+    if (!privada.ok) throw new Error(privada.error);
+    const id = documento("Segredo", privada.value.id, "folder");
+    const pai = { type: "folder", id: privada.value.id } as const;
+    expect(documentosDoPai(state, THIAGO, pai).map((d) => d.id)).toEqual([id]);
+    expect(documentosDoPai(state, "mem_tiago", pai)).toEqual([]);
   });
 });

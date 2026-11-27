@@ -11,12 +11,14 @@
  * o formulário empilhado. Tipo e nível são a contagem do cabeçalho.
  *
  * Criar Lista e Subpasta usa o MESMO diálogo da árvore de navegação: ele vive
- * na casca e é aberto por um parâmetro de URL, então aqui basta pedir.
+ * na casca e é aberto por um parâmetro de URL, então aqui basta pedir. O
+ * Documento (19-06, D-19-12) tem o diálogo dele, no mesmo parâmetro, e a seção
+ * «Documentos» vem depois das Listas e das Subpastas (D-19-10).
  */
 
 import { use, useState } from "react";
 import Link from "next/link";
-import { Folder, List, Plus, Settings } from "lucide-react";
+import { FileText, Folder, List, Plus, Settings } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import { useContagensDasListas } from "@/dados/tarefas/contagens";
 import { containerAdminRefusal, effectiveLifecycleOfList, irmaosOrdenados, memberReachesContainer } from "@n1/dominio/derive";
@@ -37,6 +39,7 @@ import { useCreateContainerDialog } from "@/features/estrutura/create-container-
 import { useMoverConteinerDialog } from "@/features/estrutura/mover-conteiner-dialog";
 import { SprintPanel } from "@/features/estrutura/sprint-panel";
 import { AcessosDoConteinerDialog } from "@/features/estrutura/acessos-do-conteiner-dialog";
+import { documentosDoPai, LinhaDeDocumento } from "@/features/estrutura/linha-de-documento";
 
 export default function PastaPage({ params }: { params: Promise<{ pasta: string }> }) {
   const { pasta } = use(params);
@@ -68,6 +71,7 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
   const pai = { type: "folder", id: record.id } as const;
   const subpastas = (irmaosOrdenados(state, "folder", pai) as readonly Pasta[]).filter((f) => memberReachesContainer(state, memberId, "folder", f.id));
   const listas = (irmaosOrdenados(state, "list", pai) as readonly Lista[]).filter((l) => memberReachesContainer(state, memberId, "list", l.id));
+  const documentos = documentosDoPai(state, memberId, pai);
   const recusaDeMover = containerAdminRefusal(state, memberId, "folder", record.id);
 
   const tipo = ehPasta ? "Pasta" : "Subpasta";
@@ -92,7 +96,7 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
             <AcessosDoConteinerDialog open={vendoAcessos} type="folder" id={record.id} onClose={() => setVendoAcessos(false)} />
             {ativa ? (
               ehPasta ? (
-                // A Pasta cria Lista ou Subpasta; a Subpasta só cria Lista (A3.4).
+                // A Pasta cria Lista, Subpasta ou Documento; a Subpasta, Lista ou Documento (A3.4).
                 <ActionMenu
                   label="Criar nesta Pasta"
                   trigger={
@@ -104,12 +108,23 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                   items={[
                     { label: "Lista", onSelect: () => openCreate("lista", "folder", record.id) },
                     { label: "Subpasta", onSelect: () => openCreate("pasta", "folder", record.id) },
+                    { label: "Documento", onSelect: () => openCreate("documento", "folder", record.id) },
                   ]}
                 />
               ) : (
-                <Button size="sm" variant="primary" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => openCreate("lista", "folder", record.id)}>
-                  Nova Lista
-                </Button>
+                <ActionMenu
+                  label="Criar nesta Subpasta"
+                  trigger={
+                    <span className="btn btn-solido btn-sm">
+                      <Icone de={Plus} tamanho="xs" />
+                      Criar
+                    </span>
+                  }
+                  items={[
+                    { label: "Lista", onSelect: () => openCreate("lista", "folder", record.id) },
+                    { label: "Documento", onSelect: () => openCreate("documento", "folder", record.id) },
+                  ]}
+                />
               )
             ) : null}
             {/* A8-bis: a casa das próximas ações da Pasta; hoje só «Mover para…» (D-10). */}
@@ -133,7 +148,7 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                   compact
                   icon={<Icone de={List} tamanho="lg" />}
                   title={ehPasta ? "Esta Pasta está vazia." : "Esta Subpasta está vazia."}
-                  hint={ehPasta ? "Crie uma Lista ou uma Subpasta pelo botão Criar." : "Crie uma Lista pelo botão Nova Lista."}
+                  hint={ehPasta ? "Crie uma Lista ou uma Subpasta pelo botão Criar." : "Crie uma Lista ou um Documento pelo botão Criar."}
                   action={
                     ativa ? (
                       <Button size="sm" variant="primary" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => openCreate("lista", "folder", record.id)}>
@@ -217,6 +232,26 @@ export default function PastaPage({ params }: { params: Promise<{ pasta: string 
                 )}
               </section>
             ) : null}
+
+            {/* ------------------------------------------------- documentos
+                Depois das Subpastas e das Listas, na ordem gravada (D-19-10). */}
+            <section>
+              <ReguaDeSecao rotulo="Documentos" contagem={documentos.length} />
+              {documentos.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={<Icone de={FileText} tamanho="lg" />}
+                  title="Nenhum Documento aqui."
+                  hint={ativa ? "Crie um Documento pelo botão Criar." : undefined}
+                />
+              ) : (
+                <ul className="pilha-solta">
+                  {documentos.map((doc) => (
+                    <LinhaDeDocumento key={doc.id} estado={state} doc={doc} />
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
 
           {/* Sprints é um MODO da Pasta, não conteúdo dela: mora ao lado. */}

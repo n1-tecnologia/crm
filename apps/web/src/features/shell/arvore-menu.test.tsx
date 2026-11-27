@@ -797,3 +797,126 @@ describe("Documento na árvore (19-06, D-19-10, D-19-12) — o traçador", () =>
     expect(document.querySelector("a[href^='/estrutura/documentos/']")).toBeNull();
   });
 });
+
+describe("Documento na Pasta e na Subpasta — árvore e páginas (19-06, D-19-10, D-19-12)", () => {
+  async function montarPagina(pastaId: string) {
+    const params = Promise.resolve({ pasta: pastaId });
+    await act(async () => {
+      render(
+        <StoreProvider
+          sessao={{ memberId: THIAGO }}
+          estadoInicial={{ data: state, revisao: 1, ordens: ordensDeTodasAsColecoes(state) }}
+          transporte={servidor.transporte}
+        >
+          <Suspense fallback="carregando">
+            <PastaPage params={params} />
+          </Suspense>
+        </StoreProvider>,
+      );
+    });
+  }
+
+  const linksDeDocumentos = (): string[] =>
+    [...document.querySelectorAll<HTMLAnchorElement>("a[href^='/estrutura/documentos/']")].map((a) => a.getAttribute("href")!.replace("/estrutura/documentos/", ""));
+
+  it("o «+» da Pasta tem Lista, Subpasta e Documento; o da Subpasta, Lista e Documento", async () => {
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("fld_clientes")).toBe(true));
+
+    expect(nomes(abrirMais("fld_clientes"))).toEqual(["Lista", "Subpasta", "Documento"]);
+    fireEvent.click(item("Documento"));
+    expect((await enderecoAtual()).get("criar")).toBe("documento:folder:fld_clientes");
+    cleanup();
+    await limparEndereco();
+
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("fld_ativacao")).toBe(true));
+    expect(nomes(abrirMais("fld_ativacao"))).toEqual(["Lista", "Documento"]);
+    fireEvent.click(item("Documento"));
+    expect((await enderecoAtual()).get("criar")).toBe("documento:folder:fld_ativacao");
+  });
+
+  it("os Documentos de uma Pasta e de uma Subpasta vêm depois das Subpastas e das Listas, na ordem gravada", async () => {
+    const p = pasta("Origem A");
+    const sub = pasta("Sub A", p, "folder");
+    const l = lista("Lista A", p);
+    const d2 = documento("Segundo", p, "folder");
+    const d1 = documento("Primeiro", p, "folder");
+    state.docs.find((d) => d.id === d2)!.order = 7;
+    state.docs.find((d) => d.id === d1)!.order = 3;
+    const ds = documento("Da subpasta", sub, "folder");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d1)).toBe(true));
+
+    expect(filhosDe(p)).toEqual([sub, l, d1, d2]);
+    expect(filhosDe(sub)).toEqual([ds]);
+  });
+
+  it("a árvore inerte do Convidado não tem «+» em nenhuma linha", async () => {
+    const p = pasta("Origem A");
+    documento("Visto", p, "folder");
+    for (const [resourceType, resourceId] of [["space", "spc_com"], ["folder", p]] as const) {
+      state.grants.push({
+        id: `gr_teste_${resourceId}`,
+        workspaceId: state.workspace.id,
+        subjectKind: "member",
+        subjectId: BEATRIZ,
+        action: "ver",
+        resourceType,
+        resourceId,
+        scope: "subarvore",
+        origin: "compartilhamento",
+        grantedBy: THIAGO,
+        grantedAt: new Date().toISOString(),
+      });
+    }
+    montar(<AppShell>{null}</AppShell>, BEATRIZ);
+    const painel = await screen.findByRole("complementary", { name: "Navegação" });
+    await waitFor(() => expect(within(painel).getByText("Visto")).toBeTruthy());
+    expect(within(painel).queryAllByRole("button", { name: /^Criar dentro de / })).toHaveLength(0);
+  });
+
+  it("página da Pasta: «Criar nesta Pasta» tem Lista, Subpasta e Documento, e a seção «Documentos» vem depois das Subpastas", async () => {
+    const p = pasta("Origem A");
+    lista("Lista A", p);
+    const d = documento("Ata", p, "folder");
+    await montarPagina(p);
+
+    fireEvent.click(screen.getByRole("button", { name: "Criar nesta Pasta" }));
+    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(["Lista", "Subpasta", "Documento"]);
+    fireEvent.click(item("Documento"));
+    expect((await enderecoAtual()).get("criar")).toBe(`documento:folder:${p}`);
+
+    expect(linksDeDocumentos()).toEqual([d]);
+    const subpastas = screen.getByText("Subpastas");
+    const documentos = screen.getByText("Documentos");
+    expect(subpastas.compareDocumentPosition(documentos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("página da Subpasta: o botão «Nova Lista» do cabeçalho virou o menu «Criar nesta Subpasta», e a seção «Documentos» vem depois das Listas", async () => {
+    const p = pasta("Origem A");
+    const sub = pasta("Sub A", p, "folder");
+    lista("Lista da sub", sub);
+    const d = documento("Ata da sub", sub, "folder");
+    await montarPagina(sub);
+
+    expect(screen.queryByRole("button", { name: "Nova Lista" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Criar nesta Subpasta" }));
+    expect(nomes(screen.getAllByRole("menuitem"))).toEqual(["Lista", "Documento"]);
+    fireEvent.click(item("Documento"));
+    expect((await enderecoAtual()).get("criar")).toBe(`documento:folder:${sub}`);
+
+    expect(linksDeDocumentos()).toEqual([d]);
+    const listas = screen.getByText("Listas");
+    const documentos = screen.getByText("Documentos");
+    expect(listas.compareDocumentPosition(documentos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a Subpasta vazia diz «Crie uma Lista ou um Documento pelo botão Criar.» e a seção «Documentos» «Nenhum Documento aqui.»", async () => {
+    const p = pasta("Origem A");
+    const sub = pasta("Sub A", p, "folder");
+    await montarPagina(sub);
+    expect(screen.getByText("Crie uma Lista ou um Documento pelo botão Criar.")).toBeTruthy();
+    expect(screen.getByText("Nenhum Documento aqui.")).toBeTruthy();
+  });
+});
