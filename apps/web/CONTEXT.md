@@ -353,6 +353,21 @@ está no estado abre na hora e a linha do tempo completa chega por cima; uma aus
 até o servidor responder, e o 404 (inexistente ou oculta, igual) cai na tela de "não encontrada" de sempre. A gaveta da Conta
 e o diálogo de mover usam `useGarantirTarefa`: esqueleto (ou "Conferindo a Tarefa…") até a Tarefa chegar, sem recusa falsa.
 
+**O que olha as Tarefas de todas as Listas é o digesto (18-17, D-18-01).** O selo do trilho, o sino e "Minhas Tarefas" da
+barra global, a página de Notificações, o panorama do robô, o Início e Minhas Tarefas não leem `state.tasks`: usam
+`dados/tarefas/digesto.ts`. `useDigestoDoMembro()` (`GET /tarefas/digesto`: abertas, vencidas, Notificações sem as Conversas,
+agenda de hoje, as listas cortadas em 50 com o total exato ao lado), `useMinhasTarefas(recorte, limite, deslocamento)`
+(`GET /tarefas/minhas`: uma página de um dos seis recortes e as seis contagens) e `useConcluidasDoPeriodo(periodo)`
+(`GET /tarefas/estatisticas`: os instantes concluídos, que `estatisticasComConcluidas` transforma nas métricas). A chave do
+SWR é uma tupla com `revisaoDoServidor` (o digesto é relido a cada revisão, e a revisão não vai na URL) e `keepPreviousData`
+só vale para o MESMO pedido. Enquanto a resposta não chega o hook devolve `undefined` e a tela mostra só a forma (esqueleto), nunca
+um 0: o selo fica sem número. `useNotificacoesDoMembro()` soma `digesto.notificacoes.total` com o `total` das Conversas e devolve
+`totais` (o tamanho inteiro de cada lista), `digestoPronto` e a forma de sempre. As seções de Notificações dizem "Mostrando N de M."
+quando cortadas; o Início monta a fila de "Suas Tarefas" com `filaDoInicio` sobre as 50 primeiras abertas (a ordem de
+`gruposDeTarefas`); Minhas Tarefas pede 50 por vez (`RecordList` com `aoMostrarMais`: "Mostrar mais" acrescenta, trocar de aba volta
+ao começo). Em modo `inteiro` os três hooks calculam com as mesmas funções do domínio sobre o store, sem rede. Uma tela
+nova que precise de "todas as Tarefas do Membro" pede uma destas rotas, nunca soma `state.tasks`.
+
 ## Quem vê o quê na tela
 
 `GET /estado` hidrata o Espaço de Trabalho **inteiro**, sem filtro de
@@ -367,7 +382,7 @@ cliente de qualquer forma.
 | Página e popup da Tarefa | `memberSeesTask` |
 | "Compartilhadas comigo" (trilho, `shell/compartilhadas-comigo.tsx`) | `memberSeesTask && !memberReachesContainer` — só o que a árvore não dá |
 | Busca global (`/buscar`) | Tarefas vêm de `GET /tarefas?q=` (o servidor recorta, 18-14); `memberReachesContainer` nas Listas; Contatos, Empresas, Negócios e Conversas vêm da api (`?q=`, 15-14) |
-| "Minhas Tarefas" / "Todas que eu vejo" (`estrutura/tarefas`) | `memberSeesTask` |
+| "Minhas Tarefas" / "Todas que eu vejo" (`estrutura/tarefas`) | `memberSeesTask`, no servidor: `GET /tarefas/minhas` (18-17) |
 
 A visibilidade da Tarefa é **derivada**, nunca lida de `state.grants` à mão
 por um componente: `List.sharedWithDefinitionIds` declara, como dado na
