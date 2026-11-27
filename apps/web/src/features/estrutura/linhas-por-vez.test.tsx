@@ -18,7 +18,7 @@ import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { PAGAR_PROFILE } from "@/features/estrutura/financeiro/lens";
 import { TabelaDeTarefas } from "@/features/estrutura/tabela-de-tarefas";
-import { FinanceTable } from "@/features/estrutura/financeiro/contas-view";
+import { FinanceCards, FinanceTable } from "@/features/estrutura/financeiro/contas-view";
 import { LINHAS_POR_VEZ, useLinhasPorVez } from "@/features/estrutura/linhas-por-vez";
 
 vi.mock("next/navigation", () => ({
@@ -205,6 +205,55 @@ describe("TabelaDeTarefas — o mesmo teto", () => {
     state = { ...state, tasks: [...state.tasks, ...todas] };
     montar(todas);
     expect(linhas()).toBe(120);
+    expect(botaoMais()).toBeNull();
+  });
+});
+
+describe("FinanceCards — o mesmo teto na versão estreita", () => {
+  function montar(tasks: readonly Task[]) {
+    const ui = (lista: readonly Task[]) => (
+      <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+        <FinanceCards state={state} profile={PAGAR_PROFILE} tasks={lista} nomes={new Map()} openTask={() => {}} />
+      </StoreProvider>
+    );
+    const r = render(ui(tasks));
+    return { ...r, de: (lista: readonly Task[]) => r.rerender(ui(lista)) };
+  }
+  const cartoes = (): number => document.querySelectorAll("ul > li:not([data-faixa])").length;
+
+  it("2.900 Contas: desenha 200 cartões e 'Mostrar mais (2700 restantes)'; um clique desenha 400", () => {
+    const todas = clones(moldeDaLista(CP.listId), 2900);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    montar(todas);
+    expect(cartoes()).toBe(200);
+    expect(botaoMais()?.textContent).toBe("Mostrar mais (2700 restantes)");
+    fireEvent.click(botaoMais() as HTMLElement);
+    expect(cartoes()).toBe(400);
+    expect(botaoMais()?.textContent).toBe("Mostrar mais (2500 restantes)");
+  }, TEMPO);
+
+  it("até 200 Contas: tudo desenhado, sem botão", () => {
+    const todas = clones(moldeDaLista(CP.listId), 120);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    montar(todas);
+    expect(cartoes()).toBe(120);
+    expect(botaoMais()).toBeNull();
+  });
+
+  it("filtrar para 50 volta a 50 cartões e tira o botão", () => {
+    const todas = clones(moldeDaLista(CP.listId), 900);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    const { de } = montar(todas);
+    fireEvent.click(botaoMais() as HTMLElement);
+    expect(cartoes()).toBe(400);
+    de(todas.slice(0, 50));
+    expect(cartoes()).toBe(50);
+    expect(botaoMais()).toBeNull();
+  }, TEMPO);
+
+  it("sem Contas: mostra o estado vazio, sem botão", () => {
+    montar([]);
+    expect(screen.getByText("Nenhuma conta passa pelos filtros.")).toBeTruthy();
     expect(botaoMais()).toBeNull();
   });
 });
