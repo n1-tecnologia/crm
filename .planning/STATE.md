@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-02-PLAN.md
-last_updated: "2026-11-27T09:05:51.689Z"
+stopped_at: Completed 18-03-PLAN.md
+last_updated: "2026-11-27T09:15:09.751Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: 0cdb0c126b9031d4a21869156eb55e9f51ad1f66
+state_head: 738ce1e5b517905bcce18e92585ddd82a4feff20
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 307
+  completed_plans: 308
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 3 of 20
+Plan: 4 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -526,6 +526,7 @@ Progress: [██████░░░░] 63%
 | Phase 17 P14 | 20min | 3 tasks | 10 files |
 | Phase 18 P01 | 10 min | 3 tasks | 9 files |
 | Phase 18 P02 | 6 min | 2 tasks | 6 files |
+| Phase 18 P03 | 13min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -905,6 +906,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 17]: 17-14: o retorno do login lê code e state uma vez, limpa o endereço (replaceState) e só leva à ficha do Canal com id validado; error diferente de access_denied vira frase fixa
 - [Phase 18]: 18-01: a Lista Solicitações de pagamento não existe no seed; o Espaço grande a clona da de Contas a pagar com o id fixo, e a Lista comum é lst_ativacao
 - [Phase 18]: 18-02: memberSeesTaskRecord aceita um Map opcional do alcance por Lista; visibilidadePara fica O(N) com a mesma saída e semInativos/inativosDe (fatias-do-estado) recebem só estado já recortado por visibilidadePara (T-18-05)
+- [Phase 18]: 18-03: guardar devolve undefined quando a entrada não ficou (revisão menor ou acima do teto) e a entrada anterior do Espaço sai antes do teto; o corpo de GET /estado segue idêntico (JSON.stringify enviado como string)
 
 ### Pending Todos
 
@@ -966,6 +968,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T09:05:46.849Z
-Stopped at: Completed 18-02-PLAN.md
+Last session: 2026-11-27T09:15:09.445Z
+Stopped at: Completed 18-03-PLAN.md
 Resume file: None

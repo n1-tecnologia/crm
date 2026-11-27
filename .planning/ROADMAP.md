@@ -1019,7 +1019,7 @@ Plans:
 **Goal:** A Mary abre o CRM em até 2 a 3 s e troca de Lista em menos de 1 s, mesmo com as 6.504 Tarefas ativas do espelho do ClickUp (hoje: abertura de 31 s, HTML de 32,5 MB, clique de 1,8 s a 8 s com a página travada). Relato do time de 2026-11-23, medido no Chrome com a conta de administrador. A causa está no código: o layout do shell espera `GET /estado` inteiro (sem cache) antes de mostrar qualquer coisa e embute o `DataState` na página; as Tarefas não têm rota por recurso; arquivados e lixeira não saem de `hidratar()`. Entram o passo 2 da Fase 13 (cache que pula a releitura quando a revisão não mudou), tirar arquivados e lixeira da carga e carregar só a Lista aberta; o passo 3 da Fase 13 (API perto do banco) segue decisão de infra do dono. A busca que perde letras (`buscar/page.tsx`) e a barra lateral ficam fora, em tarefas rápidas próprias.
 **Requirements**: TBD (rastreio pelas decisões D-18-01..D-18-13 de `18-CONTEXT.md`)
 **Depends on:** Phase 17
-**Plans:** 2/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
+**Plans:** 3/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
 
 Plans:
 **Wave 1**
@@ -1027,7 +1027,7 @@ Plans:
 - [x] 18-02-PLAN.md — Domínio: `visibilidadePara` em O(N) e o corte por ciclo de vida efetivo (`semInativos`/`inativosDe`)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 18-03-PLAN.md — Cache por revisão na leitura (`GET /estado`, anexos) e a linha `leitura medida`
+- [x] 18-03-PLAN.md — Cache por revisão na leitura (`GET /estado`, anexos) e a linha `leitura medida`
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 18-04-PLAN.md — Cache por revisão na gravação (`executar()` em 2 idas, cache == banco) e `cache` em `gravacao medida`
