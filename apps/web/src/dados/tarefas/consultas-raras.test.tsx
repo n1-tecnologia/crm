@@ -10,12 +10,13 @@
 
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { maiorIdDe } from "@n1/dominio/operations";
 import { visibilidadePara } from "@n1/dominio/derive-visibilidade";
-import { estruturaDoEstado, semInativos } from "@n1/dominio/fatias-do-estado";
+import { estruturaDoEstado, semInativos, tarefasCompartilhadasCom as compartilhadasDoDominio } from "@n1/dominio/fatias-do-estado";
+import { effectiveListConfig } from "@n1/dominio/derive";
 import { usosDaConfiguracao, type UsosDaConfiguracao } from "@n1/dominio/consultas-de-tarefas";
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
@@ -35,6 +36,8 @@ import { StoreProvider, useRehidratar } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import TagsPage from "@/app/(shell)/configuracoes/tags/page";
 import CamposPage from "@/app/(shell)/configuracoes/campos/page";
+import { FieldDefinitionsEditor, StatusSetEditor, TaskTypesEditor } from "@/features/estrutura/configuration-editors";
+import { tarefasCompartilhadasCom } from "@/features/shell/compartilhadas-comigo";
 import { useUsosDaConfiguracao } from "./consultas-raras";
 
 const MEMBRO = "mem_thiago";
@@ -242,5 +245,103 @@ describe("Tags e Campos em Configurações com os usos do servidor (D-18-07)", (
     expect(linhaDoCampo("Turma").textContent).toMatch(/2 valor\(es\) arquivado\(s\) fora do alcance/);
     // Campo que a resposta não traz: nenhuma Tarefa o preencheu.
     expect(linhaDoCampo("Horas previstas").textContent).toMatch(/0 registro\(s\)/);
+  });
+});
+
+/** Prepara uma resposta de `GET /tarefas/usos` que o teste libera quando quiser (o fetch só acontece depois do `getSession`). */
+async function segurarOsUsos(): Promise<(r: Response) => void> {
+  let responder: (r: Response) => void = () => undefined;
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (responder = resolve)));
+  return (r) => responder(r);
+}
+
+async function aguardarOPedido(): Promise<void> {
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+}
+
+describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servidor (D-18-07)", () => {
+  const relatorio = vi.fn();
+
+  it("Status: cada linha mostra as Tarefas da soma de `statusPorLista` das Listas que consomem o Conjunto", async () => {
+    const estado = ativoDoServidor();
+    const lista = estado.lists.find((l) => l.id === "lst_prospeccao")!;
+    const conjunto = effectiveListConfig(estado, lista.id)!.statusSet;
+    const [primeiro, segundo] = [...conjunto.definitions].sort((a, b) => a.order - b.order);
+    const listasDoConjunto = estado.lists.filter((l) => effectiveListConfig(estado, l.id)?.statusSet.id === conjunto.id);
+    expect(listasDoConjunto.length).toBeGreaterThan(1);
+    const [daLista, daOutra] = listasDoConjunto;
+    const liberar = await segurarOsUsos();
+    render(
+      <Raiz>
+        <StatusSetEditor containerType="list" containerId={lista.id} own set={conjunto} definedAtName="Lista" report={relatorio} />
+      </Raiz>,
+    );
+    expect(document.body.textContent).not.toMatch(/\d+ Tarefa\(s\)/);
+    await aguardarOPedido();
+    await act(async () => {
+      liberar(
+        usos({
+          statusPorLista: {
+            [daLista!.id]: { [primeiro!.id]: 3, [segundo!.id]: 1 },
+            [daOutra!.id]: { [primeiro!.id]: 2 },
+            // Uma Lista que não consome este Conjunto não entra na soma.
+            lst_que_nao_consome: { [primeiro!.id]: 99 },
+          },
+        }),
+      );
+    });
+    await waitFor(() => expect(document.body.textContent).toMatch(/5 Tarefa\(s\)/));
+    expect(document.body.textContent).toMatch(/1 Tarefa\(s\)/);
+    expect(document.body.textContent).not.toMatch(/99 Tarefa/);
+  });
+
+  it("Tipo: o número vem do servidor, e remover fica desligado com \"Conferindo o uso…\" até ele chegar", async () => {
+    const liberar = await segurarOsUsos();
+    render(
+      <Raiz>
+        <TaskTypesEditor containerType="space" containerId="spc_com" report={relatorio} />
+      </Raiz>,
+    );
+    const linhaDo = (nome: string): HTMLElement => screen.getByText(nome).closest("li")!;
+    expect(linhaDo("Marco").textContent).not.toMatch(/Tarefa\(s\)/);
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Marco" }));
+    const remover = screen.getByRole("menuitem", { name: "Remover" });
+    expect(remover.getAttribute("aria-disabled")).toBe("true");
+    expect(remover.getAttribute("title")).toBe("Conferindo o uso…");
+
+    await aguardarOPedido();
+    await act(async () => {
+      liberar(usos({ tipos: { tt_tarefa_com: 12, tt_marco_com: 0 } }));
+    });
+    await waitFor(() => expect(linhaDo("Tarefa").textContent).toMatch(/12 Tarefa\(s\)/));
+    expect(linhaDo("Marco").textContent).toMatch(/0 Tarefa\(s\)/);
+  });
+
+  it("Campo: o diálogo de arquivar diz o número do servidor, e só confirma depois de ele chegar", async () => {
+    const liberar = await segurarOsUsos();
+    render(
+      <Raiz>
+        <FieldDefinitionsEditor containerType="space" containerId="spc_com" report={relatorio} />
+      </Raiz>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Cliente" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
+    const dialogo = screen.getByRole("alertdialog");
+    expect(dialogo.textContent).toMatch(/Conferindo o uso…/);
+    expect(dialogo.textContent).not.toMatch(/preservam o valor/);
+    const confirmar = within(dialogo).getByRole("button", { name: "Arquivar" });
+    expect(confirmar.hasAttribute("disabled") || confirmar.getAttribute("aria-disabled") === "true").toBe(true);
+
+    await aguardarOPedido();
+    await act(async () => {
+      liberar(usos({ campos: { fd_cliente: { filled: 4, archived: 2 } } }));
+    });
+    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefa\(s\) preservam o valor gravado/));
+  });
+});
+
+describe("Compartilhadas comigo usa a regra única do domínio (D-18-07)", () => {
+  it("`tarefasCompartilhadasCom` do arquivo é a do domínio, sem cópia própria", () => {
+    expect(tarefasCompartilhadasCom).toBe(compartilhadasDoDominio);
   });
 });
