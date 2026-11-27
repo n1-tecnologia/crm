@@ -13,10 +13,11 @@ import { MEMBROS } from "./membros";
 const viaJson = (args: unknown[]): unknown[] => JSON.parse(JSON.stringify(args)) as unknown[];
 
 describe("esquemas/membros — a forma dos args de members.ts", () => {
-  it("(a) cobertura — as 7 chaves de members.ts em registro.ts", () => {
+  it("(a) cobertura — as 8 chaves de members.ts em registro.ts", () => {
     const esperadas = [
       "alterarEmailDoConvite",
       "alterarPapelDoMembro",
+      "renomearMembro",
       "removeMember",
       "transferWorkspaceOwnership",
       "inviteMember",
@@ -85,6 +86,19 @@ describe("esquemas/membros — a forma dos args de members.ts", () => {
     expect(MEMBROS.alterarEmailDoConvite.safeParse(viaJson([{ memberId: "mem_1", email: "a@b.c", userId: "u" }])).success).toBe(false);
     expect(MEMBROS.alterarPapelDoMembro.safeParse(viaJson([{ memberId: "mem_1", roleId: "role_adm", state: "ativo" }])).success).toBe(false);
     expect(MEMBROS.alterarEmailDoConvite.safeParse(viaJson([{ memberId: "mem_1", email: "x".repeat(300) }])).success).toBe(false);
+  });
+
+  it("(e) renomear Membro: a forma da página do Membro passa; chave a mais, tipo errado e texto enorme caem", () => {
+    // configuracoes/membros/[membro]/page.tsx
+    expect(MEMBROS.renomearMembro.safeParse(viaJson([{ memberId: "mem_1", nome: "Ana Ferramentas" }])).success).toBe(true);
+    // .strict(): só memberId e nome; o resto do Membro não se escreve por aqui
+    for (const extra of [{ displayName: "x" }, { roleId: "role_adm" }, { state: "ativo" }, { userId: "u" }]) {
+      expect(MEMBROS.renomearMembro.safeParse(viaJson([{ memberId: "mem_1", nome: "Ana", ...extra }])).success).toBe(false);
+    }
+    expect(MEMBROS.renomearMembro.safeParse(viaJson([{ memberId: "mem_1", nome: 1 }])).success).toBe(false);
+    expect(MEMBROS.renomearMembro.safeParse(viaJson([{ memberId: "mem_1" }])).success).toBe(false);
+    expect(MEMBROS.renomearMembro.safeParse(viaJson([{ memberId: "mem_1", nome: "Ana" }, "sobra"])).success).toBe(false);
+    expect(MEMBROS.renomearMembro.safeParse(viaJson([{ memberId: "mem_1", nome: "x".repeat(201) }])).success).toBe(false);
   });
 
   it("(c) formas hostis caem", () => {

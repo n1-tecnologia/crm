@@ -1,6 +1,6 @@
 /**
  * A FORMA dos `args` das operações de
- * `packages/dominio/src/operations/members.ts` — 5 operações. Ver
+ * `packages/dominio/src/operations/members.ts` — 8 operações. Ver
  * `../esquemas/CONTEXT.md` para a regra da pasta e `./fragmentos.ts` para o
  * porquê da validação ser de transporte, não de regra de negócio.
  */
@@ -45,6 +45,8 @@ const GRANT_GOVERNANCE_ACCESS_INPUT = z
 export const MEMBROS = {
   alterarEmailDoConvite: z.tuple([z.object({ memberId: ID, email: z.string().max(254) }).strict()]),
   alterarPapelDoMembro: z.tuple([z.object({ memberId: ID, roleId: ID }).strict()]),
+  // 200 é teto de transporte (o mesmo de `POST /convites/aceitar`); o teto de verdade (80) e o "não vazio" são regra do domínio.
+  renomearMembro: z.tuple([z.object({ memberId: ID, nome: z.string().max(200) }).strict()]),
   removeMember: z.tuple([ID, ID]),
   // `keepRoleId || undefined` em `transfer-ownership-dialog.tsx` — é a
   // origem do helper `opcional()` (`fragmentos.ts`).

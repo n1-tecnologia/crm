@@ -158,7 +158,7 @@ import { converterSolicitacaoEmContaAPagar } from "./conversao-de-solicitacao";
 import { alterarStatusEmLote } from "./lote";
 
 // ── members.ts ──────────────────────────────────────────────────────────
-import { alterarEmailDoConvite, alterarPapelDoMembro, deleteRole, grantGovernanceAccess, inviteMember, removeMember, transferWorkspaceOwnership } from "./members";
+import { alterarEmailDoConvite, alterarPapelDoMembro, deleteRole, grantGovernanceAccess, inviteMember, removeMember, renomearMembro, transferWorkspaceOwnership } from "./members";
 // ── Sessão 12: papeis.ts, equipes.ts, acessos.ts, ciclo-do-membro.ts ─────
 import { createRole, updateRole } from "./papeis";
 import { addMemberToTeam, createTeam, deleteTeam, removeMemberFromTeam, updateTeam } from "./equipes";
@@ -482,6 +482,7 @@ export const OPERACOES = {
   // members.ts
   alterarEmailDoConvite,
   alterarPapelDoMembro,
+  renomearMembro,
   removeMember,
   transferWorkspaceOwnership,
   inviteMember,
