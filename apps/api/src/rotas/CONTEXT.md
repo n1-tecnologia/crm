@@ -8,7 +8,7 @@ Os arquivos deste diretório, desde o Plan 01-04 (`esquemas-de-argumentos.ts` ch
 
 - `operacoes.ts` — `POST /operacoes/:nome`, genérica sobre `OPERACOES` (o registro explícito de `@n1/dominio`, uma entrada por operação de domínio alcançável por HTTP).
 - `estado.ts` — `GET /estado`, a carga inicial do Espaço de Trabalho (sem os inativos, Fase 18), e `GET /estado/inativos`, o que saiu dela sob demanda; e `GET /estado/estrutura`, o Espaço sem Tarefas (Degrau 2 da Fase 18).
-- `tarefas.ts` — as rotas por recurso das Tarefas (Fase 18, Degrau 2): `GET /listas/:listId/tarefas`, `GET /listas/contagens`, `GET /tarefas/:taskId` e `POST /tarefas/por-ids`, sobre `../servicos/tarefas/leitura.ts`.
+- `tarefas.ts` — as rotas por recurso das Tarefas (Fase 18, Degrau 2): `GET /listas/:listId/tarefas`, `GET /listas/contagens`, `GET /tarefas/:taskId` e `POST /tarefas/por-ids`, sobre `../servicos/tarefas/leitura.ts`; e, no 18-10, as consultas de várias Listas (`GET /tarefas`, `/tarefas/digesto`, `/tarefas/minhas`, `/tarefas/estatisticas`, `/tarefas/usos`, `/tarefas/sucessao` e `/tarefas/atividade`), sobre `../servicos/tarefas/consultas.ts`.
 - `gesto-no-crm/` — as tabelas do gesto misto de `POST /operacoes/:nome` (Fase 15, 15-01): `LER_DO_CRM` (o que a operação confere contra as tabelas do CRM antes de decidir) e `AO_CONFIRMAR` (o que grava nelas no mesmo commit), um arquivo por módulo (`estrutura.ts`, `membros.ts`, `ferramentas.ts`, `ia.ts`, `financeiro.ts`), compostas em `index.ts`, que lança se uma operação aparece em dois módulos. É o mapa de leituras do CRM: `operacoes.ts` só o consome.
 - `esquemas-de-argumentos.ts` — compõe `esquemas/<modulo>.ts` (um por módulo do domínio) sob `satisfies EsquemasCompletos`: toda operação de `OPERACOES` tem schema; a rota valida antes de `executar()`, forma errada é 400, regra de negócio continua no domínio (recusa em 200).
 - `esquemas/` — a FORMA dos `args` por operação (tipos espelhados da assinatura do domínio, não regras), um arquivo por módulo — ver [`esquemas/CONTEXT.md`](esquemas/CONTEXT.md).
@@ -445,6 +445,35 @@ concessão direta numa Tarefa e nomeado por Campo `person`): a união das Tarefa
 /estado/inativos?parte=tudo` é exatamente o que `visibilidadePara` entrega, com o cache desligado e ligado
 (`estado-estrutura.test.ts`, `tarefas-por-id.test.ts`, `tarefas-contagens.test.ts`). O Membro suspenso e o pendente recebem 403
 como em toda rota, e rota nova com JWT é coberta sozinha pelo inventário de rotas.
+
+### As consultas de várias Listas (Fase 18, 18-10)
+
+O que olha Tarefas de VÁRIAS Listas e, sem o estado inteiro na tela, só o servidor responde (D-18-05, D-18-06, D-18-07, D-18-10).
+Mesmo cache, mesmo recorte e mesmas regras de acima (`querystring` `.strict()`, o Membro e o Espaço só de `request.membro`, sem
+SQL e sem regra na rota, uma linha `"leitura medida"` por resposta), sobre `../servicos/tarefas/consultas.ts`
+(`criarConsultasDeTarefas`, injetável em teste por `opcoes.tarefas.consultas`) e as funções de `@n1/dominio/consultas-de-tarefas`
+e `@n1/dominio/digesto-do-membro`, que recebem o estado JÁ recortado por `visibilidadePara`.
+
+| Rota | Resposta | Notas |
+|---|---|---|
+| `GET /tarefas?q=&incluirArquivadas=0\|1&responsavelId=&tipoId=&abertas=0\|1&limite=` | 200 `{ ok: true, revisao, itens, total }` | A Busca (D-18-05). `q` de 2 a 100 caracteres, `limite` de 1 a 50 (padrão 10), `total` exato. `q` é obrigatório se não houver `responsavelId` nem `tipoId`. Texto literal (`%`, `_`, `.*` não são padrão). Sem `incluirArquivadas=1` só vem o ciclo efetivo `ativo`; com ele, `ativo` e `arquivado`. `naLixeira` nunca vem por aqui: só `GET /estado/inativos` a entrega (D-18-10). Recusa 400 `VALOR_INVALIDO` com a frase do domínio (e o 400 de forma sai do tratador global, sem `codigo`). |
+| `GET /tarefas/digesto` | 200 `{ ok: true, revisao, digesto }` | O `DigestoDoMembro` do Membro da sessão: o selo, a barra global, as Notificações e o Início. Sem parâmetro de Membro. As listas (`abertas.itens`, `hoje`, cada lista de `notificacoes`) vêm **cortadas em 50** e o **total de cada uma vem exato** (`abertas.total`, `contagens`, `grupos`, `notificacoes.totais`); `notificacoes.total` não inclui as Conversas (a tela soma o `total` de `GET /conversas`). Lembrado por Membro, revisão **e minuto** (`memoDoMembro`): a regra de "vencida" muda de minuto a minuto. |
+| `GET /tarefas/minhas?recorte=&limite=&deslocamento=` | 200 `{ ok: true, revisao, itens, total, contagens }` | Uma página de Minhas Tarefas. `recorte` é `minhas`, `abertas`, `vencidas`, `hoje`, `semana` ou `todas` (a aba "Todas que eu vejo"); `limite` de 1 a 200 (padrão 50) e `deslocamento` ≥ 0. `total` é o do recorte e `contagens` traz as seis abas. |
+| `GET /tarefas/estatisticas?periodo=` | 200 `{ ok: true, revisao, concluidas }` | `periodo` é `semana`, `mes`, `trimestre` ou `ano`. `concluidas` são os instantes (ms) das Tarefas concluídas do Membro, que ele vê, fora da lixeira, da janela anterior até `agora`: as duas janelas do período. A tela monta as métricas com `estatisticasComConcluidas`. |
+| `GET /tarefas/usos` | 200 `{ ok: true, revisao, usos }` | Tags, Campos, Tipos, Status por Lista e Agentes: quantas Tarefas usam cada um, em qualquer ciclo de vida, só das que o Membro vê (D-18-07). Lembrado por Membro com a entrada do cache. |
+| `GET /tarefas/sucessao?membroId=` | 200 `{ ok: true, revisao, previa }` | `previewSuccession` sobre o estado recortado de QUEM pergunta: nenhum nome de Tarefa oculta (T-18-34). `membroId` inexistente: 404 `{ ok: false, error: "Membro não encontrado.", codigo: "NAO_ENCONTRADO" }`. |
+| `GET /tarefas/atividade?limite=&ate=&ateId=&ator=&objetoId=` | 200 `{ ok: true, revisao, itens }` | Só Atividade de Tarefa (`objectType === "task"`) de Tarefa visível, `(at desc, id desc)`. `limite` de 1 a 200 (padrão 50). O cursor é `ate` (instante ISO 8601) com `ateId`, o `at` e o `id` da última linha recebida; `ate` sozinho é exclusivo e `ateId` sem `ate` é 400. Só o array: quem quer saber se há mais pede `limite + 1`. |
+
+**O `agora` é o do servidor.** O digesto, Minhas Tarefas e as estatísticas leem o instante de um `Relogio` injetado
+(`relogioDoSistema` em produção), nunca de `new Date()`. O fuso das contas por dia é o do Espaço
+(`workspace.locale.timezone`), e a unidade systemd roda com `TZ=America/Sao_Paulo`; os testes do digesto
+(`tarefas-digestos.test.ts`) **exigem** `TZ=America/Sao_Paulo` e falham cedo sem ele.
+
+As rotas estáticas (`/tarefas/digesto`, `/tarefas/minhas`...) não colidem com `GET /tarefas/:taskId`: o Fastify prefere o
+caminho estático. Os testes provam a paridade por sete perfis, com o cache desligado e ligado, contra o que o domínio daria
+sobre o estado recortado (`tarefas-busca.test.ts`, `tarefas-digestos.test.ts`, `tarefas-usos.test.ts`); o helper dos perfis é
+`../testes/perfis-de-tarefas.ts`. T-18-31 a T-18-35 estão mitigadas pela forma: `buscarTarefas`, `digestoDoMembro`,
+`previewSuccession` e `atividadeDeTarefas` só veem o estado recortado, e não existe parâmetro de Membro nas rotas do próprio Membro.
 
 ## Rotas REST da Caixa de Entrada (Fase 8)
 

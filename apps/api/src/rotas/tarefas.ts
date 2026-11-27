@@ -1,5 +1,5 @@
 /**
- * As rotas por recurso das Tarefas, parte 1 (Fase 18, 18-09, Degrau 2 — D-18-01/06/07/08):
+ * As rotas por recurso das Tarefas (Fase 18, Degrau 2). Parte 1 (18-09, D-18-01/06/07/08):
  *
  *   GET  /listas/:listId/tarefas   as Tarefas ativas de uma Lista (e as relacionadas), com a Atividade `Status alterado`
  *   GET  /tarefas/:taskId          uma Tarefa com descendentes, ancestrais, Atividade completa e relacionadas
@@ -7,6 +7,16 @@
  *   GET  /listas/contagens         `total`, `abertas` e `todas` de cada Lista que o Membro alcança, sem baixar Tarefa
  *
  * (`GET /estado/estrutura` mora em `estado.ts`, ao lado de `GET /estado`.)
+ *
+ * Parte 2 (18-10, D-18-05/06/07/10) — as consultas que olham Tarefas de VÁRIAS Listas, sobre `servicos/tarefas/consultas.ts`:
+ *
+ *   GET  /tarefas                  a Busca (`q` de 2 a 100, `limite` até 50, `incluirArquivadas`, `responsavelId`, `tipoId`, `abertas`)
+ *   GET  /tarefas/digesto          o digesto do Membro: selo, barra global, Notificações e Início
+ *   GET  /tarefas/minhas           uma página de Minhas Tarefas (`recorte`, `limite` até 200, `deslocamento`) e as seis contagens
+ *   GET  /tarefas/estatisticas     os instantes das Tarefas concluídas nas duas janelas de um `periodo`
+ *   GET  /tarefas/usos             Tags, Campos, Tipos, Status por Lista e Agentes: quantas Tarefas usam cada um
+ *   GET  /tarefas/sucessao         a prévia da remoção de um Membro (`membroId`), sobre o estado recortado de quem pergunta
+ *   GET  /tarefas/atividade        a Atividade de Tarefa visível, com cursor composto `(at, id)`
  *
  * Só leem, e leem do MESMO cache de `GET /estado`: o recorte sai de `visibilidadePara` sobre o estado inteiro e só depois
  * é fatiado (`servicos/tarefas/leitura.ts`). O `querystring` é `.strict()` e o Espaço e o Membro vêm só de
@@ -19,6 +29,7 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { LIMITES_DE_ATIVIDADE } from "@n1/dominio/crm/atividades";
 import { PERIODOS_DO_RESUMO } from "@n1/dominio/derive-resumo";
 import { LIMITES_DAS_MINHAS, type RecorteDasMinhas } from "@n1/dominio/digesto-do-membro";
 import { criarConsultasDeTarefas, type ConsultasDeTarefas } from "../servicos/tarefas/consultas";
@@ -57,6 +68,18 @@ const QUERY_DAS_MINHAS = z
   })
   .strict();
 const QUERY_DAS_ESTATISTICAS = z.object({ periodo: z.enum(PERIODOS_DO_RESUMO) }).strict();
+
+const QUERY_DA_SUCESSAO = z.object({ membroId: z.string().min(1).max(64) }).strict();
+/** `ate` e `ateId` são o cursor composto `(at, id)` da última linha recebida (o mesmo de `GET /atividades` do CRM). */
+const QUERY_DA_ATIVIDADE = z
+  .object({
+    limite: z.coerce.number().int().min(1).max(LIMITES_DE_ATIVIDADE.paginaMaxima).default(50),
+    ate: z.iso.datetime({ offset: true }).optional(),
+    ateId: z.string().min(1).max(64).optional(),
+    ator: z.string().min(1).max(64).optional(),
+    objetoId: z.string().min(1).max(64).optional(),
+  })
+  .strict();
 
 export interface OpcoesDeTarefas {
   /** SÓ PARA TESTE: troca a leitura (o padrão lê o Espaço pelo cache). */
@@ -108,6 +131,34 @@ export async function rotasDeTarefas(app: FastifyInstance, opcoes: OpcoesDeTaref
     const inicio = performance.now();
     const { corpo, medicao } = await consultas.estatisticas(request.membro, request.query.periodo);
     return responderComMedida(request, reply, "GET /tarefas/estatisticas", corpo, medicao, inicio);
+  });
+
+  // D-18-07: as telas raras pedem sob demanda o que antes liam do estado inteiro.
+  rotas.get("/tarefas/usos", { schema: { querystring: SEM_QUERY } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { corpo, medicao } = await consultas.usos(request.membro);
+    return responderComMedida(request, reply, "GET /tarefas/usos", corpo, medicao, inicio);
+  });
+
+  rotas.get("/tarefas/sucessao", { schema: { querystring: QUERY_DA_SUCESSAO } }, async (request, reply) => {
+    const inicio = performance.now();
+    const resultado = await consultas.sucessao(request.membro, request.query.membroId);
+    if (!resultado.ok) return responder(reply, resultado);
+    return responderComMedida(request, reply, "GET /tarefas/sucessao", resultado.valor.corpo, resultado.valor.medicao, inicio);
+  });
+
+  rotas.get("/tarefas/atividade", { schema: { querystring: QUERY_DA_ATIVIDADE } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { limite, ate, ateId, ator, objetoId } = request.query;
+    const resultado = await consultas.atividade(request.membro, {
+      limite,
+      ...(ate !== undefined ? { ate } : {}),
+      ...(ateId !== undefined ? { ateId } : {}),
+      ...(ator !== undefined ? { ator } : {}),
+      ...(objetoId !== undefined ? { objetoId } : {}),
+    });
+    if (!resultado.ok) return responder(reply, resultado);
+    return responderComMedida(request, reply, "GET /tarefas/atividade", resultado.valor.corpo, resultado.valor.medicao, inicio);
   });
 
   rotas.get("/listas/contagens", { schema: { querystring: SEM_QUERY } }, async (request, reply) => {

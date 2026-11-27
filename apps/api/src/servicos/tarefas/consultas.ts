@@ -12,9 +12,14 @@
 
 import type { PoolClient } from "pg";
 import {
+  atividadeDeTarefas,
   buscarTarefas,
+  usosDaConfiguracao,
   validarFiltroDaBusca,
+  validarFiltroDeAtividadeDeTarefas,
   type FiltroDaBusca,
+  type FiltroDeAtividadeDeTarefas,
+  type UsosDaConfiguracao,
 } from "@n1/dominio/consultas-de-tarefas";
 import { janelaDoResumo, type PeriodoDoResumo, tarefasConcluidasDoMembro } from "@n1/dominio/derive-resumo";
 import {
@@ -24,7 +29,8 @@ import {
   type DigestoDoMembro,
   type RecorteDasMinhas,
 } from "@n1/dominio/digesto-do-membro";
-import type { Task } from "@n1/dominio";
+import type { ActivityRecord, Task } from "@n1/dominio";
+import { previewSuccession, type SuccessionPreview } from "@n1/dominio/operations/members";
 import { pool } from "../../persistencia/conexao";
 import { cacheDoEspaco } from "../../persistencia/cache-do-espaco";
 import { lerEspacoParaMembro, type LeituraDoMembro } from "../../persistencia/leitura-do-espaco";
@@ -75,6 +81,24 @@ export interface CorpoDasEstatisticas {
   readonly revisao: number;
   /** Os instantes (ms) das Tarefas concluídas do Membro de `anteriorInicio` até `agora`: as duas janelas do período. */
   readonly concluidas: number[];
+}
+
+export interface CorpoDosUsos {
+  readonly ok: true;
+  readonly revisao: number;
+  readonly usos: UsosDaConfiguracao;
+}
+
+export interface CorpoDaSucessao {
+  readonly ok: true;
+  readonly revisao: number;
+  readonly previa: SuccessionPreview;
+}
+
+export interface CorpoDaAtividade {
+  readonly ok: true;
+  readonly revisao: number;
+  readonly itens: ActivityRecord[];
 }
 
 const SEPARADOR = "\u0000";
@@ -162,6 +186,40 @@ export function criarConsultasDeTarefas(deps: DependenciasDasConsultas = {}) {
       const janela = janelaDoResumo(periodo, relogio.agora(), leitura.visivel.workspace.locale.timezone);
       const concluidas = tarefasConcluidasDoMembro(leitura.visivel, membro.id, janela.anteriorInicio.getTime(), janela.fim.getTime());
       return { corpo: { ok: true, revisao: leitura.revisao, concluidas }, medicao: leitura.medicao };
+    },
+
+    /**
+     * D-18-07/D-18-10: quantas Tarefas usam cada Tag, Campo, Tipo, Status (por Lista) e Agente, em qualquer ciclo de vida,
+     * contando só as que o Membro vê (nenhum uso de Tarefa oculta). Lembrada por Membro com a entrada do cache.
+     */
+    async usos(membro: MembroQueLe): Promise<LeituraMedida<CorpoDosUsos>> {
+      const leitura = await ler(membro);
+      const usos = lembrado(leitura, membro, "usos", () => usosDaConfiguracao(leitura.visivel));
+      return { corpo: { ok: true, revisao: leitura.revisao, usos }, medicao: leitura.medicao };
+    },
+
+    /**
+     * D-18-07: a prévia da remoção de um Membro, calculada sobre o estado recortado de QUEM pergunta, para o nome de uma
+     * Tarefa oculta nunca sair (T-18-34). Membro que não está no estado que quem pergunta alcança: 404, o mesmo corpo.
+     */
+    async sucessao(membro: MembroQueLe, membroId: string): Promise<ResultadoCrm<LeituraMedida<CorpoDaSucessao>>> {
+      const leitura = await ler(membro);
+      if (!leitura.visivel.members.some((m) => m.id === membroId)) return recusa(404, "Membro não encontrado.", { codigo: "NAO_ENCONTRADO" });
+      const previa = previewSuccession(leitura.visivel, membroId);
+      return sucesso({ corpo: { ok: true, revisao: leitura.revisao, previa }, medicao: leitura.medicao });
+    },
+
+    /**
+     * D-18-07: a Atividade de Tarefa de Tarefas visíveis (a Auditoria e a ficha do Membro), do instante mais novo para o
+     * mais velho, até `limite` linhas depois do cursor composto `(at, id)`. Só o array: quem quer saber se há mais pede
+     * `limite + 1`.
+     */
+    async atividade(membro: MembroQueLe, filtro: FiltroDeAtividadeDeTarefas): Promise<ResultadoCrm<LeituraMedida<CorpoDaAtividade>>> {
+      const valido = validarFiltroDeAtividadeDeTarefas(filtro);
+      if (!valido.ok) return valorInvalido(valido.error, valido.field ?? "limite");
+      const leitura = await ler(membro);
+      const itens = atividadeDeTarefas(leitura.visivel, filtro);
+      return sucesso({ corpo: { ok: true, revisao: leitura.revisao, itens }, medicao: leitura.medicao });
     },
   };
 }
