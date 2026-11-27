@@ -1019,7 +1019,7 @@ Plans:
 **Goal:** A Mary abre o CRM em até 2 a 3 s e troca de Lista em menos de 1 s, mesmo com as 6.504 Tarefas ativas do espelho do ClickUp (hoje: abertura de 31 s, HTML de 32,5 MB, clique de 1,8 s a 8 s com a página travada). Relato do time de 2026-11-23, medido no Chrome com a conta de administrador. A causa está no código: o layout do shell espera `GET /estado` inteiro (sem cache) antes de mostrar qualquer coisa e embute o `DataState` na página; as Tarefas não têm rota por recurso; arquivados e lixeira não saem de `hidratar()`. Entram o passo 2 da Fase 13 (cache que pula a releitura quando a revisão não mudou), tirar arquivados e lixeira da carga e carregar só a Lista aberta; o passo 3 da Fase 13 (API perto do banco) segue decisão de infra do dono. A busca que perde letras (`buscar/page.tsx`) e a barra lateral ficam fora, em tarefas rápidas próprias.
 **Requirements**: TBD (rastreio pelas decisões D-18-01..D-18-13 de `18-CONTEXT.md`)
 **Depends on:** Phase 17
-**Plans:** 11/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
+**Plans:** 12/20 plans executed (11 ondas; Degrau 1 = 18-01..18-07, fronteira no checkpoint do dono em 18-07; Degrau 2 = 18-08..18-20)
 
 Plans:
 **Wave 1**
@@ -1048,7 +1048,7 @@ Plans:
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [x] 18-10-PLAN.md — API: busca de Tarefas, digesto, Minhas Tarefas, estatísticas, usos, sucessão e Atividade de Tarefa
-- [ ] 18-12-PLAN.md — Web: a casca sem esperar o estado (`use()`), estrutura na abertura, Lista com esqueleto e pré-carga
+- [x] 18-12-PLAN.md — Web: a casca sem esperar o estado (`use()`), estrutura na abertura, Lista com esqueleto e pré-carga
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 18-13-PLAN.md — Web: contagens do servidor em Espaço, Pasta, Sprint e diálogos de contêiner
