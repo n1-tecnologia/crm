@@ -1,0 +1,330 @@
+// @vitest-environment jsdom
+/**
+ * Fase 18 (D-18-01, D-18-02, D-18-03), plano 18-12: a casca que sobe sem esperar o estado.
+ *
+ * Prova, sobre o `SessaoProvider` e a página da Lista de verdade (com um servidor falso que responde pelas mesmas
+ * funções do domínio que a api usa):
+ *   - o provider mostra o esqueleto enquanto a promessa da estrutura está pendente e monta o store em modo fatiado
+ *     quando ela resolve; os ramos `semAcesso`, `indisponivel` e `semSessao` continuam, agora dentro dele;
+ *   - `carregarEstadoInicial` lê `GET /estado/estrutura` com o Bearer e `cache: "no-store"`;
+ *   - a página da Lista mostra título e abas na hora e o esqueleto no lugar das linhas até a fatia chegar.
+ */
+
+import { Component, Suspense, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { buildSeed } from "@n1/dominio/seed";
+import { maiorIdDe } from "@n1/dominio/operations";
+import { visibilidadePara } from "@n1/dominio/derive-visibilidade";
+import { estruturaDoEstado, fatiaDaLista, fatiaDaTarefa, fatiaPorIds, ordensDaFatia, semInativos, type FatiaDeColecoes } from "@n1/dominio/fatias-do-estado";
+import type { Ordens } from "@n1/dominio";
+import type { DataState } from "@n1/dominio/state";
+import type { Id } from "@n1/dominio/types";
+import type { RespostaDeFatiaDeTarefas, Transporte } from "@/dados/transporte";
+import type { EstadoInicial } from "@/dados/estado-inicial";
+
+const MEMBRO = "mem_maryane";
+const ATIVACAO = "lst_ativacao";
+const PROPOSTAS = "lst_propostas";
+const REVISAO = 7;
+
+const ambiente = vi.hoisted(() => ({
+  redirect: vi.fn((destino: string) => {
+    throw new Error(`NEXT_REDIRECT:${destino}`);
+  }),
+  transporte: undefined as unknown,
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({
+  redirect: ambiente.redirect,
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/estrutura/listas/lst_ativacao",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
+}));
+vi.mock("@/autenticacao/cliente-navegador", () => ({
+  clienteDoNavegador: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "token-do-navegador" } } }) } }),
+}));
+vi.mock("@/autenticacao/cliente-servidor", () => ({
+  clienteDoServidor: async () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "token-do-cookie" } } }) } }),
+}));
+vi.mock("@/features/convite/aceite-do-convite", () => ({
+  AceiteDoConvite: () => <div>aceite-do-convite</div>,
+}));
+// O provider monta o transporte HTTP; o teste o troca pelo servidor falso.
+vi.mock("@/dados/transporte", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/dados/transporte")>();
+  return { ...original, transporteHttp: () => ambiente.transporte as Transporte };
+});
+
+import { SessaoProvider } from "@/dados/sessao-provider";
+import { carregarEstadoInicial } from "@/dados/estado-inicial";
+import { useFatiasCarregadas } from "@/dados/store";
+import ListaPage from "@/app/(shell)/estrutura/listas/[lista]/page";
+
+function ordensDeTodasAsColecoes(estado: DataState): Ordens {
+  const resultado: Ordens = {};
+  for (const [colecao, valor] of Object.entries(estado)) {
+    if (!Array.isArray(valor)) continue;
+    const porId: Record<string, number> = {};
+    valor.forEach((registro, indice) => {
+      if (registro && typeof registro === "object" && "id" in registro) porId[(registro as { readonly id: string }).id] = indice;
+    });
+    resultado[colecao] = porId;
+  }
+  return resultado;
+}
+
+const servidorDoEstado = buildSeed();
+const ativoDoServidor = (): DataState => semInativos(visibilidadePara(servidorDoEstado, MEMBRO).estado).estado;
+const visivelDoServidor = (): DataState => visibilidadePara(servidorDoEstado, MEMBRO).estado;
+const tarefasDaLista = (listId: Id) => ativoDoServidor().tasks.filter((t) => t.listId === listId && t.parentTaskId === undefined);
+const nomeDaLista = (listId: Id): string => ativoDoServidor().lists.find((l) => l.id === listId)!.name;
+
+function fatiaDe(colecoes: FatiaDeColecoes): RespostaDeFatiaDeTarefas {
+  return {
+    tipo: "fatia",
+    revisao: REVISAO,
+    sequencia: maiorIdDe(servidorDoEstado),
+    fatia: structuredClone({ colecoes, ordens: ordensDaFatia(ordensDeTodasAsColecoes(servidorDoEstado), colecoes) }),
+  };
+}
+
+function corpoDaEstrutura() {
+  const data = structuredClone(estruturaDoEstado(ativoDoServidor(), MEMBRO));
+  return { data, ordens: {} as Ordens, revisao: REVISAO, sequencia: maiorIdDe(servidorDoEstado), memberId: MEMBRO, fatiado: true as const };
+}
+
+const estruturaMock = vi.fn<NonNullable<Transporte["estrutura"]>>();
+const fatiaDaListaMock = vi.fn<NonNullable<Transporte["fatiaDaLista"]>>();
+const hidratarMock = vi.fn<Transporte["hidratar"]>();
+
+const transporteFalso: Transporte = {
+  gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+  hidratar: hidratarMock,
+  estrutura: estruturaMock,
+  fatiaDaLista: fatiaDaListaMock,
+  tarefa: vi.fn(async (taskId) => {
+    const colecoes = fatiaDaTarefa(visivelDoServidor(), taskId);
+    return colecoes ? fatiaDe(colecoes) : { tipo: "naoEncontrado" as const };
+  }),
+  tarefasPorIds: vi.fn(async (ids) => fatiaDe(fatiaPorIds(visivelDoServidor(), ids))),
+};
+
+beforeEach(() => {
+  ambiente.transporte = transporteFalso;
+  ambiente.redirect.mockClear();
+  estruturaMock.mockReset().mockImplementation(async () => corpoDaEstrutura());
+  fatiaDaListaMock.mockReset().mockImplementation(async (listId) => fatiaDe(fatiaDaLista(ativoDoServidor(), listId)));
+  hidratarMock.mockReset().mockResolvedValue({ tipo: "falha", erro: "não configurado neste teste." });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** Captura o que a árvore lança (o `redirect` de verdade lança) para o teste poder olhar. */
+class Fronteira extends Component<{ readonly children: ReactNode }, { erro: Error | null }> {
+  override state: { erro: Error | null } = { erro: null };
+  static getDerivedStateFromError(erro: Error): { erro: Error } {
+    return { erro };
+  }
+  override render(): ReactNode {
+    return this.state.erro ? <div data-testid="lancou">{this.state.erro.message}</div> : this.props.children;
+  }
+}
+
+function estadoOk(): EstadoInicial {
+  const e = corpoDaEstrutura();
+  return { tipo: "ok", estado: { data: e.data, revisao: e.revisao, ordens: e.ordens, memberId: MEMBRO, sequencia: e.sequencia, fatiado: true } };
+}
+
+function ModoDoStore() {
+  const { modo } = useFatiasCarregadas();
+  return <div data-testid="modo">{modo}</div>;
+}
+
+function montarProvider(inicialPromise: Promise<EstadoInicial>, filhos: ReactNode = <ModoDoStore />) {
+  return render(
+    <Fronteira>
+      <Suspense fallback={<div data-testid="esqueleto">ESQUELETO</div>}>
+        <SessaoProvider userId="usr_1" inicialPromise={inicialPromise}>
+          {filhos}
+        </SessaoProvider>
+      </Suspense>
+    </Fronteira>,
+  );
+}
+
+describe("SessaoProvider com a promessa da estrutura (D-18-01)", () => {
+  it("com a promessa pendente mostra o fallback do Suspense, e com ela resolvida monta o store em modo fatiado", async () => {
+    let resolver: (valor: EstadoInicial) => void = () => undefined;
+    const pendente = new Promise<EstadoInicial>((resolve) => {
+      resolver = resolve;
+    });
+    montarProvider(pendente);
+    expect(screen.getByTestId("esqueleto").textContent).toBe("ESQUELETO");
+    expect(screen.queryByTestId("modo")).toBeNull();
+
+    resolver(estadoOk());
+    await waitFor(() => expect(screen.getByTestId("modo").textContent).toBe("fatiado"));
+    expect(screen.queryByTestId("esqueleto")).toBeNull();
+  });
+
+  it("`semAcesso` com CONVITE_PENDENTE mostra o aceite do convite", async () => {
+    montarProvider(Promise.resolve({ tipo: "semAcesso", motivo: "Convite pendente.", codigo: "CONVITE_PENDENTE" }));
+    await screen.findByText("aceite-do-convite");
+  });
+
+  it("`semAcesso` sem código mostra a frase da api e o botão Sair", async () => {
+    montarProvider(Promise.resolve({ tipo: "semAcesso", motivo: "Seu acesso foi suspenso." }));
+    await screen.findByText("Sem acesso");
+    expect(screen.getByText("Seu acesso foi suspenso.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
+  });
+
+  it("`indisponivel` mostra \"Servidor indisponível\" e o botão Sair", async () => {
+    montarProvider(Promise.resolve({ tipo: "indisponivel", erro: "rede" }));
+    await screen.findByText("Servidor indisponível");
+    expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
+  });
+
+  it("`semSessao` redireciona para /entrar", async () => {
+    montarProvider(Promise.resolve({ tipo: "semSessao" }));
+    await screen.findByTestId("lancou");
+    expect(ambiente.redirect).toHaveBeenCalledWith("/entrar");
+  });
+});
+
+describe("carregarEstadoInicial (D-18-01)", () => {
+  function respostaJson(corpo: unknown, status = 200): Response {
+    return new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
+  }
+
+  it("lê GET /estado/estrutura com o Bearer do cookie e cache no-store, e devolve o estado fatiado", async () => {
+    vi.stubEnv("API_URL", "http://api.teste");
+    const e = corpoDaEstrutura();
+    const fetchMock = vi.fn(async () => respostaJson({ data: e.data, revisao: e.revisao, ordens: e.ordens, sequencia: e.sequencia, sessao: { memberId: MEMBRO }, fatiado: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const inicial = await carregarEstadoInicial();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, opcoes] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.teste/estado/estrutura");
+    expect(opcoes.cache).toBe("no-store");
+    expect((opcoes.headers as Record<string, string>).authorization).toBe("Bearer token-do-cookie");
+    expect(inicial.tipo).toBe("ok");
+    if (inicial.tipo === "ok") {
+      expect(inicial.estado.fatiado).toBe(true);
+      expect(inicial.estado.memberId).toBe(MEMBRO);
+      expect(inicial.estado.revisao).toBe(REVISAO);
+    }
+    vi.unstubAllEnvs();
+  });
+
+  it("a api de antes do corte (404 na estrutura) cai para GET /estado e o estado nasce inteiro", async () => {
+    vi.stubEnv("API_URL", "http://api.teste");
+    const inteiro = ativoDoServidor();
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith("/estado/estrutura")
+        ? respostaJson({ error: "Não encontrado." }, 404)
+        : respostaJson({ data: inteiro, revisao: REVISAO, ordens: ordensDeTodasAsColecoes(inteiro), sessao: { memberId: MEMBRO } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const inicial = await carregarEstadoInicial();
+
+    expect(fetchMock.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual(["http://api.teste/estado/estrutura", "http://api.teste/estado"]);
+    expect(inicial.tipo).toBe("ok");
+    if (inicial.tipo === "ok") expect(inicial.estado.fatiado).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
+  it("401 na estrutura é `semSessao`, 403 é `semAcesso` com a frase e o código, e a rede fora é `indisponivel`", async () => {
+    vi.stubEnv("API_URL", "http://api.teste");
+    vi.stubGlobal("fetch", vi.fn(async () => respostaJson({}, 401)));
+    expect((await carregarEstadoInicial()).tipo).toBe("semSessao");
+
+    vi.stubGlobal("fetch", vi.fn(async () => respostaJson({ error: "Convite pendente.", codigo: "CONVITE_PENDENTE" }, 403)));
+    expect(await carregarEstadoInicial()).toEqual({ tipo: "semAcesso", motivo: "Convite pendente.", codigo: "CONVITE_PENDENTE" });
+
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("sem rede"))));
+    expect(await carregarEstadoInicial()).toEqual({ tipo: "indisponivel", erro: "sem rede" });
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("a página da Lista com o store fatiado (D-18-02)", () => {
+  /** A promessa é UMA por teste, como a do layout: `use()` de uma promessa nova a cada render suspenderia de novo. */
+  function arvore(lista: Id, inicial: Promise<EstadoInicial>) {
+    return (
+      <Fronteira>
+        <Suspense fallback={<div data-testid="esqueleto-da-casca">CASCA</div>}>
+          <SessaoProvider userId="usr_1" inicialPromise={inicial}>
+            <Suspense fallback={<div data-testid="esqueleto-da-pagina">PAGINA</div>}>
+              <ListaPage key={lista} params={Promise.resolve({ lista })} />
+            </Suspense>
+          </SessaoProvider>
+        </Suspense>
+      </Fronteira>
+    );
+  }
+
+  it("mostra o título e as abas na hora e o esqueleto no lugar das linhas; a fatia chegando, entram as linhas e o esqueleto sai", async () => {
+    let soltar: () => void = () => undefined;
+    const segura = new Promise<void>((resolve) => {
+      soltar = resolve;
+    });
+    fatiaDaListaMock.mockImplementationOnce(async (listId) => {
+      await segura;
+      return fatiaDe(fatiaDaLista(ativoDoServidor(), listId));
+    });
+
+    render(arvore(ATIVACAO, Promise.resolve(estadoOk())));
+
+    // A estrutura trouxe a Lista: o título e as abas aparecem sem esperar as Tarefas.
+    await screen.findByRole("heading", { name: nomeDaLista(ATIVACAO) });
+    expect(screen.getByRole("tablist", { name: "Visualizações" })).toBeTruthy();
+    expect(screen.getByText("Carregando a tela…")).toBeTruthy();
+    const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
+    expect(screen.queryByText(primeira)).toBeNull();
+    // Enquanto a fatia não chega a página não afirma que a Lista está vazia.
+    expect(screen.queryByText("Nenhuma Tarefa nesta Lista ainda.")).toBeNull();
+
+    soltar();
+    await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
+    expect(screen.queryByText("Carregando a tela…")).toBeNull();
+  });
+
+  it("voltar a uma Lista guardada mostra as Tarefas na hora, sem esqueleto, e não pede de novo se ela está pronta", async () => {
+    const inicial = Promise.resolve(estadoOk());
+    const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
+    const { rerender } = render(arvore(ATIVACAO, inicial));
+    await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
+
+    rerender(arvore(PROPOSTAS, inicial));
+    await screen.findByRole("heading", { name: nomeDaLista(PROPOSTAS) });
+    await waitFor(() => expect(screen.queryByText("Carregando a tela…")).toBeNull());
+    fatiaDaListaMock.mockClear();
+
+    rerender(arvore(ATIVACAO, inicial));
+    await screen.findByRole("heading", { name: nomeDaLista(ATIVACAO) });
+    // Guardada e pronta: as linhas estão lá e nenhum esqueleto foi desenhado, nem pedido ao servidor.
+    expect(screen.getAllByText(primeira).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Carregando a tela…")).toBeNull();
+    expect(fatiaDaListaMock).not.toHaveBeenCalled();
+  });
+
+  it("uma Lista que o servidor recusa mostra o aviso de erro e \"Tentar de novo\" pede a fatia outra vez", async () => {
+    fatiaDaListaMock.mockResolvedValueOnce({ tipo: "falha", erro: "O servidor respondeu 500." });
+    render(arvore(ATIVACAO, Promise.resolve(estadoOk())));
+    await screen.findByText("O servidor respondeu 500.");
+    const primeira = tarefasDaLista(ATIVACAO)[0]!.title;
+
+    screen.getByRole("button", { name: "Tentar de novo" }).click();
+    await waitFor(() => expect(screen.getAllByText(primeira).length).toBeGreaterThan(0));
+    expect(fatiaDaListaMock).toHaveBeenCalledTimes(2);
+  });
+});
