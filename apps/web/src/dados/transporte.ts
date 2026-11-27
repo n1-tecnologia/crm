@@ -63,7 +63,7 @@ export interface PedidoDeGravacao {
 
 /**
  * Fase 18 (D-18-09): o que `GET /estado/inativos` responde. `semRota` é a api de antes do corte (404): ela
- * ainda manda os inativos em `GET /estado`, então "nada a acrescentar" — é o que deixa a web subir primeiro (D-18-11).
+ * ainda manda os inativos em `GET /estado`, então "nada a acrescentar" — a carga cai sozinha para o modo inteiro (D-18-11). Só a Busca de Tarefas não tem ramo para a api velha: na publicação a api sobe primeiro.
  */
 export type RespostaDeInativos =
   | { readonly tipo: "fatia"; readonly revisao: number; readonly sequencia: number; readonly fatia: FatiaDoEstado }

@@ -82,7 +82,7 @@ export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
 
   // Fase 18 (D-18-01, Degrau 2) — a estrutura do Espaço: o estado ativo SEM Tarefas (só as compartilhadas com o Membro,
   // D-18-07) e sem Atividade de Tarefa; as Tarefas vêm por `GET /listas/:listId/tarefas`. O recorte sai do MESMO cache de
-  // `GET /estado` e da MESMA `visibilidadePara`; `GET /estado` segue no ar para a web do Degrau 1 (D-18-11).
+  // `GET /estado` e da MESMA `visibilidadePara`; `GET /estado` segue no ar (sem os inativos) para o modo inteiro (D-18-11); a api sobe antes da web.
   const tarefas = criarLeituraDeTarefas();
   const rotas = app.withTypeProvider<ZodTypeProvider>();
   rotas.get("/estado/estrutura", { schema: { querystring: z.object({}).strict() } }, async (request, reply) => {

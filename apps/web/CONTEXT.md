@@ -263,7 +263,8 @@ cópia recusaria por falta do registro), o "Mostrar arquivados" da barra lateral
 mesma inativa (abre pelo endereço, procura nos contêineres inativos e pede a parte dela). As outras telas continuam
 lendo o `DataState` da carga normal. **Compatível com a api de antes**: um 404 de `GET /estado/inativos` é `semRota`
 ("nada a acrescentar", a api velha ainda manda os inativos em `GET /estado`) e o transporte em memória nem tem o
-método, então a web pode ser publicada ANTES da api. Um 400 da rota sai sem `codigo` (só `parte=lista` sem `lista`
+método, então esta parte da web (a do Degrau 1) subiria sem a api. Para a publicação única da Fase 18 vale a ordem do
+`CONTEXT.md` da raiz: a api primeiro, porque a Busca do Degrau 2 não tem ramo para a api velha. Um 400 da rota sai sem `codigo` (só `parte=lista` sem `lista`
 o traz): a web não depende dele.
 
 
@@ -332,7 +333,8 @@ de uma Lista leva também as relacionadas (dependências, pai e raiz) justamente
 (`dados/sessao-provider.tsx`), que a desembrulha com `use()` dentro do `<Suspense fallback={<EsqueletoDaCasca />}>` do layout, então
 o esqueleto da casca aparece antes do dado. Os desfechos `semSessao` (`redirect("/entrar")` no cliente), `semAcesso` e `indisponivel`
 moram no provider. `carregarEstadoInicial` lê `GET /estado/estrutura` (`no-store`); um 404 (a api de antes do corte) cai para
-`GET /estado` e o store nasce inteiro (D-18-11: a web pode subir antes da api). A página da Lista (`useEstadoDaLista`) mostra
+`GET /estado` e o store nasce inteiro (a carga cai sozinha; só a Busca de Tarefas, `useBuscaDeTarefas`, não tem ramo para a api velha,
+então na publicação a api sobe primeiro). A página da Lista (`useEstadoDaLista`) mostra
 título, abas e barra da estrutura na hora e o `EsqueletoDeTela` no lugar das linhas até a fatia chegar; a Lista guardada volta sem
 esqueleto. **Pré-carga pelo endereço** (`dados/pre-carga-da-lista.ts`): quem abre o CRM direto em `/estrutura/listas/<id>` tem a fatia
 pedida no mesmo instante da estrutura (o `SessaoProvider` chama `preCarregarListaDoEndereco` antes do `use()`, uma vez por
@@ -342,6 +344,17 @@ carregamento) e `carregarLista` a consome em vez de pedir de novo; uma pré-carg
 um pedido por conjunto de ids); as Tarefas de uma Lista → `useEstadoDaLista(listId)` (`carregando`, `atualizando`, `pronta`
 ou `erro`; abre a Lista ao montar e a larga ao desmontar); várias Listas → uma rota do servidor, nunca `state.tasks`. No
 modo inteiro os três respondem `pronta` na hora, sem rede.
+
+**A guarda dos leitores de Tarefa (18-20, T-18-59).** `dados/leitores-de-tarefas.test.ts` lê o código-fonte de `apps/web/src` e
+falha, com `arquivo:linha`, para todo arquivo de produção que lê `.tasks` (comentário e spread `...tasks` não contam) ou chama uma
+leitura do domínio que varre todas as Tarefas (`tarefasAbertasDoMembro`, `notificacoesDoMembro`, `recortesDeTarefas`,
+`gruposDeTarefas`, `estatisticasDoMembro`, `previewSuccession`, `tarefasConversacionaisDoContato`, `pendingMentions`,
+`digestoDoMembro`, `minhasTarefas`, `contagensPorLista`, `atividadeDeTarefas`, `tarefasCompartilhadasCom`, `usosDaConfiguracao`) e não
+está em `LEITORES_DE_TAREFAS`. **Para registrar um leitor novo**: acrescente o caminho (relativo a `apps/web/src`) com o `escopo` que ele
+de fato garante (`lista`, `lista-por-prop`, `tarefa-por-id`, `contagem`, `busca`, `digesto`, `sob-demanda`, `estrutura` ou
+`modo-inteiro`) e um `motivo` verificado no código; o teste confere que o hook ou a rota do escopo está no arquivo (`tarefa-por-id`
+sem `useGarantirTarefa`, `useGarantirTarefas`, `useTarefaCompleta` ou `garantirTarefa` não passa) e que a entrada não ficou morta.
+Antes de registrar, tente o hook certo (a lista acima, "Para tela nova"): a entrada é para o que de fato já garante o que lê.
 
 **A ficha da Tarefa por id (18-15, D-18-08).** `TarefaCompleta` (a página `/estrutura/tarefas/[tarefa]` e o popup `?tarefa=`)
 usa `useTarefaCompleta(taskId)`: pede SEMPRE `GET /tarefas/:taskId` (Subtarefas, ancestrais, relacionadas e a Atividade

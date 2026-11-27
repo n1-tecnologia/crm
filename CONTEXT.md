@@ -293,11 +293,36 @@ que não sobe a revisão). `GET /estado` deixou de levar o que está arquivado o
 arquivados", "Mostrar arquivadas") pede `GET /estado/inativos?parte=conteineres|lista|tudo`. Toda leitura e toda gravação deixam no
 log do servidor uma linha `leitura medida` / `gravacao medida`, com o campo `cache`, e `npm run espaco:tamanho -w @n1/api --
 --workspace=<id>` mede só-leitura a composição de um Espaço. Nada disso tem migração. O Degrau 1 foi provado num Postgres local na
-escala do relato (6.504 Tarefas ativas mais as inativas, `apps/api/src/e2e/escala-degrau-1.test.ts`) e só vale em produção depois
-de o dono publicar a web e, em seguida, a api; os números e o que o Degrau 1 sozinho NÃO promete (tempo de tela) estão em
-`.planning/phases/18-lentid-o-do-crm-abrir-r-pido-e-trocar-de-lista-sem-travar/18-PROVAS.md`. O Degrau 2 (a carga por estrutura mais a
-Lista aberta) vem depois da medida do dono. O modelo do nginx ganhou o gzip de JSON (`apps/api/deploy/CONTEXT.md`), que o dono
-aplica à mão se quiser.
+escala do relato (6.504 Tarefas ativas mais as inativas, `apps/api/src/e2e/escala-degrau-1.test.ts`); os números e o que o Degrau 1
+sozinho NÃO promete (tempo de tela) estão em
+`.planning/phases/18-lentid-o-do-crm-abrir-r-pido-e-trocar-de-lista-sem-travar/18-PROVAS.md`. O modelo do nginx ganhou o gzip de
+JSON (`apps/api/deploy/CONTEXT.md`), que o dono aplica à mão se quiser.
+
+A partir da Fase 18 (Degrau 2), a casca do CRM não espera o estado inteiro: o layout da web chama `GET /estado/estrutura` (o
+`DataState` sem Tarefas, com as compartilhadas e sem Atividade de Tarefa) sem `await`, então o esqueleto aparece antes do dado, e as
+Tarefas chegam por onde a tela as usa: as de uma Lista (`GET /listas/:listId/tarefas`), as por id (`GET /tarefas/:taskId`,
+`POST /tarefas/por-ids`) e as consultas do servidor (a busca `GET /tarefas?q=`, o digesto do selo e do sino, Minhas Tarefas, as
+contagens por Lista, os usos de Tags e Campos, a sucessão de um Membro e a Atividade de Tarefa), todas lendo o MESMO cache por
+revisão de `GET /estado` e recortando por `visibilidadePara` antes de fatiar. O store da web fica em modo `fatiado` (a estrutura mais
+a Lista aberta, até duas guardadas e as Tarefas avulsas pedidas por id); `GET /estado` continua no ar e igual (menos os inativos) para
+o modo `inteiro` das rotas públicas e da api de antes. As tabelas grandes (Contas a pagar, Contas a receber, Tarefas) desenham no
+máximo 200 linhas por grupo, com "Mostrar mais". Sem migração. A guarda `apps/web/src/dados/leitores-de-tarefas.test.ts` impede uma
+tela nova de supor o Espaço inteiro na memória (ver `apps/web/CONTEXT.md`). O Degrau 2 foi provado num Postgres local na mesma escala
+(`apps/api/src/e2e/escala-degrau-2.test.ts` e `apps/web/src/dados/escala.test.ts`: a estrutura pesa ~1 % de `GET /estado` e o filtro
+da página, ~0,3 do custo sobre o estado inteiro), mas **o fechamento da fase é a medida do dono em produção** (D-18-12: abrir em até
+3 s e trocar de Lista em menos de 1 s, em Contas a pagar, Solicitações de pagamento, Contas a receber e Backlog), e até ela ser feita
+nenhum tempo de tela é prometido.
+
+**A ordem de publicação da Fase 18 (uma só, Degrau 1 e Degrau 2 juntos): a api primeiro, depois a web, com a web logo em seguida.**
+Os dois lados degradam diferente, e foi isso que decidiu a ordem: a web NOVA contra a api VELHA cai sozinha para o modo inteiro (a
+estrutura responde 404 e a carga vira `GET /estado`; `GET /estado/inativos` responde 404 e é lido como "nada a acrescentar"), e
+todo hook de Tarefa tem o ramo do modo inteiro, **menos a Busca de Tarefas**, que sempre pede `GET /tarefas?q=` (a Busca, as
+próximas Reuniões, os seletores de Tarefa das dependências, da Âncora do chat e do ensaio de Agente) e daria erro até a api subir. A
+web VELHA contra a api NOVA continua carregando por `GET /estado`, mas `GET /estado` já não leva o que está arquivado ou na lixeira e
+a web velha não conhece `GET /estado/inativos`: a Lixeira e os interruptores de arquivados ficam vazios até a web nova subir.
+O contrato de gravação não mudou na fase (`POST /operacoes/:nome` e `gravarUma` ficaram como estavam), então escrever não depende da
+ordem. A api primeiro troca erro visível por lista incompleta durante os minutos entre uma publicação e a outra, e é a ordem em
+que a api pode ser conferida (journal) antes de a web depender dela. Abas abertas com a web velha precisam de F5.
 
 ## Comandos
 

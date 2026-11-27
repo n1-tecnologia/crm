@@ -6,7 +6,7 @@ import "server-only";
  * (o `DataState` sem as Tarefas, que chegam por Lista); o corpo traz `fatiado`
  * e o store nasce em modo fatiado. A api de antes do corte não conhece a rota
  * (404): aí a carga é `GET /estado`, o Espaço inteiro, e o store nasce inteiro
- * (D-18-11: a web pode subir antes da api).
+ * (D-18-11; só a Busca de Tarefas não tem ramo para a api velha, então a api sobe primeiro).
  *
  * O layout NÃO espera esta função (D-18-01): ele a chama sem `await` e entrega a
  * `Promise` ao `SessaoProvider`, que a desembrulha com `use()` dentro da
