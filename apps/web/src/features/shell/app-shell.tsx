@@ -3,7 +3,7 @@
 /**
  * A CASCA EM DUAS ETAPAS, como o ClickUp — e como o CRM-COMPLETO.
  *
- * Trilho estreito (56px) = ASSUNTO. Painel (232px) = as telas daquele assunto.
+ * Trilho estreito (56px) = ASSUNTO. Painel (232px por padrão; a pessoa alarga arrastando a borda) = as telas daquele assunto.
  * O assunto segue a rota: entrar em /crm/contatos acende "CRM" sozinho, e por
  * isso navegar por link ou por busca nunca deixa o trilho mentindo.
  *
@@ -73,6 +73,7 @@ import type { ContainerKind } from "@/features/estrutura/create-container-dialog
 import { shortcutHref } from "@/features/estrutura/shortcuts";
 import { BrandMark } from "./brand";
 import { TreeRow } from "./linha-da-arvore";
+import { AlcaDoPainel } from "./alca-do-painel";
 import { useArrastarNaArvore, type NoDaArvore, type PropsDeArrasto } from "./arrastar-na-arvore";
 
 import { useData, useIdsNaoConfirmados, useRun, useRunConfirmado, useSession } from "@/dados/store";
@@ -301,6 +302,7 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
   const busca = useSearchParams();
   const [navegar] = useNavegar();
   const alvo = useAlvo();
+  const idDoPainel = useId();
   const trilho = useRef<HTMLElement>(null);
   const luz = useRef<HTMLSpanElement>(null);
   const pendingApprovals = useData((data) => data.approvals.filter((a) => a.decision === undefined).length);
@@ -439,8 +441,9 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
         </div>
       ) : (
       <aside
+        id={idDoPainel}
         aria-label="Navegação"
-        className="flex flex-col"
+        className="relative flex flex-col"
         style={{ width: "var(--painel-nav-w)", borderRight: "1px solid var(--linha)", background: "var(--page)" }}
       >
         <div className="flex items-center gap-1 px-2 py-2">
@@ -547,6 +550,8 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
             </Toast>
           </div>
         ) : null}
+        {/* A borda direita alarga o painel pelo token `--painel-nav-w` no <html>; a casca não lê a largura, só a alça. */}
+        <AlcaDoPainel controla={idDoPainel} />
       </aside>
       )}
       {/* Fora da barra lateral de propósito: "Mover para…" também abre da página da Lista, com o painel recolhido. */}
