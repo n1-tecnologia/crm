@@ -241,3 +241,168 @@ describe("a barra global com o digesto do servidor (D-18-01)", () => {
     expect(screen.getByRole("link", { name: /Notificações/ }).textContent).not.toMatch(/\d/);
   });
 });
+
+/* ───────────────────────────── 18-17 Task 2: Notificações, panorama do robô e Início ───────────────────────────── */
+
+import { diaCivilNoFuso } from "@n1/dominio/recortes-de-tarefas";
+import type { Task } from "@n1/dominio/types";
+import { makeFormatters } from "@/features/shell/format";
+import { montarPanorama } from "@/features/inicio/panorama-do-robo";
+import { ResumoDoInicio } from "@/features/inicio/resumo-do-inicio";
+import NotificacoesPage from "@/app/(shell)/notificacoes/page";
+
+const SEM_ESTATISTICAS_DO_CRM = {
+  desde: "2026-10-30T03:00:00.000Z",
+  ate: "2026-11-06T23:59:59.999Z",
+  fuso: "America/Sao_Paulo",
+  mensagensEnviadas: [],
+  conversasResolvidas: [],
+  negociosGanhos: [],
+};
+
+/** Três Tarefas do seed, no lugar das que o servidor cortou em 50: o resto só existe no total. */
+const tarefasDoSeed = (n: number): Task[] => structuredClone(servidorDoEstado.tasks.slice(0, n));
+
+describe("a página de Notificações com o digesto do servidor (D-18-01)", () => {
+  it("cada seção mostra o total exato do digesto e, cortada, diz \"Mostrando N de M\"; a Tarefa abre pelo id", async () => {
+    const vencidas = tarefasDoSeed(3);
+    digestoDoServidor = {
+      ...digestoFalso(),
+      notificacoes: {
+        ...digestoFalso().notificacoes,
+        vencidas,
+        bloqueadas: tarefasDoSeed(2),
+        totais: { aprovacoes: 0, mencoes: 0, observadas: 0, vencidas: 60, bloqueadas: 2, execucoesFalhas: 0 },
+        total: 62,
+      },
+    };
+    render(
+      <Raiz>
+        <NotificacoesPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(screen.getByText("Mostrando 3 de 60.")).toBeTruthy());
+    // A seção cortada traz o total (60), a inteira não repete o aviso.
+    expect(screen.getByText("Tarefas vencidas").closest("section")?.textContent).toContain("60");
+    expect(screen.getAllByText(/^Mostrando \d+ de \d+\./)).toHaveLength(1);
+    const primeira = screen.getByText(vencidas[0]!.title, { selector: "span" }).closest("a");
+    expect(primeira?.getAttribute("href")).toBe(`/estrutura/tarefas/${vencidas[0]!.id}`);
+  });
+
+  it("enquanto o digesto não chega a página não diz que nada aguarda o Membro", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/tarefas/digesto") return new Promise<Response>(() => undefined);
+      return resposta(200, { ok: true, itens: [], total: 0 });
+    });
+    render(
+      <Raiz>
+        <NotificacoesPage />
+      </Raiz>,
+    );
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    expect(screen.queryByText("Nada aguarda você.")).toBeNull();
+  });
+});
+
+describe("o panorama do robô com o digesto (D-18-01)", () => {
+  it("as Tarefas abertas e vencidas vêm do digesto, as urgentes são as 3 primeiras vencidas e os totais de Notificações são os exatos", () => {
+    const dados = buildSeed();
+    const formato = makeFormatters(dados.workspace.locale);
+    const vencidas = tarefasDoSeed(4);
+    const digesto: DigestoDoMembro = {
+      ...digestoFalso(),
+      notificacoes: { ...digestoFalso().notificacoes, vencidas },
+    };
+    const panorama = montarPanorama(
+      dados,
+      MEMBRO,
+      formato,
+      new Date(),
+      { total: 22, conversasTotal: 5, totais: digesto.notificacoes.totais },
+      undefined,
+      digesto,
+    );
+    expect(panorama.tarefas.abertas).toBe(21);
+    expect(panorama.tarefas.vencidas).toBe(12);
+    expect(panorama.tarefas.urgentes).toEqual(vencidas.slice(0, 3).map((t) => t.title));
+    expect(panorama.notificacoes).toEqual({ total: 22, mencoes: 2, aprovacoes: 0, conversas: 5, vencidas: 12 });
+  });
+
+  it("sem o digesto o robô não inventa número de Tarefa", () => {
+    const dados = buildSeed();
+    const panorama = montarPanorama(dados, MEMBRO, makeFormatters(dados.workspace.locale), new Date(), null, undefined, undefined);
+    expect(panorama.tarefas).toEqual({ abertas: 0, vencidas: 0, urgentes: [] });
+  });
+});
+
+describe("o Início com o digesto do servidor (D-18-01)", () => {
+  function roteadorDoInicio(): void {
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/tarefas/digesto") return resposta(200, { ok: true, revisao: REVISAO, digesto: digestoDoServidor });
+      if (alvo.pathname === "/tarefas/estatisticas") {
+        const agora = Date.now();
+        return resposta(200, { ok: true, revisao: REVISAO, concluidas: [agora - 3_600_000, agora - 7_200_000, agora - 10_800_000, agora - 14_400_000] });
+      }
+      if (alvo.pathname === "/crm/inicio/estatisticas") return resposta(200, { ok: true, dados: SEM_ESTATISTICAS_DO_CRM });
+      return resposta(200, { ok: true, itens: [], total: 0 });
+    });
+  }
+
+  const atalho = (rotulo: string): HTMLElement => {
+    const elo = screen.getByText(rotulo, { selector: "span" }).closest("a");
+    if (!elo) throw new Error(`atalho ${rotulo} sem link`);
+    return elo;
+  };
+
+  it("os atalhos de Tarefas e a vencida mais antiga são os do digesto, e cada um leva ao recorte de mesmo número", async () => {
+    digestoDoServidor = {
+      ...digestoFalso(),
+      vencidaMaisAntiga: { form: "civilDay", value: "2026-11-20" },
+    };
+    roteadorDoInicio();
+    render(
+      <Raiz>
+        <ResumoDoInicio />
+      </Raiz>,
+    );
+    await waitFor(() => expect(atalho("Tarefas abertas").textContent).toContain("21"));
+    expect(atalho("Tarefas abertas").textContent).toContain("2 em andamento");
+    expect(atalho("Tarefas abertas").getAttribute("href")).toBe("/estrutura/tarefas?recorte=abertas");
+    expect(atalho("Vencidas").textContent).toContain("12");
+    expect(atalho("Vencidas").textContent).toMatch(/a mais antiga venceu em 20\/11\/2026/);
+    expect(atalho("Para hoje").textContent).toContain("1");
+    expect(atalho("Para hoje").getAttribute("href")).toBe("/estrutura/tarefas?recorte=hoje");
+  });
+
+  it("enquanto o digesto não chega os atalhos de Tarefas não mostram número", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/tarefas/digesto") return new Promise<Response>(() => undefined);
+      if (alvo.pathname === "/crm/inicio/estatisticas") return resposta(200, { ok: true, dados: SEM_ESTATISTICAS_DO_CRM });
+      return resposta(200, { ok: true, itens: [], total: 0 });
+    });
+    render(
+      <Raiz>
+        <ResumoDoInicio />
+      </Raiz>,
+    );
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => new URL(c[0] as string).pathname === "/tarefas/digesto")).toBe(true));
+    for (const rotulo of ["Tarefas abertas", "Vencidas", "Para hoje"]) expect(atalho(rotulo).textContent).not.toMatch(/\d/);
+  });
+
+  it("as Tarefas concluídas das Estatísticas vêm de GET /tarefas/estatisticas?periodo=, sem baixar as Tarefas", async () => {
+    roteadorDoInicio();
+    render(
+      <Raiz>
+        <ResumoDoInicio />
+      </Raiz>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: /Tarefas concluídas/ }).textContent).toContain("4"));
+    const pedido = fetchMock.mock.calls.map((c) => new URL(c[0] as string)).find((u) => u.pathname === "/tarefas/estatisticas");
+    expect(pedido?.searchParams.get("periodo")).toBe("semana");
+    expect(pedido?.searchParams.has("membroId")).toBe(false);
+    expect(diaCivilNoFuso(new Date(), "America/Sao_Paulo")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
