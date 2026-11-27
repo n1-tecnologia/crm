@@ -132,3 +132,44 @@ describe("GET /docs/:docId/corpo — o traçador", () => {
     }
   });
 });
+
+describe("GET /docs/:docId/corpo — o 404 uniforme e o que não vaza", () => {
+  beforeEach(() => {
+    vi.stubEnv("CACHE_DO_ESPACO", "off");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const pedir = (app: ReturnType<typeof montar>, url: string) => app.inject({ method: "GET", url, headers: { authorization: `Bearer ${TOKEN}` } });
+
+  it("o 404 do Documento oculto é idêntico ao do inexistente e não leva título nem texto dele", async () => {
+    const c = cenario();
+    const app = montar(c);
+    try {
+      const oculto = await pedir(app, `/docs/${c.oculto}/corpo`);
+      const inexistente = await pedir(app, "/docs/dcm_que_nao_existe/corpo");
+      expect(oculto.statusCode).toBe(404);
+      expect(inexistente.statusCode).toBe(404);
+      expect(oculto.json()).toEqual({ ok: false, error: "Documento não encontrado.", codigo: "NAO_ENCONTRADO" });
+      expect(oculto.json()).toEqual(inexistente.json());
+      for (const r of [oculto, inexistente]) {
+        expect(r.body).not.toContain("corpo-oculto-19-04");
+        expect(r.body).not.toContain(`Titulo-${c.oculto}`);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("docId de 65 caracteres e querystring extra respondem 400", async () => {
+    const c = cenario();
+    const app = montar(c);
+    try {
+      expect((await pedir(app, `/docs/${"d".repeat(65)}/corpo`)).statusCode).toBe(400);
+      expect((await pedir(app, `/docs/${c.visivel}/corpo?workspaceId=outro`)).statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+});
