@@ -145,4 +145,93 @@ describe("digitar na Busca (relato 23/11 item 4, D-18-12)", () => {
     expect(qsDe("/conversas")).toEqual(["energia solar"]);
     expect(campo().value).toBe("energia solar");
   });
+
+  it("(relato) 'eletricidade' a 300 ms por letra, mais que a pausa: campo inteiro, uma escrita por prefixo e um pedido por prefixo de 2 letras ou mais", async () => {
+    await montar();
+    await digitar("eletricidade", 300);
+    await correr(0);
+    expect(campo().value).toBe("eletricidade");
+
+    const prefixos = Array.from({ length: 12 }, (_, i) => "eletricidade".slice(0, i + 1));
+    expect(escritas()).toEqual(prefixos);
+    // O "e" sozinho não pede nada; cada prefixo seguinte é pedido UMA vez, em ordem.
+    expect(qsDe("/tarefas")).toEqual(prefixos.slice(1));
+    expect(qsDe("/empresas")).toEqual(prefixos.slice(1));
+  });
+
+  it("(b) o eco da URL, atrasado ou mais antigo que a última escrita, nunca sobrescreve o campo nem gera pedido", async () => {
+    await montar();
+    await digitar("eletr", 300);
+    expect(campo().value).toBe("eletr");
+
+    // Eco ATRASADO de uma escrita mais antiga ("ele"), chegando com a URL já bem à frente.
+    ecoDaUrl("ele");
+    expect(campo().value).toBe("eletr");
+    // Um render qualquer com a MESMA URL também não muda nada.
+    ecoDaUrl("ele");
+    expect(campo().value).toBe("eletr");
+
+    await digitar("ici", 300);
+    expect(campo().value).toBe("eletrici");
+    ecoDaUrl("eletri");
+    expect(campo().value).toBe("eletrici");
+
+    await digitar("dade", 300);
+    ecoDaUrl("eletricidade");
+    await correr(ATRASO_DA_BUSCA_MS * 2);
+    expect(campo().value).toBe("eletricidade");
+
+    const prefixos = Array.from({ length: 12 }, (_, i) => "eletricidade".slice(0, i + 1));
+    expect(escritas()).toEqual(prefixos);
+    // Nenhum eco virou pedido: cada q aparece uma vez só.
+    expect(qsDe("/tarefas")).toEqual(prefixos.slice(1));
+  });
+
+  it("(b) um eco que chega no meio da pausa não reinicia a pausa", async () => {
+    await montar();
+    await digitar("abc", 300);
+    act(() => {
+      fireEvent.change(campo(), { target: { value: "abcd" } });
+    });
+    await correr(100);
+    ecoDaUrl("ab");
+    await correr(ATRASO_DA_BUSCA_MS - 100);
+    await correr(0);
+    expect(campo().value).toBe("abcd");
+    expect(escritas()).toEqual(["a", "ab", "abc", "abcd"]);
+  });
+
+  it("(c) uma URL que muda por fora (link, voltar) põe o termo no campo e busca na hora, sem escrever a URL", async () => {
+    await montar();
+    await digitar("energia", 100);
+    await correr(ATRASO_DA_BUSCA_MS);
+    ecoDaUrl("energia");
+    const escritasAntes = roteador.replace.mock.calls.length;
+
+    ecoDaUrl("contrato");
+    expect(campo().value).toBe("contrato");
+    await correr(0);
+    expect(qsDe("/tarefas")).toEqual(["energia", "contrato"]);
+    expect(urlsDe("/contatos").map((url) => url.searchParams.get("q"))).toEqual(["energia", "contrato"]);
+
+    await correr(ATRASO_DA_BUSCA_MS * 2);
+    expect(roteador.replace.mock.calls.length).toBe(escritasAntes);
+    expect(escritas()).not.toContain("contrato");
+    expect(campo().value).toBe("contrato");
+  });
+
+  it("(c') uma mudança por fora cancela a pausa pendente: o texto digitado e cancelado não é escrito nem buscado", async () => {
+    await montar();
+    await digitar("abc", 300);
+    ecoDaUrl("abc");
+    await digitar("d", 100);
+    ecoDaUrl("boleto");
+    expect(campo().value).toBe("boleto");
+
+    await correr(300);
+    expect(escritas()).toEqual(["a", "ab", "abc"]);
+    expect(qsDe("/tarefas")).not.toContain("abcd");
+    expect(qsDe("/tarefas")).toContain("boleto");
+    expect(campo().value).toBe("boleto");
+  });
 });

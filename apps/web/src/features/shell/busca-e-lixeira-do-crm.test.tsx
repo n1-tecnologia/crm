@@ -220,7 +220,10 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
 
     await montar(<BuscarPage />);
     await vi.waitFor(() => expect(chamadas().length).toBeGreaterThan(0));
-    expect(chamadas().every((u) => u.searchParams.get("estado") === "ativo")).toBe(true);
+    // As Tarefas (`/tarefas`, sem `estado`) saem na hora com o termo da URL: a pausa é do campo (261127-jxk).
+    const doCrm = chamadas().filter((u) => ["/contatos", "/empresas", "/negocios", "/conversas"].includes(u.pathname));
+    expect(doCrm.length).toBeGreaterThan(0);
+    expect(doCrm.every((u) => u.searchParams.get("estado") === "ativo")).toBe(true);
     expect(screen.queryByText("Ana Antiga")).toBeNull();
 
     await act(async () => {

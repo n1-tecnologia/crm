@@ -4,7 +4,8 @@
  *
  * O hook: o termo só vira pedido 250 ms depois da última tecla (UMA requisição por pausa), com 2 caracteres no mínimo,
  * e a resposta de um termo antigo nunca aparece no lugar do termo atual. A página: o grupo mostra os `itens` da rota
- * com o `total`, a opção se chama "Incluir arquivadas" e nenhum grupo pede a lixeira.
+ * com o `total`, a opção se chama "Incluir arquivadas" e nenhum grupo pede a lixeira. Na página a pausa é do CAMPO (uma só,
+ * provada em `app/(shell)/buscar/digitacao.test.tsx`) e o hook vai com `semPausa`: aberta por link, a Busca pede na hora.
  */
 
 import type { ReactNode } from "react";
@@ -219,6 +220,17 @@ describe("useBuscaDeTarefas (D-18-05)", () => {
     expect(chamadasDeTarefas()[1]!.searchParams.has("incluirArquivadas")).toBe(false);
   });
 
+  it("com semPausa o termo vira pedido na hora, um por termo: quem chama já esperou a pausa", async () => {
+    fetchMock.mockResolvedValue(paginaDeTarefas([tarefa("t1", "Contrato")]));
+    const { rerender } = montar("con", { semPausa: true });
+    await correr(0);
+    expect(chamadasDeTarefas().map((url) => url.searchParams.get("q"))).toEqual(["con"]);
+
+    rerender({ termo: "cont", o: { semPausa: true } });
+    await correr(0);
+    expect(chamadasDeTarefas().map((url) => url.searchParams.get("q"))).toEqual(["con", "cont"]);
+  });
+
   it("pausado não pede nada", async () => {
     montar("contrato", { pausado: true });
     await correr(ATRASO_DA_BUSCA_MS * 2);
@@ -270,10 +282,9 @@ describe("a página Buscar (D-18-05, D-18-10)", () => {
     });
   });
 
-  it("o grupo Tarefas mostra os itens da rota com o total, e nenhum pedido sai antes da pausa", async () => {
+  it("o grupo Tarefas mostra os itens da rota com o total, e a Busca aberta por link pede sem esperar a pausa (a pausa é do campo)", async () => {
     parametros.atual = new URLSearchParams("q=Contrato");
     await montarPagina();
-    expect(chamadasDeTarefas()).toHaveLength(0);
 
     await waitFor(() => expect(screen.getByText(daLista.title)).toBeTruthy());
     expect(chamadasDeTarefas()).toHaveLength(1);
