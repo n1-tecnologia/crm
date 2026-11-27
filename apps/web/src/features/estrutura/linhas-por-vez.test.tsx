@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+/**
+ * Fase 18, plano 19 (D-18-12, OQ-1) — o desenho das tabelas grandes por partes.
+ *
+ * O dono escolheu o teto de 200 linhas por grupo com "Mostrar mais": só o
+ * DESENHO corta; os totais, o agrupamento e a seleção em lote continuam sobre
+ * todas as Tarefas filtradas (T-18-56).
+ */
+
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildSeed } from "@n1/dominio/seed";
+import { CP } from "@n1/dominio/operations/financeiro";
+import { effectiveListConfig } from "@n1/dominio/derive";
+import type { DataState } from "@n1/dominio/state";
+import type { Task } from "@n1/dominio/types";
+import { StoreProvider } from "@/dados/store";
+import type { Transporte } from "@/dados/transporte";
+import { PAGAR_PROFILE } from "@/features/estrutura/financeiro/lens";
+import { FinanceTable } from "@/features/estrutura/financeiro/contas-view";
+import { LINHAS_POR_VEZ, useLinhasPorVez } from "@/features/estrutura/linhas-por-vez";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/estrutura/listas/x",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+let state: DataState;
+let dono: string;
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  state = buildSeed();
+  dono = state.workspace.ownerMemberId;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const transporte: Transporte = {
+  gravar: vi.fn(async (pedido) => ({
+    tipo: "estado" as const,
+    resultado: pedido.resultado,
+    estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" },
+  })),
+  hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+};
+
+/** Clona uma Tarefa do seed `n` vezes (ids novos); todas caem no mesmo grupo e no mesmo Status. */
+function clones(modelo: Task, n: number): Task[] {
+  return Array.from({ length: n }, (_, i) => ({ ...modelo, id: `${modelo.id}_x${i}`, title: `${modelo.title} #${i}` }));
+}
+
+function moldeDaLista(listId: string): Task {
+  const t = state.tasks.find((x) => x.listId === listId && x.parentTaskId === undefined && x.lifecycle === "ativo");
+  if (!t) throw new Error(`o seed não tem Tarefa ativa em ${listId}`);
+  return t;
+}
+
+const linhas = (): number => document.querySelectorAll("tbody tr:not([data-faixa])").length;
+const botaoMais = () => screen.queryByRole("button", { name: /^Mostrar mais/ });
+
+describe("useLinhasPorVez", () => {
+  it("o teto é 200 e a primeira parte mostra no máximo 200", () => {
+    expect(LINHAS_POR_VEZ).toBe(200);
+    const { result } = renderHook(() => useLinhasPorVez(2900, "a"));
+    expect(result.current.visiveis).toBe(200);
+    expect(result.current.restantes).toBe(2700);
+  });
+
+  it("mostrarMais soma mais 200; no fim não passa do total", () => {
+    const { result } = renderHook(() => useLinhasPorVez(450, "a"));
+    act(() => result.current.mostrarMais());
+    expect(result.current.visiveis).toBe(400);
+    expect(result.current.restantes).toBe(50);
+    act(() => result.current.mostrarMais());
+    expect(result.current.visiveis).toBe(450);
+    expect(result.current.restantes).toBe(0);
+  });
+
+  it("um total pequeno mostra tudo, sem restantes", () => {
+    const { result } = renderHook(() => useLinhasPorVez(50, "a"));
+    expect(result.current.visiveis).toBe(50);
+    expect(result.current.restantes).toBe(0);
+  });
+
+  it("mudar a chave volta a 200", () => {
+    const { result, rerender } = renderHook(({ chave }) => useLinhasPorVez(900, chave), { initialProps: { chave: "a" } });
+    act(() => result.current.mostrarMais());
+    expect(result.current.visiveis).toBe(400);
+    rerender({ chave: "b" });
+    expect(result.current.visiveis).toBe(200);
+  });
+});
+
+describe("FinanceTable — Contas a pagar desenha por partes", () => {
+  function montar(tasks: readonly Task[], extra: { selecionando?: boolean; onToggleMany?: (ids: readonly string[], on: boolean) => void } = {}) {
+    const definitions = [...effectiveListConfig(state, CP.listId).statusSet.definitions].sort((a, b) => a.order - b.order);
+    const ui = (lista: readonly Task[]) => (
+      <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
+        <FinanceTable
+          state={state}
+          profile={PAGAR_PROFILE}
+          tasks={lista}
+          nomes={new Map()}
+          definitions={definitions}
+          selected={new Set()}
+          onToggle={() => {}}
+          onToggleMany={extra.onToggleMany ?? (() => {})}
+          selecionando={extra.selecionando ?? false}
+          grupoFiltrado=""
+          openTask={() => {}}
+          report={() => {}}
+        />
+      </StoreProvider>
+    );
+    const r = render(ui(tasks));
+    return { ...r, de: (lista: readonly Task[]) => r.rerender(ui(lista)) };
+  }
+
+  it("2.900 Contas num grupo: desenha 200 e 'Mostrar mais (2700 restantes)'; um clique desenha 400; o total do grupo soma as 2.900", () => {
+    const todas = clones(moldeDaLista(CP.listId), 2900);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    montar(todas);
+    expect(linhas()).toBe(200);
+    expect(botaoMais()?.textContent).toBe("Mostrar mais (2700 restantes)");
+    // O contador da faixa do grupo conta as 2.900, não as 200 desenhadas.
+    expect(document.querySelector("tbody tr[data-faixa] .app-numero")?.textContent).toBe("2900");
+    fireEvent.click(botaoMais() as HTMLElement);
+    expect(linhas()).toBe(400);
+    expect(botaoMais()?.textContent).toBe("Mostrar mais (2500 restantes)");
+  });
+
+  it("filtrar para 50 desenha 50 e nenhum botão", () => {
+    const todas = clones(moldeDaLista(CP.listId), 2900);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    const { de } = montar(todas);
+    expect(linhas()).toBe(200);
+    de(todas.slice(0, 50));
+    expect(linhas()).toBe(50);
+    expect(botaoMais()).toBeNull();
+  });
+
+  it("'todas do grupo' marca as 2.900, não só as 200 desenhadas", () => {
+    const todas = clones(moldeDaLista(CP.listId), 2900);
+    state = { ...state, tasks: [...state.tasks, ...todas] };
+    const marcar = vi.fn();
+    montar(todas, { selecionando: true, onToggleMany: marcar });
+    fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/ }));
+    expect(marcar).toHaveBeenCalledTimes(1);
+    expect(marcar.mock.calls[0]?.[0]).toHaveLength(2900);
+  });
+});
