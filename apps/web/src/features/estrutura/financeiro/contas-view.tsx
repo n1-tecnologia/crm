@@ -67,6 +67,7 @@ import {
 } from "./lens";
 import { PRIORITY_LABEL } from "@/features/shell/format";
 import { BotaoDeMais, CompositorNoGrupo } from "@/features/estrutura/novo-no-grupo";
+import { LinhasDoGrupo } from "@/features/estrutura/linhas-do-grupo";
 import { useFormat } from "@/features/shell/use-format";
 import { PilulaDaConferencia } from "@/features/tarefa/painel-conferencia-do-resumo";
 import {
@@ -688,6 +689,7 @@ export function FinanceTable({
                   </td>
                 </tr>
               ) : null}
+              {/* Teto de desenho por grupo (D-18-12): `useLinhasPorVez`, via `LinhasDoGrupo`. Subtotal, contagem e seleção do grupo seguem sobre `itens`. */}
               {fechado ? null : itens.length === 0 ? (
                 <tr data-faixa="true">
                   <td colSpan={10} className="app-meta">
@@ -696,7 +698,8 @@ export function FinanceTable({
                   </td>
                 </tr>
               ) : (
-                itens.map((task) => {
+                <LinhasDoGrupo itens={itens} chave={grupo} colunas={10}>
+                {(visiveis) => visiveis.map((task) => {
                   const definition = statusDe(task.statusId);
                   const vencida = grupo === "vencidas";
                   const proxima =
@@ -973,7 +976,8 @@ export function FinanceTable({
                       </td>
                     </tr>
                   );
-                })
+                })}
+                </LinhasDoGrupo>
               )}
             </tbody>
           );

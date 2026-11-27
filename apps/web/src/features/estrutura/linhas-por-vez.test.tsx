@@ -105,7 +105,7 @@ describe("useLinhasPorVez", () => {
 
 describe("FinanceTable — Contas a pagar desenha por partes", () => {
   function montar(tasks: readonly Task[], extra: { selecionando?: boolean; onToggleMany?: (ids: readonly string[], on: boolean) => void } = {}) {
-    const definitions = [...effectiveListConfig(state, CP.listId).statusSet.definitions].sort((a, b) => a.order - b.order);
+    const definitions = [...(effectiveListConfig(state, CP.listId)?.statusSet.definitions ?? [])].sort((a, b) => a.order - b.order);
     const ui = (lista: readonly Task[]) => (
       <StoreProvider sessao={{ memberId: dono }} estadoInicial={{ data: state, revisao: 1, ordens: {} }} transporte={transporte}>
         <FinanceTable
