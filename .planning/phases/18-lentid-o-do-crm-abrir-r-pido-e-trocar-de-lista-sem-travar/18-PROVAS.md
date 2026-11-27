@@ -280,3 +280,26 @@ passaram NESTA execução (são sensíveis a tempo e a rede), e `whatsapp-cloud.
 que falta" passou porque o comando exportou `META_APP_SECRET=` vazio (com a variável vinda do `.env` do dono ele falha, e não é
 regressão). O setup de teste da api fixa `TZ=America/Sao_Paulo` sozinho (commit `aa2bf4f`); a variável foi exportada mesmo assim.
 `npm run build -w @n1/web`: saída 0, sem "Failed to compile".
+
+## Degrau 2 — produção (dono)
+
+**Aguardando o dono. Nenhuma medida de produção existe ainda.** O 18-20 parou na Task 3 (`checkpoint:human-action`,
+`gate="blocking-human"`) em 2026-11-27, depois de a Task 1 (gate local) e a Task 2 (guarda dos leitores) estarem commitadas. A
+publicação é uma só para a fase inteira (decisão do dono de 2026-11-27): **api primeiro, depois a web** (a evidência da ordem está
+no `CONTEXT.md` da raiz, "A ordem de publicação da Fase 18"). Este arquivo recebe, quando o dono responder:
+
+| Tela | Abrir direto (meta ≤ 3 s) | Trocar de Lista (meta < 1 s) | Passou? |
+|---|---|---|---|
+| Contas a pagar | | | |
+| Solicitações de pagamento | | | |
+| Contas a receber | | | |
+| Backlog | | | |
+
+- Perfil de Performance do Chrome do clique em Contas a pagar (Scripting, Rendering, Painting): decide se há plano de lacuna
+  (o teto de 200 linhas do 18-19 nunca foi medido num navegador).
+- Busca (digitação rápida de 8+ letras, uma requisição `/tarefas?q=` por pausa): depende de a correção do campo da Busca (letras
+  perdidas, `/gsd-quick`, `buscar/page.tsx:183-196`) estar publicada.
+- Conferências do passo 7 (sino, Minhas Tarefas e Início, abrir Tarefa por Notificação, Lixeira, "Mostrar arquivadas").
+- Linhas `leitura medida` / `gravacao medida` do journal (D-18-13), sem dado sensível.
+- Suposição em aberto para o dono confirmar: a Atividade de Tarefa viaja com a Tarefa (a Lista leva só "Status alterado", a Tarefa a
+  completa, a estrutura nenhuma; 18-08 e 18-15).
