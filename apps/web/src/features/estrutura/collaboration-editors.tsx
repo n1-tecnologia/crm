@@ -5,11 +5,18 @@
  * anexos e Recorrência. Cada editor chama uma operação e devolve o resultado
  * ao chamador, que avisa. Nada aqui decide permissão: a tela só é montada
  * quando a Tarefa é editável, e a operação recusa de novo por conta própria.
+ *
+ * Fase 18 (D-18-05, H1): as candidatas a Dependência se procuram no servidor (`GET /tarefas?q=`, a partir de 2 letras),
+ * já recortadas pelo que o Membro vê. Escolher a outra Tarefa a garante no store (`useGarantirTarefa`) e "Adicionar" só
+ * habilita com ela lá: a operação local recusaria com uma falsa "não encontrada" (T-18-46). A árvore (ancestrais e
+ * descendentes) vem do que o store tem, e a fatia da Tarefa já traz os dois.
  */
 
 import { Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { useData, useRun, useSession } from "@/dados/store";
+import { useAcoesDeFatias, useData, useRun, useSession } from "@/dados/store";
+import { useBuscaDeTarefas } from "@/dados/tarefas/busca";
+import { useGarantirTarefa, useGarantirTarefas } from "@/dados/tarefas/fatias";
 import {
   addDependency,
   addTimeEntry,
@@ -19,7 +26,7 @@ import {
   startTimer,
   stopTimer,
 } from "@n1/dominio/operations";
-import { effectiveLifecycleOfTask, effectiveListConfig, isTerminalCategory, listPath, memberSeesTask, statusCategory, tempoRegistrado } from "@n1/dominio/derive";
+import { effectiveListConfig, isTerminalCategory, listPath, statusCategory, tempoRegistrado } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
 import { Button, ConfirmDialog, EmptyState, Field, Icone, Select, TextInput, Toggle } from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
@@ -28,6 +35,9 @@ import Link from "next/link";
 import { minutos, textoDoTempo } from "./tempo";
 
 type Report = (result: OperationResult<unknown>, message: string) => void;
+
+/** Quantas candidatas a Dependência a busca traz: o resto se acha digitando. */
+const REGISTROS_POR_BUSCA = 30;
 
 const KIND_LABEL: Record<DependencyKind, string> = {
   bloqueia: "bloqueia",
@@ -39,40 +49,58 @@ const KIND_LABEL: Record<DependencyKind, string> = {
 
 export function TaskDependencies({ task, report, readOnly }: { readonly task: Task; readonly report: Report; readonly readOnly: boolean }) {
   const run = useRun();
-  const { memberId } = useSession();
+  const { garantirTarefa } = useAcoesDeFatias();
   const state = useData((data) => data);
+  // De outra Lista, o título sozinho não situa: vai o caminho "Espaço › Pasta › Lista".
+  const caminhoDe = (listId: string) => (listId === task.listId ? undefined : listPath(state, listId).map((n) => n.name).join(" › "));
   const [kind, setKind] = useState<DependencyKind>("eBloqueadaPor");
   const [outra, setOutra] = useState("");
+  const [tituloDaOutra, setTituloDaOutra] = useState<string | undefined>(undefined);
+  const [busca, setBusca] = useState("");
   const [removendo, setRemovendo] = useState<string | null>(null);
+  // As ligadas aparecem pelo título que o store tem (as relacionadas vêm na fatia da Tarefa); pede as que faltarem.
+  useGarantirTarefas(task.dependencies.map((d) => d.taskId));
+  // H1: a outra Tarefa entra no store antes de o gesto habilitar.
+  const garantia = useGarantirTarefa(readOnly || outra === "" ? undefined : outra);
+  const procura = useBuscaDeTarefas(busca, { limite: REGISTROS_POR_BUSCA, pausado: readOnly });
 
   // Candidatas: Tarefas ativas de qualquer Lista do Espaço de Trabalho que use
   // Dependências (tarefa.md, seção 7: Listas e Espaços diferentes são
   // permitidos; a funcionalidade precisa estar ligada nas DUAS Listas), fora
-  // esta e as já ligadas.
+  // esta e as já ligadas. Quem recorta o que o Membro vê e o que está ativo é o
+  // servidor (a busca); a tela só aplica o que depende da estrutura e desta Tarefa.
   const ligadas = new Set(task.dependencies.map((d) => d.taskId));
-  // Nem a própria árvore (INV-TAR-09) nem o que este Membro não alcança.
+  // Nem a própria árvore (INV-TAR-09): os ancestrais e os descendentes desta Tarefa.
   const arvore = new Set<string>();
-  for (let cur = state.tasks.find((t) => t.id === task.parentTaskId); cur; cur = state.tasks.find((t) => t.id === cur?.parentTaskId)) arvore.add(cur.id);
+  const porId = new Map(state.tasks.map((t) => [t.id, t] as const));
+  for (let cur = porId.get(task.parentTaskId ?? ""); cur; cur = porId.get(cur.parentTaskId ?? "")) arvore.add(cur.id);
+  const filhasPorMae = new Map<string, string[]>();
+  for (const t of state.tasks) if (t.parentTaskId !== undefined) filhasPorMae.set(t.parentTaskId, [...(filhasPorMae.get(t.parentTaskId) ?? []), t.id]);
   const desce = (id: string) => {
-    for (const filha of state.tasks.filter((t) => t.parentTaskId === id)) {
-      arvore.add(filha.id);
-      desce(filha.id);
+    for (const filha of filhasPorMae.get(id) ?? []) {
+      if (arvore.has(filha)) continue;
+      arvore.add(filha);
+      desce(filha);
     }
   };
   desce(task.id);
-  const candidatas = state.tasks.filter(
+  const candidatas = (procura.data?.itens ?? []).filter(
     (t) =>
       t.id !== task.id &&
       !ligadas.has(t.id) &&
       (t.listId === task.listId || effectiveListConfig(state, t.listId)?.features.dependencias === true) &&
-      !arvore.has(t.id) &&
-      effectiveLifecycleOfTask(state, t.id) === "ativo" &&
-      memberSeesTask(state, memberId, t.id),
+      !arvore.has(t.id),
   );
+  const opcoesDeOutra = (() => {
+    const lista = candidatas.map((t) => {
+      const caminho = caminhoDe(t.listId);
+      return { value: t.id, label: t.title, ...(caminho ? { detail: caminho } : {}) };
+    });
+    // A escolhida sai da página de resultados quando a busca muda: continua na lista até a pessoa trocar.
+    return outra !== "" && tituloDaOutra !== undefined && !lista.some((o) => o.value === outra) ? [{ value: outra, label: tituloDaOutra }, ...lista] : lista;
+  })();
   const aRemover = task.dependencies.find((d) => d.id === removendo);
-  const tituloDe = (id: string) => state.tasks.find((t) => t.id === id)?.title ?? id;
-  // De outra Lista, o título sozinho não situa: vai o caminho "Espaço › Pasta › Lista".
-  const caminhoDe = (listId: string) => (listId === task.listId ? undefined : listPath(state, listId).map((n) => n.name).join(" › "));
+  const tituloDe = (id: string) => porId.get(id)?.title ?? id;
 
   return (
     <div className="grid gap-3">
@@ -93,7 +121,7 @@ export function TaskDependencies({ task, report, readOnly }: { readonly task: Ta
       ) : (
         <ul className="pilha-solta">
           {task.dependencies.map((dependency) => {
-            const outraTarefa = state.tasks.find((t) => t.id === dependency.taskId);
+            const outraTarefa = porId.get(dependency.taskId);
             const aberta = outraTarefa ? !isTerminalCategory(statusCategory(state, outraTarefa)) : false;
             return (
               // A peça não clica por inteiro (o link é o título); a Dependência já satisfeita recua.
@@ -125,9 +153,20 @@ export function TaskDependencies({ task, report, readOnly }: { readonly task: Ta
           className="grid gap-2 sm:grid-cols-[auto_1fr_auto] sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
-            const result = run((data, me) => addDependency(data, me, task.id, kind, outra));
-            report(result, "Dependência adicionada.");
-            if (result.ok) setOutra("");
+            // H1: garantirTarefa(id) antes do gesto (já está no store se a escolha a trouxe; o teto de memória pode tê-la tirado).
+            void garantirTarefa(outra).then((garantida) => {
+              if (garantida === "falha") {
+                report({ ok: false, error: "Não foi possível ler a outra Tarefa. Tente de novo." }, "");
+                return;
+              }
+              // "Não encontrada" segue para a operação, que recusa com a frase de sempre ("A outra Tarefa: …").
+              const result = run((data, me) => addDependency(data, me, task.id, kind, outra));
+              report(result, "Dependência adicionada.");
+              if (result.ok) {
+                setOutra("");
+                setTituloDaOutra(undefined);
+              }
+            });
           }}
         >
           <Field label="Esta Tarefa">
@@ -140,24 +179,39 @@ export function TaskDependencies({ task, report, readOnly }: { readonly task: Ta
               />
             )}
           </Field>
-          <Field label="Outra Tarefa">
-            {(id) => (
-              <Select
-                id={id}
-                value={outra}
-                onChange={setOutra}
-                searchable
-                placeholder={candidatas.length === 0 ? "Nenhuma outra Tarefa ativa em Lista com Dependências" : "Escolher"}
-                options={candidatas.map((t) => {
-                  const caminho = caminhoDe(t.listId);
-                  return { value: t.id, label: t.title, ...(caminho ? { detail: caminho } : {}) };
-                })}
-                disabled={candidatas.length === 0}
-                disabledReason="Não há outra Tarefa ativa em Lista que use Dependências."
-              />
-            )}
-          </Field>
-          <Button type="submit" variant="primary" disabled={outra === ""} disabledReason="Escolha a outra Tarefa.">
+          <div className="grid gap-2">
+            <Field label="Buscar a outra Tarefa" hint="A busca vai ao servidor, a partir de 2 letras.">
+              {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Parte do título ou do identificador" />}
+            </Field>
+            <Field label="Outra Tarefa">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={outra}
+                  onChange={(v) => {
+                    setOutra(v);
+                    setTituloDaOutra(opcoesDeOutra.find((o) => o.value === v)?.label);
+                  }}
+                  placeholder={procura.isLoading ? "Buscando…" : opcoesDeOutra.length === 0 ? "Busque a outra Tarefa pelo título" : "Escolher"}
+                  options={opcoesDeOutra}
+                  disabled={opcoesDeOutra.length === 0}
+                  disabledReason="Busque a outra Tarefa (2 letras ou mais): só entram as ativas em Lista que use Dependências."
+                />
+              )}
+            </Field>
+          </div>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={outra === "" || garantia.situacao === "carregando" || garantia.situacao === "erro"}
+            disabledReason={
+              outra === ""
+                ? "Escolha a outra Tarefa."
+                : garantia.situacao === "carregando"
+                  ? "Conferindo a outra Tarefa…"
+                  : "Não foi possível ler a outra Tarefa. Escolha de novo."
+            }
+          >
             Adicionar
           </Button>
         </form>

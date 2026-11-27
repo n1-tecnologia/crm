@@ -14,11 +14,18 @@
  * Âncora no CRM vem de `POST /crm/nomes` (`useNomesDoCrm`). Nada disso sai do store. A
  * operação (`createChatSession`, `configureChatSession`) leva o nome que a tela tem em `nomes`
  * (último argumento): o servidor o descarta e relê das tabelas, e o navegador só o usa para
- * aplicar na hora. Tarefa e Documento de Conhecimento continuam do store.
+ * aplicar na hora. Documento de Conhecimento continua do store.
+ *
+ * Fase 18 (D-18-05, H1): a Tarefa também se procura no servidor (`GET /tarefas?q=`, `dados/tarefas/busca.ts`, a partir de 2
+ * letras): o navegador não tem as Tarefas de todas as Listas, e quem recorta o que o Membro vê é o servidor. Escolher uma
+ * Tarefa a garante no store (`useGarantirTarefa`) e o botão só habilita com ela lá, porque a cópia local recusaria a
+ * Âncora numa Tarefa que não conhece. O nome da Âncora numa Tarefa vem do store depois de garantida.
  */
 
 import { useMemo, useState } from "react";
-import { useData, useSession } from "@/dados/store";
+import { useData } from "@/dados/store";
+import { useBuscaDeTarefas } from "@/dados/tarefas/busca";
+import { useGarantirTarefa } from "@/dados/tarefas/fatias";
 import { useContatos } from "@/dados/crm/contatos";
 import { useConversas } from "@/dados/crm/conversas";
 import { useNegocios } from "@/dados/crm/negocios";
@@ -26,7 +33,6 @@ import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import type { AlvoDoCrm } from "@n1/dominio/crm/nomes";
 import type { DataState } from "@n1/dominio/state";
 import type { ChatAnchor, NomesDasAncoras } from "@n1/dominio/types";
-import { memberSeesTask } from "@n1/dominio/derive";
 import { ConfirmDialog, Field, Select, TextInput, type Option } from "@/features/shell/ui";
 
 /** B83 — as famílias que o Chat oferece para ancorar uma Sessão. */
@@ -74,14 +80,11 @@ export function nomesDaEscolha(escolha: EscolhaDeAncora): NomesDasAncoras {
 }
 
 /**
- * Os registros ativos de uma família que ficam no store, como opções de escolha — só os que o
- * Membro VÊ (RN-CHT-03; a Tarefa é a família com visibilidade por Membro, e a operação recusa
- * a Âncora numa Tarefa alheia com a mesma regra). O CRM novo não passa por aqui.
+ * Os registros ativos de uma família que ficam no store, como opções de escolha. O CRM novo e a
+ * Tarefa (que o servidor recorta por Membro, RN-CHT-03) não passam por aqui.
  */
-function registrosDoStore(state: DataState, memberId: string, tipo: string): Option[] {
+function registrosDoStore(state: DataState, tipo: string): Option[] {
   switch (tipo as TipoOferecido) {
-    case "task":
-      return state.tasks.filter((t) => t.lifecycle === "ativo" && memberSeesTask(state, memberId, t.id)).map((t) => ({ value: t.id, label: t.title }));
     case "knowledgeDocument":
       return state.documents.filter((d) => d.lifecycle === "ativo").map((d) => ({ value: d.id, label: d.title }));
     default:
@@ -89,7 +92,7 @@ function registrosDoStore(state: DataState, memberId: string, tipo: string): Opt
   }
 }
 
-/** O nome de uma Âncora do store (Tarefa ou Documento), ou `undefined` se o registro não está lá. */
+/** O nome de uma Âncora do store (Tarefa já garantida ou Documento), ou `undefined` se o registro não está lá. */
 function nomeNoStore(state: DataState, escolha: EscolhaDeAncora): string | undefined {
   if (escolha.type === "task") return state.tasks.find((t) => t.id === escolha.id)?.title;
   if (escolha.type === "knowledgeDocument") return state.documents.find((d) => d.id === escolha.id)?.title;
@@ -100,13 +103,18 @@ function nomeNoStore(state: DataState, escolha: EscolhaDeAncora): string | undef
  * O nome que a tela mostra para a Âncora escolhida (a home, antes de a Sessão existir).
  * No CRM novo vem de `POST /crm/nomes`: `null` da api é "Registro indisponível" (UCR-08: a
  * tela nunca mostra o nome que a api não devolveu); enquanto a resposta não chega vale o nome
- * da escolha. Tarefa e Documento vêm do store.
+ * da escolha. Tarefa (já garantida) e Documento vêm do store.
  */
 export function useNomeDaEscolha(escolha: EscolhaDeAncora | null): string | undefined {
   const state = useData((data) => data);
   const alvo = escolha ? alvoDoCrm(escolha) : undefined;
   const nomes = useNomesDoCrm(alvo ? [alvo] : []);
+  // A Tarefa pode não estar no store (modo fatiado): garante-a por id e mostra "Tarefa" até ela chegar.
+  const garantia = useGarantirTarefa(escolha?.type === "task" ? escolha.id : undefined);
   if (!escolha) return undefined;
+  if (escolha.type === "task") {
+    return nomeNoStore(state, escolha) ?? (garantia.situacao === "naoEncontrada" ? NOME_INDISPONIVEL : "Tarefa");
+  }
   if (!alvo) return nomeNoStore(state, escolha) ?? "Registro";
   const nome = nomeDe(nomes, alvo.tipo, alvo.id);
   if (nome === null) return NOME_INDISPONIVEL;
@@ -119,15 +127,16 @@ export function useNomeDaEscolha(escolha: EscolhaDeAncora | null): string | unde
  */
 function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { readonly opcoes: Option[]; readonly carregando: boolean } {
   const state = useData((data) => data);
-  const { memberId } = useSession();
   const filtro = { q: busca, limite: REGISTROS_POR_BUSCA };
   const negocios = useNegocios(filtro, { pausado: !aberto || tipo !== "deal" });
   const contatos = useContatos(filtro, { pausado: !aberto || tipo !== "contact" });
   const conversas = useConversas(filtro, { pausado: !aberto || tipo !== "conversation" });
+  const tarefas = useBuscaDeTarefas(busca, { limite: REGISTROS_POR_BUSCA, pausado: !aberto || tipo !== "task" });
 
   const itensDeNegocio = negocios.data?.itens;
   const itensDeContato = contatos.data?.itens;
   const itensDeConversa = conversas.data?.itens;
+  const itensDeTarefa = tarefas.data?.itens;
   const opcoes = useMemo((): Option[] => {
     switch (tipo as TipoOferecido) {
       case "deal":
@@ -136,12 +145,23 @@ function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { re
         return (itensDeContato ?? []).map((c) => ({ value: c.id, label: c.nomeDeExibicao }));
       case "conversation":
         return (itensDeConversa ?? []).map((c) => ({ value: c.id, label: c.titulo, ...(c.contatoNome ? { detail: c.contatoNome } : {}) }));
+      case "task":
+        return (itensDeTarefa ?? []).map((t) => ({ value: t.id, label: t.title }));
       default:
-        return registrosDoStore(state, memberId, tipo);
+        return registrosDoStore(state, tipo);
     }
-  }, [tipo, itensDeNegocio, itensDeContato, itensDeConversa, state, memberId]);
+  }, [tipo, itensDeNegocio, itensDeContato, itensDeConversa, itensDeTarefa, state]);
 
-  const carregando = tipo === "deal" ? negocios.isLoading : tipo === "contact" ? contatos.isLoading : tipo === "conversation" ? conversas.isLoading : false;
+  const carregando =
+    tipo === "deal"
+      ? negocios.isLoading
+      : tipo === "contact"
+        ? contatos.isLoading
+        : tipo === "conversation"
+          ? conversas.isLoading
+          : tipo === "task"
+            ? tarefas.isLoading
+            : false;
   return { opcoes, carregando };
 }
 
@@ -153,14 +173,29 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
   const [nomeEscolhido, setNomeEscolhido] = useState<string | undefined>(undefined);
   const [busca, setBusca] = useState("");
   const noCrm = tipo !== "" && TIPOS_NO_CRM.has(tipo);
+  // A busca vai ao servidor no CRM e na Tarefa; o resto (Documento) se filtra na própria lista.
+  const buscaNoServidor = noCrm || tipo === "task";
   const { opcoes: daLista, carregando } = useOpcoesDeRegistro(tipo, busca, aberto);
+  // H1: a Tarefa escolhida entra no store antes de o botão habilitar (a operação local recusaria a que ela não conhece).
+  const garantia = useGarantirTarefa(aberto && tipo === "task" && registro !== "" ? registro : undefined);
   const opcoes = useMemo(() => {
     if (registro !== "" && nomeEscolhido !== undefined && !daLista.some((o) => o.value === registro)) {
       return [{ value: registro, label: nomeEscolhido }, ...daLista];
     }
     return daLista;
   }, [daLista, registro, nomeEscolhido]);
-  const motivo = tipo === "" ? "Escolha o tipo de registro." : registro === "" ? "Escolha o registro." : undefined;
+  const motivo =
+    tipo === ""
+      ? "Escolha o tipo de registro."
+      : registro === ""
+        ? "Escolha o registro."
+        : tipo === "task" && garantia.situacao === "carregando"
+          ? "Conferindo a Tarefa…"
+          : tipo === "task" && garantia.situacao === "naoEncontrada"
+            ? "A Tarefa não foi encontrada: escolha outra."
+            : tipo === "task" && garantia.situacao === "erro"
+              ? "Não foi possível ler a Tarefa. Escolha de novo."
+              : undefined;
 
   const dialogo = (
     <ConfirmDialog
@@ -194,8 +229,8 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
             />
           )}
         </Field>
-        {noCrm ? (
-          <Field label="Buscar registro" hint="A busca vai à lista do CRM; escolha em seguida.">
+        {buscaNoServidor ? (
+          <Field label="Buscar registro" hint={tipo === "task" ? "A busca vai ao servidor, a partir de 2 letras; escolha em seguida." : "A busca vai à lista do CRM; escolha em seguida."}>
             {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Parte do nome" />}
           </Field>
         ) : null}
@@ -209,7 +244,7 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
                   setRegistro(valor);
                   setNomeEscolhido(opcoes.find((o) => o.value === valor)?.label);
                 }}
-                searchable={!noCrm}
+                searchable={!buscaNoServidor}
                 placeholder={carregando ? "Carregando…" : "Escolher"}
                 options={opcoes}
               />

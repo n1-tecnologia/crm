@@ -294,6 +294,15 @@ operando sobre o Espaço inteiro, então o risco é só a cópia local, e o cont
 `sequencia` mantém o piso de ids: toda resposta de fatia e de gravação sobe `sequenciaDoServidor` por `Math.max`, então o id que
 a cópia gera para uma Tarefa nova é o do servidor quando ninguém gravou no meio, mesmo sem as Listas dos outros.
 
+**Procurar Tarefa é no servidor (Fase 18, 18-14).** A Busca (`/buscar`) e os seletores de Tarefa (Âncora do chat, ensaio do
+Agente, candidatas a Dependência) não filtram `state.tasks`: usam `useBuscaDeTarefas(termo, opcoes)` (`dados/tarefas/busca.ts`),
+que chama `GET /tarefas?q=` depois de `ATRASO_DA_BUSCA_MS = 250` da última tecla (uma requisição por pausa), com o termo de
+2 caracteres no mínimo (menos, nada vai; só `responsavelId`/`tipoId` bastam e o pedido sai na hora) e `data` sempre do
+pedido de AGORA (a resposta de um termo antigo cai na chave dela). O servidor recorta o que o Membro vê, então a tela não
+confere acesso. Escolher uma Tarefa de um seletor a garante no store (`useGarantirTarefa`) antes de habilitar o gesto
+(H1), e quem grava (`addDependency`) chama `garantirTarefa(id)` de novo antes da operação. A Busca só traz o ativo; "Incluir
+arquivadas" acrescenta só o arquivado em todos os grupos, e a lixeira nunca aparece nela (fica na tela Lixeira).
+
 **O teto (D-18-03).** O `structuredClone` de cada `run()` cresce com o que está guardado (94 ms no Node para o Espaço inteiro
 do relato, três a quatro vezes isso no navegador), por isso, além da Lista aberta, o store guarda no máximo
 `LISTAS_GUARDADAS_ALEM_DA_ABERTA = 2` Listas e `TETO_DE_TAREFAS_GUARDADAS = 4.000` Tarefas fora da aberta (a menos usada sai,
@@ -347,7 +356,7 @@ cliente de qualquer forma.
 | Página da Lista (`estrutura/listas/[lista]`) | `memberReachesContainer` — alcance do contêiner |
 | Página e popup da Tarefa | `memberSeesTask` |
 | "Compartilhadas comigo" (trilho, `shell/compartilhadas-comigo.tsx`) | `memberSeesTask && !memberReachesContainer` — só o que a árvore não dá |
-| Busca global (`/buscar`) | `memberSeesTask` nas Tarefas, `memberReachesContainer` nas Listas; Contatos, Empresas, Negócios e Conversas vêm da api (`?q=`, 15-14) |
+| Busca global (`/buscar`) | Tarefas vêm de `GET /tarefas?q=` (o servidor recorta, 18-14); `memberReachesContainer` nas Listas; Contatos, Empresas, Negócios e Conversas vêm da api (`?q=`, 15-14) |
 | "Minhas Tarefas" / "Todas que eu vejo" (`estrutura/tarefas`) | `memberSeesTask` |
 
 A visibilidade da Tarefa é **derivada**, nunca lida de `state.grants` à mão
