@@ -31,6 +31,7 @@ import { arquivoSemConteudo } from "@n1/dominio/operations/anexos-enviados";
 import { pool } from "../persistencia/conexao";
 import { lerEspaco, lerEspacoParaMembro } from "../persistencia/leitura-do-espaco";
 import { responderComMedida } from "./leitura-medida";
+import { criarLeituraDeTarefas } from "../servicos/tarefas/leitura";
 import { urlDeDownload } from "../servicos/storage-uploads";
 
 /**
@@ -79,9 +80,19 @@ export async function rotasDeEstado(app: FastifyInstance): Promise<void> {
     }
   });
 
+  // Fase 18 (D-18-01, Degrau 2) — a estrutura do Espaço: o estado ativo SEM Tarefas (só as compartilhadas com o Membro,
+  // D-18-07) e sem Atividade de Tarefa; as Tarefas vêm por `GET /listas/:listId/tarefas`. O recorte sai do MESMO cache de
+  // `GET /estado` e da MESMA `visibilidadePara`; `GET /estado` segue no ar para a web do Degrau 1 (D-18-11).
+  const tarefas = criarLeituraDeTarefas();
+  const rotas = app.withTypeProvider<ZodTypeProvider>();
+  rotas.get("/estado/estrutura", { schema: { querystring: z.object({}).strict() } }, async (request, reply) => {
+    const inicio = performance.now();
+    const { corpo, medicao } = await tarefas.estrutura(request.membro);
+    return responderComMedida(request, reply, "GET /estado/estrutura", corpo, medicao, inicio);
+  });
+
   // Fase 18 (D-18-09) — o que saiu de `GET /estado`, sob demanda. O corte de ciclo de vida roda sobre o estado que o
   // Membro já alcança (`leitura.visivel`), nunca sobre o inteiro: o acesso vem antes. Sem SQL e sem regra aqui.
-  const rotas = app.withTypeProvider<ZodTypeProvider>();
   rotas.get("/estado/inativos", { schema: { querystring: QUERY_DE_INATIVOS } }, async (request, reply) => {
     const inicio = performance.now();
     const { parte, lista } = request.query;

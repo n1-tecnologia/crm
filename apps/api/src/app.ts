@@ -32,6 +32,7 @@ import { rotasDeEventos, type OpcoesDeEventos } from "./rotas/eventos";
 import { rotasDeAnexosDaTarefa } from "./rotas/anexos-da-tarefa";
 import { rotasDeFinanceiro, type OpcoesDeFinanceiro } from "./rotas/financeiro";
 import { rotasDeFormulariosPublicos, type OpcoesDeFormulariosPublicos } from "./rotas/formularios-publicos";
+import { rotasDeTarefas, type OpcoesDeTarefas } from "./rotas/tarefas";
 import { rotasDeTarefasPublicas, type OpcoesDeTarefasPublicas } from "./rotas/tarefas-publicas";
 import { rotasDeWebhookMeta, type OpcoesDeWebhookMeta } from "./rotas/webhook-meta";
 import { rotasDeWebhooksDeMensageria, type OpcoesDeWebhooksDeMensageria } from "./rotas/webhooks-de-mensageria";
@@ -110,6 +111,8 @@ export interface OpcoesDoApp {
   readonly classificacoes?: OpcoesDeClassificacoes;
   /** Fase 4 (04-05) — troca o cliente de leituras do Financeiro por um falso, sem rede. */
   readonly financeiro?: OpcoesDeFinanceiro;
+  /** Fase 18 (18-09) — SÓ PARA TESTE: troca a leitura das Tarefas por recurso (o padrão lê o Espaço pelo cache). */
+  readonly tarefas?: OpcoesDeTarefas;
   /** Fase 7 (07-01) — SÓ PARA TESTE: troca o serviço (ou o pool) do CRM por um falso, sem banco. */
   readonly crm?: OpcoesDeCrm;
   /** 12.3.2 — o Auth do reenvio de convite; os testes passam um falso. */
@@ -269,6 +272,9 @@ export function buildApp(opcoes: OpcoesDoApp = {}): FastifyInstance {
     ...(opcoes.membros?.resolverUsuario ? { resolverUsuario: opcoes.membros.resolverUsuario } : {}),
   });
   app.register(rotasDeEstado);
+  // Fase 18 (18-09, D-18-01) — as Tarefas por recurso (a Lista aberta, a Tarefa por id, as contagens), na RAIZ para herdar o
+  // JWT de Membro; ao lado de `GET /estado/estrutura`, que vive em `rotasDeEstado`.
+  app.register(rotasDeTarefas, opcoes.tarefas ?? {});
   // 12.3.3 — o aceite do convite: a única rota que o Membro `pendente` alcança.
   app.register(rotasDeConvites);
   // 12.3.2 — reenviar o convite de um Membro pendente.
