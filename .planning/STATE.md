@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 19
 current_phase_name: Documento nos Espaços e Pastas
 status: executing
-stopped_at: Completed 19-04-PLAN.md
-last_updated: "2026-11-27T22:46:18.899Z"
+stopped_at: Completed 19-06-PLAN.md
+last_updated: "2026-11-27T23:08:44.278Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 19 execution started
-state_head: 9bf2e73de83ba40bc518ebc71fcecd9592930b2a
+state_head: b1b76fb7aecd9794d66ad18cf8b03d5d3de8e053
 progress:
   total_phases: 19
   completed_phases: 6
   total_plans: 338
-  completed_plans: 328
+  completed_plans: 330
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 19 (Documento nos Espaços e Pastas) — EXECUTING
-Plan: 5 of 8
+Plan: 6 of 8
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 19 execution started
 
@@ -547,6 +547,7 @@ Progress: [██████░░░░] 63%
 | Phase 19 P02 | 12min | 3 tasks | 10 files |
 | Phase 19 P03 | 12min | 3 tasks | 10 files |
 | Phase 19 P04 | 10min | 3 tasks | 7 files |
+| Phase 19 P06 | 12min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -958,6 +959,8 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 19]: 19-02: ordem da barra do editor Titulo, Negrito, Italico, Lista, Lista numerada, Link
 - [Phase 19]: 19-03: trashDoc e restoreDoc por mayBuild no pai (A1), restoreDoc desarquiva (A2), updatedAt do corpo estritamente crescente (+1 ms se o relogio nao passou)
 - [Phase 19]: 19-04: o corpo do Documento sai só por GET /docs/:docId/corpo (cache por revisão, 404 uniforme); recortarResposta nunca devolve corposDeDoc ao autor
+- [Phase 19]: 19-06: o diálogo Novo Documento é próprio (só o título), não estende CreateContainerDialog, e é montado fora do aside; quem o fecha depois de criar é a navegação, que vai ao id devolvido pelo servidor
+- [Phase 19]: 19-06: cicloDeVidaIndexado lê state.docs ?? [] para a web nova não cair contra uma api sem a coleção (A9)
 
 ### Pending Todos
 
@@ -1027,6 +1030,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T22:46:18.554Z
-Stopped at: Completed 19-04-PLAN.md
+Last session: 2026-11-27T23:08:44.052Z
+Stopped at: Completed 19-06-PLAN.md
 Resume file: None
