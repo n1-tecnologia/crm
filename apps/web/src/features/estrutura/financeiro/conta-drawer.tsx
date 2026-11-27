@@ -14,6 +14,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useGarantirTarefa } from "@/dados/tarefas/fatias";
+import { EsqueletoDeTela } from "@/design/esqueletos";
 import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
 import { memberSeesTask, taskWriteRefusal } from "@n1/dominio/derive";
 import { useFormat } from "@/features/shell/use-format";
@@ -44,15 +46,35 @@ export function ContaDrawer({
     label: string;
   } | null>(null);
 
+  // D-18-08 (18-15): a Conta aberta por link pode não estar no navegador; ela é garantida (`GET /tarefas/:id`) antes de a
+  // gaveta decidir qualquer coisa. O hook fica antes do retorno antecipado.
+  const garantida = useGarantirTarefa(taskId ?? undefined);
   const task = taskId
     ? state.tasks.find(
         (t) => t.id === taskId && memberSeesTask(state, memberId, t.id),
       )
     : undefined;
   if (!task) {
+    // Enquanto a Conta não chega, o esqueleto: "não encontrada" só depois da resposta do servidor (H1).
+    if (taskId !== null && garantida.situacao === "carregando") {
+      return (
+        <SidePanel title="Conta" open onClose={onClose} semRespiro>
+          <div aria-busy="true" className="min-h-[24rem]">
+            <EsqueletoDeTela forma="registro" />
+          </div>
+        </SidePanel>
+      );
+    }
     return (
       <SidePanel title="Conta" open={taskId !== null} onClose={onClose}>
-        <EmptyState compact title="Conta não encontrada, ou você não tem permissão para vê-la." />
+        <EmptyState
+          compact
+          title={
+            garantida.situacao === "erro"
+              ? "Não foi possível abrir a Conta. Confira a conexão e tente de novo."
+              : "Conta não encontrada, ou você não tem permissão para vê-la."
+          }
+        />
       </SidePanel>
     );
   }
@@ -91,8 +113,8 @@ export function ContaDrawer({
                 label: acaoPrincipal.label,
               })
             }
-            disabled={acaoPrincipal.motivo !== undefined}
-            disabledReason={acaoPrincipal.motivo ?? ""}
+            disabled={acaoPrincipal.motivo !== undefined || garantida.situacao !== "pronta"}
+            disabledReason={acaoPrincipal.motivo ?? "Conferindo a Conta…"}
           >
             {acaoPrincipal.label}
           </Button>

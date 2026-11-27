@@ -16,6 +16,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
+import { useGarantirTarefa } from "@/dados/tarefas/fatias";
 import { effectiveListConfig, listPath, memberReachesContainer } from "@n1/dominio/derive";
 import { moveTask, type StatusMapping } from "@n1/dominio/operations";
 import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
@@ -64,8 +65,29 @@ export function MoveTaskDialog({
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
+  // D-18-08 (18-15, H1): a Tarefa (com as Subtarefas, que a fatia por id traz) é garantida antes de o gesto habilitar; o
+  // hook fica antes do retorno antecipado. As Listas de destino são as da estrutura, que o navegador sempre tem.
+  const garantida = useGarantirTarefa(taskId ?? undefined);
   const task = taskId === null ? undefined : state.tasks.find((t) => t.id === taskId);
-  if (!task) return null;
+  if (!task) {
+    // Nenhuma decisão sobre Tarefa ausente antes da resposta do servidor: enquanto confere, o diálogo não deixa mover.
+    if (taskId !== null && garantida.situacao === "carregando") {
+      return (
+        <ConfirmDialog
+          open
+          title="Mover Tarefa"
+          description="Conferindo a Tarefa…"
+          confirmLabel="Mover"
+          confirmDisabledReason="Conferindo a Tarefa…"
+          onConfirm={() => undefined}
+          onCancel={onClose}
+        >
+          <div aria-busy="true" />
+        </ConfirmDialog>
+      );
+    }
+    return null;
+  }
 
   const from = effectiveListConfig(state, task.listId);
   const to = targetListId ? effectiveListConfig(state, targetListId) : null;
