@@ -11,7 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
-import { addTaskComment, createTask, maiorIdDe, syncIdSequence } from "@n1/dominio/operations";
+import { addDependency, addTaskComment, createTask, maiorIdDe, syncIdSequence } from "@n1/dominio/operations";
 import { OPERACOES } from "@n1/dominio/operations/registro";
 import { visibilidadePara } from "@n1/dominio/derive-visibilidade";
 import { estruturaDoEstado, fatiaDaLista, fatiaDaTarefa, fatiaPorIds, ordensDaFatia, semInativos, type FatiaDeColecoes } from "@n1/dominio/fatias-do-estado";
@@ -340,6 +340,301 @@ describe("(iv) `sequencia` — o piso de ids do Espaço inteiro vale com o estad
     if (!local.ok || !doServidor.ok) return;
     expect(local.value.id).toBe((doServidor.value as Task).id);
     expect(achar(store.getState().confirmado, local.value.id).title).toBe("Conta nova");
+  });
+});
+
+/** Abre, carrega e fecha uma Lista, como a tela faz ao entrar nela e sair. */
+async function visitar(listId: Id): Promise<void> {
+  store.getState().abrirLista(listId);
+  await store.getState().carregarLista(listId);
+  store.getState().fecharLista(listId);
+}
+
+describe("(i) H1 — garantir a Tarefa antes do gesto (T-18-37)", () => {
+  it("`addDependency` para uma Tarefa de Lista não carregada: sem `garantirTarefa` a cópia recusa e nada vai à rede; depois dela, aceita e grava", async () => {
+    store.getState().abrirLista(ATIVACAO);
+    await store.getState().carregarLista(ATIVACAO);
+
+    const recusada = store.getState().run((d, m) => addDependency(d, m, "tsk_seed_3", "bloqueia", "tsk_seed_5"));
+    expect(recusada.ok).toBe(false);
+    expect(servidor.gravar).not.toHaveBeenCalled();
+
+    expect(await store.getState().garantirTarefa("tsk_seed_5")).toBe("pronta");
+    expect(servidor.tarefa).toHaveBeenCalledWith("tsk_seed_5");
+    expect(store.getState().fatias.avulsas.has("tsk_seed_5")).toBe(true);
+
+    const aceita = store.getState().run((d, m) => addDependency(d, m, "tsk_seed_3", "bloqueia", "tsk_seed_5"));
+    expect(aceita.ok).toBe(true);
+    await vi.waitFor(() => expect(store.getState().pendentes).toBe(0));
+    expect(servidor.gravar).toHaveBeenCalledTimes(1);
+    // O servidor gravou as DUAS Tarefas: a de Lista carregada e a avulsa entram; a Lista de `tsk_seed_5` continua não carregada.
+    expect(achar(store.getState().confirmado, "tsk_seed_3").dependencies.some((d) => d.taskId === "tsk_seed_5")).toBe(true);
+    expect(achar(store.getState().confirmado, "tsk_seed_5").dependencies.some((d) => d.taskId === "tsk_seed_3")).toBe(true);
+    expect(store.getState().fatias.listas.has(PROPOSTAS)).toBe(false);
+  });
+
+  it("`garantirTarefa` de id já carregado não chama o transporte", async () => {
+    await store.getState().carregarLista(ATIVACAO);
+    expect(await store.getState().garantirTarefa("tsk_seed_3")).toBe("pronta");
+    expect(servidor.tarefa).not.toHaveBeenCalled();
+    expect(servidor.tarefasPorIds).not.toHaveBeenCalled();
+  });
+
+  it("`garantirTarefas` pede só os que faltam, num único POST /tarefas/por-ids", async () => {
+    await store.getState().carregarLista(ATIVACAO);
+    expect(await store.getState().garantirTarefas(["tsk_seed_3", "tsk_seed_5", "tsk_seed_5", "tsk_reuniao_1"])).toBe("pronta");
+    expect(servidor.tarefasPorIds).toHaveBeenCalledTimes(1);
+    expect(servidor.tarefasPorIds).toHaveBeenCalledWith(["tsk_seed_5", "tsk_reuniao_1"]);
+    expect(servidor.tarefa).not.toHaveBeenCalled();
+    expect(store.getState().data.tasks.some((t) => t.id === "tsk_seed_5")).toBe(true);
+  });
+
+  it("uma Tarefa que o servidor não devolve (404) é `naoEncontrada`; sem rede é `falha`", async () => {
+    expect(await store.getState().garantirTarefa("tsk_nao_existe")).toBe("naoEncontrada");
+    expect(await store.getState().garantirTarefas(["tsk_nao_existe", "tsk_seed_5"])).toBe("naoEncontrada");
+    expect(store.getState().data.tasks.some((t) => t.id === "tsk_seed_5")).toBe(true);
+
+    servidor.tarefa.mockResolvedValueOnce({ tipo: "falha", erro: "Sem conexão com o servidor." });
+    expect(await store.getState().garantirTarefa("tsk_seed_1")).toBe("falha");
+  });
+
+  it("dois pedidos do mesmo id seguidos buscam uma vez só (o segundo já o encontra)", async () => {
+    const [a, b] = await Promise.all([store.getState().garantirTarefa("tsk_seed_5"), store.getState().garantirTarefa("tsk_seed_5")]);
+    expect([a, b]).toEqual(["pronta", "pronta"]);
+    expect(servidor.tarefa).toHaveBeenCalledTimes(1);
+  });
+
+  it("H2: o servidor é a autoridade — a recusa dele reverte o que a cópia aceitou e mostra o erro", async () => {
+    await store.getState().carregarLista(ATIVACAO);
+    await store.getState().garantirTarefa("tsk_seed_5");
+    servidor.gravar.mockImplementationOnce(async () => [
+      { tipo: "diferenca", resultado: { ok: false, error: "O servidor recusou a Dependência." }, diferenca: { gravados: [], removidos: [] }, revisao: 7, revisaoAnterior: 7 },
+    ]);
+
+    const { local, confirmado } = store.getState().runConfirmado((d, m) => addDependency(d, m, "tsk_seed_3", "bloqueia", "tsk_seed_5"));
+
+    expect(local.ok).toBe(true);
+    expect(achar(store.getState().data, "tsk_seed_3").dependencies.some((d) => d.taskId === "tsk_seed_5")).toBe(true);
+    expect((await confirmado).ok).toBe(false);
+    expect(achar(store.getState().data, "tsk_seed_3").dependencies.some((d) => d.taskId === "tsk_seed_5")).toBe(false);
+    expect(store.getState().lastResult).toMatchObject({ ok: false, error: "O servidor recusou a Dependência." });
+  });
+});
+
+describe("D-18-03 — o teto das Listas guardadas", () => {
+  it("Listas A, B, C abertas e fechadas nessa ordem: C entra e A (a menos usada) sai, com as Tarefas e a Atividade dela", async () => {
+    await visitar(ATIVACAO);
+    await visitar(PROPOSTAS);
+    expect(store.getState().fatias.listas.has(ATIVACAO)).toBe(true);
+    await visitar(PROSPECCAO);
+
+    const { fatias, confirmado } = store.getState();
+    expect([...fatias.listas.keys()].sort()).toEqual([PROPOSTAS, PROSPECCAO].sort());
+    expect(confirmado.tasks.some((t) => t.listId === ATIVACAO)).toBe(false);
+    expect(confirmado.tasks.some((t) => t.listId === PROPOSTAS)).toBe(true);
+    expect(confirmado.tasks.some((t) => t.listId === PROSPECCAO)).toBe(true);
+    const idsDeA = new Set(servidor.ativo().tasks.filter((t) => t.listId === ATIVACAO).map((t) => t.id));
+    expect(confirmado.activity.some((a) => a.objectType === "task" && idsDeA.has(a.objectId))).toBe(false);
+    expect(store.getState().data).toBe(confirmado);
+  });
+
+  it("a Lista aberta nunca sai, mesmo a menos usada", async () => {
+    store.getState().abrirLista(ATIVACAO);
+    await store.getState().carregarLista(ATIVACAO);
+    // Só uma Lista está aberta por vez: as outras são carregadas sem abrir (um prefetch), e cada uma passa pelo teto.
+    await store.getState().carregarLista(PROPOSTAS);
+    await store.getState().carregarLista(PROSPECCAO);
+    await store.getState().carregarLista("lst_renovacao");
+
+    const { fatias, confirmado } = store.getState();
+    expect(fatias.aberta).toBe(ATIVACAO);
+    expect(fatias.listas.has(ATIVACAO)).toBe(true);
+    expect(confirmado.tasks.some((t) => t.listId === ATIVACAO)).toBe(true);
+    expect(fatias.listas.size).toBe(3); // a aberta + as duas mais recentes
+    expect(fatias.listas.has(PROPOSTAS)).toBe(false);
+  });
+
+  it("uma Lista com Tarefa citada por gravação na fila nunca sai: sai a seguinte", async () => {
+    await visitar(ATIVACAO);
+    await visitar(PROPOSTAS);
+    store.getState().abrirLista(PROSPECCAO);
+    await store.getState().carregarLista(PROSPECCAO);
+    servidor.gravar.mockImplementationOnce(() => new Promise<RespostaDeGravacao[]>(() => {})); // a gravação fica em voo
+    store.getState().run((d, m) => addTaskComment(d, m, "tsk_seed_3", { content: "em voo" }));
+    expect(store.getState().pendentes).toBe(1);
+
+    store.getState().fecharLista(PROSPECCAO);
+
+    const { fatias, confirmado } = store.getState();
+    expect(fatias.listas.has(ATIVACAO)).toBe(true);
+    expect(fatias.listas.has(PROPOSTAS)).toBe(false);
+    expect(confirmado.tasks.some((t) => t.listId === ATIVACAO)).toBe(true);
+    expect(confirmado.tasks.some((t) => t.listId === PROPOSTAS)).toBe(false);
+    expect(achar(store.getState().data, "tsk_seed_3").comments.some((c) => c.content === "em voo")).toBe(true);
+  });
+
+  it("uma Lista guardada `pronta` volta na hora, sem chamar o transporte", async () => {
+    await visitar(ATIVACAO);
+    servidor.fatiaDaLista.mockClear();
+    store.getState().abrirLista(ATIVACAO);
+    await store.getState().carregarLista(ATIVACAO);
+    expect(servidor.fatiaDaLista).not.toHaveBeenCalled();
+    expect(store.getState().fatias.listas.get(ATIVACAO)?.situacao).toBe("pronta");
+  });
+});
+
+describe("(v) D-18-04 — a re-hidratação recortada", () => {
+  it("`rehidratar()` lê a estrutura, a Lista aberta e as avulsas, NUNCA `GET /estado`, e deixa as outras guardadas `obsoleta` com os dados", async () => {
+    await visitar(PROPOSTAS);
+    store.getState().abrirLista(ATIVACAO);
+    await store.getState().carregarLista(ATIVACAO);
+    await store.getState().garantirTarefa("tsk_reuniao_1");
+    servidor.estrutura.mockClear();
+    servidor.fatiaDaLista.mockClear();
+    servidor.tarefasPorIds.mockClear();
+    servidor.revisao = 9;
+
+    await store.getState().rehidratar();
+
+    expect(servidor.hidratar).not.toHaveBeenCalled();
+    expect(servidor.estrutura).toHaveBeenCalledTimes(1);
+    expect(servidor.fatiaDaLista).toHaveBeenCalledTimes(1);
+    expect(servidor.fatiaDaLista).toHaveBeenCalledWith(ATIVACAO);
+    expect(servidor.tarefasPorIds).toHaveBeenCalledWith(["tsk_reuniao_1"]);
+    const { fatias, confirmado, revisaoDoServidor } = store.getState();
+    expect(revisaoDoServidor).toBe(9);
+    expect(fatias.listas.get(ATIVACAO)).toMatchObject({ situacao: "pronta", revisao: 9 });
+    expect(fatias.listas.get(PROPOSTAS)).toMatchObject({ situacao: "obsoleta", revisao: 7 });
+    expect(confirmado.tasks.some((t) => t.listId === PROPOSTAS)).toBe(true);
+    expect(confirmado.tasks.some((t) => t.id === "tsk_reuniao_1")).toBe(true);
+    expect(fatias.estruturaObsoleta).toBe(false);
+  });
+
+  it("uma avulsa que o servidor já não devolve sai do estado na releitura", async () => {
+    await store.getState().garantirTarefa("tsk_seed_5");
+    servidor.estado.tasks = servidor.estado.tasks.filter((t) => t.id !== "tsk_seed_5");
+    servidor.revisao = 8;
+
+    await store.getState().rehidratar();
+
+    expect(store.getState().data.tasks.some((t) => t.id === "tsk_seed_5")).toBe(false);
+    expect(store.getState().fatias.avulsas.has("tsk_seed_5")).toBe(false);
+  });
+
+  it("uma Lista que a estrutura já não traz sai com as Tarefas dela, menos a aberta", async () => {
+    await visitar(PROPOSTAS);
+    store.getState().abrirLista(ATIVACAO);
+    await store.getState().carregarLista(ATIVACAO);
+    servidor.estado.lists = servidor.estado.lists.filter((l) => l.id !== PROPOSTAS);
+    servidor.revisao = 8;
+
+    await store.getState().rehidratar();
+
+    expect(store.getState().fatias.listas.has(PROPOSTAS)).toBe(false);
+    expect(store.getState().confirmado.tasks.some((t) => t.listId === PROPOSTAS)).toBe(false);
+    expect(store.getState().confirmado.tasks.some((t) => t.listId === ATIVACAO)).toBe(true);
+  });
+
+  it("sem a rota da estrutura (a api de antes) o modo fatiado cai para o inteiro por `GET /estado`", async () => {
+    const semEstrutura: Transporte = { ...servidor.transporte };
+    delete (semEstrutura as { estrutura?: unknown }).estrutura;
+    const e = servidor.corpoDaEstrutura();
+    const antigo = criarStore({ sessao: { memberId: MEMBRO }, estadoInicial: { data: e.data, revisao: e.revisao, ordens: e.ordens, sequencia: e.sequencia, fatiado: true }, transporte: semEstrutura });
+
+    await antigo.getState().rehidratar();
+
+    expect(servidor.hidratar).toHaveBeenCalledTimes(1);
+    expect(antigo.getState().fatias.modo).toBe("inteiro");
+    expect(idsDasTarefas(antigo.getState().confirmado)).toEqual(idsDasTarefas(servidor.ativo()));
+  });
+
+  it("`verificarRevisao` com o servidor à frente relê só o recorte (a estrutura e a aberta)", async () => {
+    store.getState().abrirLista(ATIVACAO);
+    await store.getState().carregarLista(ATIVACAO);
+    servidor.revisao = 12;
+
+    expect(await store.getState().verificarRevisao()).toBe(true);
+
+    expect(servidor.hidratar).not.toHaveBeenCalled();
+    expect(store.getState().revisaoDoServidor).toBe(12);
+  });
+});
+
+describe("(vi) a revisão por fatia (T-18-38)", () => {
+  it("uma fatia mais nova sobe `revisaoDoServidor` e marca as outras fatias (e a estrutura) como obsoletas", async () => {
+    await visitar(ATIVACAO);
+    servidor.revisao = 10;
+
+    await store.getState().carregarLista(PROPOSTAS);
+
+    const { fatias, revisaoDoServidor } = store.getState();
+    expect(revisaoDoServidor).toBe(10);
+    expect(fatias.listas.get(PROPOSTAS)).toMatchObject({ situacao: "pronta", revisao: 10 });
+    expect(fatias.listas.get(ATIVACAO)?.situacao).toBe("obsoleta");
+    expect(fatias.estruturaObsoleta).toBe(true);
+  });
+
+  it("com a estrutura obsoleta, `verificarRevisao` relê mesmo com a revisão igual, e depois não relê mais", async () => {
+    await visitar(ATIVACAO);
+    servidor.revisao = 10;
+    await store.getState().carregarLista(PROPOSTAS);
+
+    expect(await store.getState().verificarRevisao()).toBe(true);
+    expect(store.getState().fatias.estruturaObsoleta).toBe(false);
+    expect(await store.getState().verificarRevisao()).toBe(false);
+  });
+
+  it("uma fatia com revisão menor é pedida de novo uma vez e descartada se continuar menor", async () => {
+    servidor.revisao = 7;
+    servidor.fatiaDaLista.mockResolvedValue({ tipo: "fatia", revisao: 5, sequencia: 0, fatia: { colecoes: { tasks: [achar(servidor.estado, "tsk_seed_3")] }, ordens: {} } });
+
+    await expect(store.getState().carregarLista(ATIVACAO)).rejects.toThrow();
+
+    expect(servidor.fatiaDaLista).toHaveBeenCalledTimes(2);
+    expect(store.getState().confirmado.tasks).toHaveLength(0);
+    expect(store.getState().revisaoDoServidor).toBe(7);
+    expect(store.getState().fatias.listas.get(ATIVACAO)?.situacao).toBe("erro");
+  });
+
+  it("a segunda tentativa que chega na revisão certa entra", async () => {
+    const certa = (await servidor.fatiaDaLista(ATIVACAO)) as Extract<RespostaDeFatiaDeTarefas, { tipo: "fatia" }>;
+    servidor.fatiaDaLista.mockClear();
+    servidor.fatiaDaLista.mockResolvedValueOnce({ ...certa, revisao: 5 });
+    servidor.fatiaDaLista.mockResolvedValueOnce(certa);
+
+    await store.getState().carregarLista(ATIVACAO);
+
+    expect(servidor.fatiaDaLista).toHaveBeenCalledTimes(2);
+    expect(store.getState().fatias.listas.get(ATIVACAO)?.situacao).toBe("pronta");
+  });
+
+  it("uma diferença aplicada sem salto atualiza a revisão de toda Lista `pronta`", async () => {
+    await visitar(ATIVACAO);
+    await visitar(PROPOSTAS);
+
+    store.getState().run((d, m) => addTaskComment(d, m, "tsk_seed_3", { content: "x" }));
+    await vi.waitFor(() => expect(store.getState().pendentes).toBe(0));
+
+    expect(store.getState().revisaoDoServidor).toBe(8);
+    expect(store.getState().fatias.listas.get(ATIVACAO)?.revisao).toBe(8);
+    expect(store.getState().fatias.listas.get(PROPOSTAS)?.revisao).toBe(8);
+  });
+
+  it("a fatia da Lista entra pela fila: espera a gravação em voo responder", async () => {
+    await visitar(ATIVACAO);
+    let soltar: (r: RespostaDeGravacao[]) => void = () => undefined;
+    servidor.gravar.mockImplementationOnce(() => new Promise<RespostaDeGravacao[]>((resolve) => { soltar = resolve; }));
+    store.getState().run((d, m) => addTaskComment(d, m, "tsk_seed_3", { content: "x" }));
+    servidor.fatiaDaLista.mockClear();
+
+    const carregando = store.getState().carregarLista(PROPOSTAS);
+    await Promise.resolve();
+    expect(servidor.fatiaDaLista).not.toHaveBeenCalled();
+
+    servidor.revisao = 8;
+    soltar([{ tipo: "diferenca", resultado: { ok: true, value: undefined }, diferenca: { gravados: [], removidos: [] }, revisao: 8, revisaoAnterior: 7 }]);
+    await carregando;
+    expect(servidor.fatiaDaLista).toHaveBeenCalledTimes(1);
   });
 });
 
