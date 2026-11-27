@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-01-PLAN.md
-last_updated: "2026-11-27T08:59:10.323Z"
+stopped_at: Completed 18-02-PLAN.md
+last_updated: "2026-11-27T09:05:51.689Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: 7c2f331bca20a2cccc94734041f2825f0c4fff05
+state_head: 0cdb0c126b9031d4a21869156eb55e9f51ad1f66
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 306
+  completed_plans: 307
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 2 of 20
+Plan: 3 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -525,6 +525,7 @@ Progress: [██████░░░░] 63%
 | Phase 17 P15 | 10min | 3 tasks | 8 files |
 | Phase 17 P14 | 20min | 3 tasks | 10 files |
 | Phase 18 P01 | 10 min | 3 tasks | 9 files |
+| Phase 18 P02 | 6 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -903,6 +904,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 17]: 17-14: o painel do e-mail abre numa escolha de caminhos; Google e Microsoft só aparecem com servicosDisponiveis; Gmail e Outlook mandam só o nome da predefinição
 - [Phase 17]: 17-14: o retorno do login lê code e state uma vez, limpa o endereço (replaceState) e só leva à ficha do Canal com id validado; error diferente de access_denied vira frase fixa
 - [Phase 18]: 18-01: a Lista Solicitações de pagamento não existe no seed; o Espaço grande a clona da de Contas a pagar com o id fixo, e a Lista comum é lst_ativacao
+- [Phase 18]: 18-02: memberSeesTaskRecord aceita um Map opcional do alcance por Lista; visibilidadePara fica O(N) com a mesma saída e semInativos/inativosDe (fatias-do-estado) recebem só estado já recortado por visibilidadePara (T-18-05)
 
 ### Pending Todos
 
@@ -964,6 +966,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T08:59:10.012Z
-Stopped at: Completed 18-01-PLAN.md
+Last session: 2026-11-27T09:05:46.849Z
+Stopped at: Completed 18-02-PLAN.md
 Resume file: None
