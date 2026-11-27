@@ -11,7 +11,7 @@ import { concessaoValeParaMembro, containerAdminRefusal, containerPath, definesA
 import { ehEstruturaFixa } from "../estruturas-fixas";
 import type { Canal } from "../crm/canais";
 import { fail, ok, type DataState, type OperationResult } from "../state";
-import type { EffectiveListConfig, Folder, Id, Lifecycle, List, ModeloDeTarefa, PaiDeConteiner, Provenance, Space, StatusCategory, StatusSet, Task, Template } from "../types";
+import type { Doc, EffectiveListConfig, Folder, Id, Lifecycle, List, ModeloDeTarefa, PaiDeConteiner, Provenance, Space, StatusCategory, StatusSet, Task, Template } from "../types";
 
 export type { PaiDeConteiner };
 import { memberActor, nextId, recordActivity } from "./activity";
@@ -577,8 +577,11 @@ function closeRunningTimeEntries(task: Task, at: string): void {
   }
 }
 
-/** Toda a subárvore abaixo de um contêiner, no mesmo formato da cascata (B36). */
-function descendantsOf(state: DataState, type: TipoDeConteiner, id: Id): { readonly folders: Folder[]; readonly lists: List[]; readonly tasks: Task[] } {
+/**
+ * Toda a subárvore abaixo de um contêiner, no mesmo formato da cascata (B36). `docs` (Fase 19, D-19-11) são os Docs cujo
+ * pai é o próprio contêiner ou qualquer Pasta ou Subpasta abaixo dele; a Lista não contém Documento, então para ela é vazio.
+ */
+function descendantsOf(state: DataState, type: TipoDeConteiner, id: Id): { readonly folders: Folder[]; readonly lists: List[]; readonly tasks: Task[]; readonly docs: Doc[] } {
   const folders: Folder[] = [];
   const lists: List[] = [];
   if (type !== "list") {
@@ -599,7 +602,12 @@ function descendantsOf(state: DataState, type: TipoDeConteiner, id: Id): { reado
   }
   const listIds = new Set(type === "list" ? [id] : lists.map((l) => l.id));
   const tasks = state.tasks.filter((t) => listIds.has(t.listId));
-  return { folders, lists, tasks };
+  const pastaIds = new Set(folders.map((f) => f.id));
+  const docs =
+    type === "list"
+      ? []
+      : state.docs.filter((d) => (d.parentType === type && d.parentId === id) || (d.parentType === "folder" && pastaIds.has(d.parentId)));
+  return { folders, lists, tasks, docs };
 }
 
 function parentOf(state: DataState, type: TipoDeConteiner, container: Conteiner): { readonly type: "space" | "folder"; readonly container: Space | Folder | undefined } | undefined {
@@ -1257,6 +1265,7 @@ export function trashContainer(state: DataState, actingMemberId: Id, type: TipoD
   let pastas = 0;
   let listas = 0;
   let tarefas = 0;
+  let docs = 0;
   for (const f of abaixo.folders) if (trash(f)) pastas += 1;
   for (const l of abaixo.lists) if (trash(l)) listas += 1;
   for (const t of abaixo.tasks) {
@@ -1265,12 +1274,15 @@ export function trashContainer(state: DataState, actingMemberId: Id, type: TipoD
       closeRunningTimeEntries(t, at);
     }
   }
+  // D-19-11 — o Documento vai com a MESMA marca; um que já estava na lixeira tem a própria e não é tocado.
+  for (const d of abaixo.docs) if (trash(d)) docs += 1;
   trash(container);
 
   const partes = [
     pastas > 0 ? `${pastas} Pasta(s)` : "",
     listas > 0 ? `${listas} Lista(s)` : "",
     tarefas > 0 ? `${tarefas} Tarefa(s)` : "",
+    docs > 0 ? `${docs} Documento(s)` : "",
   ].filter(Boolean);
   recordActivity(state, {
     actor: memberActor(actingMemberId),
@@ -1320,9 +1332,11 @@ export function restoreContainer(state: DataState, actingMemberId: Id, type: Tip
   let pastas = 0;
   let listas = 0;
   let tarefas = 0;
+  let docs = 0;
   for (const f of abaixo.folders) if (restore(f)) pastas += 1;
   for (const l of abaixo.lists) if (restore(l)) listas += 1;
   for (const t of abaixo.tasks) if (restore(t)) tarefas += 1;
+  for (const d of abaixo.docs) if (restore(d)) docs += 1;
 
   container.lifecycle = container.lifecycleBeforeTrash ?? "ativo";
   delete container.lifecycleBeforeTrash;
@@ -1332,6 +1346,7 @@ export function restoreContainer(state: DataState, actingMemberId: Id, type: Tip
     pastas > 0 ? `${pastas} Pasta(s)` : "",
     listas > 0 ? `${listas} Lista(s)` : "",
     tarefas > 0 ? `${tarefas} Tarefa(s)` : "",
+    docs > 0 ? `${docs} Documento(s)` : "",
   ].filter(Boolean);
   recordActivity(state, {
     actor: memberActor(actingMemberId),

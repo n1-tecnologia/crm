@@ -5,12 +5,13 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { containerPath, effectiveLifecycleOfContainer, effectiveLifecycleOfTask } from "../derive";
+import { containerPath, effectiveLifecycleOfContainer, effectiveLifecycleOfDoc, effectiveLifecycleOfTask } from "../derive";
 import { buildSeed } from "../seed";
 import type { DataState } from "../state";
+import { archiveDoc, createDoc, trashDoc } from "./docs";
 import { administraOEspaco } from "./ia/permissoes-ia";
 import { closeSprint, createNextSprint, enableSprints } from "./planning";
-import { archiveContainer, createFolder, createList, restoreContainer, trashContainer, unarchiveContainer, updateContainer } from "./structure";
+import { archiveContainer, createFolder, createList, moveContainer, restoreContainer, trashContainer, unarchiveContainer, updateContainer } from "./structure";
 import { trashTask } from "./tasks";
 
 const THIAGO = "mem_thiago";
@@ -215,5 +216,114 @@ describe("trashContainer / restoreContainer — B43", () => {
     const entrada = tarefa.timeEntries.find((e) => e.id === "te_teste");
     expect(entrada?.end).toBeDefined();
     expect(entrada?.durationMinutes).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Documentos na cascata (D-19-11)", () => {
+  const AGORA_ANTIGA = "2026-01-01T00:00:00.000Z";
+
+  /** Cria um Doc que precisa dar certo. */
+  const doc = (title: string, parentType: "space" | "folder", parentId: string) => {
+    const r = createDoc(state, THIAGO, { title, parentType, parentId });
+    if (!r.ok) throw new Error(`createDoc: ${r.error}`);
+    return r.value;
+  };
+
+  it("a Pasta leva os Docs dela com o MESMO trashedAt e diz quantos foram junto", () => {
+    const { pasta } = caminho();
+    const a = doc("A", "folder", pasta.id);
+    const b = doc("B", "folder", pasta.id);
+    archiveDoc(state, THIAGO, b.id);
+    expect(trashContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(a.lifecycle).toBe("naLixeira");
+    expect(b.lifecycle).toBe("naLixeira");
+    expect(a.trashedAt).toBe(pasta.trashedAt);
+    expect(b.trashedAt).toBe(pasta.trashedAt);
+    expect(a.lifecycleBeforeTrash).toBe("ativo");
+    expect(b.lifecycleBeforeTrash).toBe("arquivado");
+    const registro = state.activity.find((x) => x.objectId === pasta.id && x.action === "Pasta enviada à lixeira");
+    expect(registro?.detail).toContain("2 Documento(s)");
+  });
+
+  it("um Doc que já estava na lixeira não é tocado, e a restauração traz de volta só os que foram junto", () => {
+    const { pasta } = caminho();
+    const antigo = doc("Antigo", "folder", pasta.id);
+    const junto = doc("Junto", "folder", pasta.id);
+    const arquivado = doc("Arquivado", "folder", pasta.id);
+    archiveDoc(state, THIAGO, arquivado.id);
+    expect(trashDoc(state, THIAGO, antigo.id).ok).toBe(true);
+    antigo.trashedAt = AGORA_ANTIGA; // outra marca, sem depender do milissegundo do relógio
+    expect(trashContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(antigo.trashedAt).toBe(AGORA_ANTIGA);
+    expect(junto.trashedAt).toBe(pasta.trashedAt);
+
+    expect(restoreContainer(state, THIAGO, "folder", pasta.id).ok).toBe(true);
+    expect(antigo.lifecycle).toBe("naLixeira");
+    expect(junto.lifecycle).toBe("ativo");
+    expect(junto.trashedAt).toBeUndefined();
+    expect(junto.lifecycleBeforeTrash).toBeUndefined();
+    expect(arquivado.lifecycle).toBe("arquivado");
+    const registro = state.activity.find((x) => x.objectId === pasta.id && x.action === "Pasta restaurada");
+    expect(registro?.detail).toContain("2 Documento(s)");
+    expect(registro?.detail).toContain("voltaram junto");
+  });
+
+  it("o Espaço leva os Docs diretos nele e os das Pastas e Subpastas, e traz todos de volta", () => {
+    const { espaco, pasta } = caminho();
+    const noEspaco = doc("No Espaço", "space", espaco.id);
+    const naPasta = doc("Na Pasta", "folder", pasta.id);
+    const topo = createFolder(state, THIAGO, { name: "Topo dos Docs", parentType: "space", parentId: espaco.id });
+    if (!topo.ok) throw new Error(topo.error);
+    const sub = createFolder(state, THIAGO, { name: "Sub dos Docs", parentType: "folder", parentId: topo.value.id });
+    if (!sub.ok) throw new Error(sub.error);
+    const naSub = doc("Na Subpasta", "folder", sub.value.id);
+    const outroEspaco = state.spaces.find((x) => x.id !== espaco.id);
+    if (!outroEspaco) throw new Error("sem outro Espaço");
+    const fora = doc("Fora", "space", outroEspaco.id);
+
+    expect(trashContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    for (const d of [noEspaco, naPasta, naSub]) {
+      expect(d.lifecycle).toBe("naLixeira");
+      expect(d.trashedAt).toBe(espaco.trashedAt);
+    }
+    expect(fora.lifecycle).toBe("ativo");
+
+    expect(restoreContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    for (const d of [noEspaco, naPasta, naSub]) {
+      expect(d.lifecycle).toBe("ativo");
+      expect(effectiveLifecycleOfDoc(state, d.id)).toBe("ativo");
+    }
+  });
+
+  it("arquivar o Espaço não muda o registro do Doc, mas o efetivo passa a arquivado; desarquivar volta a ativo", () => {
+    const { espaco } = caminho();
+    const d = doc("Ata", "space", espaco.id);
+    expect(archiveContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    expect(d.lifecycle).toBe("ativo");
+    expect(d.archivedAt).toBeUndefined();
+    expect(effectiveLifecycleOfDoc(state, d.id)).toBe("arquivado");
+    expect(unarchiveContainer(state, THIAGO, "space", espaco.id).ok).toBe(true);
+    expect(effectiveLifecycleOfDoc(state, d.id)).toBe("ativo");
+  });
+
+  it("Lista não contém Documento: mandar uma Lista à lixeira não toca nenhum Doc", () => {
+    const { lista, pasta } = caminho();
+    const d = doc("Ata", "folder", pasta.id);
+    expect(trashContainer(state, THIAGO, "list", lista.id).ok).toBe(true);
+    expect(d.lifecycle).toBe("ativo");
+  });
+
+  it("mover uma Pasta com Docs mantém os Docs nela, e o efetivo segue o do novo caminho", () => {
+    const { espaco } = caminho();
+    const destino = state.spaces.find((x) => x.id !== espaco.id && !x.isPrivate);
+    if (!destino) throw new Error("sem Espaço de destino");
+    const nova = createFolder(state, THIAGO, { name: "Pasta com Docs", parentType: "space", parentId: espaco.id });
+    if (!nova.ok) throw new Error(nova.error);
+    const d = doc("Ata", "folder", nova.value.id);
+    expect(moveContainer(state, THIAGO, "folder", nova.value.id, { parentType: "space", parentId: destino.id }).ok).toBe(true);
+    expect(d.parentType).toBe("folder");
+    expect(d.parentId).toBe(nova.value.id);
+    expect(archiveContainer(state, THIAGO, "space", destino.id).ok).toBe(true);
+    expect(effectiveLifecycleOfDoc(state, d.id)).toBe("arquivado");
   });
 });
