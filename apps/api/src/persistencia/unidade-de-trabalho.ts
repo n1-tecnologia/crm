@@ -44,6 +44,7 @@ import type { PoolClient, QueryResult } from "pg";
 import type { DataState, Diferenca, OperationResult } from "@n1/dominio";
 import { DIFERENCA_VAZIA } from "@n1/dominio";
 import { syncIdSequence } from "@n1/dominio/operations";
+import { type MotivoDoCache } from "./cache-do-espaco";
 import { limitesDoPool, pool } from "./conexao";
 import { execucoesNovas, eventosDeNotificacaoPorCanal } from "./eventos-de-canal";
 import { gravarEventos, type EventoDeSaida } from "./outbox";
@@ -119,6 +120,8 @@ export interface MedicaoDaExecucao {
   readonly desfecho: DesfechoDaExecucao;
   /** O regime com que a chamada rodou (D-09/D-10): `travado` é o padrão. */
   readonly regime: RegimeDaExecucao;
+  /** Fase 18 (D-18-13): o que o cache do Espaço fez nesta gravação. */
+  readonly cache: MotivoDoCache;
 }
 
 /** As opções de `executar()` que valem nos dois regimes. */
@@ -317,6 +320,7 @@ interface Acumulador {
   linhasLidas: number;
   linhasGravadas: number;
   idasEVoltas: number;
+  cache: MotivoDoCache;
 }
 
 /** O que UMA tentativa devolve: o resultado da chamada, ou o conflito (a trava esgotou, a revisão mudou). */
@@ -351,6 +355,7 @@ export async function executar<T, L = undefined>(
     linhasLidas: 0,
     linhasGravadas: 0,
     idasEVoltas: 0,
+    cache: "desligado",
   };
   let desfecho: DesfechoDaExecucao = "excecao";
 
@@ -386,6 +391,7 @@ export async function executar<T, L = undefined>(
           idasEVoltas: acc.idasEVoltas,
           desfecho,
           regime,
+          cache: acc.cache,
         });
       } catch {
         // A medição nunca derruba uma gravação: um `aoMedir` que lança não pode
