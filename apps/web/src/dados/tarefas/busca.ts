@@ -47,6 +47,11 @@ export interface OpcoesDaBuscaDeTarefas {
   readonly limite?: number;
   /** Não pede nada (a tela ainda não precisa da busca). */
   readonly pausado?: boolean;
+  /**
+   * O termo já chega depois da pausa de quem chama (a `/buscar`, cuja pausa é do campo): o hook não espera de novo.
+   * Sem a opção, o padrão é esperar `ATRASO_DA_BUSCA_MS` depois da última mudança do termo.
+   */
+  readonly semPausa?: boolean;
 }
 
 interface RespostaDaBuscaDeTarefas {
@@ -91,13 +96,13 @@ export function useBuscaDeTarefas(termo: string, opcoes: OpcoesDaBuscaDeTarefas 
   // O termo que já esperou a pausa. Só muda dentro do temporizador, e cada tecla limpa o anterior.
   const [esperado, setEsperado] = useState("");
   useEffect(() => {
-    if (q === "" || q === esperado) return;
+    if (q === "" || q === esperado || opcoes.semPausa === true) return;
     const temporizador = setTimeout(() => setEsperado(q), ATRASO_DA_BUSCA_MS);
     return () => clearTimeout(temporizador);
-  }, [q, esperado]);
+  }, [q, esperado, opcoes.semPausa]);
 
   // Sem termo não há tecla a esperar; com termo, só o que já esperou vira pedido.
-  const pronto = q === "" || q === esperado;
+  const pronto = q === "" || opcoes.semPausa === true || q === esperado;
   const chave =
     opcoes.pausado === true || !valido || !pronto
       ? null

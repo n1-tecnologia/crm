@@ -39,7 +39,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { useData, useSession } from "@/dados/store";
 import { useInativos } from "@/dados/inativos";
-import { useBuscaDeTarefas } from "@/dados/tarefas/busca";
+import { ATRASO_DA_BUSCA_MS, useBuscaDeTarefas } from "@/dados/tarefas/busca";
 import { effectiveLifecycleOfList, memberReachesContainer } from "@n1/dominio/derive";
 import type { EstadoCrm } from "@n1/dominio/crm/comum";
 import type { ContatoResumo } from "@n1/dominio/crm/contatos";
@@ -165,23 +165,60 @@ export default function BuscarPage() {
   const query = params.get("q") ?? "";
   const [includeInactive, setIncludeInactive] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
+
+  // O campo é um rascunho LOCAL: a URL nunca o sobrescreve. `termo` é o que já esperou a pausa e vira busca; `urlVista` é o
+  // último `?q=` que a tela viu; `enviados` são os valores escritos na URL cujo eco ainda não chegou (o `router.replace`
+  // roda numa Transition, então o eco vem depois da tecla seguinte). Tudo em estado: ler ref no render é erro de lint.
+  const [texto, setTexto] = useState(query);
+  const [termo, setTermo] = useState(query);
+  const [urlVista, setUrlVista] = useState(query);
+  const [enviados, setEnviados] = useState<readonly string[]>([]);
+  if (query !== urlVista) {
+    // Ajuste guardado durante o render: a URL mudou. Eco de uma escrita nossa (a última, ou uma mais antiga e atrasada)
+    // não toca no campo; qualquer outro valor veio de fora (link, recarga, voltar, pílula da barra) e busca na hora.
+    setUrlVista(query);
+    const indice = enviados.lastIndexOf(query);
+    if (indice === -1) {
+      setEnviados([]);
+      setTexto(query);
+      setTermo(query);
+    } else {
+      setEnviados(enviados.slice(indice + 1));
+    }
+  }
+
+  // Os parâmetros de AGORA para o temporizador montar a URL, sem pô-los nas dependências dele (o eco chegando no meio
+  // da pausa não pode reiniciá-la).
+  const paramsAtuais = useRef(params);
+  useEffect(() => {
+    paramsAtuais.current = params;
+  }, [params]);
+
+  // A pausa é do campo e é uma só: depois de `ATRASO_DA_BUSCA_MS` sem tecla, o termo da busca e a URL andam juntos.
+  // Uma mudança por fora iguala `texto` e `termo`, e a limpeza do efeito cancela a pausa pendente.
+  useEffect(() => {
+    if (texto === termo) return;
+    const temporizador = setTimeout(() => {
+      setTermo(texto);
+      setEnviados((anteriores) => [...anteriores, texto]);
+      const next = new URLSearchParams(paramsAtuais.current.toString());
+      if (texto) next.set("q", texto);
+      else next.delete("q");
+      router.replace(next.size > 0 ? `/buscar?${next}` : "/buscar", { scroll: false });
+    }, ATRASO_DA_BUSCA_MS);
+    return () => clearTimeout(temporizador);
+  }, [texto, termo, router]);
+
   // Só no navegador (efeito), e só sem termo: quem já está no campo não sente nada.
   useEffect(() => {
     if (query === "") campo.current?.focus();
   }, [query]);
 
-  const setQuery = (value: string) => {
-    const next = new URLSearchParams(params.toString());
-    if (value) next.set("q", value);
-    else next.delete("q");
-    router.replace(next.size > 0 ? `/buscar?${next}` : "/buscar", { scroll: false });
-  };
-
-  const term = query.trim().toLowerCase();
+  const term = termo.trim().toLowerCase();
   const ready = term.length >= MIN_QUERY;
 
-  const crm = useBuscaNoCrm(query, ready, includeInactive);
-  const tarefas = useBuscaDeTarefas(query, { incluirArquivadas: includeInactive, limite: POR_GRUPO, pausado: !ready });
+  const crm = useBuscaNoCrm(termo, ready, includeInactive);
+  const tarefas = useBuscaDeTarefas(termo, { incluirArquivadas: includeInactive, limite: POR_GRUPO, pausado: !ready, semPausa: true });
   // Espaços, Pastas e Listas arquivados saíram da carga normal: com a opção marcada entram no store sob demanda.
   useInativos("conteineres", undefined, includeInactive);
 
@@ -288,8 +325,8 @@ export default function BuscarPage() {
           <input
             ref={campo}
             type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            value={texto}
+            onChange={(event) => setTexto(event.target.value)}
             placeholder="Nome, identificador legível, conteúdo"
             className="campo pl-9"
             style={{ height: "var(--controle-h-sm)" }}
@@ -323,7 +360,7 @@ export default function BuscarPage() {
           </p>
         ) : total === 0 ? (
           <EmptyState
-            title={`Nada encontrado para "${query.trim()}".`}
+            title={`Nada encontrado para "${termo.trim()}".`}
             hint={
               includeInactive
                 ? "Nenhum registro visível para você corresponde a este termo."
