@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 19
 current_phase_name: Documento nos Espaços e Pastas
 status: executing
-stopped_at: Phase 19 context gathered
-last_updated: "2026-11-27T22:17:39.091Z"
+stopped_at: Completed 19-01-PLAN.md
+last_updated: "2026-11-27T22:26:36.536Z"
 last_activity: 2026-11-27
-last_activity_desc: Phase 18 execution started
-state_head: 15b68bb1eaa8d971d26186f2742ffdccbd92c764
+last_activity_desc: Phase 19 execution started
+state_head: 1418cb46bf40e649b2fe1bd2f1cbb7775f1ad72d
 progress:
   total_phases: 19
   completed_phases: 6
   total_plans: 338
-  completed_plans: 324
+  completed_plans: 325
 milestone_name: milestone
 ---
 
@@ -24,14 +24,14 @@ milestone_name: milestone
 See: .planning/PROJECT.md (updated 2026-10-29)
 
 **Core value:** Um solicitante cria o pedido no CRM N1 e o Financeiro opera Contas a pagar de ponta a ponta sem abrir o ClickUp — dados no Postgres próprio, regras de `@n1/dominio` intactas.
-**Current focus:** Phase 18 — Lentidão do CRM: abrir rápido e trocar de Lista sem travar
+**Current focus:** Phase 19 — Documento nos Espaços e Pastas
 
 ## Current Position
 
-Phase: 19 (Documento nos Espaços e Pastas) — READY TO EXECUTE
-Plan: 20 of 20
+Phase: 19 (Documento nos Espaços e Pastas) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-11-27 - Completed quick task 261127-pd7: Ficha do Membro com campo Nome (renomearMembro, pedido do dono sobre a conta ferramentas@)
+Last activity: 2026-11-27 — Phase 19 execution started
 
 > Nota: `phase.complete` apontou a Fase 2 como "próxima" por ela estar sem `[x]` no ROADMAP; corrigido à mão para a Fase 16 (que declara `Depends on: Phase 15`). As Fases 2, 4 e 8 seguem abertas no ROADMAP e não foram tocadas.
 
@@ -543,6 +543,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P18 | 20 min | 3 tasks | 13 files |
 | Phase 18 P19 | 12 min | 3 tasks | 6 files |
 | Phase 18 P16 | 15 min | 2 tasks | 8 files |
+| Phase 19 P01 | 10min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -949,6 +950,7 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-19 (OQ-1, D-18-12): o dono escolheu em 2026-11-27 o teto de 200 linhas por grupo com Mostrar mais nas tabelas grandes (FinanceTable e TabelaDeTarefas), sem perfil do Chrome; o 18-20 mede e o FinanceCards (versao estreita, ainda desenha tudo) e o primeiro suspeito se o clique passar de 1 s
 - [Phase 18]: 18-16: as próximas da Reunião não filtram por tipoId (a tela lista Tarefas abertas do Proprietário de qualquer Tipo e o seed tem dois Tipos Reunião); limite=50 para a ordenação por vencimento não depender de corte arbitrário. O dono confirma.
 - [Phase 18]: 18-16: o store muda as coleções no lugar; índice de Tarefas com useMemo fica velho quando a Tarefa chega, então é montado a cada renderização.
+- [Phase 19]: 19-01: Doc de pai ausente vale naLixeira em doDoc (paridade com effectiveLifecycleOfDoc); corposDeDoc sai das ordens por copia rasa em recorteDe
 
 ### Pending Todos
 
@@ -1018,6 +1020,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T21:22:20.892Z
-Stopped at: Phase 19 context gathered
-Resume file: .planning/phases/19-documento-nos-espa-os-e-pastas/19-CONTEXT.md
+Last session: 2026-11-27T22:26:36.192Z
+Stopped at: Completed 19-01-PLAN.md
+Resume file: None
