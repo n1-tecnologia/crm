@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 19
 current_phase_name: Documento nos Espaços e Pastas
 status: executing
-stopped_at: Completed 19-01-PLAN.md
-last_updated: "2026-11-27T22:26:36.536Z"
+stopped_at: Completed 19-02-PLAN.md
+last_updated: "2026-11-27T22:32:05.465Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 19 execution started
-state_head: 1418cb46bf40e649b2fe1bd2f1cbb7775f1ad72d
+state_head: e772f544a1a186a478266c4cb7aa3ff49f483901
 progress:
   total_phases: 19
   completed_phases: 6
   total_plans: 338
-  completed_plans: 325
+  completed_plans: 326
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 19 (Documento nos Espaços e Pastas) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 19 execution started
 
@@ -544,6 +544,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P19 | 12 min | 3 tasks | 6 files |
 | Phase 18 P16 | 15 min | 2 tasks | 8 files |
 | Phase 19 P01 | 10min | 3 tasks | 15 files |
+| Phase 19 P02 | 12min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -951,6 +952,8 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-16: as próximas da Reunião não filtram por tipoId (a tela lista Tarefas abertas do Proprietário de qualquer Tipo e o seed tem dois Tipos Reunião); limite=50 para a ordenação por vencimento não depender de corte arbitrário. O dono confirma.
 - [Phase 18]: 18-16: o store muda as coleções no lugar; índice de Tarefas com useMemo fica velho quando a Tarefa chega, então é montado a cada renderização.
 - [Phase 19]: 19-01: Doc de pai ausente vale naLixeira em doDoc (paridade com effectiveLifecycleOfDoc); corposDeDoc sai das ordens por copia rasa em recorteDe
+- [Phase 19]: 19-02: URL do link para de ser lida em ')' e em qualquer caractere de parada; so ')' fecha o link, o resto vira texto
+- [Phase 19]: 19-02: ordem da barra do editor Titulo, Negrito, Italico, Lista, Lista numerada, Link
 
 ### Pending Todos
 
@@ -1020,6 +1023,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T22:26:36.192Z
-Stopped at: Completed 19-01-PLAN.md
+Last session: 2026-11-27T22:32:05.125Z
+Stopped at: Completed 19-02-PLAN.md
 Resume file: None
