@@ -80,10 +80,15 @@ import { useArrastarNaArvore, type NoDaArvore, type PropsDeArrasto } from "./arr
 import { useData, useIdsNaoConfirmados, useRun, useRunConfirmado, useSession } from "@/dados/store";
 import { useInativos } from "@/dados/inativos";
 import {
+  archiveDoc,
   moveChatSessionToFolder,
+  recusaDeEditarDoc,
   recusaDeReordenar,
+  recusaDeReordenarDocs,
   recusaDoCicloDoDoc,
   reorderContainers,
+  reorderDocs,
+  restoreDoc,
   trashDoc,
   type PaiDeConteiner,
 } from "@n1/dominio/operations";
@@ -103,7 +108,13 @@ import {
   CreateContainerDialog,
   useCreateContainerDialog,
 } from "@/features/estrutura/create-container-dialog";
-import { CriarDocumentoDialog } from "@/features/estrutura/documento-dialogs";
+import {
+  CriarDocumentoDialog,
+  MoverDocumentoDialog,
+  RenomearDocumentoDialog,
+  useMoverDocumentoDialog,
+  useRenomearDocumentoDialog,
+} from "@/features/estrutura/documento-dialogs";
 import { MoverConteinerDialog, useMoverConteinerDialog } from "@/features/estrutura/mover-conteiner-dialog";
 import type { DataState, OperationResult } from "@n1/dominio/state";
 import type { Doc, Folder, Id, List, Space, SpaceShortcut } from "@n1/dominio/types";
@@ -336,6 +347,8 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
   const [noticeErro, setNoticeErro] = useState<string | null>(null);
   const { creating, openCreate, closeCreate } = useCreateContainerDialog();
   const { openMover } = useMoverConteinerDialog();
+  const { openRenomear: openRenomearDoc } = useRenomearDocumentoDialog();
+  const { openMover: openMoverDoc } = useMoverDocumentoDialog();
   const workspace = useData((data) => data.workspace.name);
   const data = useData((current) => current);
   // As condicionais do trilho (D4-14): o item some, nunca aparece desativado.
@@ -519,7 +532,15 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
               >
                 Espaços
               </RotuloDeGrupo>
-              <StructureTree showArchived={showArchived} openCreate={openCreate} openMover={openMover} onErro={setNoticeErro} onAviso={setNotice} />
+              <StructureTree
+                showArchived={showArchived}
+                openCreate={openCreate}
+                openMover={openMover}
+                openRenomearDoc={openRenomearDoc}
+                openMoverDoc={openMoverDoc}
+                onErro={setNoticeErro}
+                onAviso={setNotice}
+              />
               <button
                 type="button"
                 onClick={() => setShowArchived((value) => !value)}
@@ -572,6 +593,19 @@ function Navegacao({ recolhido, onRecolher }: { readonly recolhido: boolean; rea
           setNotice(message);
         }}
       />
+      {/* Também fora da barra lateral, como o de mover contêiner: «Renomear» e «Mover para…» do Documento (19-07). */}
+      <RenomearDocumentoDialog
+        onDone={(message) => {
+          setNoticeErro(null);
+          setNotice(message);
+        }}
+      />
+      <MoverDocumentoDialog
+        onDone={(message) => {
+          setNoticeErro(null);
+          setNotice(message);
+        }}
+      />
       {/* Também fora da barra lateral: o «Criar» das páginas abre o mesmo diálogo, com o painel recolhido. */}
       <CriarDocumentoDialog
         onDone={(message, href) => {
@@ -594,12 +628,17 @@ function StructureTree({
   showArchived,
   openCreate,
   openMover,
+  openRenomearDoc,
+  openMoverDoc,
   onErro,
   onAviso,
 }: {
   readonly showArchived: boolean;
   readonly openCreate: (kind: KindDeCriacao, parentType?: "space" | "folder", parentId?: string) => void;
   readonly openMover: (id: Id, destinoId?: Id) => void;
+  /** 19-07: os diálogos do Documento, abertos por parâmetro de URL (`?renomear-documento=`, `?mover-documento=`). */
+  readonly openRenomearDoc: (id: Id) => void;
+  readonly openMoverDoc: (id: Id) => void;
   /** A recusa do domínio ou do servidor ao mover e reordenar vai ao Toast de erro da barra lateral; `null` limpa o aviso anterior. */
   readonly onErro: (frase: string | null) => void;
   /** O sucesso de mover (reordenar não avisa), dito só depois da resposta do servidor. */
@@ -702,6 +741,17 @@ function StructureTree({
     gravar((estado, quem) => reorderContainers(estado, quem, tipo, pai, ids));
   };
 
+  // D-19-10: os Documentos são o terceiro grupo de irmãos de um pai; a troca com o vizinho visível sai por `reorderDocs`.
+  const irmaosDocs = (pai: { readonly type: "space" | "folder"; readonly id: Id }): readonly Id[] => docsUnder(pai.id).map((d) => d.id);
+  const reordenarDocs = (pai: { readonly type: "space" | "folder"; readonly id: Id }, id: Id, passo: -1 | 1) => {
+    const ids = [...irmaosDocs(pai)];
+    const de = ids.indexOf(id);
+    const para = de + passo;
+    if (de < 0 || para < 0 || para >= ids.length) return;
+    [ids[de], ids[para]] = [ids[para]!, ids[de]!];
+    gravar((estado, quem) => reorderDocs(estado, quem, pai, ids));
+  };
+
   // D-10: o gesto de arrastar mora no hook; a árvore só dá o que ele precisa.
   const arrasto = useArrastarNaArvore({ data, memberId, gravando, irmaos, gravar, openMover, onErro, onAviso });
 
@@ -710,7 +760,7 @@ function StructureTree({
   }
 
   return (
-    <OrdemDaArvoreContext.Provider value={{ ocupado: gravando, irmaos, reordenar, arrastar: arrasto.propsDaLinha, gravar, avisar: onAviso }}>
+    <OrdemDaArvoreContext.Provider value={{ ocupado: gravando, irmaos, reordenar, arrastar: arrasto.propsDaLinha, gravar, avisar: onAviso, irmaosDocs, reordenarDocs, abrirRenomearDoc: openRenomearDoc, abrirMoverDoc: openMoverDoc }}>
       <ul aria-busy={gravando || undefined} {...arrasto.propsDaArvore}>
         {visibleSpaces.map((space) => (
           <TreeSpace
@@ -746,6 +796,11 @@ interface OrdemDaArvore {
   readonly gravar: (comando: (estado: DataState, quem: Id) => OperationResult<unknown>, aoGravar?: () => void) => void;
   /** O Toast de sucesso da barra lateral. */
   readonly avisar: (frase: string) => void;
+  /** D-19-10: os ids dos Documentos que a árvore mostra sob um pai, na ordem gravada, e a troca com o vizinho. */
+  readonly irmaosDocs: (pai: { readonly type: "space" | "folder"; readonly id: Id }) => readonly Id[];
+  readonly reordenarDocs: (pai: { readonly type: "space" | "folder"; readonly id: Id }, id: Id, passo: -1 | 1) => void;
+  readonly abrirRenomearDoc: (id: Id) => void;
+  readonly abrirMoverDoc: (id: Id) => void;
 }
 const OrdemDaArvoreContext = createContext<OrdemDaArvore | null>(null);
 
@@ -789,9 +844,29 @@ function useMenuDoDoc(doc: Doc, inert: boolean): ReadonlyArray<ItemDeLinha> {
   const data = useData((current) => current);
   if (!ordem || inert) return [];
   const gravando = ordem.ocupado ? MOTIVO_GRAVANDO : undefined;
+  const item = (label: string, onSelect: () => void, motivo: string | undefined): ItemDeLinha => ({ label, onSelect, ...(motivo ? { disabledReason: motivo } : {}) });
   const ciclo = recusaDoCicloDoDoc(data, memberId, doc.id) ?? gravando;
-  const comCiclo = (label: string, onSelect: () => void): ItemDeLinha => ({ label, onSelect, ...(ciclo ? { disabledReason: ciclo } : {}) });
-  return [comCiclo("Enviar à Lixeira", () => ordem.gravar((estado, quem) => trashDoc(estado, quem, doc.id), () => ordem.avisar("Documento enviado à Lixeira.")))];
+  const gravarCiclo = (operacao: typeof trashDoc, aviso: string) => () =>
+    ordem.gravar((estado, quem) => operacao(estado, quem, doc.id), () => ordem.avisar(aviso));
+  const lixeira = item("Enviar à Lixeira", gravarCiclo(trashDoc, "Documento enviado à Lixeira."), ciclo);
+
+  // O Documento arquivado só volta ou vai à lixeira: não se renomeia, move nem reordena (o domínio recusa de novo).
+  if (doc.lifecycle === "arquivado") return [item("Restaurar", gravarCiclo(restoreDoc, "Documento restaurado."), ciclo), lixeira];
+
+  const pai = { type: doc.parentType, id: doc.parentId } as const;
+  const irmaos = ordem.irmaosDocs(pai);
+  const posicao = irmaos.indexOf(doc.id);
+  const recusaDaOrdem = recusaDeReordenarDocs(data, memberId, pai);
+  const daOrdem = (limite: string | undefined): string | undefined => recusaDaOrdem ?? limite ?? gravando;
+  const edicao = recusaDeEditarDoc(data, memberId, doc.id) ?? gravando;
+  return [
+    item("Renomear", () => ordem.abrirRenomearDoc(doc.id), edicao),
+    item("Mover para…", () => ordem.abrirMoverDoc(doc.id), edicao),
+    item("Subir", () => ordem.reordenarDocs(pai, doc.id, -1), daOrdem(posicao <= 0 ? "Já está no topo." : undefined)),
+    item("Descer", () => ordem.reordenarDocs(pai, doc.id, 1), daOrdem(posicao < 0 || posicao === irmaos.length - 1 ? "Já está no fim." : undefined)),
+    item("Arquivar", gravarCiclo(archiveDoc, "Documento arquivado."), ciclo),
+    lixeira,
+  ];
 }
 
 /**

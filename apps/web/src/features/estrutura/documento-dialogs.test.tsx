@@ -6,13 +6,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import type { Ordens } from "@n1/dominio";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
-import { CriarDocumentoDialog, useCriarDocumentoDialog } from "@/features/estrutura/documento-dialogs";
+import {
+  CriarDocumentoDialog,
+  MoverDocumentoDialog,
+  RenomearDocumentoDialog,
+  useCriarDocumentoDialog,
+} from "@/features/estrutura/documento-dialogs";
+import { archiveDoc, createDoc } from "@n1/dominio/operations";
 import { CreateContainerDialog, useCreateContainerDialog } from "@/features/estrutura/create-container-dialog";
 
 vi.mock("next/navigation", async () => {
@@ -233,5 +239,171 @@ describe("useCriarDocumentoDialog — o que o hook reconhece", () => {
     expect(lido()).toBe("nenhum");
     await abrirComEndereco("criar=documento:space:spc_com");
     expect(lido()).toBe("space:spc_com");
+  });
+});
+
+/** Um Documento no estado de teste, sob o pai dado. */
+function documento(titulo: string, parentId: string, parentType: "space" | "folder" = "space"): string {
+  const r = createDoc(state, "mem_thiago", { title: titulo, parentType, parentId });
+  if (!r.ok) throw new Error(r.error);
+  return r.value.id;
+}
+
+function montarDialogosDoDocumento(onRenomeado: (mensagem: string) => void, onMovido: (mensagem: string) => void, memberId = "mem_thiago") {
+  return render(
+    <StoreProvider
+      sessao={{ memberId }}
+      estadoInicial={{ data: state, revisao: 1, ordens: ordensDeTodasAsColecoes(state) }}
+      transporte={transporteFalso()}
+    >
+      <RenomearDocumentoDialog onDone={onRenomeado} />
+      <MoverDocumentoDialog onDone={onMovido} />
+    </StoreProvider>,
+  );
+}
+
+describe("RenomearDocumentoDialog (19-07, D-19-12)", () => {
+  it("sem o parâmetro, ou com um id que não existe, não desenha nada (T-19-30)", async () => {
+    documento("Ata", "spc_com");
+    montarDialogosDoDocumento(vi.fn(), vi.fn());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await abrirComEndereco("renomear-documento=dcm_inexistente");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("abre com o título atual; confirmar chama `updateDoc` com `[docId, { title }]` e `onDone` diz o título novo", async () => {
+    const id = documento("Ata", "spc_com");
+    const onDone = vi.fn();
+    montarDialogosDoDocumento(onDone, vi.fn());
+    await abrirComEndereco(`renomear-documento=${id}`);
+
+    const campo = (await screen.findByLabelText(/^Título/)) as HTMLInputElement;
+    expect(campo.value).toBe("Ata");
+    expect(campo.getAttribute("maxlength")).toBe("120");
+    fireEvent.change(campo, { target: { value: "Ata da reunião" } });
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("Documento renomeado: Ata da reunião."));
+    const chamada = gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("updateDoc");
+    expect(chamada?.args).toEqual([id, { title: "Ata da reunião" }]);
+  });
+
+  it("título repetido: a recusa do domínio fica no diálogo e nada é gravado", async () => {
+    documento("Plano", "spc_com");
+    const id = documento("Ata", "spc_com");
+    const onDone = vi.fn();
+    montarDialogosDoDocumento(onDone, vi.fn());
+    await abrirComEndereco(`renomear-documento=${id}`);
+
+    fireEvent.change(await screen.findByLabelText(/^Título/), { target: { value: "Plano" } });
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Já existe um Documento chamado “Plano” aqui.");
+    expect(gravar).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("a recusa do servidor fica dentro do diálogo", async () => {
+    const id = documento("Ata", "spc_com");
+    recusa = "Outra pessoa mexeu neste Documento.";
+    const onDone = vi.fn();
+    montarDialogosDoDocumento(onDone, vi.fn());
+    await abrirComEndereco(`renomear-documento=${id}`);
+
+    fireEvent.change(await screen.findByLabelText(/^Título/), { target: { value: "Outra" } });
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Outra pessoa mexeu neste Documento.");
+    expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
+  const rotulos = (): string[] => screen.getAllByRole("option").map((o) => o.querySelector("span.truncate")?.textContent ?? "");
+
+  function abrirDestinos() {
+    fireEvent.click(screen.getByRole("combobox", { name: "Para onde" }));
+  }
+
+  it("lista os Espaços, Pastas e Subpastas que aceitam o Documento, pelo caminho, sem o pai atual", async () => {
+    const id = documento("Ata", "spc_com");
+    montarDialogosDoDocumento(vi.fn(), vi.fn());
+    await abrirComEndereco(`mover-documento=${id}`);
+    await screen.findByRole("alertdialog", { name: "Mover “Ata”" });
+
+    abrirDestinos();
+    const lidos = rotulos();
+    expect(lidos).toContain("Entrega");
+    expect(lidos).toContain("Comercial / Clientes");
+    expect(lidos).toContain("Comercial / Clientes / Ativação");
+    // O pai atual não é destino.
+    expect(lidos).not.toContain("Comercial");
+  });
+
+  it("um destino com um Documento do mesmo título não é oferecido", async () => {
+    const id = documento("Ata", "spc_com");
+    documento("Ata", "spc_ops");
+    montarDialogosDoDocumento(vi.fn(), vi.fn());
+    await abrirComEndereco(`mover-documento=${id}`);
+    await screen.findByRole("alertdialog");
+
+    abrirDestinos();
+    expect(rotulos()).not.toContain("Entrega");
+  });
+
+  it("confirmar chama `moveDoc` com `[docId, { parentType, parentId }]` e `onDone` diz o destino", async () => {
+    const id = documento("Ata", "spc_com");
+    const onDone = vi.fn();
+    montarDialogosDoDocumento(vi.fn(), onDone);
+    await abrirComEndereco(`mover-documento=${id}`);
+    await screen.findByRole("alertdialog");
+
+    abrirDestinos();
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.querySelector("span.truncate")?.textContent === "Comercial / Clientes")!);
+    fireEvent.click(screen.getByRole("button", { name: "Mover" }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("Documento movido para Clientes."));
+    const chamada = gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("moveDoc");
+    expect(chamada?.args).toEqual([id, { parentType: "folder", parentId: "fld_clientes" }]);
+    expect(state.docs.find((d) => d.id === id)?.parentId).toBe("spc_com");
+  });
+
+  it("sem escolher o destino, «Mover» fica desligado dizendo por quê", async () => {
+    const id = documento("Ata", "spc_com");
+    montarDialogosDoDocumento(vi.fn(), vi.fn());
+    await abrirComEndereco(`mover-documento=${id}`);
+    await screen.findByRole("alertdialog");
+    const botao = screen.getByRole("button", { name: "Mover" });
+    expect(botao.getAttribute("aria-disabled")).toBe("true");
+    expect(botao.getAttribute("title")).toBe("Escolha o destino.");
+    fireEvent.click(botao);
+    expect(gravar).not.toHaveBeenCalled();
+  });
+
+  it("a recusa do servidor fica dentro do diálogo", async () => {
+    const id = documento("Ata", "spc_com");
+    recusa = "O destino mudou enquanto você escolhia.";
+    montarDialogosDoDocumento(vi.fn(), vi.fn());
+    await abrirComEndereco(`mover-documento=${id}`);
+    await screen.findByRole("alertdialog");
+
+    abrirDestinos();
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.querySelector("span.truncate")?.textContent === "Entrega")!);
+    fireEvent.click(screen.getByRole("button", { name: "Mover" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("O destino mudou enquanto você escolhia.");
+  });
+
+  it("o Documento arquivado não tem destino: o diálogo diz a frase do domínio", async () => {
+    const id = documento("Ata", "spc_com");
+    const arquivado = archiveDoc(state, "mem_thiago", id);
+    if (!arquivado.ok) throw new Error(arquivado.error);
+    montarDialogosDoDocumento(vi.fn(), vi.fn());
+    await abrirComEndereco(`mover-documento=${id}`);
+
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByText("Este Documento está arquivado ou na lixeira: restaure-o antes de editar.")).toBeTruthy();
   });
 });

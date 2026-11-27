@@ -17,7 +17,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { buildSeed } from "@n1/dominio/seed";
 import type { Ordens } from "@n1/dominio";
 import { containerAdminRefusal } from "@n1/dominio/derive";
-import { createDoc, createFolder, createList, recusaDeReordenar } from "@n1/dominio/operations";
+import {
+  archiveDoc,
+  createDoc,
+  createFolder,
+  createList,
+  recusaDeEditarDoc,
+  recusaDeReordenar,
+  recusaDeReordenarDocs,
+  recusaDoCicloDoDoc,
+} from "@n1/dominio/operations";
+import { inativosDe, ordensDaFatia, semInativos } from "@n1/dominio/fatias-do-estado";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
 import type { RespostaDeGravacao, Transporte } from "@/dados/transporte";
@@ -949,5 +959,200 @@ describe("O menu da linha do Documento (19-07, D-19-12) — o traçador: «Envia
 
     expect((await screen.findByRole("alert")).textContent).toContain("Outra pessoa mexeu neste Documento.");
     await waitFor(() => expect(temLinha(d)).toBe(true));
+  });
+});
+
+describe("O menu da linha do Documento — completo (19-07, D-19-10, D-19-11, D-19-12)", () => {
+  it("o Documento ativo tem, nesta ordem, Renomear, Mover para…, Subir, Descer, Arquivar e Enviar à Lixeira", async () => {
+    const d = documento("Ata", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+    expect(nomes(abrirMenuDaLinha(d))).toEqual(["Renomear", "Mover para…", "Subir", "Descer", "Arquivar", "Enviar à Lixeira"]);
+  });
+
+  it("«Renomear» e «Mover para…» gravam o parâmetro de URL de cada diálogo", async () => {
+    const d = documento("Ata", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+
+    abrirMenuDaLinha(d);
+    fireEvent.click(item("Renomear"));
+    expect((await enderecoAtual()).get("renomear-documento")).toBe(d);
+    await limparEndereco();
+
+    abrirMenuDaLinha(d);
+    fireEvent.click(item("Mover para…"));
+    expect((await enderecoAtual()).get("mover-documento")).toBe(d);
+    expect(servidor.gravar).not.toHaveBeenCalled();
+  });
+
+  it("«Descer» no primeiro de três Documentos grava `reorderDocs` com o pai e a sequência, e a árvore mostra B, A, C", async () => {
+    const a = documento("A", "spc_com");
+    const b = documento("B", "spc_com");
+    const c = documento("C", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(a)).toBe(true));
+    expect(filhosDe("spc_com").slice(-3)).toEqual([a, b, c]);
+
+    abrirMenuDaLinha(a);
+    fireEvent.click(item("Descer"));
+
+    await waitFor(() => expect(filhosDe("spc_com").slice(-3)).toEqual([b, a, c]));
+    expect(servidor.gravar).toHaveBeenCalledTimes(1);
+    const chamada = servidor.gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("reorderDocs");
+    expect(chamada?.args).toEqual([{ type: "space", id: "spc_com" }, [b, a, c]]);
+  });
+
+  it("«Subir» no topo e «Descer» no fim vêm desligados com «Já está no topo.» e «Já está no fim.»", async () => {
+    const a = documento("A", "spc_com");
+    const b = documento("B", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(a)).toBe(true));
+
+    abrirMenuDaLinha(a);
+    expect(item("Subir").getAttribute("title")).toBe("Já está no topo.");
+    expect(desligado(item("Subir"))).toBe(true);
+    expect(desligado(item("Descer"))).toBe(false);
+    // O menu aberto fica aberto ao abrir outro: recomeça a árvore para olhar o do último.
+    cleanup();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(b)).toBe(true));
+    abrirMenuDaLinha(b);
+    expect(item("Descer").getAttribute("title")).toBe("Já está no fim.");
+    expect(desligado(item("Descer"))).toBe(true);
+    expect(servidor.gravar).not.toHaveBeenCalled();
+  });
+
+  it("durante a gravação os itens de comando do Documento ficam desligados com «Gravando a ordem…»", async () => {
+    const a = documento("A", "spc_com");
+    documento("B", "spc_com");
+    documento("C", "spc_com");
+    const soltar = servidor.segurar();
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(a)).toBe(true));
+
+    abrirMenuDaLinha(a);
+    fireEvent.click(item("Descer"));
+    await waitFor(() => expect(linha("spc_com").closest("ul")?.getAttribute("aria-busy")).toBe("true"));
+
+    // A está agora no meio (B, A, C): nem o topo nem o fim falam mais alto que a gravação.
+    abrirMenuDaLinha(a);
+    for (const nome of ["Renomear", "Mover para…", "Subir", "Descer", "Arquivar", "Enviar à Lixeira"]) {
+      expect(item(nome).getAttribute("title")).toBe("Gravando a ordem…");
+      fireEvent.click(item(nome));
+    }
+    expect(servidor.gravar).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      soltar();
+    });
+  });
+
+  it("«Arquivar» grava `archiveDoc`: com «Mostrar arquivados» desligado a linha some", async () => {
+    const d = documento("Ata", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+
+    abrirMenuDaLinha(d);
+    fireEvent.click(item("Arquivar"));
+
+    await screen.findByText("Documento arquivado.");
+    const chamada = servidor.gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("archiveDoc");
+    expect(chamada?.args).toEqual([d]);
+    await waitFor(() => expect(temLinha(d)).toBe(false));
+  });
+
+  it("«Mostrar arquivados» traz o Documento arquivado com o selo e o menu de arquivado; «Restaurar» o devolve ao normal", async () => {
+    const d = documento("Ata", "spc_com");
+    const arquivado = archiveDoc(state, THIAGO, d);
+    if (!arquivado.ok) throw new Error(arquivado.error);
+    // A carga normal não traz o arquivado: ele chega pela fatia de `GET /estado/inativos`.
+    const completo = state;
+    const colecoes = inativosDe(completo, "conteineres");
+    const fatia = { colecoes, ordens: ordensDaFatia(ordensDeTodasAsColecoes(completo), colecoes) };
+    state = semInativos(completo).estado;
+    servidor.transporte.inativos = vi.fn(async () => ({ tipo: "fatia" as const, revisao: 1, sequencia: 0, fatia }));
+    await abrirArvore();
+    await waitFor(() => expect(temLinha("spc_com")).toBe(true));
+    expect(temLinha(d)).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mostrar arquivados" }));
+    });
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+    expect(linha(d).textContent).toContain("arquivado");
+    expect(nomes(abrirMenuDaLinha(d))).toEqual(["Restaurar", "Enviar à Lixeira"]);
+
+    fireEvent.click(item("Restaurar"));
+    await screen.findByText("Documento restaurado.");
+    const chamada = servidor.gravar.mock.calls[0]?.[0]?.chamadas[0];
+    expect(chamada?.nome).toBe("restoreDoc");
+    expect(chamada?.args).toEqual([d]);
+    await waitFor(() => expect(linha(d).textContent).not.toContain("arquivado"));
+    expect(nomes(abrirMenuDaLinha(d))).toContain("Arquivar");
+  });
+
+  it("o Documento sob a Pasta arquivada (aberta por «Mostrar arquivados») tem cada item desligado com a frase do domínio, e nada é gravado", async () => {
+    // Quem não constrói (o Convidado) tem a árvore inerte; o que desliga os itens aqui é o pai fora de uso, que o domínio recusa.
+    const p = pasta("Origem A");
+    const a = documento("A", p, "folder");
+    documento("B", p, "folder");
+    state.folders.find((f) => f.id === p)!.lifecycle = "arquivado";
+    const edicao = recusaDeEditarDoc(state, THIAGO, a);
+    const ordem = recusaDeReordenarDocs(state, THIAGO, { type: "folder", id: p });
+    expect(edicao).toBe("Este Documento está arquivado ou na lixeira: restaure-o antes de editar.");
+    expect(ordem).toBe("Esta Pasta não está ativa.");
+    await abrirArvore();
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar arquivados" }));
+    await waitFor(() => expect(temLinha(a)).toBe(true));
+
+    abrirMenuDaLinha(a);
+    expect(item("Renomear").getAttribute("title")).toBe(edicao);
+    expect(item("Mover para…").getAttribute("title")).toBe(edicao);
+    expect(item("Subir").getAttribute("title")).toBe(ordem);
+    expect(item("Descer").getAttribute("title")).toBe(ordem);
+    // Arquivar e lixeira seguem o ciclo do próprio Documento, que o domínio aceita sob pai arquivado.
+    expect(recusaDoCicloDoDoc(state, THIAGO, a)).toBeUndefined();
+    expect(desligado(item("Arquivar"))).toBe(false);
+    fireEvent.click(item("Renomear"));
+    expect(servidor.gravar).not.toHaveBeenCalled();
+  });
+
+  it("a árvore inerte do Convidado não tem menu na linha do Documento", async () => {
+    const d = documento("Visto", "spc_com");
+    state.grants.push({
+      id: "gr_teste_doc",
+      workspaceId: state.workspace.id,
+      subjectKind: "member",
+      subjectId: BEATRIZ,
+      action: "ver",
+      resourceType: "space",
+      resourceId: "spc_com",
+      scope: "subarvore",
+      origin: "compartilhamento",
+      grantedBy: THIAGO,
+      grantedAt: new Date().toISOString(),
+    });
+    montar(<AppShell>{null}</AppShell>, BEATRIZ);
+    const painel = await screen.findByRole("complementary", { name: "Navegação" });
+    await waitFor(() => expect(within(painel).getByText("Visto")).toBeTruthy());
+    expect(within(linha(d)).queryByRole("button", { name: /^Ações de / })).toBeNull();
+  });
+
+  it("os diálogos de renomear e mover abrem pela casca, fora do painel, com o título atual", async () => {
+    const d = documento("Ata", "spc_com");
+    await abrirArvore();
+    await waitFor(() => expect(temLinha(d)).toBe(true));
+
+    abrirMenuDaLinha(d);
+    fireEvent.click(item("Renomear"));
+    const campo = (await screen.findByLabelText(/^Título/)) as HTMLInputElement;
+    expect(campo.value).toBe("Ata");
+    fireEvent.change(campo, { target: { value: "Ata final" } });
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    await screen.findByText("Documento renomeado: Ata final.");
+    await waitFor(() => expect(linha(d).textContent).toContain("Ata final"));
+    expect(servidor.gravar.mock.calls[0]?.[0]?.chamadas[0]?.nome).toBe("updateDoc");
   });
 });
