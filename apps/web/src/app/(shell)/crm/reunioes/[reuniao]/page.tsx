@@ -49,6 +49,8 @@ import { useContato } from "@/dados/crm/contatos";
 import { useEmpresa } from "@/dados/crm/empresas";
 import { useNegocio } from "@/dados/crm/negocios";
 import { adicionarNotaAoContato } from "@/dados/crm/notas";
+import { useBuscaDeTarefas } from "@/dados/tarefas/busca";
+import { useTarefaCompleta } from "@/dados/tarefas/fatias";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { InstagramIcon } from "@/features/crm/brand-icons";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
@@ -82,6 +84,8 @@ import {
  */
 /** A linha do tempo abre curta: na call, o que importa é o topo dela. */
 const ATIVIDADES_POR_VEZ = 6;
+/** Quantas Tarefas abertas do Proprietário pedir (o teto do servidor): a tela ordena por vencimento e mostra as 3 primeiras. */
+const PROXIMAS_PEDIDAS = 50;
 
 function useRelogio(): number | null {
   return useSyncExternalStore(
@@ -129,7 +133,13 @@ export default function ReuniaoPage({
   const [atividadesVisiveis, setAtividadesVisiveis] =
     useState(ATIVIDADES_POR_VEZ);
 
-  const task = state.tasks.find((t) => t.id === reuniao);
+  /*
+   * Fase 18 (D-18-07, D-18-08): o navegador não tem o Espaço inteiro. A Reunião vem por id (`GET /tarefas/:id`, com a
+   * Atividade completa, sem carregar a Lista dela) e fica completa enquanto a tela está aberta; as "próximas" do
+   * Proprietário do Negócio vêm de `GET /tarefas` (mais abaixo), nunca de uma varredura do Espaço inteiro.
+   */
+  const reuniaoPorId = useTarefaCompleta(reuniao);
+  const task = useData((data) => data.tasks.find((t) => t.id === reuniao));
 
   /*
    * O Vínculo da Tarefa aponta o Negócio; daí em diante o lead é do CRM novo.
@@ -165,9 +175,43 @@ export default function ReuniaoPage({
   const atividadesDoNegocio = useAtividades(negocio ? { tipo: "deal", id: negocio.id } : undefined);
   const atividadesDoContato = useAtividades(contato ? { tipo: "contact", id: contato.contato.id } : undefined);
 
+  /*
+   * "Próximos passos": as Tarefas abertas do Proprietário do Negócio, no servidor. Sem Negócio, ou sem Proprietário,
+   * nada é pedido. O servidor devolve na ordem do estado; a tela ordena por vencimento, então pede o teto do servidor
+   * (50) para as mais próximas não ficarem de fora de um corte arbitrário.
+   */
+  const donoDoNegocio = negocio?.proprietarioId ?? undefined;
+  const proximasDoServidor = useBuscaDeTarefas("", {
+    ...(donoDoNegocio !== undefined ? { responsavelId: donoDoNegocio } : {}),
+    abertas: true,
+    limite: PROXIMAS_PEDIDAS,
+    pausado: donoDoNegocio === undefined,
+  });
+
   const agora = useRelogio();
 
   if (!task) {
+    // Enquanto a Reunião não chega, o esqueleto: decidir "não existe" antes da resposta do servidor seria mentira.
+    if (reuniaoPorId.situacao === "carregando") {
+      return (
+        <div aria-busy="true" className="flex h-full flex-col">
+          <PageHeader title="Reunião" />
+          <CorpoDeTela>
+            <EsqueletoDeLinhas quantidade={4} />
+          </CorpoDeTela>
+        </div>
+      );
+    }
+    if (reuniaoPorId.situacao === "erro") {
+      return (
+        <div className="flex h-full flex-col">
+          <PageHeader title="Reunião" />
+          <CorpoDeTela>
+            <EmptyState title="Não foi possível abrir a Reunião." hint="Confira a conexão e tente de novo." />
+          </CorpoDeTela>
+        </div>
+      );
+    }
     return (
       <div className="flex h-full flex-col">
         <PageHeader title="Reunião não encontrada" />
@@ -230,20 +274,19 @@ export default function ReuniaoPage({
     .find((e) => e.end === undefined);
   const encerrada = statusCategory(state, task) === "concluido";
 
-  const proximas = state.tasks
-    .filter((t) => t.id !== task.id && t.lifecycle === "ativo")
-    .filter((t) =>
-      t.assignees.some(
-        (a) => a.kind === "member" && a.id === negocio?.proprietarioId,
-      ),
-    )
-    .filter((t) => statusCategory(state, t) !== "concluido")
+  const itensProximos = proximasDoServidor.data?.itens ?? [];
+  const proximas = itensProximos
+    .filter((t) => t.id !== task.id)
     .sort((a, b) =>
       String(a.dueDate?.value ?? "9").localeCompare(
         String(b.dueDate?.value ?? "9"),
       ),
-    )
-    ;
+    );
+  /** O total do servidor, sem a própria Reunião (que ele também conta quando é do Proprietário). */
+  const totalDeProximas = Math.max(
+    proximas.length,
+    (proximasDoServidor.data?.total ?? 0) - (itensProximos.some((t) => t.id === task.id) ? 1 : 0),
+  );
 
   /** Só as três mais próximas cabem na barra; o total fica dito no rodapé. */
   const proximasVisiveis = proximas.slice(0, 3);
@@ -684,9 +727,13 @@ export default function ReuniaoPage({
             <RecordPanel
               title="Próximos passos"
               icon={<Icone de={Clock} tamanho="sm" />}
-              count={proximas.length}
+              count={totalDeProximas}
             >
-              {proximas.length === 0 ? (
+              {proximasDoServidor.isLoading ? (
+                <EsqueletoDeLinhas quantidade={3} />
+              ) : proximasDoServidor.error ? (
+                <EmptyState compact title="Não foi possível ler as Tarefas do Proprietário agora." />
+              ) : proximas.length === 0 ? (
                 <EmptyState compact title="Nenhuma Tarefa aberta do Proprietário." />
               ) : (
                 <>
@@ -708,9 +755,9 @@ export default function ReuniaoPage({
                       </li>
                     ))}
                   </ul>
-                  {proximas.length > proximasVisiveis.length ? (
+                  {totalDeProximas > proximasVisiveis.length ? (
                     <p className="app-meta mt-2">
-                      As {proximasVisiveis.length} mais próximas de {proximas.length}.{" "}
+                      As {proximasVisiveis.length} mais próximas de {totalDeProximas}.{" "}
                       <Link href="/estrutura/tarefas" className="underline">
                         Ver todas
                       </Link>

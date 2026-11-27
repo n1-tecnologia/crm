@@ -62,7 +62,7 @@ function solicitacao(id: string, taskId: string): ApprovalRequest {
     origin: { kind: "processTask", taskId, processStep: "pagamento", threadCommentId: `cmt_${id}` },
     requestedBy: { kind: "member", id: MEMBRO },
     reason: "processo",
-    object: { toolId: "", input: "", targetResourceType: "task", targetResourceId: taskId, effectClass: "interna" },
+    object: { toolId: "", input: "", targetResourceType: "task", targetResourceId: taskId, effectClass: "leitura" },
     approverMemberId: MEMBRO,
     createdAt: "2026-10-01T10:00:00.000Z",
   };

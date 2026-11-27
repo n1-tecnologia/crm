@@ -31,7 +31,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
-import { executionChainOf, memberSeesTask, statusDefinition } from "@n1/dominio/derive";
+import { useGarantirTarefas } from "@/dados/tarefas/fatias";
+import { executionChainOf, memberSeesTaskRecord, statusDefinition } from "@n1/dominio/derive";
 import { conferenciaDoResumo, decideApproval } from "@n1/dominio/operations";
 import { APPROVAL_REASON_LABEL, EFFECT_CLASS_LABEL, RESOURCE_TYPE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
@@ -54,6 +55,8 @@ import {
   ConfirmDialog,
   CorpoDeTela,
   EmptyState,
+  Esqueleto,
+  EsqueletoDeLinhas,
   Field,
   PageHeader,
   Pilula,
@@ -62,7 +65,7 @@ import {
   Toast,
 } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
-import type { ApprovalRequest } from "@n1/dominio/types";
+import type { ApprovalRequest, Id } from "@n1/dominio/types";
 
 /** D-06 — só o ramo `agentExecution` de `ApprovalOrigin` tem `executionId`/`deadline`. */
 const approvalExecutionId = (approval: ApprovalRequest): string | undefined =>
@@ -87,6 +90,18 @@ const DECIDED_PAGE_SIZE = 20;
 
 export default function AprovacoesPage() {
   const state = useData((data) => data);
+  /*
+   * Fase 18 (D-18-07): o navegador não tem mais o Espaço inteiro, só a estrutura (que leva as Aprovações). As Tarefas
+   * que as Aprovações de processo citam são pedidas ao servidor quando a tela abre, TODAS num `POST /tarefas/por-ids`;
+   * até chegarem, cada cartão é um esqueleto. A Tarefa que o servidor não devolve (oculta ou apagada) fica sem cartão.
+   */
+  const idsDeOrigem = state.approvals.flatMap((approval): Id[] =>
+    approval.origin.kind === "processTask" ? [approval.origin.taskId] : [],
+  );
+  const garantiaDasTarefas = useGarantirTarefas(idsDeOrigem);
+  const carregandoTarefas = garantiaDasTarefas.situacao === "carregando";
+  // Sem memo: o store pode mudar `tasks` no lugar (a Tarefa que chega do servidor), e o índice tem de ver o que há agora.
+  const tarefasPorId = new Map(state.tasks.map((t) => [t.id, t]));
   const fmt = useFormat();
   const { memberId } = useSession();
   const run = useRun();
@@ -136,11 +151,12 @@ export default function AprovacoesPage() {
   const mayDecideProcesso = (approval: ApprovalRequest): boolean =>
     approval.approverMemberId === memberId || isAdminLevel;
 
-  // Uma Conferência do Resumo só existe na fila de quem alcança a conta.
-  const alcanca = (approval: ApprovalRequest): boolean =>
-    approval.origin.kind !== "processTask" ||
-    approval.origin.processStep !== "resumo" ||
-    memberSeesTask(state, memberId, approval.origin.taskId);
+  // Uma Conferência do Resumo só existe na fila de quem alcança a conta. Enquanto a conta não chega, o cartão é um esqueleto.
+  const alcanca = (approval: ApprovalRequest): boolean => {
+    if (approval.origin.kind !== "processTask" || approval.origin.processStep !== "resumo") return true;
+    const conta = tarefasPorId.get(approval.origin.taskId);
+    return conta === undefined ? carregandoTarefas : memberSeesTaskRecord(state, memberId, conta);
+  };
   const pending = state.approvals.filter((approval) => approval.decision === undefined && alcanca(approval));
   const decided = [...state.approvals]
     .filter((approval) => approval.decision !== undefined && alcanca(approval))
@@ -250,6 +266,14 @@ export default function AprovacoesPage() {
     );
   };
 
+  /** O cartão enquanto a Tarefa dele não chegou do servidor: ocupa o lugar e não promete nada. */
+  const cartaoEmEsqueleto = (approval: ApprovalRequest) => (
+    <li key={approval.id} className="item-solto" data-bloco="true" data-estatico="true" aria-busy="true">
+      <span className="sr-only">Carregando a Solicitação…</span>
+      <EsqueletoDeLinhas quantidade={3} />
+    </li>
+  );
+
   /**
    * UI-SPEC "Fila de aprovações · Card de Solicitação de pagamento": nunca
    * CPF/CNPJ completo, chave Pix, código de barras ou RESUMO — esses dados
@@ -259,8 +283,8 @@ export default function AprovacoesPage() {
   const renderConferenciaCard = (approval: ApprovalRequest) => {
     if (approval.origin.kind !== "processTask" || approval.origin.processStep !== "resumo") return null;
     const origin = approval.origin;
-    const task = state.tasks.find((t) => t.id === origin.taskId);
-    if (!task) return null;
+    const task = tarefasPorId.get(origin.taskId);
+    if (!task) return carregandoTarefas ? cartaoEmEsqueleto(approval) : null;
     // O estado vem do domínio: só a Conferência VIGENTE e pendente para os
     // dados atuais se decide; uma que a conta deixou para trás espera o Resumo novo.
     const atual = conferenciaDoResumo(state, task);
@@ -358,8 +382,8 @@ export default function AprovacoesPage() {
     if (approval.origin.kind !== "processTask") return null;
     if (approval.origin.processStep === "resumo") return renderConferenciaCard(approval);
     const origin = approval.origin;
-    const task = state.tasks.find((t) => t.id === origin.taskId);
-    if (!task) return null;
+    const task = tarefasPorId.get(origin.taskId);
+    if (!task) return carregandoTarefas ? cartaoEmEsqueleto(approval) : null;
     const actionable = mayDecideProcesso(approval);
     const definition = statusDefinition(state, task.listId, task.statusId);
     const resumo = resumoDaSolicitacao(task, state, fmt);
@@ -447,7 +471,7 @@ export default function AprovacoesPage() {
   const decidingOrigin = deciding?.origin;
   const decidingIsProcess = decidingOrigin?.kind === "processTask";
   const decidingProcessTaskId = decidingOrigin?.kind === "processTask" ? decidingOrigin.taskId : undefined;
-  const decidingTask = decidingProcessTaskId ? state.tasks.find((t) => t.id === decidingProcessTaskId) : undefined;
+  const decidingTask = decidingProcessTaskId ? tarefasPorId.get(decidingProcessTaskId) : undefined;
   const decidingIsConferencia = deciding !== undefined && ehConferenciaDoResumo(deciding);
   const decidingConferencia =
     decidingIsConferencia && decidingTask ? conferenciaDoResumo(state, decidingTask).conferencia : undefined;
@@ -597,6 +621,11 @@ export default function AprovacoesPage() {
             {error}
           </Toast>
         ) : null}
+        {garantiaDasTarefas.situacao === "erro" ? (
+          <p role="alert" className="app-sm mb-3" style={{ color: "var(--erro)" }}>
+            Não foi possível ler as Tarefas das Solicitações. Confira a conexão e recarregue a página.
+          </p>
+        ) : null}
         {controladorProcesso.erro ? (
           <Toast tone="error" onDismiss={controladorProcesso.limparErro}>
             {controladorProcesso.erro}
@@ -637,12 +666,16 @@ export default function AprovacoesPage() {
                 {decided.slice(0, decidedShown).map((approval) => {
                   const origin = approval.origin;
                   const isProcess = origin.kind === "processTask";
-                  const task = origin.kind === "processTask" ? state.tasks.find((t) => t.id === origin.taskId) : undefined;
+                  const task = origin.kind === "processTask" ? tarefasPorId.get(origin.taskId) : undefined;
                   return (
                     <li key={approval.id} className="item-solto" data-estatico="true" data-atenuado="true">
                       <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
                         {isProcess
-                          ? (task?.title ?? "Tarefa removida")
+                          ? task !== undefined
+                            ? task.title
+                            : carregandoTarefas
+                              ? <Esqueleto largura="12rem" />
+                              : "Tarefa removida"
                           : (state.tools.find((t) => t.id === approval.object.toolId)?.name ?? approval.object.toolId)}
                       </span>
                       <Pilula tom={approval.decision === "aprovada" ? "sucesso" : "neutro"} className="shrink-0">
