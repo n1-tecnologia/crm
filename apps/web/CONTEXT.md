@@ -266,6 +266,63 @@ lendo o `DataState` da carga normal. **Compatível com a api de antes**: um 404 
 método, então a web pode ser publicada ANTES da api. Um 400 da rota sai sem `codigo` (só `parte=lista` sem `lista`
 o traz): a web não depende dele.
 
+
+**O estado parcial (Fase 18, Degrau 2).** O store tem dois modos (`dados/store.ts`, cabeçalho). `inteiro` é o de sempre:
+o `DataState` é o do Espaço todo (`GET /estado`), e é o das rotas públicas em memória e o da api de antes do corte. `fatiado`
+é o da casca autenticada: o `DataState` tem o MESMO formato (D-DEC-06) e as operações do domínio não mudam, mas só traz a
+estrutura do Espaço (`GET /estado/estrutura`: tudo menos as Tarefas, com as compartilhadas e sem Atividade de Tarefa), as
+Tarefas das Listas que a Mary abriu (`GET /listas/:listId/tarefas`) e as **avulsas**, as pedidas por id (`GET /tarefas/:id`,
+`POST /tarefas/por-ids`) e as compartilhadas que vieram na estrutura. Nasce fatiado quem monta o `StoreProvider` com
+`estadoInicial.fatiado` (quem a monta decide pela rota que usou na carga); um transporte sem `estrutura` re-hidrata por
+`GET /estado` e o store volta ao modo inteiro. O servidor continua
+operando sobre o Espaço inteiro, então o risco é só a cópia local, e o contrato tem três peças:
+
+- **H1, garantir antes do gesto.** A operação procura o operando por id em `state.tasks` e, não achando, a cópia recusa e
+  nada vai à rede (`addDependency`, `createTask` com pai, a conversão de solicitação, os anexos, as Aprovações). Toda tela
+  que oferece uma Tarefa por id chama `garantirTarefa(id)` / `garantirTarefas(ids)` ANTES de habilitar o gesto: o store busca
+  só o que falta, pela fila, e mescla como avulsa; devolve `pronta`, `naoEncontrada` (404: a tela mostra "não encontrada") ou
+  `falha`.
+- **H2, o servidor é a autoridade.** O que depende de várias Tarefas (campo ou status "em uso", mover ou arquivar contêiner,
+  sucessão de Membro) a cópia pode aceitar ou recusar diferente do servidor; a resposta dele é que vale, e a recusa reverte o
+  que a cópia aceitou e mostra o erro (D-14), como hoje. A contagem que alimenta uma decisão vem do servidor, não de `state.tasks`.
+- **H3, a diferença filtrada.** Antes de `aplicarDiferenca`, `enviar()` passa a diferença por `diferencaDasFatias`
+  (`dados/fatias.ts`): Tarefa gravada só entra se a Lista dela está carregada ou se ela é avulsa; uma Tarefa que o estado tem,
+  gravada com `listId` de Lista não carregada (foi movida), SAI do estado com a Atividade dela; Atividade de Tarefa só entra se
+  a Tarefa está no estado; o resto entra sempre, e as remoções também. Sem isso uma Lista ficaria "meio carregada" e a tela
+  contaria e filtraria errado.
+
+`sequencia` mantém o piso de ids: toda resposta de fatia e de gravação sobe `sequenciaDoServidor` por `Math.max`, então o id que
+a cópia gera para uma Tarefa nova é o do servidor quando ninguém gravou no meio, mesmo sem as Listas dos outros.
+
+**O teto (D-18-03).** O `structuredClone` de cada `run()` cresce com o que está guardado (94 ms no Node para o Espaço inteiro
+do relato, três a quatro vezes isso no navegador), por isso, além da Lista aberta, o store guarda no máximo
+`LISTAS_GUARDADAS_ALEM_DA_ABERTA = 2` Listas e `TETO_DE_TAREFAS_GUARDADAS = 4.000` Tarefas fora da aberta (a menos usada sai,
+com as Tarefas e a Atividade dela), e no máximo `TETO_DE_AVULSAS = 500` avulsas pedidas por id (as da estrutura não contam).
+Nunca sai a aberta nem uma Lista citada por gravação na fila. O teto é aplicado ao abrir, ao fechar e ao carregar. Uma Lista
+guardada `pronta` volta na hora; a `obsoleta` volta com os dados e é relida em silêncio. As constantes moram em
+`dados/fatias.ts` e têm teste.
+
+**A re-hidratação recortada (D-18-04).** Com a revisão do servidor à frente (`verificarRevisao`, a cada 5 s, ou o aviso do
+tempo real), o modo fatiado relê a estrutura, a Lista aberta e as avulsas, marca as outras Listas guardadas como `obsoleta`
+(relidas quando a Mary voltar a elas) e NUNCA chama `GET /estado`. O intervalo e o gatilho não mudam. Uma avulsa que o servidor
+já não devolve sai do estado, e uma Lista que a estrutura já não traz sai com as Tarefas dela (menos a aberta).
+
+**A revisão por fatia.** Toda fatia responde com a `revisao` do Espaço em que foi lida. Menor que `revisaoDoServidor` é de antes
+de uma gravação própria: é pedida de novo uma vez e descartada se continuar menor. Mais nova sobe `revisaoDoServidor`, marca as
+outras fatias como `obsoleta` e marca a estrutura como obsoleta (a próxima pergunta da revisão a relê mesmo com a revisão
+igual). Uma diferença aplicada sem salto de revisão atualiza a revisão de toda Lista `pronta`. A fila serializa a mescla das
+fatias com as gravações: a fatia espera a gravação em voo responder.
+
+**Leitura do domínio fora das fatias.** Nenhuma tela chama leitura do domínio sobre uma Tarefa que não está nas fatias:
+`effectiveLifecycleOfTask` devolve `naLixeira` para uma Tarefa ausente, e `isBlocked`, `taskLevel`, `subtaskProgress` e
+`executionChainOf` dão "não bloqueada", nível 0 e cadeia curta quando a Tarefa que elas procuram está em outra Lista. A fatia
+de uma Lista leva também as relacionadas (dependências, pai e raiz) justamente para essas leituras darem o mesmo resultado.
+
+**Para tela nova** (`dados/tarefas/fatias.ts`): uma Tarefa por id → `useGarantirTarefa(id)` (várias, `useGarantirTarefas(ids)`,
+um pedido por conjunto de ids); as Tarefas de uma Lista → `useEstadoDaLista(listId)` (`carregando`, `atualizando`, `pronta`
+ou `erro`; abre a Lista ao montar e a larga ao desmontar); várias Listas → uma rota do servidor, nunca `state.tasks`. No
+modo inteiro os três respondem `pronta` na hora, sem rede.
+
 ## Quem vê o quê na tela
 
 `GET /estado` hidrata o Espaço de Trabalho **inteiro**, sem filtro de
