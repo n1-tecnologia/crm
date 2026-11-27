@@ -1,5 +1,5 @@
 /**
- * O ciclo de vida EFETIVO de Tarefa, Lista, Pasta e Espaço, lido de mapas por id (Fase 18, D-18-09 e D-18-11).
+ * O ciclo de vida EFETIVO de Tarefa, Lista, Pasta, Espaço e Documento, lido de mapas por id (Fase 18, D-18-09 e D-18-11).
  *
  * Mora aqui, e não em `fatias-do-estado.ts`, porque `derive.ts` (menções, observadas, Tarefas abertas) também
  * precisa dele para não procurar a Tarefa no array a cada Tarefa, e `fatias-do-estado.ts` importa de `derive.ts`:
@@ -8,7 +8,7 @@
  */
 
 import type { DataState } from "./state";
-import type { Folder, Id, Lifecycle, List, Space, Task } from "./types";
+import type { Doc, Folder, Id, Lifecycle, List, Space, Task } from "./types";
 
 /** O ciclo de vida efetivo de cada registro, lido de índices montados uma vez. */
 export interface CicloDeVidaIndexado {
@@ -18,6 +18,8 @@ export interface CicloDeVidaIndexado {
   daLista(id: Id): Lifecycle;
   /** Igual a `effectiveLifecycleOfContainer`: contêiner ausente vale `naLixeira`. */
   doConteiner(tipo: "space" | "folder" | "list", id: Id): Lifecycle;
+  /** Igual a `effectiveLifecycleOfDoc`: Doc ausente vale `naLixeira`. */
+  doDoc(id: Id): Lifecycle;
 }
 
 const RESTRICAO: Record<Lifecycle, number> = { ativo: 0, arquivado: 1, naLixeira: 2 };
@@ -32,7 +34,7 @@ const porId = <T extends { readonly id: Id }>(registros: readonly T[]): Map<Id, 
 };
 
 /**
- * `effectiveLifecycleOf*` sem o `find` por chamada: mapas por id de Espaço, Pasta, Lista e Tarefa construídos
+ * `effectiveLifecycleOf*` sem o `find` por chamada: mapas por id de Espaço, Pasta, Lista, Tarefa e Documento construídos
  * uma vez, e cada resposta memoizada. A subida pelas Pastas e pelo `parentTaskId` tem a mesma regra e o mesmo
  * conjunto de vistos das originais (um ciclo A→B→A para; pai ausente interrompe a subida).
  */
@@ -41,10 +43,12 @@ export function cicloDeVidaIndexado(state: DataState): CicloDeVidaIndexado {
   const pastas = porId<Folder>(state.folders);
   const listas = porId<List>(state.lists);
   const tarefas = porId<Task>(state.tasks);
+  const docs = porId<Doc>(state.docs);
 
   const dasPastas = new Map<Id, Lifecycle>();
   const dasListas = new Map<Id, Lifecycle>();
   const dasTarefas = new Map<Id, Lifecycle>();
+  const dosDocs = new Map<Id, Lifecycle>();
 
   /** Sobe de um pai (Pasta ou Espaço) até o Espaço, somando o ciclo de cada nó ao `efetivo`. */
   const subir = (efetivo: Lifecycle, tipoDoPai: "space" | "folder", idDoPai: Id): Lifecycle => {
@@ -111,5 +115,16 @@ export function cicloDeVidaIndexado(state: DataState): CicloDeVidaIndexado {
     return espaco ? espaco.lifecycle : "naLixeira";
   };
 
-  return { daTarefa, daLista, doConteiner };
+  const doDoc = (id: Id): Lifecycle => {
+    const memo = dosDocs.get(id);
+    if (memo !== undefined) return memo;
+    const doc = docs.get(id);
+    // Pai ausente (nem Espaço nem Pasta com esse id): `effectiveLifecycleOfContainer` dá `naLixeira` para o caminho vazio.
+    const paiExiste = doc !== undefined && (doc.parentType === "folder" ? pastas.has(doc.parentId) : espacos.has(doc.parentId));
+    const efetivo: Lifecycle = doc && paiExiste ? subir(doc.lifecycle, doc.parentType, doc.parentId) : "naLixeira";
+    dosDocs.set(id, efetivo);
+    return efetivo;
+  };
+
+  return { daTarefa, daLista, doConteiner, doDoc };
 }

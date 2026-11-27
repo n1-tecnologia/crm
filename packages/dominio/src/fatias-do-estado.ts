@@ -3,7 +3,7 @@
  *
  * A carga normal de um Espaço deixa de levar o que ninguém abre ao entrar: o que está arquivado ou na lixeira
  * pelo ciclo de vida EFETIVO (B36: o mais restritivo entre o próprio e os ancestrais, então uma Lista ativa
- * dentro de Pasta arquivada e uma Subtarefa de Tarefa na lixeira também ficam de fora). `semInativos` devolve
+ * dentro de Pasta arquivada, um Documento de Espaço arquivado e uma Subtarefa de Tarefa na lixeira também ficam de fora). `semInativos` devolve
  * o que fica; `inativosDe` devolve o que saiu, em partes que a tela pede quando abre a Lixeira, o Arquivo ou
  * uma Lista com arquivadas. As duas partes somam o Espaço visível inteiro, sem repetir nenhum registro.
  *
@@ -28,7 +28,7 @@ export { cicloDeVidaIndexado, type CicloDeVidaIndexado };
 export type ParteInativa = "conteineres" | "lista" | "tudo";
 
 /** As coleções que o corte por ciclo de vida toca. */
-export type ColecaoDeFatia = "spaces" | "folders" | "lists" | "tasks" | "activity";
+export type ColecaoDeFatia = "spaces" | "folders" | "lists" | "docs" | "tasks" | "activity";
 
 /** Algumas das coleções do estado, no formato que o estado tem. */
 export type FatiaDeColecoes = { readonly [C in ColecaoDeFatia]?: DataState[C] };
@@ -40,8 +40,8 @@ export interface FatiaDoEstado {
 }
 
 /**
- * A carga normal: o estado sem Espaço, Pasta, Lista e Tarefa de ciclo de vida efetivo diferente de `ativo`, e
- * sem a Atividade desses objetos. `fora` são os ids que saíram (Espaço, Pasta, Lista e Tarefa). Todas as outras
+ * A carga normal: o estado sem Espaço, Pasta, Lista, Documento e Tarefa de ciclo de vida efetivo diferente de `ativo`, e
+ * sem a Atividade desses objetos. `fora` são os ids que saíram (Espaço, Pasta, Lista, Documento e Tarefa). Todas as outras
  * coleções saem com os mesmos registros, salvo `corposDeDoc`, que sai vazio (D-19-03); e `estado` nunca é o mesmo objeto da entrada, que não é mutada.
  *
  * Recebe SEMPRE um estado já recortado por `visibilidadePara`: o corte de ciclo de vida nunca substitui o de acesso.
@@ -53,18 +53,20 @@ export function semInativos(estado: DataState): { readonly estado: DataState; re
   const spaces = estado.spaces.filter((s) => ativo(ciclo.doConteiner("space", s.id), s.id));
   const folders = estado.folders.filter((f) => ativo(ciclo.doConteiner("folder", f.id), f.id));
   const lists = estado.lists.filter((l) => ativo(ciclo.daLista(l.id), l.id));
+  const docs = estado.docs.filter((d) => ativo(ciclo.doDoc(d.id), d.id));
   const tasks = estado.tasks.filter((t) => ativo(ciclo.daTarefa(t.id), t.id));
   const activity = estado.activity.filter((a) => !fora.has(a.objectId));
   // D-19-03: o corpo do Doc nunca viaja na carga do Membro; quem o lê é `GET /docs/:docId/corpo`.
   const corposDeDoc = estado.corposDeDoc.length === 0 ? estado.corposDeDoc : [];
-  return { estado: { ...estado, spaces, folders, lists, tasks, corposDeDoc, activity }, fora };
+  return { estado: { ...estado, spaces, folders, lists, docs, tasks, corposDeDoc, activity }, fora };
 }
 
 /**
  * O que `semInativos` tirou, na parte pedida:
- *   - `"conteineres"`: só Espaços, Pastas e Listas não ativos (o que a árvore da Lixeira e do Arquivo precisa);
+ *   - `"conteineres"`: só Espaços, Pastas, Listas e Documentos não ativos (o que a árvore da Lixeira e do Arquivo precisa);
  *   - `"lista"`: só as Tarefas não ativas da Lista `listaId` e a Atividade delas (abrir uma Lista com arquivadas);
- *   - `"tudo"`: Espaços, Pastas, Listas e Tarefas não ativos, sem Atividade.
+ *   - `"tudo"`: Espaços, Pastas, Listas, Documentos e Tarefas não ativos, sem Atividade.
+ *   (`"lista"` nunca leva Documento: ele não é de Lista.)
  *
  * Recebe SEMPRE um estado já recortado por `visibilidadePara`. `"lista"` sem `listaId` lança `Error`.
  */
@@ -75,6 +77,7 @@ export function inativosDe(estado: DataState, parte: ParteInativa, listaId?: Id)
     spaces: estado.spaces.filter((s) => ciclo.doConteiner("space", s.id) !== "ativo"),
     folders: estado.folders.filter((f) => ciclo.doConteiner("folder", f.id) !== "ativo"),
     lists: estado.lists.filter((l) => ciclo.daLista(l.id) !== "ativo"),
+    docs: estado.docs.filter((d) => ciclo.doDoc(d.id) !== "ativo"),
   });
   if (parte === "conteineres") return conteineres();
   if (parte === "tudo") return { ...conteineres(), tasks: estado.tasks.filter((t) => ciclo.daTarefa(t.id) !== "ativo") };

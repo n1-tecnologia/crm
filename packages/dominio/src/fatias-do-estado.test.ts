@@ -6,12 +6,15 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  docsOrdenados,
   effectiveLifecycleOfContainer,
+  effectiveLifecycleOfDoc,
   effectiveLifecycleOfList,
   effectiveLifecycleOfTask,
   isBlocked,
   isTerminalCategory,
   memberReachesContainer,
+  memberReachesDoc,
   memberSeesTask,
   statusCategory,
   subtaskProgress,
@@ -31,15 +34,36 @@ import {
   semInativos,
   tarefasCompartilhadasCom,
 } from "./fatias-do-estado";
+import { memberActor } from "./operations/activity";
 import { CP } from "./operations/financeiro-base";
 import { buildSeed } from "./seed";
 import type { DataState } from "./state";
-import type { Id, Lifecycle, Task } from "./types";
+import type { Doc, Id, Lifecycle, Task } from "./types";
 
 /** Muda o `lifecycle` de um registro do clone (o campo é do registro, não do tipo da coleção). */
 function definirCiclo(registro: { lifecycle: Lifecycle } | undefined, ciclo: Lifecycle): void {
   if (!registro) throw new Error("registro de teste ausente");
   registro.lifecycle = ciclo;
+}
+
+/** Empurra um Doc (e o corpo dele) no estado; `ciclo` é o ciclo de vida PRÓPRIO do Doc. */
+function acrescentarDoc(s: DataState, id: Id, pai: { type: "space" | "folder"; id: Id }, ciclo: Lifecycle = "ativo", order = s.docs.length): Doc {
+  const doc: Doc = {
+    id,
+    workspaceId: s.workspace.id,
+    createdBy: memberActor("mem_thiago"),
+    createdAt: "2026-11-27T12:00:00.000Z",
+    lifecycle: ciclo,
+    title: `Doc ${id}`,
+    parentType: pai.type,
+    parentId: pai.id,
+    order,
+    updatedAt: "2026-11-27T12:00:00.000Z",
+    updatedByMemberId: "mem_thiago",
+  };
+  s.docs.push(doc);
+  s.corposDeDoc.push({ id, text: `corpo de ${id}` });
+  return doc;
 }
 
 /**
@@ -60,6 +84,10 @@ function estadoComInativos(): DataState {
   a.parentTaskId = b.id;
   b.parentTaskId = a.id; // ciclo A→B→A
   orfa.parentTaskId = "tsk_que_nao_existe"; // pai ausente
+  // Fase 19: um Doc ativo, um de pai arquivado (a Pasta fld_propostas) e um próprio na lixeira, cada um com corpo.
+  acrescentarDoc(s, "dcm_ativo1", { type: "space", id: "spc_com" });
+  acrescentarDoc(s, "dcm_paiarq", { type: "folder", id: "fld_propostas" });
+  acrescentarDoc(s, "dcm_lixeir", { type: "space", id: "spc_ops" }, "naLixeira");
   return s;
 }
 
@@ -153,9 +181,21 @@ describe("semInativos e inativosDe", () => {
 
   it("as outras coleções saem com os mesmos registros", () => {
     for (const chave of Object.keys(original) as Array<keyof DataState>) {
-      if (["spaces", "folders", "lists", "tasks", "activity"].includes(chave)) continue;
+      if (["spaces", "folders", "lists", "tasks", "activity", "docs", "corposDeDoc"].includes(chave)) continue;
       expect(estado[chave], chave).toBe(original[chave]);
     }
+  });
+
+  it("os Docs de ciclo efetivo diferente de ativo saem com a Atividade, e o corpo nunca viaja (D-19-03, D-19-11)", () => {
+    expect(idsDe(original.corposDeDoc).sort()).toEqual(["dcm_ativo1", "dcm_lixeir", "dcm_paiarq"]);
+    expect(idsDe(estado.docs)).toEqual(["dcm_ativo1"]);
+    expect(fora.has("dcm_paiarq")).toBe(true);
+    expect(fora.has("dcm_lixeir")).toBe(true);
+    expect(fora.has("dcm_ativo1")).toBe(false);
+    expect(estado.corposDeDoc).toEqual([]);
+    // Sem corpo na entrada, a referência é a mesma (a estrutura é comparada por `toBe`).
+    const vazio = buildSeed();
+    expect(semInativos(vazio).estado.corposDeDoc).toBe(vazio.corposDeDoc);
   });
 
   it("`fora` é exatamente o conjunto de ids de Espaço, Pasta, Lista e Tarefa que saíram", () => {
@@ -164,12 +204,13 @@ describe("semInativos e inativosDe", () => {
     for (const f of original.folders) if (ciclo.doConteiner("folder", f.id) !== "ativo") esperado.add(f.id);
     for (const l of original.lists) if (ciclo.daLista(l.id) !== "ativo") esperado.add(l.id);
     for (const t of original.tasks) if (ciclo.daTarefa(t.id) !== "ativo") esperado.add(t.id);
+    for (const d of original.docs) if (ciclo.doDoc(d.id) !== "ativo") esperado.add(d.id);
     expect([...fora].sort()).toEqual([...esperado].sort());
   });
 
   it("semInativos ∪ inativosDe(\"tudo\") cobre todo Espaço, Pasta, Lista e Tarefa, sem repetir nenhum", () => {
     const inativos = inativosDe(original, "tudo");
-    for (const colecao of ["spaces", "folders", "lists", "tasks"] as const) {
+    for (const colecao of ["spaces", "folders", "lists", "tasks", "docs"] as const) {
       const juntos = [...idsDe(estado[colecao]), ...idsDe(inativos[colecao])];
       expect(new Set(juntos).size, colecao).toBe(juntos.length);
       expect([...juntos].sort(), colecao).toEqual(idsDe(original[colecao]).sort());
@@ -198,9 +239,60 @@ describe("semInativos e inativosDe", () => {
     const parte = inativosDe(original, "conteineres");
     expect(parte.tasks).toBeUndefined();
     expect(parte.activity).toBeUndefined();
+    expect(idsDe(parte.docs).sort()).toEqual(["dcm_lixeir", "dcm_paiarq"]);
+    expect(idsDe(inativosDe(original, "tudo").docs).sort()).toEqual(["dcm_lixeir", "dcm_paiarq"]);
+    expect(inativosDe(original, "lista", "lst_prospeccao").docs).toBeUndefined();
     expect(idsDe(parte.folders)).toContain("fld_propostas");
     expect(idsDe(parte.lists)).toEqual(expect.arrayContaining(["lst_propostas", "lst_piloto"]));
     for (const l of parte.lists ?? []) expect(ciclo.daLista(l.id)).not.toBe("ativo");
+  });
+});
+
+describe("Doc: ciclo de vida pelo pai, ordem e alcance (Fase 19, D-19-10, D-19-11)", () => {
+  it("doDoc concorda com effectiveLifecycleOfDoc registro a registro: Espaço arquivado, Pasta na lixeira, Subpasta, próprio e ausente", () => {
+    const s = buildSeed();
+    definirCiclo(s.spaces.find((x) => x.id === "spc_mkt"), "arquivado");
+    definirCiclo(s.folders.find((f) => f.id === "fld_protocolos"), "naLixeira");
+    definirCiclo(s.folders.find((f) => f.id === "fld_clientes"), "arquivado"); // fld_ativacao fica ativa dentro dela
+    acrescentarDoc(s, "dcm_ativo1", { type: "space", id: "spc_com" });
+    acrescentarDoc(s, "dcm_espaco", { type: "space", id: "spc_mkt" });
+    acrescentarDoc(s, "dcm_pastal", { type: "folder", id: "fld_protocolos" });
+    acrescentarDoc(s, "dcm_subpst", { type: "folder", id: "fld_ativacao" });
+    acrescentarDoc(s, "dcm_propri", { type: "folder", id: "fld_renovacao" }, "arquivado");
+    acrescentarDoc(s, "dcm_orfao1", { type: "folder", id: "fld_que_nao_existe" });
+    const ciclo = cicloDeVidaIndexado(s);
+    for (const d of s.docs) expect(ciclo.doDoc(d.id), d.id).toBe(effectiveLifecycleOfDoc(s, d.id));
+    expect(effectiveLifecycleOfDoc(s, "dcm_ativo1")).toBe("ativo");
+    expect(effectiveLifecycleOfDoc(s, "dcm_espaco")).toBe("arquivado");
+    expect(effectiveLifecycleOfDoc(s, "dcm_pastal")).toBe("naLixeira");
+    expect(effectiveLifecycleOfDoc(s, "dcm_subpst")).toBe("arquivado");
+    expect(effectiveLifecycleOfDoc(s, "dcm_propri")).toBe("arquivado");
+    expect(ciclo.doDoc("dcm_nada00")).toBe("naLixeira");
+    expect(effectiveLifecycleOfDoc(s, "dcm_nada00")).toBe("naLixeira");
+  });
+
+  it("docsOrdenados devolve só os Docs do pai, de todo ciclo, pela `order`, e o empate mantém a posição no array", () => {
+    const s = buildSeed();
+    acrescentarDoc(s, "dcm_tres000", { type: "space", id: "spc_com" }, "ativo", 3);
+    acrescentarDoc(s, "dcm_empat1", { type: "space", id: "spc_com" }, "arquivado", 1);
+    acrescentarDoc(s, "dcm_outro0", { type: "space", id: "spc_ops" }, "ativo", 0);
+    acrescentarDoc(s, "dcm_empat2", { type: "space", id: "spc_com" }, "ativo", 1);
+    acrescentarDoc(s, "dcm_nafold", { type: "folder", id: "fld_clientes" }, "ativo", 0);
+    expect(docsOrdenados(s, { type: "space", id: "spc_com" }).map((d) => d.id)).toEqual(["dcm_empat1", "dcm_empat2", "dcm_tres000"]);
+    expect(docsOrdenados(s, { type: "folder", id: "fld_clientes" }).map((d) => d.id)).toEqual(["dcm_nafold"]);
+    expect(docsOrdenados(s, { type: "folder", id: "fld_renovacao" })).toEqual([]);
+  });
+
+  it("memberReachesDoc: falso para Doc ausente e para Doc de pai que o Membro não alcança; verdadeiro caso contrário", () => {
+    const s = buildSeed();
+    const membro = s.members.find((m) => m.state === "ativo" && !memberReachesContainer(s, m.id, "space", CP.spaceId));
+    if (!membro) throw new Error("o seed precisa de um Membro ativo que não alcance Gestão");
+    acrescentarDoc(s, "dcm_visive", { type: "space", id: "spc_com" });
+    acrescentarDoc(s, "dcm_gestao", { type: "space", id: CP.spaceId });
+    expect(memberReachesDoc(s, membro.id, "dcm_visive")).toBe(true);
+    expect(memberReachesDoc(s, membro.id, "dcm_gestao")).toBe(false);
+    expect(memberReachesDoc(s, CP.financeiroId, "dcm_gestao")).toBe(true);
+    expect(memberReachesDoc(s, membro.id, "dcm_nada00")).toBe(false);
   });
 });
 

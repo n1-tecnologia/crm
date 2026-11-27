@@ -162,6 +162,51 @@ describe("visibilidadePara", () => {
     expect(visibilidadePara(state, membro).estado.files.some((f) => f.id === "wf_solto")).toBe(false);
   });
 
+  it("Fase 19 (D-19-09) — o Doc de Gestão, o corpo dele e a Atividade dele não chegam a quem não alcança Gestão; o par Doc/corpo some junto", () => {
+    const membro = semGestao();
+    const base = { workspaceId: state.workspace.id, createdBy: { kind: "member" as const, id: CP.financeiroId }, createdAt: "2026-11-27T12:00:00.000Z", updatedAt: "2026-11-27T12:00:00.000Z", updatedByMemberId: CP.financeiroId };
+    state.docs.push({ ...base, id: "dcm_gestao", lifecycle: "ativo", title: "Folha", parentType: "space", parentId: CP.spaceId, order: 0 });
+    state.docs.push({ ...base, id: "dcm_pasta0", lifecycle: "ativo", title: "Da pasta", parentType: "folder", parentId: CP.folderId, order: 0 });
+    state.corposDeDoc.push({ id: "dcm_gestao", text: "salario-secreto-19" }, { id: "dcm_pasta0", text: "outro-segredo-19" }, { id: "dcm_orfao0", text: "corpo-sem-doc-19" });
+    state.activity.push({ id: "act_dcm_gestao", workspaceId: state.workspace.id, actor: base.createdBy, action: "Doc criado", objectType: "doc", objectId: "dcm_gestao", objectName: "Folha", at: base.createdAt, result: "ok" });
+    const dele = visibilidadePara(state, membro);
+    expect(dele.estado.docs).toEqual([]);
+    expect(dele.estado.corposDeDoc).toEqual([]);
+    expect(JSON.stringify(dele.estado)).not.toContain("salario-secreto-19");
+    expect(JSON.stringify(dele.estado)).not.toContain("corpo-sem-doc-19");
+    expect([...dele.ocultos]).toEqual(expect.arrayContaining(["dcm_gestao", "dcm_pasta0", "dcm_orfao0"]));
+    expect(dele.estado.activity.some((a) => a.objectId === "dcm_gestao")).toBe(false);
+    const doFinanceiro = visibilidadePara(state, CP.financeiroId);
+    expect(doFinanceiro.estado.docs.map((d) => d.id)).toEqual(["dcm_gestao", "dcm_pasta0"]);
+    expect(doFinanceiro.estado.activity.some((a) => a.objectId === "dcm_gestao")).toBe(true);
+  });
+
+  it("Fase 19 (D-19-09, RN-ESP-15) — o Espaço privado visto só pelo caminho de uma Lista compartilhada aparece, mas o Doc dele não", () => {
+    const membro = semGestao();
+    const nova = createList(state, CP.financeiroId, { name: "Compartilhada", parentType: "space", parentId: CP.spaceId });
+    if (!nova.ok) throw new Error(nova.error);
+    state.grants.push({
+      id: "gr_teste_doc_caminho",
+      workspaceId: state.workspace.id,
+      subjectKind: "member",
+      subjectId: membro,
+      action: "ver",
+      resourceType: "list",
+      resourceId: nova.value.id,
+      scope: "subarvore",
+      origin: "compartilhamento",
+      grantedBy: CP.financeiroId,
+      grantedAt: new Date().toISOString(),
+    });
+    state.docs.push({ id: "dcm_caminh", workspaceId: state.workspace.id, createdBy: { kind: "member", id: CP.financeiroId }, createdAt: "2026-11-27T12:00:00.000Z", lifecycle: "ativo", title: "Do Espaço", parentType: "space", parentId: CP.spaceId, order: 0, updatedAt: "2026-11-27T12:00:00.000Z", updatedByMemberId: CP.financeiroId });
+    state.corposDeDoc.push({ id: "dcm_caminh", text: "texto-do-caminho-19" });
+    const { estado, ocultos } = visibilidadePara(state, membro);
+    expect(estado.spaces.some((s) => s.id === CP.spaceId)).toBe(true);
+    expect(estado.docs).toEqual([]);
+    expect(estado.corposDeDoc).toEqual([]);
+    expect(ocultos.has("dcm_caminh")).toBe(true);
+  });
+
   it("filtrarDiferenca e filtrarOrdens tiram só os ids ocultos", () => {
     const ocultos = new Set(["t_oculta", "lst_oculta"]);
     const diff = filtrarDiferenca(
@@ -177,6 +222,9 @@ describe("visibilidadePara", () => {
     expect(diff.gravados.map((g) => g.id)).toEqual(["t_visivel"]);
     expect(diff.removidos.map((r) => r.id)).toEqual(["lst_visivel"]);
     expect(filtrarOrdens({ tasks: { t_oculta: 1, t_visivel: 2 }, lists: { lst_oculta: 0 } }, ocultos)).toEqual({ tasks: { t_visivel: 2 }, lists: {} });
+    // Fase 19: as ordens de `docs` e `corposDeDoc` também perdem o id do Doc oculto.
+    const dosDocs = new Set(["dcm_oculto"]);
+    expect(filtrarOrdens({ docs: { dcm_oculto: 1, dcm_visive: 2 }, corposDeDoc: { dcm_oculto: 1, dcm_visive: 2 } }, dosDocs)).toEqual({ docs: { dcm_visive: 2 }, corposDeDoc: { dcm_visive: 2 } });
   });
 });
 

@@ -21,6 +21,7 @@ import type {
   Comment,
   ConfigurableAspect,
   ConversaDeGrupo,
+  Doc,
   EffectiveListConfig,
   EnabledFeatures,
   Folder,
@@ -120,6 +121,28 @@ export function irmaosOrdenados(state: DataState, tipo: "space" | "folder" | "li
       : (tipo === "folder" ? state.folders : state.lists).filter((c) => pai !== null && c.parentType === pai.type && c.parentId === pai.id);
   // `Array.prototype.sort` é estável: o empate de `order` mantém a posição no array.
   return grupo.sort((a, b) => a.order - b.order);
+}
+
+/**
+ * Fase 19 (D-19-10) — os Docs de um pai (Espaço ou Pasta) na ordem de `order`, de TODOS os ciclos de vida: quem chama
+ * filtra o que mostra. É o terceiro grupo de irmãos, ao lado de Pastas e Listas: NÃO entra em `irmaosOrdenados` nem em
+ * `reorderContainers`. O desempate é estável pela posição no array, como lá.
+ */
+export function docsOrdenados(state: DataState, pai: { readonly type: "space" | "folder"; readonly id: Id }): readonly Doc[] {
+  return state.docs.filter((d) => d.parentType === pai.type && d.parentId === pai.id).sort((a, b) => a.order - b.order);
+}
+
+/** B36 + D-19-11 — o Doc segue o pai: o mais restritivo entre o ciclo próprio e o efetivo do Espaço ou da Pasta. Ausente: `naLixeira`. */
+export function effectiveLifecycleOfDoc(state: DataState, docId: Id): Lifecycle {
+  const doc = state.docs.find((d) => d.id === docId);
+  if (!doc) return "naLixeira";
+  return mostRestrictive(doc.lifecycle, effectiveLifecycleOfContainer(state, doc.parentType, doc.parentId));
+}
+
+/** D-19-08 — o Membro alcança o Doc se ele existe e alcança o pai (nunca pelo caminho exposto só pelo nome, RN-ESP-15). */
+export function memberReachesDoc(state: DataState, memberId: Id, docId: Id): boolean {
+  const doc = state.docs.find((d) => d.id === docId);
+  return doc !== undefined && memberReachesContainer(state, memberId, doc.parentType, doc.parentId);
 }
 
 /**
