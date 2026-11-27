@@ -143,12 +143,22 @@
   .rico p:last-child {
     margin-bottom: 0;
   }
-  .rico h2 {
+  .rico h2,
+  .rico h3,
+  .rico h4 {
     font-family: var(--fonte-titulo);
-    font-size: 1.15em;
     font-weight: 600;
     color: var(--texto);
     margin: 0.8em 0 0.3em;
+  }
+  .rico h2 {
+    font-size: 1.15em;
+  }
+  .rico h3 {
+    font-size: 1.05em;
+  }
+  .rico h4 {
+    font-size: 1em;
   }
   .rico ul,
   .rico ol {

@@ -58,3 +58,108 @@ describe("LeituraDoMarkdown — o que a pessoa vê", () => {
     expect(container.querySelector("em")?.textContent).toBe("suave");
   });
 });
+
+describe("LeituraDoMarkdown — entrada hostil", () => {
+  it("HTML bruto aparece como texto: nenhum script, img nem b no DOM", () => {
+    const texto = "<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n<b>x</b>";
+    const { container } = render(<LeituraDoMarkdown texto={texto} />);
+    expect(container.textContent).toContain("<script>alert(1)</script>");
+    expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
+    expect(container.textContent).toContain("<b>x</b>");
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+  });
+
+  it.each([
+    ["javascript:alert(1)"],
+    ["JaVaScRiPt:alert(1)"],
+    ["data:text/html;base64,PHNjcmlwdD4="],
+    ["vbscript:msgbox(1)"],
+    ["//evil.com"],
+    ["/relativo"],
+    ["&#106;avascript:alert(1)"],
+    ["java\tscript:alert(1)"],
+    ["http://a.com\" onmouseover=\"alert(1)"],
+  ])("o esquema recusado %j nunca vira link perigoso", (url) => {
+    const { container } = render(<LeituraDoMarkdown texto={`[x](${url})`} />);
+    for (const a of Array.from(container.querySelectorAll("a"))) {
+      expect(a.getAttribute("href")).toMatch(/^(https?:|mailto:|tel:)/);
+      expect(a.hasAttribute("onmouseover")).toBe(false);
+    }
+    expect(container.querySelector("[onmouseover]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("o esquema com aspas e onmouseover não vira atributo", () => {
+    const { container } = render(<LeituraDoMarkdown texto={'[x](http://a.com" onmouseover="alert(1))'} />);
+    expect(container.querySelector("[onmouseover]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("mailto e tel viram link, com o href validado", () => {
+    const { container } = render(<LeituraDoMarkdown texto="[e](mailto:a@b.com) [t](tel:+5511999999999)" />);
+    const hrefs = Array.from(container.querySelectorAll("a")).map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(["mailto:a@b.com", "tel:+5511999999999"]);
+  });
+
+  it("imagem nunca carrega nada remoto: vira texto", () => {
+    const { container } = render(<LeituraDoMarkdown texto="![x](https://a.com/i.png)" />);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).toBe("![x](https://a.com/i.png)");
+  });
+
+  it("ênfase malformada não lança e o código com sublinhado fica inteiro", () => {
+    for (const texto of ["**_a_**", "**a**b**", "**sem fechar", "_sem fechar", "FORNECEDOR_NAO_RESOLVIDO"]) {
+      const { container, unmount } = render(<LeituraDoMarkdown texto={texto} />);
+      expect(container.textContent?.length).toBeGreaterThan(0);
+      unmount();
+    }
+    const { container } = render(<LeituraDoMarkdown texto="FORNECEDOR_NAO_RESOLVIDO" />);
+    expect(container.textContent).toBe("FORNECEDOR_NAO_RESOLVIDO");
+    expect(container.querySelector("em")).toBeNull();
+  });
+
+  it("rótulo de 501 caracteres e URL de 2.001 caracteres ficam como texto", () => {
+    const rotulo = `[${"a".repeat(501)}](https://a.com)`;
+    const longa = `[x](https://a.com/${"u".repeat(2001 - "https://a.com/".length)})`;
+    const comRotulo = render(<LeituraDoMarkdown texto={rotulo} />);
+    expect(comRotulo.container.querySelector("a")).toBeNull();
+    expect(comRotulo.container.textContent).toBe(rotulo);
+    comRotulo.unmount();
+    const comUrl = render(<LeituraDoMarkdown texto={longa} />);
+    expect(comUrl.container.querySelector("a")).toBeNull();
+    expect(comUrl.container.textContent).toBe(longa);
+  });
+
+  it("um [ novo descarta o anterior: o rótulo não atravessa [", () => {
+    const { container } = render(<LeituraDoMarkdown texto="[a [b](https://a.com)" />);
+    const a = container.querySelector("a");
+    expect(a?.textContent).toBe("b");
+    expect(container.textContent).toBe("[a b");
+  });
+});
+
+describe("blocosDoMarkdown — tempo linear sobre 100.000 caracteres hostis", () => {
+  // Teto de regressão de complexidade, não meta de desempenho: a regex ingênua de link levou 14.628 ms na medida da
+  // pesquisa (Pitfall 7); o parser linear fica em poucos milissegundos.
+  const TETO_EM_MS = 200;
+  const TAMANHO = 100_000;
+  const cheia = (unidade: string) => unidade.repeat(Math.ceil(TAMANHO / unidade.length)).slice(0, TAMANHO);
+
+  it.each([
+    ["só [", "["],
+    ["[a]( repetido", "[a]("],
+    ["só **", "**"],
+    ["só _", "_"],
+    ["\\n- repetido", "\n- "],
+    ["\\n# repetido", "\n#"],
+  ])("%s", (_nome, unidade) => {
+    const entrada = cheia(unidade);
+    expect(entrada.length).toBe(TAMANHO);
+    const inicio = performance.now();
+    expect(() => blocosDoMarkdown(entrada)).not.toThrow();
+    expect(performance.now() - inicio).toBeLessThan(TETO_EM_MS);
+  });
+});
