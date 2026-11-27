@@ -353,6 +353,17 @@ está no estado abre na hora e a linha do tempo completa chega por cima; uma aus
 até o servidor responder, e o 404 (inexistente ou oculta, igual) cai na tela de "não encontrada" de sempre. A gaveta da Conta
 e o diálogo de mover usam `useGarantirTarefa`: esqueleto (ou "Conferindo a Tarefa…") até a Tarefa chegar, sem recusa falsa.
 
+**Quem cita uma Tarefa por id garante a Tarefa (18-16, D-18-07, D-18-08).** As Aprovações da IA pedem as Tarefas das origens
+`processTask` (pendentes e decididas) num único `POST /tarefas/por-ids` com `useGarantirTarefas`: cada cartão é um esqueleto
+(`aria-busy`) até a Tarefa chegar, e a que o servidor não devolve (oculta ou apagada) fica sem cartão, como antes; a Conferência
+do Resumo só entra na fila depois que a conta chega e `memberSeesTaskRecord` a alcança. A Reunião (`/crm/reunioes/[reuniao]`) abre
+por `useTarefaCompleta` e lê as "próximas" do Proprietário do Negócio de `GET /tarefas?responsavelId=&abertas=1&limite=50`
+(`useBuscaDeTarefas`, ordenadas por vencimento na tela, sem a própria Reunião). `useResumoDaTarefa` garante a Tarefa por id antes
+de pedir o resumo; o fio da Conversa garante as Tarefas ligadas por Vínculo aos Negócios do Contato antes de procurar a Reunião;
+`TarefasDoContato` garante as Tarefas dos Vínculos `task → contact` e mostra esqueleto até chegarem. Os ids saem sempre de
+`state.links` e `state.approvals`, que ficam na estrutura. O store muda as coleções NO LUGAR: um índice `Map` das Tarefas montado
+com `useMemo` sobre `state.tasks` (ou sobre `state`) fica velho quando a Tarefa chega; monte-o a cada renderização.
+
 **O que olha as Tarefas de todas as Listas é o digesto (18-17, D-18-01).** O selo do trilho, o sino e "Minhas Tarefas" da
 barra global, a página de Notificações, o panorama do robô, o Início e Minhas Tarefas não leem `state.tasks`: usam
 `dados/tarefas/digesto.ts`. `useDigestoDoMembro()` (`GET /tarefas/digesto`: abertas, vencidas, Notificações sem as Conversas,
