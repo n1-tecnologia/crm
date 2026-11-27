@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 18
 current_phase_name: "Lentidão do CRM: abrir rápido e trocar de Lista sem travar"
 status: executing
-stopped_at: Completed 18-17-PLAN.md
-last_updated: "2026-11-27T14:21:45.787Z"
+stopped_at: Completed 18-18-PLAN.md
+last_updated: "2026-11-27T14:36:06.341Z"
 last_activity: 2026-11-26
 last_activity_desc: Phase 18 execution started
-state_head: f140ca52fd8bf1a242cd07a4f1ebe0d0d1750cf5
+state_head: 8a9ac0908814eb156fb91de771e08fe21f438f34
 progress:
   total_phases: 18
   completed_phases: 6
   total_plans: 330
-  completed_plans: 321
+  completed_plans: 322
 milestone_name: milestone
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 18 (Lentidão do CRM: abrir rápido e trocar de Lista sem travar) — EXECUTING
-Plan: 17 of 20
+Plan: 18 of 20
 Status: Ready to execute
 Last activity: 2026-11-26 — Phase 18 execution started
 
@@ -540,6 +540,7 @@ Progress: [██████░░░░] 63%
 | Phase 18 P14 | 25 min | 2 tasks | 12 files |
 | Phase 18 P15 | 20 min | 2 tasks | 9 files |
 | Phase 18 P17 | 70min | 3 tasks | 12 files |
+| Phase 18 P18 | 20 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -939,6 +940,9 @@ Decisões travadas (DEC-01..DEC-17) no bloco `<decisions>` de PROJECT.md; candid
 - [Phase 18]: 18-15: a ficha da Tarefa pede SEMPRE GET /tarefas/:id (não garantirTarefa) para ter a Atividade completa; enquanto aberta a Tarefa é 'completa' no store e o teto de memória não tira a Tarefa, os ancestrais nem as Subtarefas
 - [Phase 18]: 18-17: a fila de Suas Tarefas do Início é refeita no navegador (filaDoInicio) sobre as 50 primeiras abertas do digesto, na ordem de gruposDeTarefas (paridade testada)
 - [Phase 18]: 18-17: sem o digesto o total do selo é 0 (carregando), nunca só as Conversas; Minhas Tarefas acumula páginas no clique de Mostrar mais e RecordList ganhou paginação do servidor
+- [Phase 18]: Os usos só são pedidos quando a tela os mostra; o arquivar de Campo e o do Agente ficam pausados até o diálogo abrir (18-18)
+- [Phase 18]: A lista de Membros também usa a prévia de /tarefas/sucessao e o diálogo de remoção só abre com ela (T-18-55, 18-18)
+- [Phase 18]: A Auditoria junta por id estrutura, Tarefas e CRM, e a rota de Atividade pagina com limite+1 e cursor da última linha mostrada (18-18)
 
 ### Pending Todos
 
@@ -1000,6 +1004,6 @@ Items acknowledged and carried forward:
 
 ## Session Continuity
 
-Last session: 2026-11-27T14:21:45.447Z
-Stopped at: Completed 18-17-PLAN.md
+Last session: 2026-11-27T14:36:06.000Z
+Stopped at: Completed 18-18-PLAN.md
 Resume file: None
