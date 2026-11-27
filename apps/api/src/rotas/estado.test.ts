@@ -10,6 +10,7 @@ import { usuarioDoSeed, COLECOES, SINGULARES } from "@n1/dominio";
 import { buildSeed } from "@n1/dominio/seed";
 import { CP } from "@n1/dominio/operations";
 import { estadoVisivelPara, visibilidadePara } from "@n1/dominio/derive-visibilidade";
+import { semInativos } from "@n1/dominio/fatias-do-estado";
 import { buildApp } from "../app";
 import { encerrar, pool } from "../persistencia/conexao";
 import { semear } from "../persistencia/repositorio";
@@ -122,7 +123,7 @@ describeComBanco("GET /estado — contra o banco real", () => {
     }
   });
 
-  it("devolve o Espaço inteiro, a revisão, as ordens e a sessão do Membro (D-04)", async () => {
+  it("devolve o Espaço menos os inativos, a revisão, as ordens e a sessão do Membro (D-04, D-18-09)", async () => {
     const resposta = await appDeTeste(WS).inject({
       method: "GET",
       url: "/estado",
@@ -140,9 +141,29 @@ describeComBanco("GET /estado — contra o banco real", () => {
     }
 
     expect(typeof corpo.ordens.tasks[tarefa!.id]).toBe("number");
-    // PRIV-03 — o que chega é o que a Maryane alcança (ela não alcança todo Espaço privado do seed), nunca mais que isso.
-    expect(corpo.data.tasks.length).toBe(estadoVisivelPara(semente, "mem_maryane").tasks.length);
+    // PRIV-03 — o que chega é o que a Maryane alcança (ela não alcança todo Espaço privado do seed), nunca mais que isso;
+    // D-18-09 — e sem o que está arquivado ou na lixeira, que vem de `GET /estado/inativos`.
+    const visivel = estadoVisivelPara(semente, "mem_maryane");
+    expect(visivel.tasks.some((t) => t.lifecycle !== "ativo"), "o seed tem Tarefa inativa").toBe(true);
+    expect(corpo.data.tasks.length).toBe(semInativos(visivel).estado.tasks.length);
+    expect(corpo.data.tasks.length).toBeLessThan(visivel.tasks.length);
     expect(corpo.data.tasks.length).toBeLessThanOrEqual(semente.tasks.length);
+  });
+
+  it("GET /estado/inativos devolve o que saiu: a soma com GET /estado é o Espaço que a Maryane alcança (D-18-09)", async () => {
+    const headers = { authorization: "Bearer token-maryane" };
+    const normal = (await appDeTeste(WS).inject({ method: "GET", url: "/estado", headers })).json() as { data: { tasks: Array<{ id: string }>; lists: Array<{ id: string }> }; revisao: number };
+    const resposta = await appDeTeste(WS).inject({ method: "GET", url: "/estado/inativos?parte=tudo", headers });
+    expect(resposta.statusCode, resposta.body.slice(0, 200)).toBe(200);
+    const inativos = resposta.json() as { ok: boolean; revisao: number; fatia: { colecoes: { tasks: Array<{ id: string }>; lists: Array<{ id: string }> } } };
+    expect(inativos.ok).toBe(true);
+    expect(inativos.revisao).toBe(normal.revisao);
+    const visivel = estadoVisivelPara(semente, "mem_maryane");
+    expect([...normal.data.tasks, ...inativos.fatia.colecoes.tasks].map((t) => t.id).sort()).toEqual(visivel.tasks.map((t) => t.id).sort());
+    expect([...normal.data.lists, ...inativos.fatia.colecoes.lists].map((l) => l.id).sort()).toEqual(visivel.lists.map((l) => l.id).sort());
+    // o seed tem Lista na lixeira e Tarefas arquivadas: a Lixeira tem de onde ler
+    expect(inativos.fatia.colecoes.tasks.length).toBeGreaterThan(0);
+    expect(inativos.fatia.colecoes.lists.some((l) => l.id === "lst_piloto")).toBe(true);
   });
 
   it("PRIV-03 — quem não alcança Gestão não recebe o Espaço privado, as Listas nem as Tarefas dele; e recebe `sequencia` do estado inteiro", async () => {
