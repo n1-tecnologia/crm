@@ -318,6 +318,17 @@ fatias com as gravações: a fatia espera a gravação em voo responder.
 `executionChainOf` dão "não bloqueada", nível 0 e cadeia curta quando a Tarefa que elas procuram está em outra Lista. A fatia
 de uma Lista leva também as relacionadas (dependências, pai e raiz) justamente para essas leituras darem o mesmo resultado.
 
+**A casca não espera o estado (D-18-01, D-18-02).** O layout da casca (`app/(shell)/layout.tsx`) aguarda só `usuarioAtual()`
+(valida o token, `redirect` HTTP de verdade) e chama `carregarEstadoInicial()` SEM `await`: a `Promise` vai ao `SessaoProvider`
+(`dados/sessao-provider.tsx`), que a desembrulha com `use()` dentro do `<Suspense fallback={<EsqueletoDaCasca />}>` do layout, então
+o esqueleto da casca aparece antes do dado. Os desfechos `semSessao` (`redirect("/entrar")` no cliente), `semAcesso` e `indisponivel`
+moram no provider. `carregarEstadoInicial` lê `GET /estado/estrutura` (`no-store`); um 404 (a api de antes do corte) cai para
+`GET /estado` e o store nasce inteiro (D-18-11: a web pode subir antes da api). A página da Lista (`useEstadoDaLista`) mostra
+título, abas e barra da estrutura na hora e o `EsqueletoDeTela` no lugar das linhas até a fatia chegar; a Lista guardada volta sem
+esqueleto. **Pré-carga pelo endereço** (`dados/pre-carga-da-lista.ts`): quem abre o CRM direto em `/estrutura/listas/<id>` tem a fatia
+pedida no mesmo instante da estrutura (o `SessaoProvider` chama `preCarregarListaDoEndereco` antes do `use()`, uma vez por
+carregamento) e `carregarLista` a consome em vez de pedir de novo; uma pré-carga que falhou é ignorada e a Lista é pedida outra vez.
+
 **Para tela nova** (`dados/tarefas/fatias.ts`): uma Tarefa por id → `useGarantirTarefa(id)` (várias, `useGarantirTarefas(ids)`,
 um pedido por conjunto de ids); as Tarefas de uma Lista → `useEstadoDaLista(listId)` (`carregando`, `atualizando`, `pronta`
 ou `erro`; abre a Lista ao montar e a larga ao desmontar); várias Listas → uma rota do servidor, nunca `state.tasks`. No

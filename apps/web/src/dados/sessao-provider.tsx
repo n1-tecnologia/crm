@@ -30,6 +30,7 @@ import { clienteDoNavegador } from "@/autenticacao/cliente-navegador";
 import { AceiteDoConvite } from "@/features/convite/aceite-do-convite";
 import { Painel } from "@/features/shell/ui";
 import type { EstadoInicial } from "./estado-inicial";
+import { preCarregarListaDoEndereco } from "./pre-carga-da-lista";
 import { StoreProvider } from "./store";
 import { transporteHttp } from "./transporte";
 
@@ -54,6 +55,10 @@ export function SessaoProvider({
       }),
     [],
   );
+
+  // D-18-01: a Lista que o endereço nomeia é pedida JUNTO com a estrutura (já em voo, vinda do servidor), não depois
+  // dela. Idempotente (só a primeira chamada do carregamento age) e antes do `use()`, que suspende este render.
+  preCarregarListaDoEndereco(transporte);
 
   // Suspende até a estrutura chegar: o fallback é o esqueleto da casca, da `<Suspense>` do layout.
   const inicial = use(inicialPromise);

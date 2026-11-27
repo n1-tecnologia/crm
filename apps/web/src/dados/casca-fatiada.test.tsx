@@ -10,7 +10,7 @@
  *   - a página da Lista mostra título e abas na hora e o esqueleto no lugar das linhas até a fatia chegar.
  */
 
-import { Component, Suspense, type ReactNode } from "react";
+import { Component, Suspense, useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, type RenderResult } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
@@ -153,7 +153,9 @@ const sonda: { rehidratar: (() => Promise<void>) | undefined } = { rehidratar: u
 
 function Espia(): null {
   const rehidratar = useRehidratar();
-  sonda.rehidratar = rehidratar;
+  useEffect(() => {
+    sonda.rehidratar = rehidratar;
+  });
   return null;
 }
 

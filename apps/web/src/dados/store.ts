@@ -97,6 +97,7 @@ import {
 } from "./fatias";
 import { esperaOServidor } from "./operacoes-que-esperam";
 import { instalarGuardaDeNavegacao } from "./guarda-de-navegacao";
+import { consumirPreCarga } from "./pre-carga-da-lista";
 import { AcompanhanteDoTempoReal } from "./tempo-real";
 
 /**
@@ -591,7 +592,10 @@ export function criarStore(opcoes: {
     async function mesclarLista(listId: Id, repedirInativos: boolean): Promise<boolean> {
       if (!transporte.fatiaDaLista) return false;
       for (let tentativa = 0; tentativa < 2; tentativa += 1) {
-        const r = await transporte.fatiaDaLista(listId);
+        // D-18-01: a Lista do endereço já foi pedida junto com a estrutura; a primeira volta a aproveita (uma falha dela
+        // vira `undefined` e a Lista é pedida de novo, como qualquer outra).
+        const preCarregada = tentativa === 0 ? consumirPreCarga(listId) : undefined;
+        const r = (preCarregada ? await preCarregada : undefined) ?? (await transporte.fatiaDaLista(listId));
         if (r.tipo === "naoEncontrado") {
           soltarLista(listId);
           marcarErroDaLista(listId, "Lista não encontrada.");
