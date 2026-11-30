@@ -57,7 +57,7 @@ beforeEach(() => {
   parametros.atual = new URLSearchParams();
   obterSessao.mockReset();
   obterSessao.mockResolvedValue({ data: { session: null } });
-  contaDoServidor.atual = { email: "maryane@n1.teste", user_metadata: {} };
+  contaDoServidor.atual = { email: "pessoa@exemplo.com", user_metadata: {} };
   situacao.mockReset();
   situacao.mockResolvedValue("desconhecida");
 });
@@ -120,7 +120,7 @@ describe("/entrar/nova-senha (U-044)", () => {
   });
 
   it("Terceira passada · P3-6 (U-044): com o convite já aceito, o formulário é a troca de senha e diz isso", () => {
-    render(<FormularioDeNovaSenha tipo="recovery" conviteJaAceito email="maryane@n1.teste" />);
+    render(<FormularioDeNovaSenha tipo="recovery" conviteJaAceito email="pessoa@exemplo.com" />);
     expect(screen.getByRole("heading", { level: 1, name: "Crie uma senha nova" })).toBeTruthy();
     expect(screen.getByText("O convite desta conta já foi aceito. Aqui você só troca a senha.")).toBeTruthy();
     expect(screen.queryByLabelText("Seu nome")).toBeNull();
@@ -146,7 +146,7 @@ describe("/entrar/nova-senha, a página (Terceira passada · P3-6, U-044)", () =
     expect(situacao).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("heading", { level: 1, name: "Crie uma senha nova" })).toBeTruthy();
     expect(screen.getByText("O convite desta conta já foi aceito. Aqui você só troca a senha.")).toBeTruthy();
-    expect(screen.getByText("Conta:").textContent).toContain("maryane@n1.teste");
+    expect(screen.getByText("Conta:").textContent).toContain("pessoa@exemplo.com");
     expect(screen.queryByLabelText("Seu nome")).toBeNull();
     expect(screen.queryByText(/Boas-vindas/)).toBeNull();
     expect(screen.getByRole("button", { name: "Gravar a senha" })).toBeTruthy();
