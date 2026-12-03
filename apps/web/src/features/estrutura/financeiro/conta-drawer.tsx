@@ -20,9 +20,11 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { changeTaskStatus, statusOptionRefusal } from "@n1/dominio/operations";
 import { effectiveLifecycleOfTask, memberSeesTask, taskWriteRefusal } from "@n1/dominio/derive";
-import { CP } from "@n1/dominio/operations/financeiro";
+import { clienteDe, CP } from "@n1/dominio/operations/financeiro";
+import type { EmpresaDetalhada } from "@n1/dominio/crm/empresas";
 import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
+import { useEmpresa } from "@/dados/crm/empresas";
 import { useFormat } from "@/features/shell/use-format";
 import { BotaoLink, Button, ConfirmDialog, Dica, limparMotivoDoDominio, SidePanel } from "@/features/shell/ui";
 import { TarefaCompleta } from "@/features/estrutura/tarefa-completa";
@@ -87,9 +89,34 @@ function ItemDoResumo({
   );
 }
 
+/** "CNPJ" para 14 dígitos, "CPF" para 11; o resto é só "Documento". */
+function tipoDoDocumento(valor: string): string {
+  const digitos = valor.replace(/\D/g, "").length;
+  return digitos === 14 ? "CNPJ" : digitos === 11 ? "CPF" : "Documento";
+}
+
+/** O CNPJ só com dígitos ganha a máscara de leitura (12.345.678/0001-90); escrito de outro jeito, fica como foi gravado. */
+function documentoParaLer(valor: string): string {
+  const v = valor.trim();
+  return /^\d{14}$/.test(v) ? v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : v;
+}
+
+/**
+ * O documento fiscal do cliente de uma conta a receber (pedido do dono, para casar com o "Quem recebe" de Contas a
+ * pagar). O cliente é uma Empresa ou um Contato do CRM (o vínculo da conta); só a Empresa tem documento fiscal entre
+ * os identificadores (o Contato tem telefone, e-mail, WhatsApp e Instagram). A leitura é a ficha que já existe
+ * (`GET /empresas/:id`, a mesma da ficha da Empresa, com cache do SWR): nada muda na api. Sem documento, sem leitura
+ * ou sem permissão, nada aparece e o Resumo fica só com o nome, como antes.
+ */
+export function documentoDoCliente(detalhe: EmpresaDetalhada | undefined): string | undefined {
+  const documentos = (detalhe?.identificadores ?? []).filter((i) => i.tipo === "documento_fiscal" && i.valor.trim() !== "");
+  const escolhido = documentos.find((i) => i.principal) ?? documentos[0];
+  return escolhido ? `${tipoDoDocumento(escolhido.valor)} ${documentoParaLer(escolhido.valor)}` : undefined;
+}
+
 /**
  * O RESUMO DA CONTA: Valor, Vencimento, a outra ponta (quem recebe, com o
- * documento embaixo, ou o cliente), a forma com o dado dela e a Empresa. Quando a
+ * documento embaixo, ou o cliente, com o CNPJ quando ele é uma Empresa que o tem), a forma com o dado dela e a Empresa. Quando a
  * conta importada traz um Campo "Data Vencimento" com outro dia, a faixa diz
  * qual vale (U-169): o vencimento da conta é o da Lista.
  *
@@ -120,9 +147,14 @@ export function ResumoDaConta({
   const divergente = vencimentoDivergente(state, task);
   const empresa = textoDoCampo(task, CP.fields.empresa);
   const valor = valorInformado(task);
+  // O cliente da conta a receber, quando é uma Empresa: a ficha dela traz o documento fiscal (CNPJ).
+  const cliente = profile.kind === "receber" ? clienteDe(state, task) : undefined;
+  const { data: empresaDoCliente } = useEmpresa(cliente?.tipo === "company" ? cliente.id : undefined);
   const contraparte = (() => {
     if (profile.kind === "receber") {
-      return { valor: profile.counterpart(state, task, nomes) };
+      const nome = profile.counterpart(state, task, nomes);
+      const documento = cliente?.tipo === "company" ? documentoDoCliente(empresaDoCliente) : undefined;
+      return { valor: nome, ...(nome && documento ? { detalhe: documento } : {}) };
     }
     const { nome, documento, tipoDoDocumento } = fornecedorDaConta(state, task);
     return {

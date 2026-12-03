@@ -4753,3 +4753,18 @@ infinitos permitidos).
 - Testes ligados à data real (caíram na virada para 27/11, também sem estas mudanças): o caso da data divergente em
   `tarefa-completa-conta.test.tsx` lê o vencimento da própria conta, e os dois casos do relógio em
   `inicio-no-crm-novo.test.tsx` partem do dia real (`hojeAs`), com a mesma hora do caso.
+
+### Ajuste pedido pelo dono · busca em Funis e o documento do cliente no Resumo da conta a receber
+
+- **Busca em Funis** (`app/(shell)/crm/funis/page.tsx`): o dono pediu porque os Funis vão crescer. No molde de Empresas:
+  campo "Buscar pelo nome do Funil" (rótulo sr-only "Buscar Funil", `data-atalho-busca` e `aria-keyshortcuts="/"`), 300 ms
+  de espera, `q` em `GET /funis` (a api já aceitava: o `QUERY_LISTA` comum, `ilike` no nome), contagem do recorte
+  ("0 de 1 na busca"), "Nenhum Funil encontrado." com "Limpar a busca" e a aba vazia sem o campo (o foco vai à aba).
+  `FiltroDeFunis` ganhou `q` e a chave `/funis?…&q=…` (dados/crm/funis.ts). Nada mudou na api.
+- **Documento do cliente no Resumo da conta a receber** (`conta-drawer.tsx`): o Cliente leva o documento embaixo, como o
+  "Quem recebe" de Contas a pagar. O cliente é o vínculo da conta (`clienteDe`): só a Empresa tem documento fiscal
+  (identificador `documento_fiscal`; o Contato não tem documento), lido pela ficha que já existe (`useEmpresa`, `GET
+  /empresas/:id`). CNPJ só com dígitos ganha a máscara; 14 dígitos é CNPJ, 11 é CPF, o resto "Documento". Sem documento,
+  com Contato, sem leitura ou sem permissão, fica só o nome, como antes. Uma leitura a mais ao abrir a conta, com cache.
+- Testes: `listas-do-crm.test.tsx` (busca de Funis, Lixeira sem campo, foco ao limpar na aba vazia) e
+  `resumo-da-conta-cliente.test.tsx` (novo).

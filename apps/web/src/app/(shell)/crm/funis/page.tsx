@@ -7,7 +7,8 @@
  * `Authorization: Bearer`), não mais do store em memória do modelo antigo.
  * Abas Ativos / Arquivados / Lixeira (estado em `?estado=`, D-06), o Funil
  * padrão marcado com a Pílula "Funil padrão" (D-13) e "Mostrar mais" de 50 em
- * 50 contra o servidor. Não há busca: um Espaço tem poucos Funis.
+ * 50 contra o servidor. Busca pelo nome (`q` em `GET /funis`, que a api já aceitava), no molde de Empresas: o dono
+ * pediu porque os Funis vão crescer; a aba vazia não mostra a busca e a busca sem resultado tem "Limpar a busca".
  *
  * "Novo Funil" só existe para quem configura Funis — Administrador e
  * Proprietário (D-14); a api recusa o resto com 403. Na Lixeira cada linha
@@ -24,7 +25,8 @@
  */
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirFunilPermanentemente, restaurarFunil, useFunis } from "@/dados/crm/funis";
@@ -33,6 +35,7 @@ import {
   AbasDeEstado,
   AcoesDaLinhaDaLixeira,
   contagemDoRecorte,
+  focarAbaAtiva,
   FRASE_DA_LIXEIRA_DO_CRM,
   MensagemDeRecusa,
   oQueSeApagaDoFunil,
@@ -41,8 +44,22 @@ import {
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoFunil } from "@/features/crm/formulario-de-funil";
 import { consumirChegada, lerChegada } from "@/features/shell/recente";
-import { AvisosFlutuantes, Button, CorpoDeTela, EmptyState, EsqueletoDeLinhas, motivoSemCodigo, PageHeader, Pilula, Toast } from "@/features/shell/ui";
+import {
+  AvisosFlutuantes,
+  BarraDeFiltros,
+  Button,
+  CorpoDeTela,
+  EmptyState,
+  EsqueletoDeLinhas,
+  Icone,
+  motivoSemCodigo,
+  PageHeader,
+  Pilula,
+  Toast,
+} from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
+
+const ESPERA_DA_BUSCA_MS = 300;
 
 const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly dica: string }> = {
   ativo: { titulo: "Nenhum Funil ainda.", dica: "Crie o primeiro com “Novo Funil”. Sem Funil, não há onde colocar Negócios." },
@@ -67,6 +84,8 @@ export default function FunisPage() {
   const semPermissaoParaRestaurar = motivoSemCodigo(usePodeNoCrm("restaurar", "funil"));
 
   const [criando, setCriando] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [q, setQ] = useState("");
   const [limite, setLimite] = useState<number>(LIMITES_CRM.paginaPadrao);
   // A ficha excluída de vez volta para cá com o aviso (escritor-C-14): ele viaja com a navegação.
   const [aviso, setAviso] = useState<string | null>(() => lerChegada(pathname));
@@ -75,21 +94,49 @@ export default function FunisPage() {
     consumirChegada(pathname);
   }, [pathname]);
 
-  const { data, error, isLoading, isValidating } = useFunis({ estado, limite });
-  // U-122: o total de cada aba, um pedido de uma linha por aba.
+  // Espera de 300 ms antes de trocar a chave: digitar não dispara uma ida ao servidor por letra.
+  useEffect(() => {
+    const espera = setTimeout(() => {
+      setQ(busca.trim());
+      setLimite(LIMITES_CRM.paginaPadrao);
+    }, ESPERA_DA_BUSCA_MS);
+    return () => clearTimeout(espera);
+  }, [busca]);
+
+  const { data, error, isLoading, isValidating } = useFunis({ estado, q, limite });
+  // U-122: o total de cada aba (sem a busca), um pedido de uma linha por aba.
   const ativos = useFunis({ estado: "ativo", limite: 1 });
   const arquivados = useFunis({ estado: "arquivado", limite: 1 });
   const naLixeira = useFunis({ estado: "na_lixeira", limite: 1 });
+  const campoDaBusca = useRef<HTMLInputElement>(null);
+  const abas = useRef<HTMLDivElement>(null);
 
   // `keepPreviousData` mostra a lista anterior enquanto a nova chega; ao trocar de aba ela é de outro estado.
   const dados = data && data.itens.every((item) => item.funil.estado === estado) ? data : undefined;
   const itens = dados?.itens ?? [];
   const total = dados?.total ?? 0;
   const carregando = isLoading || (dados === undefined && !error) || (isValidating && itens.length === 0);
-  // A aba que está à vista conta pela própria lista (o mesmo número que a tela mostra).
+  // A aba que está à vista e sem busca conta pela própria lista (o mesmo número que a tela mostra).
   const daAba = (aba: EstadoCrm, leitura: { readonly data?: { readonly total: number } | undefined }): number | undefined =>
-    aba === estado && dados ? dados.total : leitura.data?.total;
+    aba === estado && q === "" && dados ? dados.total : leitura.data?.total;
   const contagens = { ativo: daAba("ativo", ativos), arquivado: daAba("arquivado", arquivados), na_lixeira: daAba("na_lixeira", naLixeira) };
+  const totalDaAba = contagens[estado];
+  // A aba vazia, sem nada digitado, não tem o que buscar (o mesmo de Empresas, U-123).
+  const semBusca = totalDaAba === 0 && busca === "";
+
+  const limparBusca = () => {
+    setBusca("");
+    setQ("");
+    setLimite(LIMITES_CRM.paginaPadrao);
+    // Na aba vazia a barra da busca some com o próprio gesto: o foco vai à aba ativa, que fica, em vez do <body>.
+    if (totalDaAba === 0) focarAbaAtiva(abas.current);
+    else campoDaBusca.current?.focus();
+  };
+
+  const vazio =
+    q !== ""
+      ? { titulo: "Nenhum Funil encontrado.", dica: `Nada corresponde a “${q}” nesta aba. Confira a grafia ou limpe a busca.` }
+      : VAZIO_POR_ESTADO[estado];
 
   const trocarEstado = (proximo: EstadoCrm) => {
     const seguinte = new URLSearchParams(parametros.toString());
@@ -159,7 +206,7 @@ export default function FunisPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Funis"
-        {...(dados ? { meta: contagemDoRecorte(estado, total, { um: "Funil", varios: "Funis" }) } : {})}
+        {...(dados ? { meta: contagemDoRecorte(estado, total, { um: "Funil", varios: "Funis" }, { termo: q, totalDaAba }) } : {})}
         actions={
           semPermissaoParaCriar === undefined ? (
             <Button variant="primary" onClick={() => setCriando(true)}>
@@ -178,7 +225,34 @@ export default function FunisPage() {
         }}
       />
 
-      <AbasDeEstado valor={estado} onChange={trocarEstado} contagens={contagens} />
+      <div ref={abas} className="contents">
+        <AbasDeEstado valor={estado} onChange={trocarEstado} contagens={contagens} />
+      </div>
+      {semBusca ? null : (
+        <BarraDeFiltros>
+          <span className="relative min-w-56 flex-1">
+            {/* O ícone centra por flex, como na busca de Empresas: nada de `transform` em repouso. */}
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center" style={{ color: "var(--texto-4)" }}>
+              <Icone de={Search} tamanho="xs" />
+            </span>
+            <label htmlFor="busca-funis" className="sr-only">
+              Buscar Funil
+            </label>
+            <input
+              ref={campoDaBusca}
+              id="busca-funis"
+              type="search"
+              data-atalho-busca=""
+              aria-keyshortcuts="/"
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              placeholder="Buscar pelo nome do Funil"
+              className="campo pl-9"
+              style={{ height: "var(--controle-h-sm)" }}
+            />
+          </span>
+        </BarraDeFiltros>
+      )}
 
       {exclusao.dialogo}
 
@@ -203,8 +277,9 @@ export default function FunisPage() {
             <RecordList
               items={itens.map((item) => ({ ...item, id: item.funil.id }))}
               hrefOf={(item) => `/crm/funis/${item.funil.id}`}
-              emptyTitle={VAZIO_POR_ESTADO[estado].titulo}
-              emptyHint={VAZIO_POR_ESTADO[estado].dica}
+              emptyTitle={vazio.titulo}
+              emptyHint={vazio.dica}
+              {...(q !== "" ? { aoLimparBusca: limparBusca } : {})}
               columns={[
                 {
                   key: "nome",
