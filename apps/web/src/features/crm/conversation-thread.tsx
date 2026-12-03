@@ -15,23 +15,23 @@
  * Canal arquivado é a api, e a recusa dela aparece no fio. Nada daqui lê as
  * Conversas, os Contatos nem os Canais do estado antigo (`DataState`).
  *
- * As abas são por Canal (D-14), e desde o WP3 do pente fino só dos Canais em
- * que o Contato TEM Conversa, mais o da aba atual: as outras dez abas desligadas
- * ("Este Contato não tem WhatsApp") quebravam a fileira em quatro linhas e
- * empurravam o fio para baixo (crm-15). São `Abas` compactas, com o "Mais" para o
- * que não cabe e ativação manual (trocar de Canal é trocar de Conversa); a fileira é
- * um ponto de Tab só, e as setas pulam a aba desligada (Fechamento · Frente C). Os
- * outros Canais continuam no "Responder por", que escolhe por qual Canal
- * responder (D-15) e some quando não há o que escolher. O separador "via …"
- * marca a troca de Canal numa sequência de Mensagens (D-13). Toda a conta das
- * abas mora no domínio (`crm/canais-de-resposta`); o recorte por Conversa é só
- * desta tela.
+ * Em cima do fio, a BARRA DE CANAIS (`barra-de-canais.tsx`, pedido do dono em
+ * 2026-12-03): um seletor por TIPO (WhatsApp, Instagram, E-mail) no lugar das abas
+ * por Canal, que repetiam "WhatsApp" a cada número conectado. Cada seletor abre o
+ * menu com os Canais do tipo (nome, número, oficial ou não, o ponto da conexão), e
+ * o do Canal aberto fica verde, com o número embaixo, quando ele está conectado.
+ * Escolher outro Canal é trocar de Conversa, como a aba fazia; o que não serve
+ * agora fica no menu, desligado, dizendo por quê. O "Responder por" continua
+ * escolhendo por qual Canal responder (D-15) e some quando não há o que escolher.
+ * O separador "via …" marca a troca de Canal numa sequência de Mensagens (D-13).
+ * Quais Canais existem e quem alcança o Contato mora no domínio
+ * (`crm/canais-de-resposta`); agrupar por tipo é só desta tela.
  *
  * A NOTA INTERNA é um modo do compositor ("Mensagem" | "Nota interna"), não uma
  * aba: grava uma Mensagem `interna` na Conversa (`POST /mensagens`, `direcao:
  * "interna"`), que aparece no fio para a equipe e nunca entra na fila de envio
- * (a api só enfileira a `enviada`). A Reunião e a Tarefa são botões ao lado das
- * abas, porque não são Canais.
+ * (a api só enfileira a `enviada`). A Reunião e a Tarefa são botões na mesma
+ * barra, porque não são Canais: a Reunião logo depois dos tipos, a Tarefa no canto.
  *
  * Abrir o fio marca a Conversa como lida até a última recebida que ele mostra
  * (`marcarComoLida`), e o contador da lista zera sem reler a lista.
@@ -111,12 +111,12 @@ import { TIPO_DE_IDENTIFICADOR_DO_CANAL, type ConversaNaLista } from "@n1/domini
 import { LISTA_SEM_CANAIS } from "@n1/dominio/operations/canais";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
+import { BarraDeCanais, type OpcaoDaBarraDeCanais } from "@/features/crm/barra-de-canais";
 import { AnexoDaMensagemNoFio } from "@/features/crm/anexo-da-mensagem";
 import { CamposDoEmail, enderecosDosCampos, type ErrosDosCamposDoEmail } from "@/features/crm/campos-do-email";
 import { conversaDoCanal } from "@/features/crm/conversa-do-canal";
 import { CabecalhoDoEmailNoFio, CorpoDoEmail } from "@/features/crm/corpo-do-email";
 import { EstadoDaEntrega } from "@/features/crm/estado-da-entrega";
-import { IconeDoCanal } from "@/features/crm/icone-do-canal";
 import { CitacaoNaBolha, marcaDeEditada, MensagemApagada, ReacoesDaMensagem, resumoDaMensagem } from "@/features/crm/mensagem-alterada-no-fio";
 import {
   chaveDaNota,
@@ -134,7 +134,6 @@ import { SeparadorDeCanal } from "@/features/crm/separador-de-canal";
 import { MarcaDeConexaoSimulada } from "@/features/crm/selo-do-provedor";
 import { useFormat } from "@/features/shell/use-format";
 import {
-  Abas,
   ActorAvatar,
   BotaoDeIcone,
   Button,
@@ -148,7 +147,6 @@ import {
   cn,
   dentroDaModalDoTopo,
   limparTextoDoDominio,
-  type Aba,
 } from "@/features/shell/ui";
 import type { Id, Task } from "@n1/dominio/types";
 
@@ -686,7 +684,8 @@ export function ConversationThread({
   useEffect(() => {
     if (!abasProntas || canalDaAbaId === undefined) return;
     const alvo = tomarFocoNoFio(contatoId, canalDaAbaId);
-    if (alvo === "aba") raiz.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    // "aba": o seletor do tipo do Canal escolhido, na barra de Canais (era a aba ativa).
+    if (alvo === "aba") raiz.current?.querySelector<HTMLElement>('[data-seletor-de-canal][data-ativo="true"] button[aria-haspopup="menu"]')?.focus();
     else if (alvo === "compositor") focarCampoDeEscrever(raiz.current);
   }, [abasProntas, contatoId, canalDaAbaId]);
 
@@ -1228,30 +1227,6 @@ export function ConversationThread({
   }
 
   /*
-    As abas (WP3): os Canais em que o Contato tem Conversa, mais o da aba atual (o
-    Canal novo escolhido no "Responder por"), na ordem estável da plataforma. O de
-    uma Conversa que o Contato não alcança mais (o Identificador saiu) fica,
-    desligado, dizendo o que falta. 5.2.1: presa à Conversa da Tarefa, só a dela.
-  */
-  const abasDoFio: Aba[] = fio
-    .filter(({ canal: daFileira }) =>
-      fixa ? daFileira.id === canal?.id : daFileira.id === canal?.id || conversasDoContato.some((c) => c.canalId === daFileira.id),
-    )
-    .map(({ canal: daFileira, alcancavel }) => {
-      const quantas = conversasDoContato.filter((c) => c.canalId === daFileira.id).length;
-      return {
-        chave: daFileira.id,
-        rotulo: rotuloDoCanalNasTabelas(daFileira),
-        marca: <IconeDoCanal tipo={daFileira.tipo} tamanho="xs" />,
-        // Uma Conversa por Canal é o normal: o número só aparece quando há o histórico de outras.
-        ...(quantas > 1 ? { contador: quantas } : {}),
-        ...(alcancavel
-          ? {}
-          : { desligadoPor: `Este Contato não tem ${ROTULO_DO_TIPO_DE_IDENTIFICADOR[TIPO_DE_IDENTIFICADOR_DO_CANAL[daFileira.tipo]]}.` }),
-      };
-    });
-
-  /*
     A regra do Canal da aba (D-13), dita onde ela morde e só quando morde: a janela
     de resposta (o Canal que a tem), o Canal fora do ar e a conexão simulada. O nome
     e o provedor do Canal já estão na aba; aqui vai só a regra. Não vale para a nota.
@@ -1290,6 +1265,28 @@ export function ConversationThread({
     !conversasDoContato.some((c) => c.canalId === opcao.id)
       ? FRASE_SO_RESPONDE
       : undefined;
+  /*
+    A barra de Canais (pedido do dono, 2026-12-03): todos os Canais ativos, agrupados por tipo na tela, na ordem da
+    plataforma. O que não serve agora fica no menu, desligado, dizendo por quê: o Contato sem o Identificador do tipo
+    (mesmo com uma Conversa antiga ali), e, sem Conversa no Canal, a conexão caída ou o Instagram em que só o Contato
+    começa. Com Conversa, o Canal fora do ar continua escolhível: o histórico é dele, e a linha de regra diz o resto.
+    5.2.1: presa à Conversa da Tarefa, só o Canal dela.
+  */
+  const opcoesDaBarra: OpcaoDaBarraDeCanais[] = fio
+    .filter(({ canal: daFileira }) => !fixa || daFileira.id === canal?.id)
+    .map(({ canal: daFileira, alcancavel }) => {
+      const conversasNoCanal = conversasDoContato.filter((c) => c.canalId === daFileira.id).length;
+      const motivo = !alcancavel
+        ? `Este Contato não tem ${ROTULO_DO_TIPO_DE_IDENTIFICADOR[TIPO_DE_IDENTIFICADOR_DO_CANAL[daFileira.tipo]]}.`
+        : conversasNoCanal > 0
+          ? undefined
+          : daFileira.conexao === "com_erro"
+            ? "Canal com erro de conexão: reconecte para começar uma Conversa por ele."
+            : daFileira.conexao === "desconectada"
+              ? "Canal desconectado: reconecte para começar uma Conversa por ele."
+              : motivoDoCanalDeResposta(daFileira);
+      return { canal: daFileira, conversas: conversasNoCanal, ...(motivo !== undefined ? { motivo } : {}) };
+    });
   // O nome do campo de escrever: o rótulo dele e o texto da Dica que mostra a tecla do compositor.
   const rotuloDoCampo = conversa ? `Escrever para ${nomeDoContato}` : "Primeira Mensagem";
   /*
@@ -1354,45 +1351,43 @@ export function ConversationThread({
         ) : null}
       </ConfirmDialog>
 
-      {/* ── as abas dos Canais e, ao lado, Reunião e Tarefa ── */}
-      <Abas
-        rotulo="Canais de comunicação"
-        abas={abasDoFio}
-        ativa={canal?.id ?? ""}
-        aoTrocar={trocarAba}
-        densidade="compacta"
-        transbordo
-        ativacao="manual"
-        // Fechamento · Frente C (U-004): um ponto de Tab, e as setas não param na aba desligada (o Canal que o Contato
-        // não alcança mais só informa; o motivo segue na Dica e na descrição dela).
-        setasPulamDesligadas
-        acao={
+      {/* ── a barra de Canais: um seletor por tipo, a Reunião logo depois e a Tarefa no canto ── */}
+      <BarraDeCanais
+        opcoes={opcoesDaBarra}
+        ativoId={canal?.id}
+        aoEscolher={trocarAba}
+        depois={
           /*
-            A Reunião e a Tarefa NÃO são Canais e nada sai da plataforma por elas:
-            são botões, à direita das abas. A Reunião só existe quando o Contato
-            tem uma (a call do Closer, no meio do atendimento).
+            A Reunião e a Tarefa NÃO são Canais e nada sai da plataforma por elas. A
+            Reunião só existe quando o Contato tem uma (a call do Closer, no meio do
+            atendimento): aí ela entra na fileira, com o nome à vista, como os tipos.
+            O ponto "ao vivo" mora DENTRO do botão, no canto (posição, nunca
+            transform), e o estado vai ao leitor de tela pela descrição da Dica.
           */
-          <span className="acoes-do-fio flex shrink-0 items-center gap-1">
-            {agenda.length > 0 ? (
-              /*
-                O ponto "ao vivo" mora DENTRO do botão, no canto do ícone (posição,
-                nunca transform), e o estado vai ao leitor de tela pela descrição da
-                Dica: solto à esquerda, ele parecia outro controle.
-              */
-              <Dica texto={rotuloDaReuniao} textoEhONome lado="baixo" {...(reuniaoAoVivo ? { detalhe: "Em andamento" } : {})}>
-                <button
-                  type="button"
-                  aria-label={rotuloDaReuniao}
-                  aria-expanded={registro === "reuniao"}
-                  data-ao-vivo={reuniaoAoVivo || undefined}
-                  onClick={() => setRegistro((atual) => (atual === "reuniao" ? null : "reuniao"))}
-                  className="btn-icone btn-icone-nu alvo-toque relative"
-                >
-                  <Icone de={Video} tamanho="sm" />
-                  {reuniaoAoVivo ? <span aria-hidden="true" className="ponto-ao-vivo pilula-ponto" /> : null}
-                </button>
-              </Dica>
-            ) : null}
+          agenda.length > 0 ? (
+            <Dica texto={rotuloDaReuniao} textoEhONome lado="baixo" {...(reuniaoAoVivo ? { detalhe: "Em andamento" } : {})}>
+              <button
+                type="button"
+                aria-label={rotuloDaReuniao}
+                aria-expanded={registro === "reuniao"}
+                data-ao-vivo={reuniaoAoVivo || undefined}
+                onClick={() => setRegistro((atual) => (atual === "reuniao" ? null : "reuniao"))}
+                className={cn(
+                  "seletor-de-canal relative flex items-center gap-1.5 rounded-[var(--r-controle)] px-2 py-1 transition-colors",
+                  registro === "reuniao"
+                    ? "bg-[var(--acento-lavado)] text-[var(--acento)]"
+                    : "text-[var(--texto-3)] hover:bg-[var(--superficie-2)] hover:text-[var(--texto)]",
+                )}
+              >
+                <Icone de={Video} tamanho="xs" />
+                <span className="app-sm font-medium">{rotuloDaReuniao}</span>
+                {reuniaoAoVivo ? <span aria-hidden="true" className="ponto-ao-vivo pilula-ponto" /> : null}
+              </button>
+            </Dica>
+          ) : null
+        }
+        fim={
+          <span className="flex shrink-0 items-center gap-1">
             {/*
               O desenho diz a ação (criar, não ver Tarefas). Na Caixa o nome é o dos
               outros dois gatilhos do mesmo diálogo, "Criar Tarefa"; nas fichas o

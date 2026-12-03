@@ -163,7 +163,7 @@ describe("Empresas (U-122, U-123)", () => {
 
 describe("Limpar a busca numa aba vazia (revisão da segunda passada)", () => {
   /** Busca em Ativas, passa à Lixeira vazia com o termo ainda no campo, e limpa: a barra some no mesmo gesto. */
-  async function limparNaLixeiraVazia(recurso: "contatos" | "empresas", rotuloDaBusca: string, nomeDaLixeira: RegExp) {
+  async function limparNaLixeiraVazia(recurso: "contatos" | "empresas" | "funis", rotuloDaBusca: string, nomeDaLixeira: RegExp) {
     rotas[`/${recurso}?estado=ativo&q=zz&limite=50&deslocamento=0`] = () => resposta(200, { ok: true, itens: [], total: 0 });
     rotas[`/${recurso}?estado=na_lixeira&q=zz&limite=50&deslocamento=0`] = () => resposta(200, { ok: true, itens: [], total: 0 });
     const campo = (await screen.findByLabelText(rotuloDaBusca, undefined, { timeout: 3000 })) as HTMLInputElement;
@@ -191,6 +191,13 @@ describe("Limpar a busca numa aba vazia (revisão da segunda passada)", () => {
     servir("empresas", { ativo: 1, arquivado: 0, na_lixeira: 0 }, EMPRESA);
     render(provedores(<EmpresasPage />));
     await limparNaLixeiraVazia("empresas", "Buscar Empresa", /^Lixeira/);
+  });
+
+  it("Funis (pedido do dono: a busca chegou aos Funis): o foco vai à aba Lixeira, não ao campo que sumiu", async () => {
+    navegacao.caminho = "/crm/funis";
+    servir("funis", { ativo: 1, arquivado: 0, na_lixeira: 0 }, FUNIL);
+    render(provedores(<FunisPage />));
+    await limparNaLixeiraVazia("funis", "Buscar Funil", /^Lixeira/);
   });
 });
 
@@ -247,5 +254,26 @@ describe("Funis (U-122, U-123)", () => {
     await waitFor(() => expect(textoDaAba(/^Ativos/)).toBe("Ativos2"));
     expect(textoDaAba(/^Arquivados/)).toBe("Arquivados1");
     expect(screen.getByText(FRASE_DA_LIXEIRA_DO_CRM)).toBeTruthy();
+    // A Lixeira vazia não tem o que buscar: o campo não aparece sobre a lista vazia.
+    expect(screen.queryByLabelText("Buscar Funil")).toBeNull();
+  });
+
+  it("pedido do dono: a busca pelo nome do Funil vai à api com q, diz \"0 de 1 na busca\" sem resultado e tem Limpar a busca", async () => {
+    navegacao.caminho = "/crm/funis";
+    navegacao.busca = "";
+    servir("funis", { ativo: 1, arquivado: 0, na_lixeira: 0 }, FUNIL);
+    rotas["/funis?estado=ativo&q=zzqx&limite=50&deslocamento=0"] = () => resposta(200, { ok: true, itens: [], total: 0 });
+    render(provedores(<FunisPage />));
+    const campo = (await screen.findByLabelText("Buscar Funil", undefined, { timeout: 3000 })) as HTMLInputElement;
+    // A busca da tela é a do "/" (a regra do WP2): o campo declara os dois atributos, como em Contatos e Empresas.
+    expect(campo.hasAttribute("data-atalho-busca")).toBe(true);
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("/");
+    fireEvent.change(campo, { target: { value: "zzqx" } });
+    expect(await screen.findByText("0 de 1 na busca", undefined, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByText("Nenhum Funil encontrado.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar a busca" }));
+    expect(campo.value).toBe("");
+    expect(document.activeElement).toBe(campo);
+    expect(await screen.findByText("Vendas", undefined, { timeout: 3000 })).toBeTruthy();
   });
 });

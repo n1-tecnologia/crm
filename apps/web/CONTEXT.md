@@ -4971,3 +4971,41 @@ infinitos permitidos).
 - Testes ligados à data real (caíram na virada para 27/11, também sem estas mudanças): o caso da data divergente em
   `tarefa-completa-conta.test.tsx` lê o vencimento da própria conta, e os dois casos do relógio em
   `inicio-no-crm-novo.test.tsx` partem do dia real (`hojeAs`), com a mesma hora do caso.
+
+### Ajuste pedido pelo dono · busca em Funis e o documento do cliente no Resumo da conta a receber
+
+- **Busca em Funis** (`app/(shell)/crm/funis/page.tsx`): o dono pediu porque os Funis vão crescer. No molde de Empresas:
+  campo "Buscar pelo nome do Funil" (rótulo sr-only "Buscar Funil", `data-atalho-busca` e `aria-keyshortcuts="/"`), 300 ms
+  de espera, `q` em `GET /funis` (a api já aceitava: o `QUERY_LISTA` comum, `ilike` no nome), contagem do recorte
+  ("0 de 1 na busca"), "Nenhum Funil encontrado." com "Limpar a busca" e a aba vazia sem o campo (o foco vai à aba).
+  `FiltroDeFunis` ganhou `q` e a chave `/funis?…&q=…` (dados/crm/funis.ts). Nada mudou na api.
+- **Documento do cliente no Resumo da conta a receber** (`conta-drawer.tsx`): o Cliente leva o documento ao lado do nome, depois
+  de um "·" (a faixa do Resumo é uma linha), como o "Quem recebe" de Contas a pagar. O cliente é o vínculo da conta (`clienteDe`): só a Empresa tem documento fiscal
+  (identificador `documento_fiscal`; o Contato não tem documento), lido pela ficha que já existe (`useEmpresa`, `GET
+  /empresas/:id`). CNPJ só com dígitos ganha a máscara; 14 dígitos é CNPJ, 11 é CPF, o resto "Documento". Sem documento,
+  com Contato, sem leitura ou sem permissão, fica só o nome, como antes. Uma leitura a mais ao abrir a conta, com cache.
+- Testes: `listas-do-crm.test.tsx` (busca de Funis, Lixeira sem campo, foco ao limpar na aba vazia) e
+  `resumo-da-conta-cliente.test.tsx` (novo).
+
+### Ajuste pedido pelo dono · a barra de Canais da Conversa: um seletor por tipo
+
+- O dono (print da Conversa com quatro WhatsApps): "tá confuso, tem vários WhatsApps". As abas por Canal (WP3) repetiam
+  "WhatsApp" em cada número conectado e mandavam o resto para o "Mais". Agora a barra em cima do fio
+  (`features/crm/barra-de-canais.tsx`) tem UM seletor por tipo (WhatsApp, Instagram, E-mail, na ordem da plataforma),
+  cada um um `ActionMenu` com os Canais ativos do tipo: o nome, o número (`identificadorDoCanalParaLer`: +55 DD
+  9XXXX-XXXX, +1 XXX XXX-XXXX, o @ do Instagram), oficial ou não oficial, a conexão caída por extenso e o ponto da
+  conexão (`ItemDeMenu.marca`, novo: verde `--sucesso`, `--aviso` com erro, `--texto-4` desconectado).
+- O seletor do Canal aberto fica verde (`--sucesso-lavado`) com o número embaixo do nome do tipo quando o Canal está
+  conectado; com a conexão caída, o número sai em `--aviso` e a linha de regra logo abaixo diz o resto. O nome
+  acessível diz tipo, Canal, número e conexão ("WhatsApp: Suporte · WhatsApp não oficial, +55 11 98765-4321, conectado").
+- Escolher um Canal no menu é o que a aba fazia (`trocarAba`: troca de Canal e, na Caixa, de Conversa; o foco volta ao
+  seletor do tipo no fio que remonta). Fica no menu, desligado e dizendo por quê: o Canal cujo tipo o Contato não tem
+  (mesmo com Conversa antiga), e, sem Conversa no Canal, a conexão caída ou o Instagram em que só o Contato começa.
+  Com Conversa, o Canal caído continua escolhível (o histórico é dele). Um tipo sem Canal que sirva fica apagado, mas
+  abre, para o menu dizer o porquê. Na ficha da Tarefa (5.2.1), só o Canal da Tarefa.
+- A Reunião deixou de ser um ícone no canto: entra na mesma fileira, com o nome à vista, logo depois dos tipos (só
+  quando o Contato tem uma, como antes). A Tarefa fica no canto direito. O "Responder por" do compositor não mudou.
+- Quais Canais existem e quem alcança o Contato continua no domínio (`canaisDoFioNasTabelas`); agrupar por tipo é só
+  desta tela. Nada mudou na api.
+- Testes: `conversation-thread.test.tsx` trocou os ajudantes de aba pelos da barra (`seletorDe`, `canalAberto`,
+  `canaisNoMenu`, `escolherCanal`) e ganhou (7) a (7d) e a nova (F1), do teclado no menu.

@@ -31,6 +31,8 @@ import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmSemORegistro } from "./
 
 export interface FiltroDeFunis {
   readonly estado?: EstadoCrm;
+  /** Busca pelo nome do Funil: a api já aceita `q` em `GET /funis` (o mesmo QUERY_LISTA de Contatos e Empresas). */
+  readonly q?: string;
   readonly limite?: number;
   readonly deslocamento?: number;
 }
@@ -41,10 +43,12 @@ export interface RespostaDaListaDeFunis {
   readonly total: number;
 }
 
-/** `/funis?estado=…&limite=…&deslocamento=…` — a mesma forma para a lista e para a invalidação. */
+/** `/funis?estado=…&q=…&limite=…&deslocamento=…` — a mesma forma para a lista e para a invalidação. */
 export function chaveDeFunis(filtro: FiltroDeFunis): string {
   const parametros = new URLSearchParams();
   parametros.set("estado", filtro.estado ?? "ativo");
+  const busca = (filtro.q ?? "").trim();
+  if (busca !== "") parametros.set("q", busca);
   parametros.set("limite", String(filtro.limite ?? LIMITES_CRM.paginaPadrao));
   parametros.set("deslocamento", String(filtro.deslocamento ?? 0));
   return `/funis?${parametros.toString()}`;
