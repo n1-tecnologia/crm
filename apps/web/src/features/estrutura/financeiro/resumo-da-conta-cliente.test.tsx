@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Pedido do dono: no Resumo da conta a receber, o Cliente leva o documento embaixo, como o "Quem recebe" de Contas a
+ * Pedido do dono: no Resumo da conta a receber, o Cliente leva o documento ao lado do nome, depois de um ·, como o "Quem recebe" de Contas a
  * pagar. O cliente é uma Empresa ou um Contato do CRM; só a Empresa tem documento fiscal, lido da ficha que já existe
  * (`GET /empresas/:id` por `useEmpresa`). Sem documento, ou com um Contato, o Resumo fica só com o nome.
  */

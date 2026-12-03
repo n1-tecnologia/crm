@@ -1525,6 +1525,11 @@ export interface ItemDeMenu {
   /** O ícone à esquerda do rótulo (sempre pelo `Icone`, nunca emoji). */
   readonly icone?: LucideIcon;
   /**
+   * Uma marca à esquerda do rótulo que não é ícone (o ponto da conexão de um Canal), no lugar do `icone`. É só desenho:
+   * o que ela diz tem de estar também no rótulo ou no detalhe.
+   */
+  readonly marca?: ReactNode;
+  /**
    * Item de ESCOLHA: com `true`/`false`, vira `menuitemradio` com
    * `aria-checked`, e o escolhido leva o Check no acento à direita — a marca
    * não é um "✓ " no texto (o rótulo desalinharia dos vizinhos).
@@ -1758,7 +1763,13 @@ function ItemDoMenu({ item, separar, aoEscolher }: { readonly item: ItemDeMenu; 
           onClick={desligado ? undefined : aoEscolher}
           className="item-menu w-full"
         >
-          {item.icone ? <Icone de={item.icone} tamanho="sm" className="shrink-0" /> : null}
+          {item.marca ? (
+            <span aria-hidden="true" className="flex shrink-0 items-center">
+              {item.marca}
+            </span>
+          ) : item.icone ? (
+            <Icone de={item.icone} tamanho="sm" className="shrink-0" />
+          ) : null}
           <span className="min-w-0 flex-1">
             {/* Segunda passada · G5 (U-271): o rótulo não quebra até o teto `--item-de-menu-max-w` (o menu cresce até
                 ele); passado o teto, quebra, e o item ganha respiro em cima e embaixo (`.item-menu-rotulo`). */}
