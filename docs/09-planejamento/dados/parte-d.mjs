@@ -1051,40 +1051,42 @@ export const SESSOES = [
     "id": "9",
     "n": "E-mail",
     "dias": [
-      3,
-      4
+      5,
+      6
     ],
     "dep": [
       "3"
     ],
-    "desc": "Uma caixa de e-mail que a empresa já tem vira Canal: os e-mails que chegam viram Conversas na Caixa de Entrada, e a resposta sai pela mesma caixa, no mesmo fio, com assunto e cópias. Antes de tudo é preciso saber de que serviço são as caixas, porque o Microsoft 365 não aceita mais entrar por senha.",
+    "desc": "Quem usa a plataforma conecta, pela ficha do Canal, uma caixa de e-mail que já tem: os e-mails que chegam viram Conversas na Caixa de Entrada, e a resposta sai pela mesma caixa, no mesmo fio, com assunto e cópias. Há dois jeitos de conectar (decidido em 19/11): com senha ou senha de app, para qualquer servidor IMAP e SMTP, ou entrando com a conta do Google ou da Microsoft, sem senha, porque o Microsoft 365 não aceita mais senha. As APIs próprias do Gmail e da Microsoft ficam fora.",
     "partida": [
       "O provedor `email-imap-smtp` existe (`packages/dominio/src/provedores-de-canal.ts:33`), e o Canal nasce com o endereço como identificador (`identificadorCanonico`, `packages/dominio/src/operations/canais.ts:88-91`).",
-      "A 008 já tem em `plataforma.mensagens` as colunas `assunto`, `enderecos_adicionais` (para, cópia e cópia oculta) e `em_resposta_a_id` (linhas 148-150), e o tipo `EnderecoAdicional` existe (`packages/dominio/src/crm/mensagens.ts:67`).",
-      "A Caixa de Entrada já mostra um campo de assunto quando o Canal tem `hasSubjectAndCopies` (`apps/web/src/features/crm/conversation-thread.tsx:1182-1190`), mas o envio não o leva: `NovaMensagem` (`mensagens.ts:103`) e o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`, `strict`) não têm assunto nem endereços.",
-      "As capacidades do `email` (`packages/dominio/src/operations/conversations.ts:73-87`): sem janela, com assunto e cópias, qualquer arquivo e vários por mensagem, corpo formatado.",
+      "Os provedores reais moram em `apps/api/src/mensageria/provedores/` (evolution, instagram, whatsapp-cloud), e o do e-mail nasce lá, não em `apps/api/src/provedores/email/`. O contrato (`apps/api/src/mensageria/provedor.ts`) foi desenhado para webhook (`verificarChamada`, `interpretarChamada`): IMAP não tem webhook, então o leitor (9.3.2) é quem põe cada e-mail na fila de entrada. O `EnvioAoProvedor` já tem `assunto`.",
+      "Nada de e-mail existe nas dependências (`imapflow`, `nodemailer` e `mailparser` ainda não estão no `package.json`), e a próxima migração livre é a `017`.",
+      "A 008 já tem em `plataforma.mensagens` as colunas `assunto`, `enderecos_adicionais` (para, cópia e cópia oculta) e `em_resposta_a_id` (linhas 148-150), e o tipo `EnderecoAdicional` existe (`packages/dominio/src/crm/mensagens.ts:75`).",
+      "A Caixa de Entrada já mostra um campo de assunto quando o Canal tem `hasSubjectAndCopies` (`apps/web/src/features/crm/conversation-thread.tsx:1182-1190`), mas o envio não o leva: `NovaMensagem` (`mensagens.ts:135`) e o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`, `strict`) não têm assunto nem endereços.",
+      "As capacidades do `email` (`packages/dominio/src/crm/capacidades.ts:132`): sem janela, com assunto e cópias, qualquer arquivo e vários por mensagem, corpo formatado.",
       "Da Sessão 3: interface de provedor, fila de entrada, porta de saída, mídia e CRM unificado. Da Sessão 4: `POST /canais/:id/conectar`."
     ],
-    "pronto": "Um e-mail mandado para a caixa conectada vira Conversa no Contato do remetente; a resposta escrita na Caixa de Entrada chega a ele com o mesmo assunto e aparece no mesmo fio no programa de e-mail dele; um anexo vai e volta; e a resposta seguinte dele cai na mesma Conversa.",
+    "pronto": "Um e-mail mandado para a caixa conectada vira Conversa no Contato do remetente; a resposta escrita na Caixa de Entrada chega a ele com o mesmo assunto e aparece no mesmo fio no programa de e-mail dele; um anexo vai e volta; e a resposta seguinte dele cai na mesma Conversa. Vale para uma caixa conectada com senha e para uma conectada com o login da Microsoft e do Google.",
     "tarefas": [
       {
         "id": "9.1",
-        "n": "Escolher como a caixa se conecta",
-        "objetivo": "Decidir o jeito de entrar na caixa. O resto da sessão depende disso, e o plano anterior supunha que IMAP com senha serve para qualquer caixa, o que não vale para o Microsoft 365.",
-        "pronto": "As caixas estão listadas e a decisão está tomada.",
+        "n": "Decidir a conexão e preparar os apps de login",
+        "objetivo": "Decidir o jeito de entrar na caixa, separar caixas para testar e criar, no Google e na Microsoft, o app pelo qual o usuário vai entrar. O plano anterior supunha que IMAP com senha serve para qualquer caixa, o que não vale para o Microsoft 365, e o login do Google tem uma verificação que demora e corre fora do código.",
+        "pronto": "A decisão está tomada, há uma caixa de teste de cada tipo e os dois apps de login existem.",
         "subs": [
           {
-            "n": "Dizer quais caixas e de que serviço",
+            "n": "Separar caixas para testar",
             "cam": [
               "voce"
             ],
-            "hoje": "Não se sabe que serviço de e-mail a empresa usa.",
+            "hoje": "Não há caixa de teste de nenhum serviço.",
             "fazer": [
-              "Listar as caixas que vão virar Canal (ex.: contato@, financeiro@).",
-              "Dizer de que serviço é cada uma: Google Workspace (Gmail), Microsoft 365 (Outlook) ou outro (hospedagem com IMAP).",
-              "Para Gmail: confirmar que a conta tem verificação em duas etapas e que o administrador do Workspace permite senha de app e IMAP."
+              "Separar uma caixa de cada tipo, que possa receber e mandar e-mail à vontade: Gmail com verificação em duas etapas (para a senha de app), Google Workspace, Microsoft 365 e uma de hospedagem comum com IMAP.",
+              "Na do Microsoft 365: conferir que o IMAP e o SMTP autenticado estão ligados para a caixa, porque podem vir desligados e a entrada por OAuth é recusada mesmo com o login certo.",
+              "Para Gmail e Google Workspace: confirmar que o administrador do Workspace permite senha de app e IMAP."
             ],
-            "pronto": "Lista anotada nesta tarefa."
+            "pronto": "As quatro caixas existem e estão anotadas nesta tarefa, sem as senhas."
           },
           {
             "n": "IMAP/SMTP com senha, ou login do Google e da Microsoft?",
@@ -1101,14 +1103,29 @@ export const SESSOES = [
             "muda": "(A) é o mais rápido e cabe nos 3 dias, mas deixa o Microsoft 365 de fora. (B) cobre os três casos e soma cerca de 1,5 dia (dois logins e renovação de token; o Google pode exigir verificação do app para o acesso ao e-mail). (C) dá aviso instantâneo de e-mail novo, mas é uma integração por serviço e exige valor novo em `provedor` (migração).",
             "recomendo": "(A) se a lista de 9.1 não tiver Microsoft 365; (B) se tiver.",
             "peso": "produto"
+          },
+          {
+            "n": "Criar os apps de login no Google e na Microsoft",
+            "cam": [
+              "voce"
+            ],
+            "hoje": "Não existe app de login de e-mail em nenhum dos dois.",
+            "fazer": [
+              "Google: criar o projeto no Google Cloud, configurar a tela de consentimento para usuários externos, pedir o escopo `https://mail.google.com/` (o de IMAP e SMTP, que o Google classifica como restrito) e cadastrar a URI de retorno do `apps/api`. Pedir a verificação do app já no começo: para um app público com escopo restrito, a documentação de terceiros fala em avaliação de segurança (CASA) que pode levar semanas e se repete todo ano; conferir isso na página oficial do Google antes de pedir.",
+              "Enquanto o Google não aprovar, o app fica em modo de teste: só entram as contas de teste cadastradas, e a conexão pode cair a cada 7 dias.",
+              "Microsoft: registrar o app no Microsoft Entra (Azure), aceitando contas de qualquer organização, com as permissões delegadas `IMAP.AccessAsUser.All`, `SMTP.Send` e `offline_access` (as do recurso `https://outlook.office.com/`), a URI de retorno do `apps/api` e um segredo de cliente. Em organizações que exigem aprovação do administrador, quem administra precisa consentir uma vez.",
+              "Passar os IDs e os segredos de cliente direto para o `api.env` do ambiente, nunca por conversa, como `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_CLIENT_ID` e `MICROSOFT_OAUTH_CLIENT_SECRET`."
+            ],
+            "pronto": "Os dois apps existem, o pedido de verificação do Google foi enviado e as quatro variáveis estão no `api.env` de homologação.",
+            "nota": "O código do login (9.2.2) se escreve e testa antes, contra um servidor de login falso. Esta tarefa só trava a prova com contas reais."
           }
         ]
       },
       {
         "id": "9.2",
         "n": "Conexão",
-        "objetivo": "Ligar uma caixa de e-mail pela ficha do Canal. Hoje a página só tem um texto reservado e nada testa servidor nenhum.",
-        "pronto": "Você conecta uma caixa pela tela, e uma senha errada é avisada na hora.",
+        "objetivo": "Ligar uma caixa de e-mail pela ficha do Canal, com senha ou entrando com a conta do Google ou da Microsoft. Hoje a página só tem um texto reservado e nada testa servidor nenhum.",
+        "pronto": "Você conecta uma caixa pela tela, pelos três caminhos, e uma senha errada ou um login recusado é avisado na hora.",
         "subs": [
           {
             "n": "Guardar a credencial e testar a conexão",
@@ -1117,24 +1134,53 @@ export const SESSOES = [
             ],
             "hoje": "Não existe.",
             "fazer": [
-              "`POST /canais/:id/conectar` (Sessão 4) recebe, para `email-imap-smtp`: servidor, porta e segurança do IMAP e do SMTP, usuário e senha (ou o token do login, se a decisão for (B)).",
-              "Testar antes de gravar: abrir a sessão IMAP (biblioteca `imapflow`) e listar a caixa de entrada; abrir a sessão SMTP (biblioteca `nodemailer`, função `verify`).",
-              "Se os dois responderem, guardar a credencial no cofre e gravar `conexao_confirmada`; se não, devolver qual dos dois falhou e a frase do servidor, sem a senha."
+              "`POST /canais/:id/email/conectar`, rota do próprio provedor no molde de `whatsapp-oficial/conectar` (o `POST /canais/:id/conectar` responde 409 para quem não conecta por QR code), recebe: servidor, porta e segurança do IMAP e do SMTP, o usuário e a senha. O mesmo núcleo serve ao login do Google e da Microsoft (9.2.2), que entrega um token no lugar da senha.",
+              "Antes de abrir qualquer conexão com o servidor que a pessoa digitou: só as portas 993, 143 (com STARTTLS obrigatório), 465 e 587 (com STARTTLS obrigatório), nunca em texto puro; certificado sempre válido; recusar se o host resolver para loopback, rede privada, link-local ou metadados de nuvem, e conectar ao IP já conferido, para a API não virar sonda da rede interna da VM. O erro devolvido é classificado (não conectou, certificado inválido, tempo esgotado, usuário ou senha recusados) e só repete a frase do servidor quando a conexão chegou a autenticar.",
+              "Testar antes de gravar: abrir a sessão IMAP (biblioteca `imapflow`) e listar a caixa de entrada; abrir a sessão SMTP (biblioteca `nodemailer`, função `verify`). Com senha, entra por usuário e senha; com token, pelo mecanismo XOAUTH2.",
+              "Se os dois responderem, guardar a credencial no cofre e gravar `conexao_confirmada`; se não, devolver qual dos dois falhou e a frase do servidor, sem a senha nem o token."
             ],
-            "pronto": "Teste com servidores IMAP e SMTP de teste: senha errada devolve “O servidor IMAP recusou o usuário ou a senha.” e nada é gravado; senha certa deixa o Canal `conectada`."
+            "pronto": "Teste com servidores IMAP e SMTP de teste: senha errada devolve “O servidor IMAP recusou o usuário ou a senha.” e nada é gravado; senha certa deixa o Canal `conectada`; um servidor em `127.0.0.1`, em rede privada ou numa porta fora da lista é recusado antes de qualquer conexão."
           },
           {
-            "n": "Formulário de conexão",
+            "n": "Entrar com a conta do Google e da Microsoft",
+            "cam": [
+              "api"
+            ],
+            "hoje": "Não existe nenhum fluxo de login de terceiros no `apps/api`.",
+            "fazer": [
+              "No molde do Instagram: `POST /canais/:id/email/oauth/:servico/autorizar` (`servico` igual a `google` ou `microsoft`) devolve a URL do provedor com `state` assinado e PKCE; a volta cai numa página da web, que chama `POST /canais/email/oauth/concluir` com a sessão do Membro; o serviço confere que Membro e Espaço do `state` são os da sessão, troca o código por token e descobre o endereço da conta.",
+              "Conferir que o endereço da conta é o do Canal; se for outro, recusar sem gravar nada. Se for o certo, passar o token ao núcleo de 9.2.1.",
+              "Escopos: Google, `https://mail.google.com/`; Microsoft, `https://outlook.office.com/IMAP.AccessAsUser.All`, `https://outlook.office.com/SMTP.Send` e `offline_access`.",
+              "O token de renovação vai para o cofre, nunca para o log nem para a tela. Sem as variáveis `GOOGLE_OAUTH_*` ou `MICROSOFT_OAUTH_*` no `api.env`, o serviço correspondente não é oferecido."
+            ],
+            "pronto": "Teste com um servidor de login falso: o retorno com endereço diferente do Canal é recusado e nada é gravado; com o certo, o Canal fica `conectada` e o token de renovação está no cofre; nenhum token aparece no log."
+          },
+          {
+            "n": "Renovar o token e avisar quando a conexão cai",
+            "cam": [
+              "api"
+            ],
+            "hoje": "Não existe.",
+            "fazer": [
+              "Renovar o token de acesso (curto) antes de cada uso, para o leitor de 9.3.2 e para o envio de 9.4.2.",
+              "Quando a renovação for recusada (acesso revogado, senha trocada, administrador tirou o consentimento, ou os 7 dias do Google em modo de teste): marcar o Canal como `desconectada` com o motivo, parar de tentar e mostrar na ficha o botão para entrar de novo.",
+              "O mesmo vale para a senha que deixa de funcionar: o leitor para, o Canal avisa."
+            ],
+            "pronto": "Teste com renovação recusada: o Canal passa a `desconectada` com o motivo, o leitor para e nada é reenviado; ao entrar de novo, volta a `conectada`."
+          },
+          {
+            "n": "Tela de conexão",
             "cam": [
               "web"
             ],
             "hoje": "Só o quadro reservado “Servidores IMAP e SMTP” com texto (`apps/web/src/features/crm/conectar-canal.ts:64-67`).",
             "fazer": [
-              "Na ficha do Canal `email-imap-smtp` (`[canal]/page.tsx`), o botão “Conectar” abre o formulário de IMAP e SMTP.",
-              "Preencher sozinho servidor e porta pelo domínio do endereço: Gmail (`imap.gmail.com` 993 e `smtp.gmail.com` 465) e Outlook (`outlook.office365.com` 993 e `smtp.office365.com` 587).",
-              "A senha é campo de senha e nunca volta da api."
+              "Na ficha do Canal `email-imap-smtp` (`[canal]/page.tsx`), o botão “Conectar” abre a escolha de três caminhos: Entrar com o Google, Entrar com a Microsoft e Outro servidor (IMAP e SMTP com senha). Os dois primeiros só aparecem se o serviço estiver configurado.",
+              "Outro servidor: preencher sozinho servidor e porta pelo domínio do endereço, Gmail (`imap.gmail.com` 993 e `smtp.gmail.com` 465) e Outlook (`outlook.office365.com` 993 e `smtp.office365.com` 587), e explicar onde criar a senha de app no Gmail.",
+              "A senha é campo de senha e nunca volta da api. Depois do login do Google ou da Microsoft, a tela volta à ficha com o Canal conectado ou com o motivo da recusa.",
+              "Na ficha, mostrar o estado: conectada, ou desconectada com o motivo e o botão para entrar de novo."
             ],
-            "pronto": "Você conecta uma caixa pela tela, sem ajuda."
+            "pronto": "Você conecta uma caixa pela tela, pelos três caminhos, sem ajuda."
           }
         ]
       },
@@ -1152,7 +1198,8 @@ export const SESSOES = [
             "hoje": "Não existe.",
             "fazer": [
               "Migração nova com `plataforma.cursores_de_canal`: `workspace_id`, `canal_id`, `pasta`, `uidvalidity`, `ultimo_uid` e `atualizado_em`.",
-              "Serve para ler só o que é novo e não repetir e-mail quando o processo reinicia."
+              "Serve para ler só o que é novo e não repetir e-mail quando o processo reinicia.",
+              "Ao conectar, o cursor começa no `UIDNEXT` da caixa de entrada: o que já estava na caixa não é importado. Se o `UIDVALIDITY` mudar, recomeça do `UIDNEXT` novo, sem reimportar."
             ],
             "pronto": "Migração aplicada em homologação."
           },
@@ -1163,7 +1210,7 @@ export const SESSOES = [
             ],
             "hoje": "Não existe.",
             "fazer": [
-              "Leitor em `apps/api/src/provedores/email/leitor.ts`: uma sessão IMAP por Canal conectado, escutando a caixa de entrada (`IDLE`) e, como reserva, conferindo a cada 2 min.",
+              "Leitor em `apps/api/src/mensageria/provedores/email/leitor.ts`: uma sessão IMAP por Canal conectado, escutando a caixa de entrada (`IDLE`) e, como reserva, conferindo a cada 2 min. A sessão entra com a senha ou com o token renovado de 9.2.3.",
               "Para cada e-mail com UID maior que o do cursor: ler o MIME com a biblioteca `mailparser` e pôr na fila de entrada da Sessão 3 com `idExterno` igual ao `Message-ID`, o `assunto`, `remetenteExterno` igual ao endereço do `From` e os endereços de `To` e `Cc` em `enderecosAdicionais`; depois, avançar o cursor.",
               "Corpo: o texto puro vai para `conteudo`; o HTML vai para a mídia como anexo `text/html` e só aparece na tela depois de limpo (sem scripts e sem imagens remotas carregando sozinhas).",
               "Ignorar respostas automáticas (`Auto-Submitted`) e avisos de não entrega, para não abrir Conversa com o servidor.",
@@ -1199,7 +1246,7 @@ export const SESSOES = [
               "api",
               "web"
             ],
-            "hoje": "`NovaMensagem` (`packages/dominio/src/crm/mensagens.ts:103-108`) só tem `conversaId`, `direcao`, `conteudo` e `emRespostaAId`; o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`) é `strict` e recusa qualquer campo a mais; o assunto digitado na tela (`conversation-thread.tsx:1182-1190`) não chega ao servidor.",
+            "hoje": "`NovaMensagem` (`packages/dominio/src/crm/mensagens.ts:135`) só tem `conversaId`, `direcao`, `conteudo` e `emRespostaAId`; o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`) é `strict` e recusa qualquer campo a mais; o assunto digitado na tela (`conversation-thread.tsx:1182-1190`) não chega ao servidor.",
             "fazer": [
               "Acrescentar `assunto` e `enderecosAdicionais` a `NovaMensagem` e ao esquema, aceitos só quando o Canal tem `hasSubjectAndCopies` (`validarNovaMensagem` recusa nos outros).",
               "Resposta sem assunto: usar “Re: ” mais o assunto da última recebida.",
@@ -1215,19 +1262,19 @@ export const SESSOES = [
             ],
             "hoje": "Não existe.",
             "fazer": [
-              "Implementar `enviar` da interface de provedor em `apps/api/src/provedores/email/`: `nodemailer` com a credencial do cofre; `From` igual ao endereço do Canal; `Message-ID` gerado por nós e gravado em `id_externo` antes de enviar; `In-Reply-To` e `References` com o `Message-ID` da Mensagem respondida e os anteriores do fio.",
+              "Implementar `enviar` da interface de provedor em `apps/api/src/mensageria/provedores/email/`: `nodemailer` com a credencial do cofre (senha, ou o token renovado de 9.2.3 por XOAUTH2); `From` igual ao endereço do Canal; `Message-ID` gerado por nós e gravado em `id_externo` antes de enviar; `In-Reply-To` e `References` com o `Message-ID` da Mensagem respondida e os anteriores do fio.",
               "Corpo em texto e em HTML simples (o texto da tela com as quebras de linha).",
               "Gravar uma cópia na pasta de enviados por IMAP (`APPEND`), para o e-mail aparecer em Enviados no programa de e-mail; a pasta é a que o servidor marca como de enviados."
             ],
             "pronto": "A resposta enviada pela Caixa de Entrada aparece no Gmail do remetente dentro da mesma conversa, e na pasta Enviados da caixa conectada.",
-            "nota": "No Gmail, o envio por SMTP já guarda em Enviados: pular o `APPEND` quando o servidor for do Google, senão aparece duas vezes."
+            "nota": "No Gmail, o envio por SMTP já guarda em Enviados: pular o `APPEND` quando o servidor for do Google, senão aparece duas vezes. Conferir o mesmo no Microsoft 365 (9.4.4) antes de decidir se o `APPEND` fica."
           },
           {
             "n": "Anexos",
             "cam": [
               "api"
             ],
-            "hoje": "A mídia da Sessão 3 guarda e serve arquivos; o e-mail aceita qualquer tipo e vários por mensagem (`sendableMediaTypes` do `email`, `conversations.ts:85`).",
+            "hoje": "A mídia da Sessão 3 guarda e serve arquivos; o e-mail aceita qualquer tipo e vários por mensagem (`sendableMediaTypes` do `email`, `packages/dominio/src/crm/capacidades.ts`).",
             "fazer": [
               "Na entrada: cada anexo do MIME vira arquivo pela mídia da Sessão 3, com nome e tipo; as imagens embutidas no corpo (`cid:`) também.",
               "Na saída: os anexos da Mensagem vão como partes do e-mail, lidos do armazenamento.",
@@ -1242,15 +1289,15 @@ export const SESSOES = [
             ],
             "hoje": "—",
             "fazer": [
-              "Conectar em homologação uma das caixas da lista de 9.1.",
-              "Mandar de outro endereço um e-mail com anexo, responder pela Caixa de Entrada, responder de volta pelo programa de e-mail."
+              "Conectar em homologação as caixas de teste de 9.1, uma por caminho: Gmail com senha de app, Google com login, Microsoft 365 com login e hospedagem comum com senha. O Google com login só é provado em modo de teste se a verificação ainda não tiver saído.",
+              "Em cada uma: mandar de outro endereço um e-mail com anexo, responder pela Caixa de Entrada, responder de volta pelo programa de e-mail.",
+              "Deixar a caixa do Microsoft 365 ou do Google sem renovar o token e conferir que o Canal avisa a queda."
             ],
-            "pronto": "Os três e-mails ficam numa Conversa só, o anexo abre, e a conversa aparece inteira no programa de e-mail do remetente."
+            "pronto": "Nas quatro caixas, os três e-mails ficam numa Conversa só, o anexo abre, e a conversa aparece inteira no programa de e-mail do remetente."
           }
         ]
       }
     ],
-    "ajuste": "+1 dia, ou +2 se a decisão for login OAuth, que o Microsoft 365 exige."
   },
   {
     "id": "10",

@@ -36,22 +36,23 @@ Um plano leva em média de 3 a 25 minutos de execução. O que ocupa o calendár
 | 6 | Ferramentas: Grupos e Comunidades | 3 | seg 09/11 | qua 11/11 | 4 |
 | 7 | WhatsApp oficial (Cloud API) | 4 | qui 12/11 | ter 17/11 | 3, aprovação Meta |
 | 8 | Instagram | 3 | qua 18/11 | seg 23/11 | 3, aprovação Meta |
-| 9 | E-mail | 3 | ter 24/11 | qui 26/11 | 3 |
-| 10 | Canal Reunião: investigação | 2 | sex 27/11 | seg 30/11 | 5 |
-| 11 | Canal Reunião: implementação | 1 | ter 01/12 | ter 01/12 | 10 |
-| 12 | Superadmin, usuários e permissões | 5 | qua 02/12 | ter 08/12 | 1 |
+| 9 | E-mail | 5 | ter 24/11 | seg 30/11 | 3 |
+| 10 | Canal Reunião: investigação | 2 | ter 01/12 | qua 02/12 | 5 |
+| 11 | Canal Reunião: implementação | 1 | qui 03/12 | qui 03/12 | 10 |
+| 12 | Superadmin, usuários e permissões | 5 | sex 04/12 | qui 10/12 | 1 |
 | R1 | *Reunião 1 de escopo da IA (realizada)* | — | seg 19/10 | seg 19/10 | — |
 | LV | *Levantamento de escopo da IA* | — | ter 20/10 | qui 22/10 | — |
-| 13 | IA: ligação com o modelo e Chat respondendo | 4 | qua 09/12 | seg 14/12 | LV |
-| 14 | IA: Agentes e seus poderes | 5 | ter 15/12 | seg 21/12 | 13 |
-| 15 | IA: Integrações da empresa e pessoais | 4 | ter 22/12 | seg 28/12 | 1, 14 |
-| 16 | IA: Agente na Caixa de Entrada | 3 | ter 29/12 | qui 31/12 | 4, 7, 14 |
-| 17 | IA: Conhecimento indexado | 3 | seg 04/01 | qua 06/01 | 13, 14 |
-| 18 | IA: Automações em código e Plugins | 4 | qui 07/01 | ter 12/01 | 14, 17 |
-| 19 | Saída do protótipo: LGPD, rotinas e dados reais | 3 | qua 13/01 | sex 15/01 | 1, 3, 18 |
-| 20 | Painel | 4 | seg 18/01 | qui 21/01 | 3, 19 |
+| 13 | IA: ligação com o modelo e Chat respondendo | 4 | sex 11/12 | qua 16/12 | LV |
+| 14 | IA: Agentes e seus poderes | 5 | qui 17/12 | qua 23/12 | 13 |
+| 15 | IA: Integrações da empresa e pessoais | 4 | qui 24/12 | qua 30/12 | 1, 14 |
+| 16 | IA: Agente na Caixa de Entrada | 3 | qui 31/12 | ter 05/01 | 4, 7, 14 |
+| 17 | IA: Conhecimento indexado | 3 | qua 06/01 | sex 08/01 | 13, 14 |
+| 18 | IA: Automações em código e Plugins | 4 | seg 11/01 | qui 14/01 | 14, 17 |
+| 19 | Saída do protótipo: LGPD, rotinas e dados reais | 3 | sex 15/01 | ter 19/01 | 1, 3, 18 |
+| 20 | Painel | 4 | qua 20/01 | seg 25/01 | 3, 19 |
+| FP | *Fora do plano: Fases 18 e 19 e o front do colaborador* | — | qui 26/11 | qua 02/12 | — |
 
-**Total: 65 dias úteis, com fim em qui 21/01/2027.** Com os ajustes que a conferência no código sugere, 100 dias úteis e fim em qui 11/03/2027 (ver [TAREFAS-POR-SESSAO.md](TAREFAS-POR-SESSAO.md#prazos-plano-e-com-ajustes)). Esta tabela é gerada por `gerar.mjs`.
+**Total: 67 dias úteis, com fim em seg 25/01/2027.** Com os ajustes que a conferência no código sugere, 102 dias úteis e fim em seg 15/03/2027 (ver [TAREFAS-POR-SESSAO.md](TAREFAS-POR-SESSAO.md#prazos-plano-e-com-ajustes)). Esta tabela é gerada por `gerar.mjs`.
 <!-- TABELA:FIM -->
 
 ---
@@ -154,9 +155,11 @@ Estava bloqueada pela Evolution. O modelo (`modeloDeTarefa`, `canaisDeAtendiment
 
 ## Sessão 9 · E-mail
 
-- Conectar uma caixa de e-mail, receber e enviar, com as respostas agrupadas na mesma Conversa.
+- **Conectar pela plataforma:** quem usa o CRM liga a própria caixa pela ficha do Canal, com senha ou senha de app (qualquer servidor IMAP e SMTP) ou entrando com a conta do Google ou da Microsoft. Decidido em 19/11; as APIs próprias do Gmail e da Microsoft ficam fora.
+- Receber e enviar, com as respostas agrupadas na mesma Conversa.
+- **Do time, fora do código:** criar o app de login no Google (com o pedido de verificação, que demora) e na Microsoft.
 
-**Pronto quando:** um e-mail recebido vira Conversa, e a resposta chega ao remetente no mesmo fio.
+**Pronto quando:** um e-mail recebido vira Conversa, e a resposta chega ao remetente no mesmo fio, em caixas conectadas com senha e com o login da Microsoft e do Google.
 
 ---
 
@@ -306,19 +309,20 @@ Começar **na primeira semana**, porque os prazos correm por fora e podem atrasa
 | Chave de API da Anthropic, com limite de gasto definido | Teste dos modelos no levantamento (20/10) | — |
 | Conta no Composio | Teste do Composio no levantamento (20/10) | — |
 | Lista das Automações a implementar | Levantamento (22/10) e Sessão 18 | — |
-| Escolha do provedor de e-mail | 10 | — |
+| App de login no Google (com o pedido de verificação) e na Microsoft, para conectar e-mail | 9 | Microsoft: dias. Google: semanas, com uma avaliação de segurança que se repete todo ano (conferir na página do Google) |
 
 ## Decisões que preciso de você
 
 1. **Fases 02 e 04 do Financeiro:** terminar, mover para o v2.0 ou encerrar? (Sessão 0)
 2. **Superadmin:** fica acima dos Espaços de Trabalho? A plataforma vai atender mais de uma empresa? (Sessão 12)
 3. **Flows do WhatsApp:** decidido em 16/11, ficam fora por enquanto. Não entram na Sessão 7 e voltam ao plano só se o dono pedir.
-4. **E-mail:** IMAP/SMTP genérico, que serve para qualquer caixa, ou integração direta com Gmail e Outlook? (Sessão 9)
+4. **E-mail:** decidido em 19/11, IMAP/SMTP com senha ou senha de app **e** com login OAuth do Google e da Microsoft. Gmail API e Microsoft Graph ficam fora. (Sessão 9)
 5. **Ordem:** a IA vem depois dos Canais porque os Agentes agem sobre as Conversas. Se a IA for mais urgente, as Sessões 13 a 18 podem vir logo depois da Sessão 4, e os demais Canais andam três semanas.
 
 ## Riscos para as datas
 
 - **Aprovações da Meta** são a maior incerteza. Se não saírem até 12/11, as Sessões 7 e 8 trocam de lugar com as de IA, e o fim do plano não muda.
+- **Verificação do Google para o e-mail (Sessão 9):** o escopo de IMAP e SMTP do Google é restrito. Sem a verificação, o app fica em modo de teste, com poucas contas e a conexão caindo a cada 7 dias. O código se escreve antes; se o Google não tiver aprovado quando a sessão terminar, o login do Google fica provado só em modo de teste, e a senha de app cobre o Gmail enquanto isso.
 - **A lista de testes do Clone ClickUp** ainda está aberta. Cada lote grande de itens pode somar de 1 a 2 dias à Sessão 2.
 - **Canal Reunião:** a Sessão 11 está com 1 dia só para marcar o lugar. A duração real sai da investigação (Sessão 10) e empurra todas as datas seguintes.
 - **A unificação do CRM** (Sessão 3) mexe na Caixa de Entrada e no chat, que estão em uso, e é a sessão mais arriscada de quebrar algo existente.

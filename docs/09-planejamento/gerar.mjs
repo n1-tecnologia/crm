@@ -67,7 +67,7 @@ function sessao(s) {
   if (s.trilha) {
     const [a, m, d] = s.inicioFixo.split("-");
     const fim = s.fimFixo ? s.fimFixo.split("-").reverse().slice(0, 2).join("/") : null;
-    l.push(s.realizada ? `**Realizada em ${d}/${m}/${a}.**` : fim ? `**De ${d}/${m} a ${fim}.** Cada item tem prazo. Quando decidir um item, mande a resposta: ela é registrada aqui e as sessões afetadas são ajustadas.` : `**Data sugerida: ${d}/${m}.** Pode ser qualquer dia antes da Sessão 11.`, "");
+    l.push(s.realizada ? `**Realizada em ${d}/${m}/${a}.**` : s.legendaDoPeriodo ? `**De ${d}/${m} a ${fim}.** ${s.legendaDoPeriodo}` : fim ? `**De ${d}/${m} a ${fim}.** Cada item tem prazo. Quando decidir um item, mande a resposta: ela é registrada aqui e as sessões afetadas são ajustadas.` : `**Data sugerida: ${d}/${m}.** Pode ser qualquer dia antes da Sessão 11.`, "");
   }
   if (s.preparo) l.push("**Antes da reunião, abra:**", ...s.preparo.map((p) => `- ${p}`), "");
   if (s.bloqueio) l.push(`> **Bloqueada:** ${s.bloqueio}`, "");

@@ -17,9 +17,9 @@ Este documento é a entrada do `/gsd-discuss-phase` de cada sessão. Os planos d
 
 ## Prazos: plano e com ajustes
 
-O **plano** usa a velocidade medida nas Fases 06 a 08 do GSD: 65 dias úteis, com fim em **qui 21/01/2027**.
+O **plano** usa a velocidade medida nas Fases 06 a 08 do GSD: 67 dias úteis, com fim em **seg 25/01/2027**.
 
-O cenário **com ajustes** usa o tamanho que a conferência no código encontrou em cada sessão: 100 dias úteis, com fim em **qui 11/03/2027**. É uma estimativa de escopo, mais pessimista que a velocidade do GSD. O número real deve ficar entre os dois; vale reestimar depois das Sessões 0 e 1, com a velocidade medida nelas.
+O cenário **com ajustes** usa o tamanho que a conferência no código encontrou em cada sessão: 102 dias úteis, com fim em **seg 15/03/2027**. É uma estimativa de escopo, mais pessimista que a velocidade do GSD. O número real deve ficar entre os dois; vale reestimar depois das Sessões 0 e 1, com a velocidade medida nelas.
 
 | Sessão | Plano | Com ajustes | Por quê |
 |---|---|---|---|
@@ -28,7 +28,7 @@ O cenário **com ajustes** usa o tamanho que a conferência no código encontrou
 | 3 · Base da mensageria e unificação do CRM | 4 | **13** | +9 dias: o modelo antigo do CRM é usado por cerca de 70 arquivos da tela e 33 do domínio, e a sessão recebeu a Tarefa conversacional (que estava na Sessão 5) e a ponte do Painel. |
 | 4 · WhatsApp não oficial (Evolution API) | 1 | **2** | +1 dia: provisionar a instância é rápido, mas a sessão também liga o QR code na tela, o webhook, o envio de texto e mídia, os tiques de entrega e o número com e sem o nono dígito. |
 | 6 · Ferramentas: Grupos e Comunidades | 3 | **5** | +2 dias: cerca de 12 rotas novas, telas passando a falar por HTTP, sincronização pelo webhook e a página pública do Link de captação. |
-| 9 · E-mail | 3 | **4** | +1 dia, ou +2 se a decisão for login OAuth, que o Microsoft 365 exige. |
+| 9 · E-mail | 5 | **6** |  |
 | 12 · Superadmin, usuários e permissões | 5 | **7** | +2 dias se for só a Tria (convite real, Papéis e Equipes editáveis, módulos). Cerca de +4 se a plataforma atender várias empresas. |
 | 13 · IA: ligação com o modelo e Chat respondendo | 4 | **5** | +1 dia: cliente do modelo, catálogo, teto de custo, rota com streaming, tela, ações da Sessão, anexos e os dois defeitos. |
 | 14 · IA: Agentes e seus poderes | 5 | **7** | +2 dias: Skills em .md com leitura sob demanda, um passo do Construtor para cada poder, retomada depois da aprovação e expiração dos pedidos. |
@@ -1945,7 +1945,8 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
 
 **Pronto quando:** Conta profissional pronta, produto Instagram no app da Meta e a permissão de mensagens funcionando.
 
-- [ ] **8.1.1 Preparar a conta do Instagram e o app da Meta** `você`
+- [ ] **8.1.1 Preparar a conta do Instagram e o app da Meta** `você` · *aguarda você*
+  - **Andamento:** plano dono — A Revisão do app da Meta foi enviada em 23/10 e pede as duas permissões de mensagens do Instagram; o resultado dela não consta no repositório. Só você confirma que a conta é profissional, que o acesso de ferramentas conectadas às mensagens está ligado no aplicativo do Instagram e que o app da Meta tem o produto Instagram.
   - **Hoje:** Não iniciado.
   - **O que fazer:**
     1. No aplicativo do Instagram, mudar a conta para profissional (Empresa ou Criador de conteúdo), se ainda não for.
@@ -1954,7 +1955,8 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
     4. No app da Meta da Sessão 7 (o mesmo serve; se a Sessão 7 ainda não foi feita, criar como em 7.1), adicionar o produto Instagram.
     5. Entregar: o @ da conta e acesso de administrador ao app para quem vai desenvolver.
   - **Pronto quando:** A conta aparece como profissional e o app da Meta tem o produto Instagram.
-- [ ] **8.1.2 Pedir a permissão de mensagens, se for preciso** `você`
+- [ ] **8.1.2 Pedir a permissão de mensagens, se for preciso** `você` · *aguarda você*
+  - **Andamento:** plano dono — O código pede `instagram_business_basic` e `instagram_business_manage_messages` (login do Instagram). Se a Revisão do app não saiu, o acesso padrão pode bastar para uma conta que tenha papel no app. O resultado da Revisão não consta no repositório.
   - **Hoje:** Não iniciado.
   - **O que fazer:**
     1. No painel do app, ver se a permissão de mensagens (`instagram_business_manage_messages` no login do Instagram, ou `instagram_manage_messages` no login do Facebook) está em acesso padrão ou avançado.
@@ -1969,14 +1971,11 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
 
 **Pronto quando:** Você conecta a conta pela tela e a ficha mostra “Conectado como @conta”.
 
-- [ ] **8.2.1 Login do Instagram ou do Facebook?** `decisão` · *muda o produto*
-  - **Como é hoje:** Os passos de hoje (`apps/web/src/features/crm/conectar-canal.ts:45-56`) supõem o login do Facebook com uma Página ligada.
-  - **Você decide:**
-    - (A) API do Instagram com login do Instagram: a pessoa entra com a conta do Instagram, sem Página do Facebook
-    - (B) API do Instagram com login do Facebook: entra pela conta do Facebook que administra a Página ligada
-  - **O que muda depois:** (A) é mais simples para quem conecta e não depende de Página. (B) serve se a empresa já administra tudo pela Página e quer o mesmo token para o Messenger depois. O resto da sessão muda pouco: endereços da API e nomes das permissões.
-  - **Recomendo:** (A).
-- [ ] **8.2.2 Ligar a conta pelo login da Meta** `api`
+- [x] **8.2.1 Login do Instagram ou do Facebook?** `decisão` · *decidida*
+  - **Decidido:** Escolha A: API do Instagram com login do Instagram. A pessoa entra com a conta do Instagram, sem Página do Facebook, e as permissões são `instagram_business_basic` e `instagram_business_manage_messages`. Registrada no `CONTEXT.md` do provedor.
+  - **O que muda no plano:** (A) é mais simples para quem conecta e não depende de Página. (B) serve se a empresa já administra tudo pela Página e quer o mesmo token para o Messenger depois. O resto da sessão muda pouco: endereços da API e nomes das permissões.
+- [x] **8.2.2 Ligar a conta pelo login da Meta** `api` · *feito*
+  - **Andamento:** plano Sessão 8 (PR #6) — O Canal conecta pelo login do Instagram: `POST /canais/:id/instagram/autorizar` devolve a URL do login com `state` assinado, a volta cai numa página da web e `POST /canais/instagram/concluir` troca o código, pega o token de 60 dias, lê a conta, confere o @ com o do Canal, inscreve o webhook (`messages`) e só então guarda a credencial no cofre e marca o Canal `conectada`. Migração `014`, aplicada em produção em 11/11 (`8677686`). A renovação do token é preguiçosa, sem rotina. Provado contra a Meta falsa; nada rodou contra a Meta real.
   - **Hoje:** Não existe login OAuth no `apps/api`.
   - **O que fazer:**
     1. Rota `GET /canais/:id/instagram/autorizar`: redireciona ao login escolhido em 8.2, com um `state` aleatório guardado por 10 min (contra falsificação).
@@ -1984,7 +1983,8 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
     3. Inscreve a conta nos webhooks de mensagens (campo `messages`) e grava `conexao_confirmada`.
     4. Rotina que renova o token de longa duração antes de vencer (cerca de 60 dias) e põe o Canal `com_erro` se a renovação falhar.
   - **Pronto quando:** Teste com `criarServidorFalso` no lugar da Meta: o retorno grava a credencial cifrada e o Canal fica `conectada`; um `state` desconhecido é recusado.
-- [ ] **8.2.3 Botão de conectar na ficha do Canal** `web`
+- [ ] **8.2.3 Botão de conectar na ficha do Canal** `web` · *em parte*
+  - **Andamento:** plano Sessão 8 (PR #6) — A tela de conectar cria o Canal com o @ da conta e tem o botão "Conectar com o Instagram"; a página de retorno conclui a conexão. Falta o que a tarefa pede para ficar pronta: você conectar uma conta de verdade pela tela, sem ajuda. Nenhuma tela foi aberta contra a Meta real.
   - **Hoje:** Só o quadro reservado “Autorização da conta” com texto (`conectar-canal.ts:52-55`).
   - **O que fazer:**
     1. Na ficha do Canal `instagram-graph` (`[canal]/page.tsx`), o botão “Conectar” leva à rota de autorizar; na volta, a ficha mostra “Conectado como @conta”.
@@ -1997,14 +1997,11 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
 
 **Pronto quando:** Uma mensagem direta chega no Contato certo e é respondida; fora das 24 h, a tela explica por que não dá para responder.
 
-- [ ] **8.3.1 Como guardar a identidade do Contato no Instagram?** `decisão` `banco` `domínio` · *arrumação: pode seguir a recomendação*
-  - **Como é hoje:** O webhook identifica quem mandou por um id próprio da conta conectada (IGSID), não pelo @, e o @ pode mudar. O tipo `instagram` de `plataforma.contato_identificadores` (007, linha 113) foi pensado para o @ digitado na ficha.
-  - **Você decide:**
-    - (A) Migração nova: mais um tipo de identificador, para o id do Instagram, com o @ em `valor_exibido`
-    - (B) Guardar o id no tipo `instagram` mesmo, e o @ em `valor_exibido`
-  - **O que muda depois:** (A) separa o @ digitado à mão do id do webhook, e o recebimento acha o Contato pelo id. Custa a migração que muda o `check` de tipos (meio dia). (B) não tem migração, mas mistura @ e id no mesmo campo, e a busca por @ quebra.
-  - **Recomendo:** (A).
-- [ ] **8.3.2 Receber pelo webhook** `api`
+- [x] **8.3.1 Como guardar a identidade do Contato no Instagram?** `decisão` `banco` `domínio` · *decidida*
+  - **Decidido:** Nem A nem B: ficou uma terceira forma. O webhook do Instagram só traz o IGSID (um id de quem escreveu, próprio de cada conta conectada), nunca o @. O provedor troca o IGSID pelo @ lendo o perfil e guarda a troca (IGSID, @ e nome) numa tabela dele, `instagram_remetentes`, relida depois de 24 h. O Contato recebe o Identificador `instagram` normal, com o @: o tipo de Identificador, a migração `007` e as telas do Contato não mudaram.
+  - **O que muda no plano:** (A) separa o @ digitado à mão do id do webhook, e o recebimento acha o Contato pelo id. Custa a migração que muda o `check` de tipos (meio dia). (B) não tem migração, mas mistura @ e id no mesmo campo, e a busca por @ quebra.
+- [x] **8.3.2 Receber pelo webhook** `api` · *feito*
+  - **Andamento:** plano Sessão 8 (PR #6) — `POST /webhooks/meta/instagram` (e o `GET` de verificação com `hub.challenge`) confere a assinatura `X-Hub-Signature-256` sobre o corpo cru e que o evento é da conta deste Canal, grava uma linha por evento na fila `webhooks_recebidos` e responde 200. O processador troca o IGSID pelo @ e cria Contato, Conversa e Mensagem por `receberMensagem`; a mídia recebida é baixada só dos hosts da Meta e guardada no bucket, e a confirmação de leitura vira `lida`. O que a conta manda pelo aplicativo do Instagram (o eco), as reações e as edições ficam `ignorado`, com o motivo. Sem `MENSAGERIA_WORKER_ATIVO=true` nada entra. Provado contra a Meta falsa.
   - **Hoje:** Não existe.
   - **O que fazer:**
     1. Tratador `instagram-graph` na rota de webhook da Sessão 3: verificação por `GET` (`hub.challenge`) e assinatura `X-Hub-Signature-256` pela mesma função de `apps/api/src/provedores/meta/assinatura.ts` (criar aqui se a Sessão 7 ainda não criou).
@@ -2013,14 +2010,16 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
     4. Contato novo: buscar nome e @ pela API de perfil (`GET /{igsid}` com `fields=name,username`) e gravar o identificador decidido acima.
     5. No painel do app da Meta, cadastrar o endereço do webhook do Instagram e assinar o campo `messages`.
   - **Pronto quando:** Teste com um evento de exemplo: cria o Contato com o @ e o nome, e a Mensagem na Conversa do Canal.
-- [ ] **8.3.3 Enviar** `api`
+- [ ] **8.3.3 Enviar** `api` · *em parte*
+  - **Andamento:** plano Sessão 8 (PR #6) — A resposta escrita na Caixa de um Canal do Instagram sai pelo outbox e pelo worker de saída (`POST /{conta}/messages`), com texto e com imagem, vídeo ou áudio; documento é recusado. Resposta ambígua nunca é reenviada sozinha. Falta a prova que a tarefa pede: ver a resposta chegar de verdade no Direct e, depois de lida, aparecer como lida.
   - **Hoje:** Não existe.
   - **O que fazer:**
     1. Implementar `enviar` da interface de provedor em `apps/api/src/provedores/instagram/`: `POST /{ig-id}/messages` com `recipient.id` igual ao id do Contato e `message.text` ou `message.attachment`.
     2. Respeitar as mídias de `capacidadesDoCanal` (`sendableMediaTypes` do Instagram: imagem, vídeo e áudio).
     3. Ler a confirmação de leitura (`messaging[].read`) por `proximoStatusDeEntrega`.
   - **Pronto quando:** Uma resposta escrita na Caixa de Entrada chega no Direct e, quando lida, aparece como lida.
-- [ ] **8.3.4 Corrigir a regra da janela do Instagram** `domínio` `web`
+- [x] **8.3.4 Corrigir a regra da janela do Instagram** `domínio` `web` · *feito*
+  - **Andamento:** plano Sessão 8 (PR #6) — O booleano `requiresTemplateOutsideWindow` virou `foraDaJanela`, com três valores, em `@n1/dominio/crm/capacidades`: o Instagram é `bloqueado` (passadas 24 h, só o Contato reabre a conversa, com a frase própria), o WhatsApp oficial é `soModelo` e o WhatsApp não oficial e o e-mail seguem `livre`.
   - **Hoje:** As capacidades do `instagram` (`conversations.ts:38-40`) dizem `requiresTemplateOutsideWindow: true`; fora da janela, `validarEnvio` responde “Este Canal não tem Mensagem de modelo aprovada”, e o Instagram não tem modelo.
   - **O que fazer:**
     1. Trocar em `ChannelCapabilities` (`packages/dominio/src/types/crm.ts`) o booleano `requiresTemplateOutsideWindow` por um campo de três valores para “depois da janela”: `livre`, `so_modelo` (WhatsApp oficial) e `bloqueado` (Instagram).
@@ -2035,61 +2034,88 @@ Mensagens diretas (Direct) de uma conta profissional do Instagram entram e saem 
 
 ## Sessão 9 · E-mail
 
-Uma caixa de e-mail que a empresa já tem vira Canal: os e-mails que chegam viram Conversas na Caixa de Entrada, e a resposta sai pela mesma caixa, no mesmo fio, com assunto e cópias. Antes de tudo é preciso saber de que serviço são as caixas, porque o Microsoft 365 não aceita mais entrar por senha.
+Quem usa a plataforma conecta, pela ficha do Canal, uma caixa de e-mail que já tem: os e-mails que chegam viram Conversas na Caixa de Entrada, e a resposta sai pela mesma caixa, no mesmo fio, com assunto e cópias. Há dois jeitos de conectar (decidido em 19/11): com senha ou senha de app, para qualquer servidor IMAP e SMTP, ou entrando com a conta do Google ou da Microsoft, sem senha, porque o Microsoft 365 não aceita mais senha. As APIs próprias do Gmail e da Microsoft ficam fora.
 
 **Depende de:** Sessão 3.
 
-> **Ajuste sugerido:** +1 dia, ou +2 se a decisão for login OAuth, que o Microsoft 365 exige.
-
 **Ponto de partida:**
 - O provedor `email-imap-smtp` existe (`packages/dominio/src/provedores-de-canal.ts:33`), e o Canal nasce com o endereço como identificador (`identificadorCanonico`, `packages/dominio/src/operations/canais.ts:88-91`).
-- A 008 já tem em `plataforma.mensagens` as colunas `assunto`, `enderecos_adicionais` (para, cópia e cópia oculta) e `em_resposta_a_id` (linhas 148-150), e o tipo `EnderecoAdicional` existe (`packages/dominio/src/crm/mensagens.ts:67`).
-- A Caixa de Entrada já mostra um campo de assunto quando o Canal tem `hasSubjectAndCopies` (`apps/web/src/features/crm/conversation-thread.tsx:1182-1190`), mas o envio não o leva: `NovaMensagem` (`mensagens.ts:103`) e o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`, `strict`) não têm assunto nem endereços.
-- As capacidades do `email` (`packages/dominio/src/operations/conversations.ts:73-87`): sem janela, com assunto e cópias, qualquer arquivo e vários por mensagem, corpo formatado.
+- Os provedores reais moram em `apps/api/src/mensageria/provedores/` (evolution, instagram, whatsapp-cloud), e o do e-mail nasce lá, não em `apps/api/src/provedores/email/`. O contrato (`apps/api/src/mensageria/provedor.ts`) foi desenhado para webhook (`verificarChamada`, `interpretarChamada`): IMAP não tem webhook, então o leitor (9.3.2) é quem põe cada e-mail na fila de entrada. O `EnvioAoProvedor` já tem `assunto`.
+- Nada de e-mail existe nas dependências (`imapflow`, `nodemailer` e `mailparser` ainda não estão no `package.json`), e a próxima migração livre é a `017`.
+- A 008 já tem em `plataforma.mensagens` as colunas `assunto`, `enderecos_adicionais` (para, cópia e cópia oculta) e `em_resposta_a_id` (linhas 148-150), e o tipo `EnderecoAdicional` existe (`packages/dominio/src/crm/mensagens.ts:75`).
+- A Caixa de Entrada já mostra um campo de assunto quando o Canal tem `hasSubjectAndCopies` (`apps/web/src/features/crm/conversation-thread.tsx:1182-1190`), mas o envio não o leva: `NovaMensagem` (`mensagens.ts:135`) e o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`, `strict`) não têm assunto nem endereços.
+- As capacidades do `email` (`packages/dominio/src/crm/capacidades.ts:132`): sem janela, com assunto e cópias, qualquer arquivo e vários por mensagem, corpo formatado.
 - Da Sessão 3: interface de provedor, fila de entrada, porta de saída, mídia e CRM unificado. Da Sessão 4: `POST /canais/:id/conectar`.
 
-### 9.1 Escolher como a caixa se conecta
+### 9.1 Decidir a conexão e preparar os apps de login
 
-**Objetivo:** Decidir o jeito de entrar na caixa. O resto da sessão depende disso, e o plano anterior supunha que IMAP com senha serve para qualquer caixa, o que não vale para o Microsoft 365.
+**Objetivo:** Decidir o jeito de entrar na caixa, separar caixas para testar e criar, no Google e na Microsoft, o app pelo qual o usuário vai entrar. O plano anterior supunha que IMAP com senha serve para qualquer caixa, o que não vale para o Microsoft 365, e o login do Google tem uma verificação que demora e corre fora do código.
 
-**Pronto quando:** As caixas estão listadas e a decisão está tomada.
+**Pronto quando:** A decisão está tomada, há uma caixa de teste de cada tipo e os dois apps de login existem.
 
-- [ ] **9.1.1 Dizer quais caixas e de que serviço** `você`
-  - **Hoje:** Não se sabe que serviço de e-mail a empresa usa.
+- [ ] **9.1.1 Separar caixas para testar** `você` · *aguarda você*
+  - **Andamento:** plano dono — Não há registro de que as caixas de teste foram separadas. O roteiro da prova real (`17-PROVA-REAL.md`) precisa de pelo menos uma: o bloco A (Gmail com senha de app) e o bloco D (hospedagem comum com senha) não exigem o app do Google; só os blocos B (Google) e C (Microsoft 365) exigem.
+  - **Hoje:** Não há caixa de teste de nenhum serviço.
   - **O que fazer:**
-    1. Listar as caixas que vão virar Canal (ex.: contato@, financeiro@).
-    2. Dizer de que serviço é cada uma: Google Workspace (Gmail), Microsoft 365 (Outlook) ou outro (hospedagem com IMAP).
-    3. Para Gmail: confirmar que a conta tem verificação em duas etapas e que o administrador do Workspace permite senha de app e IMAP.
-  - **Pronto quando:** Lista anotada nesta tarefa.
-- [ ] **9.1.2 IMAP/SMTP com senha, ou login do Google e da Microsoft?** `decisão` · *muda o produto*
-  - **Como é hoje:** Não há nenhuma integração de e-mail. A Microsoft desligou o acesso IMAP por senha no Microsoft 365: lá só se entra com login OAuth (a conta autoriza o app, sem senha).
-  - **Você decide:**
-    - (A) IMAP/SMTP com senha ou senha de app: serve para Gmail com senha de app e para hospedagens comuns, não para Microsoft 365
-    - (B) IMAP/SMTP com login OAuth do Google e da Microsoft: o mesmo protocolo, entrando pela conta em vez da senha
-    - (C) APIs próprias de cada um (Gmail API e Microsoft Graph)
-  - **O que muda depois:** (A) é o mais rápido e cabe nos 3 dias, mas deixa o Microsoft 365 de fora. (B) cobre os três casos e soma cerca de 1,5 dia (dois logins e renovação de token; o Google pode exigir verificação do app para o acesso ao e-mail). (C) dá aviso instantâneo de e-mail novo, mas é uma integração por serviço e exige valor novo em `provedor` (migração).
-  - **Recomendo:** (A) se a lista de 9.1 não tiver Microsoft 365; (B) se tiver.
+    1. Separar uma caixa de cada tipo, que possa receber e mandar e-mail à vontade: Gmail com verificação em duas etapas (para a senha de app), Google Workspace, Microsoft 365 e uma de hospedagem comum com IMAP.
+    2. Na do Microsoft 365: conferir que o IMAP e o SMTP autenticado estão ligados para a caixa, porque podem vir desligados e a entrada por OAuth é recusada mesmo com o login certo.
+    3. Para Gmail e Google Workspace: confirmar que o administrador do Workspace permite senha de app e IMAP.
+  - **Pronto quando:** As quatro caixas existem e estão anotadas nesta tarefa, sem as senhas.
+- [x] **9.1.2 IMAP/SMTP com senha, ou login do Google e da Microsoft?** `decisão` · *decidida*
+  - **Decidido:** Escolhas A e B: quem usa a plataforma conecta a própria caixa pela ficha do Canal, com senha ou senha de app (qualquer servidor IMAP e SMTP) ou entrando com a conta do Google ou da Microsoft. A opção C (Gmail API e Microsoft Graph) fica fora. Decidido pelo dono em 19/11. A sessão passa de 3 a 4 dias para 5 a 6, entram os apps de login (9.1.3, do time) e o código do login e da renovação do token (9.2.2 e 9.2.3). O login do Google só se prova em modo de teste enquanto o Google não verificar o app.
+  - **O que muda no plano:** (A) é o mais rápido e cabe nos 3 dias, mas deixa o Microsoft 365 de fora. (B) cobre os três casos e soma cerca de 1,5 dia (dois logins e renovação de token; o Google pode exigir verificação do app para o acesso ao e-mail). (C) dá aviso instantâneo de e-mail novo, mas é uma integração por serviço e exige valor novo em `provedor` (migração).
+- [ ] **9.1.3 Criar os apps de login no Google e na Microsoft** `você` · *aguarda você*
+  - **Andamento:** plano dono, 19/11 — O dono disse em 19/11 que está criando o aplicativo, em paralelo ao código. Não disse se é o do Google, o da Microsoft ou os dois, e eu não abri o painel de nenhum. O do Google vai primeiro, porque o pedido de verificação demora. O código do login ficou pronto e foi publicado em 23/11, mas a unidade de produção nasceu com as variáveis do login vazias (plano 17-16) e não há registro de que foram preenchidas: sem elas os botões Google e Microsoft não aparecem. Só trava a prova com contas reais.
+  - **Hoje:** Não existe app de login de e-mail em nenhum dos dois.
+  - **O que fazer:**
+    1. Google: criar o projeto no Google Cloud, configurar a tela de consentimento para usuários externos, pedir o escopo `https://mail.google.com/` (o de IMAP e SMTP, que o Google classifica como restrito) e cadastrar a URI de retorno do `apps/api`. Pedir a verificação do app já no começo: para um app público com escopo restrito, a documentação de terceiros fala em avaliação de segurança (CASA) que pode levar semanas e se repete todo ano; conferir isso na página oficial do Google antes de pedir.
+    2. Enquanto o Google não aprovar, o app fica em modo de teste: só entram as contas de teste cadastradas, e a conexão pode cair a cada 7 dias.
+    3. Microsoft: registrar o app no Microsoft Entra (Azure), aceitando contas de qualquer organização, com as permissões delegadas `IMAP.AccessAsUser.All`, `SMTP.Send` e `offline_access` (as do recurso `https://outlook.office.com/`), a URI de retorno do `apps/api` e um segredo de cliente. Em organizações que exigem aprovação do administrador, quem administra precisa consentir uma vez.
+    4. Passar os IDs e os segredos de cliente direto para o `api.env` do ambiente, nunca por conversa, como `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_CLIENT_ID` e `MICROSOFT_OAUTH_CLIENT_SECRET`.
+  - **Pronto quando:** Os dois apps existem, o pedido de verificação do Google foi enviado e as quatro variáveis estão no `api.env` de homologação.
+  - **Atenção:** O código do login (9.2.2) se escreve e testa antes, contra um servidor de login falso. Esta tarefa só trava a prova com contas reais.
 
 ### 9.2 Conexão
 
-**Objetivo:** Ligar uma caixa de e-mail pela ficha do Canal. Hoje a página só tem um texto reservado e nada testa servidor nenhum.
+**Objetivo:** Ligar uma caixa de e-mail pela ficha do Canal, com senha ou entrando com a conta do Google ou da Microsoft. Hoje a página só tem um texto reservado e nada testa servidor nenhum.
 
-**Pronto quando:** Você conecta uma caixa pela tela, e uma senha errada é avisada na hora.
+**Pronto quando:** Você conecta uma caixa pela tela, pelos três caminhos, e uma senha errada ou um login recusado é avisado na hora.
 
-- [ ] **9.2.1 Guardar a credencial e testar a conexão** `api`
+- [x] **9.2.1 Guardar a credencial e testar a conexão** `api` · *feito*
+  - **Andamento:** plano 17-03, 17-04 e 17-05 — `POST /canais/:id/email/conectar` só abre IMAP e SMTP pela guarda de rede (portas 993, 143 com STARTTLS, 465 e 587; qualquer faixa interna é recusada, com o IP já conferido e o nome original no certificado) e só então grava, numa transação, a credencial `v: 1` no cofre, a conta, o cursor da INBOX no `UIDNEXT` e o Canal `conectada`. Senha errada, SMTP recusado, servidor interno e porta 25 são recusados sem gravar nada; desconectar e arquivar esquecem a caixa. Provado contra dublês de IMAP e SMTP por TLS; nenhuma caixa real foi tocada.
   - **Hoje:** Não existe.
   - **O que fazer:**
-    1. `POST /canais/:id/conectar` (Sessão 4) recebe, para `email-imap-smtp`: servidor, porta e segurança do IMAP e do SMTP, usuário e senha (ou o token do login, se a decisão for (B)).
-    2. Testar antes de gravar: abrir a sessão IMAP (biblioteca `imapflow`) e listar a caixa de entrada; abrir a sessão SMTP (biblioteca `nodemailer`, função `verify`).
-    3. Se os dois responderem, guardar a credencial no cofre e gravar `conexao_confirmada`; se não, devolver qual dos dois falhou e a frase do servidor, sem a senha.
-  - **Pronto quando:** Teste com servidores IMAP e SMTP de teste: senha errada devolve “O servidor IMAP recusou o usuário ou a senha.” e nada é gravado; senha certa deixa o Canal `conectada`.
-- [ ] **9.2.2 Formulário de conexão** `web`
+    1. `POST /canais/:id/email/conectar`, rota do próprio provedor no molde de `whatsapp-oficial/conectar` (o `POST /canais/:id/conectar` responde 409 para quem não conecta por QR code), recebe: servidor, porta e segurança do IMAP e do SMTP, o usuário e a senha. O mesmo núcleo serve ao login do Google e da Microsoft (9.2.2), que entrega um token no lugar da senha.
+    2. Antes de abrir qualquer conexão com o servidor que a pessoa digitou: só as portas 993, 143 (com STARTTLS obrigatório), 465 e 587 (com STARTTLS obrigatório), nunca em texto puro; certificado sempre válido; recusar se o host resolver para loopback, rede privada, link-local ou metadados de nuvem, e conectar ao IP já conferido, para a API não virar sonda da rede interna da VM. O erro devolvido é classificado (não conectou, certificado inválido, tempo esgotado, usuário ou senha recusados) e só repete a frase do servidor quando a conexão chegou a autenticar.
+    3. Testar antes de gravar: abrir a sessão IMAP (biblioteca `imapflow`) e listar a caixa de entrada; abrir a sessão SMTP (biblioteca `nodemailer`, função `verify`). Com senha, entra por usuário e senha; com token, pelo mecanismo XOAUTH2.
+    4. Se os dois responderem, guardar a credencial no cofre e gravar `conexao_confirmada`; se não, devolver qual dos dois falhou e a frase do servidor, sem a senha nem o token.
+  - **Pronto quando:** Teste com servidores IMAP e SMTP de teste: senha errada devolve “O servidor IMAP recusou o usuário ou a senha.” e nada é gravado; senha certa deixa o Canal `conectada`; um servidor em `127.0.0.1`, em rede privada ou numa porta fora da lista é recusado antes de qualquer conexão.
+- [x] **9.2.2 Entrar com a conta do Google e da Microsoft** `api` · *feito*
+  - **Andamento:** plano 17-12 e 17-13 — `autorizar` devolve a URL do login com `state` assinado (10 min) e PKCE; `concluir` troca o código no servidor de login e PROVA a caixa abrindo IMAP e SMTP por XOAUTH2 antes de gravar o token de renovação no cofre. O Google só aceita `email_verified` verdadeiro e o endereço do Canal (`googlemail` vale `gmail`), com `access_type=offline` e `prompt=consent`; um endereço diferente é recusado sem gravar nada. Provado contra um servidor de login falso; nenhuma conta real do Google ou da Microsoft foi usada, e o Google só se prova em modo de teste (a conexão cai a cada 7 dias) até verificar o app.
+  - **Hoje:** Não existe nenhum fluxo de login de terceiros no `apps/api`.
+  - **O que fazer:**
+    1. No molde do Instagram: `POST /canais/:id/email/oauth/:servico/autorizar` (`servico` igual a `google` ou `microsoft`) devolve a URL do provedor com `state` assinado e PKCE; a volta cai numa página da web, que chama `POST /canais/email/oauth/concluir` com a sessão do Membro; o serviço confere que Membro e Espaço do `state` são os da sessão, troca o código por token e descobre o endereço da conta.
+    2. Conferir que o endereço da conta é o do Canal; se for outro, recusar sem gravar nada. Se for o certo, passar o token ao núcleo de 9.2.1.
+    3. Escopos: Google, `https://mail.google.com/`; Microsoft, `https://outlook.office.com/IMAP.AccessAsUser.All`, `https://outlook.office.com/SMTP.Send` e `offline_access`.
+    4. O token de renovação vai para o cofre, nunca para o log nem para a tela. Sem as variáveis `GOOGLE_OAUTH_*` ou `MICROSOFT_OAUTH_*` no `api.env`, o serviço correspondente não é oferecido.
+  - **Pronto quando:** Teste com um servidor de login falso: o retorno com endereço diferente do Canal é recusado e nada é gravado; com o certo, o Canal fica `conectada` e o token de renovação está no cofre; nenhum token aparece no log.
+- [x] **9.2.3 Renovar o token e avisar quando a conexão cai** `api` · *feito*
+  - **Andamento:** plano 17-05, 17-10 e 17-14 — A porta de acesso à credencial renova o token de acesso antes de cada uso sem vazar segredo; quando a renovação ou a senha é recusada, o Canal vai a `desconectada` com o motivo, o leitor para, nada é reenviado e a ficha mostra o botão para entrar de novo. Provado contra dublês: a troca real de token (a Microsoft, depois de 1 h) só a prova real mostra.
+  - **Hoje:** Não existe.
+  - **O que fazer:**
+    1. Renovar o token de acesso (curto) antes de cada uso, para o leitor de 9.3.2 e para o envio de 9.4.2.
+    2. Quando a renovação for recusada (acesso revogado, senha trocada, administrador tirou o consentimento, ou os 7 dias do Google em modo de teste): marcar o Canal como `desconectada` com o motivo, parar de tentar e mostrar na ficha o botão para entrar de novo.
+    3. O mesmo vale para a senha que deixa de funcionar: o leitor para, o Canal avisa.
+  - **Pronto quando:** Teste com renovação recusada: o Canal passa a `desconectada` com o motivo, o leitor para e nada é reenviado; ao entrar de novo, volta a `conectada`.
+- [ ] **9.2.4 Tela de conexão** `web` · *em parte*
+  - **Andamento:** plano 17-14 — Na ficha do Canal de e-mail, "Conectar" abre três caminhos (Google, Microsoft e Outro servidor, com senha de app e predefinição Gmail ou Outlook), a volta do login tem página própria que conclui uma vez e limpa o endereço, e a ficha diz se a caixa está de pé ou caiu. Falta o que a tarefa pede para ficar pronta: você conectar uma caixa pelos três caminhos, sem ajuda. Nenhuma tela foi aberta num navegador autenticado.
   - **Hoje:** Só o quadro reservado “Servidores IMAP e SMTP” com texto (`apps/web/src/features/crm/conectar-canal.ts:64-67`).
   - **O que fazer:**
-    1. Na ficha do Canal `email-imap-smtp` (`[canal]/page.tsx`), o botão “Conectar” abre o formulário de IMAP e SMTP.
-    2. Preencher sozinho servidor e porta pelo domínio do endereço: Gmail (`imap.gmail.com` 993 e `smtp.gmail.com` 465) e Outlook (`outlook.office365.com` 993 e `smtp.office365.com` 587).
-    3. A senha é campo de senha e nunca volta da api.
-  - **Pronto quando:** Você conecta uma caixa pela tela, sem ajuda.
+    1. Na ficha do Canal `email-imap-smtp` (`[canal]/page.tsx`), o botão “Conectar” abre a escolha de três caminhos: Entrar com o Google, Entrar com a Microsoft e Outro servidor (IMAP e SMTP com senha). Os dois primeiros só aparecem se o serviço estiver configurado.
+    2. Outro servidor: preencher sozinho servidor e porta pelo domínio do endereço, Gmail (`imap.gmail.com` 993 e `smtp.gmail.com` 465) e Outlook (`outlook.office365.com` 993 e `smtp.office365.com` 587), e explicar onde criar a senha de app no Gmail.
+    3. A senha é campo de senha e nunca volta da api. Depois do login do Google ou da Microsoft, a tela volta à ficha com o Canal conectado ou com o motivo da recusa.
+    4. Na ficha, mostrar o estado: conectada, ou desconectada com o motivo e o botão para entrar de novo.
+  - **Pronto quando:** Você conecta uma caixa pela tela, pelos três caminhos, sem ajuda.
 
 ### 9.3 Receber
 
@@ -2097,22 +2123,26 @@ Uma caixa de e-mail que a empresa já tem vira Canal: os e-mails que chegam vira
 
 **Pronto quando:** Um e-mail novo aparece na Caixa de Entrada em até 2 min, e uma troca de três e-mails fica numa Conversa só.
 
-- [ ] **9.3.1 Guardar onde a leitura parou** `banco`
+- [x] **9.3.1 Guardar onde a leitura parou** `banco` · *feito*
+  - **Andamento:** plano 17-04 — A migração `017` (`plataforma.email_contas`, `plataforma.cursores_de_canal` e `plataforma.mensagens.corpo_html`) foi aplicada em produção em 23/11 pelo `publicar.sh`. O cursor começa no `UIDNEXT` ao conectar (o que já estava na caixa não é importado) e, se o `UIDVALIDITY` mudar, recomeça do `UIDNEXT` novo.
   - **Hoje:** Não existe.
   - **O que fazer:**
     1. Migração nova com `plataforma.cursores_de_canal`: `workspace_id`, `canal_id`, `pasta`, `uidvalidity`, `ultimo_uid` e `atualizado_em`.
     2. Serve para ler só o que é novo e não repetir e-mail quando o processo reinicia.
+    3. Ao conectar, o cursor começa no `UIDNEXT` da caixa de entrada: o que já estava na caixa não é importado. Se o `UIDVALIDITY` mudar, recomeça do `UIDNEXT` novo, sem reimportar.
   - **Pronto quando:** Migração aplicada em homologação.
-- [ ] **9.3.2 Buscar os e-mails novos** `api`
+- [ ] **9.3.2 Buscar os e-mails novos** `api` · *em parte*
+  - **Andamento:** plano 17-06, 17-08, 17-10 e 17-11 — O leitor (`EMAIL_LEITOR_ATIVO`, só junto com `MENSAGERIA_WORKER_ATIVO`) abre uma sessão IMAP em IDLE por Canal conectado, com a trava de um processo só por Canal; cada e-mail novo é lido com o `mailparser`, o que não vira Conversa é filtrado, os arquivos e o HTML vão ao bucket e a linha entra na fila com o cursor na mesma transação. O leitor foi LIGADO em produção em 23/11 às 21:45 UTC (log "leitor de e-mail ativo"), mas nenhum Canal de e-mail estava conectado. Falta o que a tarefa pede: mandar um e-mail de verdade e ver a Conversa aparecer em até 2 min.
   - **Hoje:** Não existe.
   - **O que fazer:**
-    1. Leitor em `apps/api/src/provedores/email/leitor.ts`: uma sessão IMAP por Canal conectado, escutando a caixa de entrada (`IDLE`) e, como reserva, conferindo a cada 2 min.
+    1. Leitor em `apps/api/src/mensageria/provedores/email/leitor.ts`: uma sessão IMAP por Canal conectado, escutando a caixa de entrada (`IDLE`) e, como reserva, conferindo a cada 2 min. A sessão entra com a senha ou com o token renovado de 9.2.3.
     2. Para cada e-mail com UID maior que o do cursor: ler o MIME com a biblioteca `mailparser` e pôr na fila de entrada da Sessão 3 com `idExterno` igual ao `Message-ID`, o `assunto`, `remetenteExterno` igual ao endereço do `From` e os endereços de `To` e `Cc` em `enderecosAdicionais`; depois, avançar o cursor.
     3. Corpo: o texto puro vai para `conteudo`; o HTML vai para a mídia como anexo `text/html` e só aparece na tela depois de limpo (sem scripts e sem imagens remotas carregando sozinhas).
     4. Ignorar respostas automáticas (`Auto-Submitted`) e avisos de não entrega, para não abrir Conversa com o servidor.
     5. Ligado pela variável `EMAIL_LEITOR_ATIVO`, desligado no ambiente local, e iniciado em `apps/api/src/index.ts`.
   - **Pronto quando:** Mandar um e-mail para a caixa conectada faz a Conversa aparecer em até 2 min; reiniciar o `apps/api` não cria Mensagem repetida.
-- [ ] **9.3.3 Juntar as respostas na mesma Conversa** `domínio`
+- [x] **9.3.3 Juntar as respostas na mesma Conversa** `domínio` · *feito*
+  - **Andamento:** plano 17-01 e 17-06 — O fio vem de `In-Reply-To` e `References`, só no Canal de e-mail: uma troca de três e-mails fica numa Conversa só, cada resposta aponta para a anterior, e o assunto com "Re:" sem cabeçalho não junta sozinho. Provado em teste de domínio e de API.
   - **Hoje:** O recebimento da Sessão 3 acha a Conversa aberta do par Contato e Canal (`abertaDoPar`, `apps/api/src/repositorios/crm/conversas.ts:138`) e não olha cabeçalhos.
   - **O que fazer:**
     1. Função pura `mensagemRespondida(cabecalhos, buscarPorIdExterno)` em `packages/dominio/src/crm/mensagens.ts`: procura o `In-Reply-To` e, se não achar, cada id de `References`, do último para o primeiro, entre as Mensagens do Canal.
@@ -2126,36 +2156,41 @@ Uma caixa de e-mail que a empresa já tem vira Canal: os e-mails que chegam vira
 
 **Pronto quando:** A resposta aparece no Gmail do remetente na mesma conversa, e um PDF vai e volta.
 
-- [ ] **9.4.1 Levar assunto e cópias no envio** `domínio` `api` `web`
-  - **Hoje:** `NovaMensagem` (`packages/dominio/src/crm/mensagens.ts:103-108`) só tem `conversaId`, `direcao`, `conteudo` e `emRespostaAId`; o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`) é `strict` e recusa qualquer campo a mais; o assunto digitado na tela (`conversation-thread.tsx:1182-1190`) não chega ao servidor.
+- [x] **9.4.1 Levar assunto e cópias no envio** `domínio` `api` `web` · *feito*
+  - **Andamento:** plano 17-01, 17-07 e 17-15 — A Mensagem ganha assunto, cópias, cópia oculta e até 10 arquivos (20 MB), aceitos só em Canal que tem assunto e cópias; a tela os manda e mostra o "De:" no fio. O que não faz: começar um e-mail NOVO pela plataforma com assunto e cópias, porque `POST /conversas` não os leva; só a resposta os leva (uma das perguntas do roteiro da prova real).
+  - **Hoje:** `NovaMensagem` (`packages/dominio/src/crm/mensagens.ts:135`) só tem `conversaId`, `direcao`, `conteudo` e `emRespostaAId`; o esquema `NOVA_MENSAGEM` (`apps/api/src/rotas/crm/mensagens.ts:40-47`) é `strict` e recusa qualquer campo a mais; o assunto digitado na tela (`conversation-thread.tsx:1182-1190`) não chega ao servidor.
   - **O que fazer:**
     1. Acrescentar `assunto` e `enderecosAdicionais` a `NovaMensagem` e ao esquema, aceitos só quando o Canal tem `hasSubjectAndCopies` (`validarNovaMensagem` recusa nos outros).
     2. Resposta sem assunto: usar “Re: ” mais o assunto da última recebida.
     3. O serviço `enviar` (`apps/api/src/servicos/crm/mensagens.ts:91`) grava as duas colunas.
     4. A tela manda os dois campos e ganha os campos de cópia e cópia oculta.
   - **Pronto quando:** Teste em `apps/api/src/servicos/crm/mensagens.test.ts`: uma Mensagem `enviada` num Canal de e-mail grava `assunto` e `enderecos_adicionais`; num Canal de WhatsApp, o assunto é recusado.
-- [ ] **9.4.2 Enviar pelo SMTP mantendo o fio** `api`
+- [ ] **9.4.2 Enviar pelo SMTP mantendo o fio** `api` · *em parte*
+  - **Andamento:** plano 17-09 — A resposta sai pelo outbox e pelo worker da Fase 16 até o SMTP da caixa conectada: `Message-ID` próprio (`n1.<id>@<domínio>`) gravado antes de enviar, `In-Reply-To` e `References` do fio, texto e HTML escapado, cópia oculta só no envelope, e resposta ambígua nunca é reenviada. Sem pasta `\Sent`, pula a cópia em Enviados e registra. Falta o que a tarefa pede: ver a resposta chegar ao Gmail do remetente, na mesma conversa, e na pasta Enviados (hipóteses A4 e A5, a prova real decide).
   - **Hoje:** Não existe.
   - **O que fazer:**
-    1. Implementar `enviar` da interface de provedor em `apps/api/src/provedores/email/`: `nodemailer` com a credencial do cofre; `From` igual ao endereço do Canal; `Message-ID` gerado por nós e gravado em `id_externo` antes de enviar; `In-Reply-To` e `References` com o `Message-ID` da Mensagem respondida e os anteriores do fio.
+    1. Implementar `enviar` da interface de provedor em `apps/api/src/mensageria/provedores/email/`: `nodemailer` com a credencial do cofre (senha, ou o token renovado de 9.2.3 por XOAUTH2); `From` igual ao endereço do Canal; `Message-ID` gerado por nós e gravado em `id_externo` antes de enviar; `In-Reply-To` e `References` com o `Message-ID` da Mensagem respondida e os anteriores do fio.
     2. Corpo em texto e em HTML simples (o texto da tela com as quebras de linha).
     3. Gravar uma cópia na pasta de enviados por IMAP (`APPEND`), para o e-mail aparecer em Enviados no programa de e-mail; a pasta é a que o servidor marca como de enviados.
   - **Pronto quando:** A resposta enviada pela Caixa de Entrada aparece no Gmail do remetente dentro da mesma conversa, e na pasta Enviados da caixa conectada.
-  - **Atenção:** No Gmail, o envio por SMTP já guarda em Enviados: pular o `APPEND` quando o servidor for do Google, senão aparece duas vezes.
-- [ ] **9.4.3 Anexos** `api`
-  - **Hoje:** A mídia da Sessão 3 guarda e serve arquivos; o e-mail aceita qualquer tipo e vários por mensagem (`sendableMediaTypes` do `email`, `conversations.ts:85`).
+  - **Atenção:** No Gmail, o envio por SMTP já guarda em Enviados: pular o `APPEND` quando o servidor for do Google, senão aparece duas vezes. Conferir o mesmo no Microsoft 365 (9.4.4) antes de decidir se o `APPEND` fica.
+- [ ] **9.4.3 Anexos** `api` · *em parte*
+  - **Andamento:** plano 17-08, 17-09 e 17-15 — Na entrada, cada arquivo do e-mail vira anexo no bucket; na saída, até 10 arquivos e 20 MB saem como partes do e-mail, lidos do bucket. O e-mail formatado aparece numa moldura `<iframe sandbox>` sem nenhuma permissão, com o HTML limpo por `sanitize-html` (sem `style`, imagem só `data:`); os links dentro dele não abrem. Falta o que a tarefa pede: um PDF recebido abrir na Conversa e um PDF enviado chegar de verdade, e ver a moldura num navegador de verdade.
+  - **Hoje:** A mídia da Sessão 3 guarda e serve arquivos; o e-mail aceita qualquer tipo e vários por mensagem (`sendableMediaTypes` do `email`, `packages/dominio/src/crm/capacidades.ts`).
   - **O que fazer:**
     1. Na entrada: cada anexo do MIME vira arquivo pela mídia da Sessão 3, com nome e tipo; as imagens embutidas no corpo (`cid:`) também.
     2. Na saída: os anexos da Mensagem vão como partes do e-mail, lidos do armazenamento.
     3. Recusar acima de 20 MB no total, com a frase “O e-mail passa de 20 MB: muitos servidores recusam.”
   - **Pronto quando:** Um PDF recebido abre na Conversa, e um PDF enviado chega ao remetente.
-- [ ] **9.4.4 Validar com a caixa real** `você`
+- [ ] **9.4.4 Validar com a caixa real** `você` · *aguarda você*
+  - **Andamento:** plano dono — Roteiro pronto em `17-PROVA-REAL.md` (pré-voo P1 a P7, blocos A a D e perguntas Q1 a Q14). Publicado em 23/11 (`46feb80`, `017` aplicada) e leitor ligado; só você roda: conectar as caixas de teste e trocar e-mails de verdade. Em aberto para a sua decisão: D-17-07 (guarda de rede), D-17-08 (um e-mail que chega com o Canal caído não é importado na reconexão), D-17-10 e D-17-15. O plano 17-16 fica sem SUMMARY até esse passo, e depois dele vêm a verificação da fase e a revisão de código.
   - **O que fazer:**
-    1. Conectar em homologação uma das caixas da lista de 9.1.
-    2. Mandar de outro endereço um e-mail com anexo, responder pela Caixa de Entrada, responder de volta pelo programa de e-mail.
-  - **Pronto quando:** Os três e-mails ficam numa Conversa só, o anexo abre, e a conversa aparece inteira no programa de e-mail do remetente.
+    1. Conectar em homologação as caixas de teste de 9.1, uma por caminho: Gmail com senha de app, Google com login, Microsoft 365 com login e hospedagem comum com senha. O Google com login só é provado em modo de teste se a verificação ainda não tiver saído.
+    2. Em cada uma: mandar de outro endereço um e-mail com anexo, responder pela Caixa de Entrada, responder de volta pelo programa de e-mail.
+    3. Deixar a caixa do Microsoft 365 ou do Google sem renovar o token e conferir que o Canal avisa a queda.
+  - **Pronto quando:** Nas quatro caixas, os três e-mails ficam numa Conversa só, o anexo abre, e a conversa aparece inteira no programa de e-mail do remetente.
 
-**A sessão fica pronta quando:** Um e-mail mandado para a caixa conectada vira Conversa no Contato do remetente; a resposta escrita na Caixa de Entrada chega a ele com o mesmo assunto e aparece no mesmo fio no programa de e-mail dele; um anexo vai e volta; e a resposta seguinte dele cai na mesma Conversa.
+**A sessão fica pronta quando:** Um e-mail mandado para a caixa conectada vira Conversa no Contato do remetente; a resposta escrita na Caixa de Entrada chega a ele com o mesmo assunto e aparece no mesmo fio no programa de e-mail dele; um anexo vai e volta; e a resposta seguinte dele cai na mesma Conversa. Vale para uma caixa conectada com senha e para uma conectada com o login da Microsoft e do Google.
 
 ---
 
@@ -3986,5 +4021,99 @@ Por último porque o Painel lê dados de todo o resto. Hoje o modelo é rico, ma
   - **Pronto quando:** Um Widget de cada tipo aparece com o desenho certo no Painel de teste.
 
 **A sessão fica pronta quando:** O Painel desenhado com você está no ar em produção, montado pela tela, com números que batem com as telas do CRM e das Listas.
+
+---
+
+## Fora do plano: Fases 18 e 19 e o front do colaborador
+
+Três coisas que o plano de sessões não previa. A Fase 18 atacou a lentidão que o time relatou em 23/11 (abrir o CRM rápido e trocar de Lista sem travar). A Fase 19 criou o Documento, uma folha de texto num Espaço ou numa Pasta. E o colaborador do front entregou uma passada de interface por tela, que foi mesclada sobre a `main`. Em todas, o código está pronto e provado em testes e em Postgres local; o que falta é o passo seu: publicar, abrir no navegador e medir.
+
+**De 26/11 a 02/12.** O que entrou no meio do caminho e não está nas Sessões 0 a 20. Não move nenhuma data das sessões; os números de feitas e de total passam a contar estas subtarefas também.
+
+**Ponto de partida:**
+- A Fase 17 (E-mail, Sessão 9) estava publicada em 23/11 e o time relatou a lentidão do CRM nesse dia.
+- O Documento não existia: só havia o Documento de Conhecimento da IA, que é outra coisa.
+- O colaborador subiu o branch `FRONT-MENUS-E-DIAGRAMAÇÃO` com a passada de interface por tela.
+
+### X.1 Fase 18: abrir o CRM rápido e trocar de Lista sem travar
+
+**Objetivo:** Tirar a espera de abrir o CRM e de trocar de Lista num Espaço com milhares de Tarefas, sem mudar o que a pessoa vê.
+
+**Pronto quando:** Abrir em até 3 s e trocar de Lista em menos de 1 s em Contas a pagar, Solicitações de pagamento, Contas a receber e Backlog, medido pelo dono em produção.
+
+- [x] **X.1.1 Medir antes de cortar** `api` `infra` · *feito*
+  - **Andamento:** plano 18-01 — Espaço sintético determinístico de cerca de 6.500 Tarefas ativas (49.205 registros, a escala do relato), o comando só-leitura `npm run espaco:tamanho -w @n1/api -- --workspace=<id>` para o dono medir a composição real de um Espaço, e uma guarda por teste que fecha a lista de quem escreve em `plataforma.registros` (pré-condição do cache por revisão).
+  - **O que fazer:** Um Espaço sintético na escala do relato, um comando só-leitura para medir um Espaço real e a guarda de quem escreve em `plataforma.registros`.
+  - **Pronto quando:** Os gates de escala rodam sobre um Espaço de cerca de 6.500 Tarefas e o dono consegue medir o dele.
+- [x] **X.1.2 Degrau 1: a api deixa de reler o Espaço inteiro** `domínio` `api` · *feito*
+  - **Andamento:** plano 18-02 a 18-07 — `GET /estado` guarda o Espaço hidratado em processo, por revisão, e só vai ao banco conferir um número (com a revisão igual, 0 linhas lidas); a gravação de `POST /operacoes/:nome` usa o estado guardado e fica em 2 idas ao banco. `GET /estado` deixa de levar o que está arquivado ou na lixeira, que sai por `GET /estado/inativos`. Cada leitura e gravação deixa no log a linha `leitura medida` ou `gravacao medida`. Provado num Postgres local de Docker na escala do relato (o segundo `GET /estado` lê 0 linhas); o gzip de JSON no nginx está provado em contêiner e o dono o aplica à mão. Sem migração.
+  - **O que fazer:** Guardar o Espaço hidratado em processo, por revisão, e tirar de `GET /estado` o que está arquivado ou na lixeira.
+  - **Pronto quando:** Com a revisão igual, `GET /estado` lê 0 linhas, e a gravação fica em 2 idas ao banco.
+- [x] **X.1.3 Degrau 2: a casca não espera o estado e as Tarefas chegam por onde a tela as usa** `domínio` `api` `web` · *feito*
+  - **Andamento:** plano 18-08 a 18-19 — A casca do CRM sobe sem esperar o Espaço (`GET /estado/estrutura`, sem Tarefas, ~1 % do tamanho de `GET /estado`) e as Tarefas chegam por onde a tela as usa: as de uma Lista, as por id, a Busca (`GET /tarefas?q=`), o digesto do selo e do sino, Minhas Tarefas, as contagens por Lista, os usos de Tags e Campos, a sucessão de um Membro e a Atividade. O store da web fica em modo `fatiado`. As tabelas grandes (Contas a pagar, Contas a receber, Tarefas) desenham no máximo 200 linhas por grupo, com "Mostrar mais". Sem migração. Provado em Postgres local; nenhum tempo de tela é prometido.
+  - **O que fazer:** A casca sobe com a estrutura e as Tarefas vêm por Lista, por id, pela Busca, pelo digesto e pelas contagens; as tabelas grandes desenham 200 linhas por grupo.
+  - **Pronto quando:** Nenhuma tela supõe o Espaço inteiro na memória, e a página da Lista mostra o esqueleto na hora.
+- [x] **X.1.4 O gate de escala e a guarda dos leitores de Tarefa** `web` `api` · *feito*
+  - **Andamento:** plano 18-20 — O gate local do Degrau 2 na escala do relato e a guarda `leitores-de-tarefas.test.ts`, que impede uma tela nova de supor o Espaço inteiro na memória. O plano 18-20 está executado e sem SUMMARY: o que o fecha é o passo seguinte, do dono.
+  - **O que fazer:** O gate local do Degrau 2 e a guarda por teste dos leitores de Tarefa.
+  - **Pronto quando:** O gate passa na escala do relato e uma tela nova que leia `state.tasks` inteiro faz o teste falhar.
+- [ ] **X.1.5 Publicar e medir em produção** `você` `infra` · *aguarda você*
+  - **Andamento:** plano dono — A ordem é uma só para os dois degraus: a api primeiro, depois a web, logo em seguida; abas abertas com a web velha precisam de F5. O que fecha a fase é a SUA medida em produção (D-18-12): abrir em até 3 s e trocar de Lista em menos de 1 s em Contas a pagar, Solicitações de pagamento, Contas a receber e Backlog. A web com as Fases 18 e 19 está na Vercel desde 30/11 (`e0417477`); não tenho registro de que a api foi publicada nem de nenhuma medida, e até haver a medida nenhum tempo de tela é prometido.
+  - **O que fazer:**
+    1. Publicar a api.
+    2. Publicar a web logo em seguida.
+    3. Abrir as quatro Listas do relato e cronometrar o abrir e o trocar de Lista.
+  - **Pronto quando:** Os tempos de D-18-12 foram medidos por você e anotados em `18-PROVAS.md`.
+
+### X.2 Fase 19: o Documento nos Espaços e nas Pastas
+
+**Objetivo:** Uma folha de texto pendurada num Espaço ou numa Pasta, ao lado das Listas, com edição, organização e Lixeira.
+
+**Pronto quando:** Você cria, escreve, move e arquiva um Documento no navegador, e o texto continua depois de recarregar.
+
+- [x] **X.2.1 O Documento no domínio e nas operações** `domínio` `api` · *feito*
+  - **Andamento:** plano 19-01 e 19-03 — O Documento (`Doc`) é uma folha de texto pendurada num Espaço ou numa Pasta, ao lado das Listas, em duas coleções de `plataforma.registros` (`docs` e `corposDeDoc`), sem migração. Há criar, editar, mover, ordenar, arquivar, lixeira e restaurar; o acesso é herdado do pai e o Documento entra na cascata de arquivar, Lixeira e restaurar. A gravação leva a versão que a tela viu e recusa sem efeito se outra pessoa gravou antes.
+  - **O que fazer:** O tipo `Doc`, as operações de criar, editar, mover, ordenar, arquivar, lixeira e restaurar, e o acesso herdado do pai.
+  - **Pronto quando:** As operações passam nos testes de domínio, com a recusa por versão e a cascata da Lixeira.
+- [x] **X.2.2 O corpo do Documento por recurso** `api` · *feito*
+  - **Andamento:** plano 19-04 — O corpo (até 100.000 caracteres) nunca viaja em `GET /estado`, na resposta de uma gravação nem nas ordens: sai só por `GET /docs/:docId/corpo`, do mesmo cache por revisão, com o mesmo 404 para o Documento que a pessoa não alcança e para o que não existe, e `Cache-Control: no-store`.
+  - **O que fazer:** `GET /docs/:docId/corpo`, do mesmo cache por revisão, com o corpo fora de `GET /estado`.
+  - **Pronto quando:** O corpo nunca viaja fora dessa rota e o 404 é o mesmo para o que não existe e o que a pessoa não alcança.
+- [x] **X.2.3 A página, o editor e o autosave** `web` · *feito*
+  - **Andamento:** plano 19-02 e 19-05 — A página `/estrutura/documentos/[documento]` tem um editor de fonte em Markdown (barra de botões e leitura própria, sem HTML bruto, links só por `linkSeguro`), sem dependência nova. Grava 2 s depois de a pessoa parar de digitar e ao sair do campo; no conflito mostra "Este Documento foi alterado por outra pessoa" com "Copiar meu texto" e "Recarregar", e o rascunho fica guardado na sessão.
+  - **O que fazer:** A página do Documento, um editor de fonte em Markdown e a gravação 2 s depois de parar de digitar, com o aviso de conflito.
+  - **Pronto quando:** O texto salva sozinho e uma gravação de outra pessoa nunca é sobrescrita em silêncio.
+- [x] **X.2.4 Criar, achar e organizar o Documento** `web` · *feito*
+  - **Andamento:** plano 19-06 e 19-07 — Criar pelo + do Espaço e pelo menu "Criar nesta Subpasta"; o Documento aparece na árvore, depois das Listas, e numa seção "Documentos" da página; o menu da linha tem Renomear, Mover, Subir e Descer, arquivar e lixeira, e a Lixeira o restaura (só depois da Pasta, se a Pasta foi junto).
+  - **O que fazer:** Criar pelo + e pelo menu da Subpasta, a árvore, a seção Documentos, o menu da linha e a Lixeira.
+  - **Pronto quando:** O Documento aparece onde a pessoa o espera e volta da Lixeira.
+- [x] **X.2.5 A prova de ponta a ponta e a revisão** `api` `web` · *feito*
+  - **Andamento:** plano 19-08 — O caminho inteiro foi provado contra o Postgres local e o custo do corpo foi medido; a revisão de código achou pontos (WR-02 a WR-04, entre eles o `Cache-Control` do corpo e o autosave preso em erro) que foram corrigidos, e a verificação da fase deu 17 de 17 condições, com `human_needed`.
+  - **O que fazer:** Provar o caminho inteiro contra o Postgres local, medir o custo do corpo e corrigir o que a revisão de código achou.
+  - **Pronto quando:** A verificação da fase passa, e os pontos humanos ficam listados.
+- [ ] **X.2.6 Passar o roteiro no navegador** `você` · *aguarda você*
+  - **Andamento:** plano dono — Nenhuma tela do Documento foi aberta num navegador autenticado: só o jsdom e o Postgres local provam o caminho. Os roteiros do dono estão em `19-UAT.md` e `19-PROVAS.md` (criar e salvar com F5, o mesmo Documento em duas abas, a barra do editor e o link `javascript:`, renomear e mover, arquivar, Pasta na lixeira). Ficam para depois: ligar o Documento a Tarefas, editor visual, tabela própria (migração `018`, só se a medida pedir), importar os Docs do ClickUp, link público, histórico de versões.
+  - **O que fazer:** Rodar os roteiros de `19-UAT.md` num navegador autenticado.
+  - **Pronto quando:** Cada roteiro anotado como passou ou falhou.
+
+### X.3 O front do colaborador (menus e diagramação)
+
+**Objetivo:** Trazer a passada de interface por tela do colaborador para a `main` sem perder o que as Fases 18 e 19 fizeram.
+
+**Pronto quando:** O front no ar, depois de uma passada sua nas telas de maior risco.
+
+- [x] **X.3.1 Mesclar o front do colaborador sobre a `main`** `web` `domínio` · *feito*
+  - **Andamento:** plano merge local — O branch `FRONT-MENUS-E-DIAGRAMAÇÃO` (54 commits, só `apps/web`, a passada "pente fino" por tela) foi mesclado num branch local sobre `e0417477`: 38 arquivos conflitaram e foram resolvidos mantendo a interface do colaborador e os contratos de dados das Fases 18 e 19. Três regras que antes ele calculava no navegador passaram ao domínio ("Hoje", a ordem de Minhas Tarefas e a contagem por Lista), então a api precisa subir antes da web. Testes: web 3.909, domínio 2.862, api 175 nos arquivos de Tarefas; `tsc`, ESLint, tokens e `next build` passam. O merge está staged, sem commit.
+  - **O que fazer:** Mesclar o branch, resolver os conflitos e rodar o mesmo `check` do CI.
+  - **Pronto quando:** Sem marcador de conflito, e os testes e o build passam.
+- [ ] **X.3.2 Publicar o front e passar as telas** `você` `infra` · *aguarda você*
+  - **Andamento:** plano dono — Falta o commit, o Preview da Vercel do branch, uns 15 min seus nas telas de maior risco (Minhas Tarefas, Início, Busca, Contas a pagar, Lixeira, Caixa de Entrada, Configurações da Lista), a api e só depois a web. Nenhuma tela foi aberta num navegador. Duas frases do documento do colaborador não estão no branch dele: a busca em Funis e o CNPJ no Resumo de Contas a receber.
+  - **O que fazer:**
+    1. Commitar o merge e subir o branch para o Preview da Vercel.
+    2. Passar as telas de maior risco.
+    3. Publicar a api e depois a web.
+  - **Pronto quando:** As telas conferidas no Preview e o front no ar.
+
+**A sessão fica pronta quando:** A api e a web publicadas na ordem certa, a medida do dono em produção da Fase 18, os roteiros do Documento passados no navegador e o front do colaborador no ar depois de uma passada nas telas de maior risco.
 
 ---
