@@ -10,20 +10,31 @@
  * `disponiveis` nunca esvazia e `inicial` nunca fica fora dele. O que o domínio
  * ainda recusar (permissão, contêiner inativo, ancestral que bloqueia) desliga
  * o editor inteiro com o mesmo motivo.
+ *
+ * Revisão do P3-7 (U-223): o aviso de cada gravação vai ao `report` das
+ * Configurações, como o dos editores de `configuration-editors.tsx`, e mora na
+ * camada flutuante delas (`AvisosFlutuantes`, no pé do que se vê). Os Toasts
+ * deste editor ficavam no fluxo, acima da tabela: desmarcar e remarcar um tipo
+ * mostrava o aviso entre os dois cliques e empurrava a lista uns 60 px, e o
+ * segundo clique caía em outra linha; o erro, que não expira, empurrava a tabela
+ * até ser dispensado.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { setContainerDefaultViews } from "@n1/dominio/operations";
 import { blockedAbove } from "@n1/dominio/operations/configuration";
-import { containerAdminRefusal, effectiveContainerConfig, effectiveListConfig } from "@n1/dominio/derive";
-import type { DataState } from "@n1/dominio/state";
-import { ReadOnlyNote } from "@/features/estrutura/configuration-editors";
-import { Button, Toast } from "@/features/shell/ui";
+import { containerAdminRefusal, effectiveContainerConfig, effectiveListConfig, VISUALIZACOES_DA_PLATAFORMA, type PathNode } from "@n1/dominio/derive";
+import type { DataState, OperationResult } from "@n1/dominio/state";
+import { ReadOnlyNote, nesteNivel } from "@/features/estrutura/configuration-editors";
+import { Button, ConfirmDialog, contagem } from "@/features/shell/ui";
 import { ORDEM_DAS_ABAS, ROTULO_DA_ABA, abaDaView, kindDaAba, type TipoDeAba } from "@/features/estrutura/tipo-de-visualizacao";
 import type { Id, TipoDeVisualizacao, VisualizacoesPadrao } from "@n1/dominio/types";
 
 type TipoDeConteiner = "space" | "folder" | "list";
+
+/** O aviso de uma gravação, no molde dos editores das Configurações: quem hospeda o editor mostra o sucesso e o erro. */
+type Report = (result: OperationResult<unknown>, message: string) => void;
 
 const MOTIVO_DO_INICIAL = "É a Visualização inicial. Escolha outra antes de desmarcar.";
 const MOTIVO_CONVERSACIONAL = "Não existe em Listas conversacionais.";
@@ -50,10 +61,41 @@ function salvasGuardadas(data: DataState, tipo: TipoDeConteiner, id: Id, kind: T
   }).length;
 }
 
+/**
+ * Terceira passada · P3-7 (U-265) — o que este nível mostraria se voltasse a herdar: as do primeiro nível ACIMA no
+ * caminho que define as dele (o nó mais próximo vence, como em `effectiveContainerConfig`) ou, sem nenhum, o padrão da
+ * plataforma. `de` diz quem, com a palavra do nível ("Espaço", "Pasta", "Subpasta").
+ */
+export function visualizacoesHerdadas(
+  data: DataState,
+  caminho: readonly PathNode[],
+): { readonly views: VisualizacoesPadrao; readonly de?: { readonly palavra: string; readonly nome: string } } {
+  for (let i = caminho.length - 2; i >= 0; i -= 1) {
+    const no = caminho[i];
+    if (!no) continue;
+    const registro =
+      no.type === "space"
+        ? data.spaces.find((s) => s.id === no.id)
+        : no.type === "folder"
+          ? data.folders.find((f) => f.id === no.id)
+          : data.lists.find((l) => l.id === no.id);
+    if (!registro?.defaultViews) continue;
+    const palavra =
+      no.type === "space" ? "Espaço" : no.type === "list" ? "Lista" : data.folders.find((f) => f.id === no.id)?.parentType === "folder" ? "Subpasta" : "Pasta";
+    return { views: registro.defaultViews, de: { palavra, nome: no.name } };
+  }
+  return { views: VISUALIZACOES_DA_PLATAFORMA };
+}
+
+/** As mesmas Visualizações padrão: a mesma inicial e o mesmo conjunto de disponíveis, sem olhar a ordem. */
+export function mesmasVisualizacoes(a: VisualizacoesPadrao, b: VisualizacoesPadrao): boolean {
+  return a.inicial === b.inicial && a.disponiveis.length === b.disponiveis.length && a.disponiveis.every((kind) => b.disponiveis.includes(kind));
+}
+
 /** `{n} {Visualização salva|Visualizações salvas} de {Tipo} {fica guardada|ficam guardadas} e {volta|voltam} se o tipo voltar.` */
 function fraseDasGuardadas(n: number, kind: TipoDeVisualizacao): string {
   const um = n === 1;
-  return `${n} ${um ? "Visualização salva" : "Visualizações salvas"} de ${ROTULO_DA_ABA[abaDaView(kind)]} ${um ? "fica guardada" : "ficam guardadas"} e ${um ? "volta" : "voltam"} se o tipo voltar.`;
+  return `${contagem(n, "Visualização salva", "Visualizações salvas")} de ${ROTULO_DA_ABA[abaDaView(kind)]} ${um ? "fica guardada" : "ficam guardadas"} e ${um ? "volta" : "voltam"} se o tipo voltar.`;
 }
 
 export function EditorDeVisualizacoesPadrao({
@@ -61,6 +103,7 @@ export function EditorDeVisualizacoesPadrao({
   id,
   conversacional,
   desligadoPor,
+  report,
 }: {
   readonly tipo: TipoDeConteiner;
   readonly id: Id;
@@ -68,13 +111,23 @@ export function EditorDeVisualizacoesPadrao({
   readonly conversacional: boolean;
   /** O motivo de a tela inteira estar desligada, quando o chamador já o conhece. */
   readonly desligadoPor?: string;
+  /** O aviso de cada gravação (o sucesso, com a frase das salvas guardadas, e a recusa): o das Configurações. */
+  readonly report: Report;
 }) {
   const state = useData((data) => data);
   const { memberId } = useSession();
   const run = useRun();
   const ids = useId();
-  const [aviso, setAviso] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
+  // Segunda passada (U-048): "Voltar a herdar" confirma antes (gravava na hora e descartava a inicial escolhida aqui).
+  const [voltando, setVoltando] = useState(false);
+  const raiz = useRef<HTMLDivElement>(null);
+  // O botão sai com o foco no mesmo gesto: o foco vai à primeira escolha da tabela (num efeito, depois de o diálogo devolver o dele).
+  const focoNaTabela = useRef(false);
+  useEffect(() => {
+    if (!focoNaTabela.current) return;
+    focoNaTabela.current = false;
+    raiz.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus();
+  });
 
   const container =
     tipo === "space"
@@ -88,6 +141,18 @@ export function EditorDeVisualizacoesPadrao({
   const efetivo: VisualizacoesPadrao = config.views;
   const propria = container.defaultViews !== undefined;
   const nivel = NOME_DO_NIVEL[tipo];
+  /*
+    Terceira passada · P3-7 (U-265): desmarcar e remarcar um tipo grava o valor inteiro, e o nível fica com valor próprio
+    igual ao que herdaria ("Definidas nesta Lista" no selo, e "Voltar a herdar" sem dizer que nada mudaria). Nada grava
+    sozinho (herdar faz as mudanças de cima passarem a valer aqui, e isso é gesto da pessoa): ao lado do botão, a linha diz
+    que o valor é o mesmo.
+  */
+  const herdadas = propria ? visualizacoesHerdadas(state, config.path) : undefined;
+  const iguaisAsHerdadas =
+    herdadas && container.defaultViews && mesmasVisualizacoes(container.defaultViews, herdadas.views)
+      ? `Iguais às herdadas ${herdadas.de ? `de ${herdadas.de.palavra} ${herdadas.de.nome}` : "do padrão da plataforma"}: voltar a herdar não muda o que ${tipo === "list" ? "esta Lista mostra" : "as Listas abaixo mostram"} agora.`
+      : undefined;
+  const idDasIguais = `${ids}-iguais-as-herdadas`;
   const bloqueadoAcima = blockedAbove(state, tipo, id, "defaultViews");
   const recusa =
     desligadoPor ??
@@ -115,13 +180,8 @@ export function EditorDeVisualizacoesPadrao({
       }
       return gravado;
     });
-    if (resultado.ok) {
-      setErro(null);
-      setAviso([sucesso, ...guardadas.map(({ kind, n }) => fraseDasGuardadas(n, kind))].join(" "));
-    } else {
-      setAviso(null);
-      setErro(resultado.error);
-    }
+    // O sucesso leva junto a frase das salvas guardadas; a recusa vai com a frase do domínio, e quem hospeda a mostra.
+    report(resultado, [sucesso, ...guardadas.map(({ kind, n }) => fraseDasGuardadas(n, kind))].join(" "));
   };
 
   const disponivel = (aba: TipoDeAba): boolean => efetivo.disponiveis.includes(kindDaAba(aba));
@@ -140,17 +200,19 @@ export function EditorDeVisualizacoesPadrao({
   };
 
   return (
-    <div className="grid gap-2">
-      {aviso ? (
-        <Toast tone="success" onDismiss={() => setAviso(null)}>
-          {aviso}
-        </Toast>
-      ) : null}
-      {erro ? (
-        <Toast tone="error" onDismiss={() => setErro(null)}>
-          {erro}
-        </Toast>
-      ) : null}
+    <div ref={raiz} className="grid gap-2">
+      <ConfirmDialog
+        open={voltando}
+        title="Voltar a herdar as Visualizações padrão?"
+        description={`As escolhas ${nesteNivel(state, tipo, id)} saem, inclusive a Visualização inicial, e as Listas abaixo passam a seguir o nível de cima.`}
+        confirmLabel="Voltar a herdar"
+        onConfirm={() => {
+          setVoltando(false);
+          focoNaTabela.current = true;
+          gravar(null, "Visualizações padrão voltaram a ser herdadas.");
+        }}
+        onCancel={() => setVoltando(false)}
+      />
       {/* O motivo de um ancestral bloquear mora na linha de origem da aba (CabecalhoDoAspecto): repeti-lo aqui seria a mesma frase duas vezes. */}
       <ReadOnlyNote reason={recusa} />
 
@@ -186,15 +248,19 @@ export function EditorDeVisualizacoesPadrao({
                   />
                 </span>
                 <span className="flex w-24 justify-center">
-                  <input
-                    type="radio"
-                    name={`${ids}-inicial`}
-                    aria-label={`Inicial: ${rotulo}`}
-                    checked={inicial}
-                    disabled={desligado !== undefined || foraDaLente || !marcada}
-                    onChange={() => escolherInicial(aba)}
-                    className="size-4 accent-[var(--acento)]"
-                  />
+                  {/* U-070: a célula é o rótulo do rádio, com alvo de pelo menos 24 px e o foco à vista (o círculo tinha 16 px, e
+                      errar por pouco trocava a Visualização inicial na hora). */}
+                  <label className="celula-de-escolha">
+                    <input
+                      type="radio"
+                      name={`${ids}-inicial`}
+                      aria-label={`Inicial: ${rotulo}`}
+                      checked={inicial}
+                      disabled={desligado !== undefined || foraDaLente || !marcada}
+                      onChange={() => escolherInicial(aba)}
+                      className="size-4 accent-[var(--acento)]"
+                    />
+                  </label>
                 </span>
                 {motivo ? (
                   <span id={idMotivo} className="app-sm basis-full" style={{ color: "var(--texto-3)" }}>
@@ -208,8 +274,13 @@ export function EditorDeVisualizacoesPadrao({
       </div>
 
       {propria && desligado === undefined ? (
-        <div className="flex justify-end">
-          <Button size="sm" onClick={() => gravar(null, "Visualizações padrão voltaram a ser herdadas.")}>
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          {iguaisAsHerdadas ? (
+            <p id={idDasIguais} className="app-meta min-w-0" data-iguais-as-herdadas="">
+              {iguaisAsHerdadas}
+            </p>
+          ) : null}
+          <Button size="sm" onClick={() => setVoltando(true)} {...(iguaisAsHerdadas ? { "aria-describedby": idDasIguais } : {})}>
             Voltar a herdar
           </Button>
         </div>

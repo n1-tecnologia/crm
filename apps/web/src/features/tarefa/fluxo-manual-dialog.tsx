@@ -17,7 +17,7 @@
 import { useState } from "react";
 import { useRun } from "@/dados/store";
 import { addTaskComment, setTaskFieldValue } from "@n1/dominio/operations";
-import { containerAdminRefusal } from "@n1/dominio/derive";
+import { containerAdminRefusal, effectiveListConfig } from "@n1/dominio/derive";
 import { CATALOGO_SOLICITACAO_DE_PAGAMENTO } from "@n1/dominio";
 import type { DataState, OperationResult } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
@@ -42,6 +42,16 @@ const CAMPO_INTEGRACAO_MANUAL = CATALOGO_SOLICITACAO_DE_PAGAMENTO.campos.find(
  */
 export function fluxoManualRecusado(state: DataState, memberId: Id, task: Task): string | undefined {
   return containerAdminRefusal(state, memberId, "list", task.listId);
+}
+
+/**
+ * O Fluxo Manual vale onde o Campo "Integração manual" alcança a Lista da Tarefa (o pipeline do
+ * Financeiro). Fora dele, o ⋯ da Tarefa nem oferece a ação (WP4, escritor-A-32): numa Lista comum ela
+ * gravaria um Campo que a Lista não tem e falava de uma conferência do Financeiro fora de contexto.
+ */
+export function fluxoManualSeAplica(state: DataState, task: Task): boolean {
+  if (!CAMPO_INTEGRACAO_MANUAL) return false;
+  return effectiveListConfig(state, task.listId)?.fieldDefinitionIds.includes(CAMPO_INTEGRACAO_MANUAL) ?? false;
 }
 
 export function DialogoFluxoManual({
@@ -86,6 +96,7 @@ export function DialogoFluxoManual({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title="Usar fluxo manual?"
       description="O lançamento pula a automação do pipeline e passa a depender de conferência manual do Financeiro. A decisão fica registrada na timeline."

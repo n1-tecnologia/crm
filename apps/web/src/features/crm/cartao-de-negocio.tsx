@@ -11,14 +11,19 @@
  * HTML válido): o cartão ocupa o espaço, o menu fica sobreposto no canto, e o
  * título reserva a largura dele. Tudo o que a api devolve entra como texto
  * React; nada vira HTML.
+ *
+ * O título quebra em até DUAS linhas (escritor-C-09: cortava em "[TESTE UI]
+ * Ne…" e dois Negócios do mesmo Contato ficavam iguais), e o texto inteiro vai
+ * ao `title` só quando corta de fato (`TextoTruncado`); o cliente e o
+ * Proprietário cortam numa linha com o mesmo `title`.
  */
 
 import type { ComponentProps } from "react";
 import { Briefcase, Building2, CalendarDays, User as UserIcon, Wallet } from "lucide-react";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
-import { useNomeDoMembro } from "@/dados/crm/sessao";
+import { MEMBRO_NAO_ENCONTRADO, NINGUEM, useNomeDoMembro } from "@/dados/crm/sessao";
 import { CartaoDeQuadro, RostoDeIcone } from "@/features/shell/quadro";
-import { ActionMenu, ActorAvatar } from "@/features/shell/ui";
+import { ActionMenu, ActorAvatar, TextoTruncado } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** Um item do menu do cartão; o barril não exporta o tipo, deriva-se do componente. */
@@ -72,14 +77,16 @@ export function CartaoDeNegocio({
             lavado="var(--acento-lavado)"
           />
         }
-        titulo={<span title={negocio.titulo}>{negocio.titulo}</span>}
-        subtitulo={dono ? <span title={dono.nome}>{dono.nome}</span> : undefined}
+        titulo={<TextoTruncado linhas={2}>{negocio.titulo}</TextoTruncado>}
+        subtitulo={dono ? <TextoTruncado>{dono.nome}</TextoTruncado> : undefined}
         // Reserva o canto do menu: o título trunca antes dele.
         selo={acoes.length > 0 ? <span aria-hidden="true" className="block size-7 shrink-0" /> : undefined}
         destaque={{
           icone: Wallet,
-          rotulo: "Valor do negócio",
-          valor: valor ?? "sem valor declarado",
+          rotulo: "Valor do Negócio",
+          // O vazio que é o valor inteiro do cartão começa com maiúscula, como "Sem prazo" e "Sem Responsável" no
+          // cartão de Tarefa, a mesma peça (`CartaoDoQuadro`; Frente D, portão).
+          valor: valor ?? "Sem valor declarado",
           complemento: `${negocio.probabilidadeEfetiva}%`,
           vazio: valor === null,
         }}
@@ -88,13 +95,14 @@ export function CartaoDeNegocio({
             icone: UserIcon,
             rotulo: "Proprietário",
             avatar: <ActorAvatar kind="member" name={nomeDoProprietario} />,
-            valor: nomeDoProprietario,
-            vazio: nomeDoProprietario === "—",
+            valor: <TextoTruncado>{nomeDoProprietario}</TextoTruncado>,
+            // Sem nome a mostrar, a frase do vazio em cinza (U-064: era o travessão).
+            vazio: nomeDoProprietario === MEMBRO_NAO_ENCONTRADO || nomeDoProprietario === NINGUEM,
           },
           {
             icone: CalendarDays,
             rotulo: "Previsão",
-            valor: negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "sem data",
+            valor: negocio.dataPrevistaFechamento ? fmt.civilDate(negocio.dataPrevistaFechamento) : "Sem data",
             vazio: !negocio.dataPrevistaFechamento,
           },
         ]}

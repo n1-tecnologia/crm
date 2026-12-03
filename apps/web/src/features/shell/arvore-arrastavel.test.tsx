@@ -313,6 +313,7 @@ describe("Arrastar na árvore — o traçador: a Lista \"Propostas\" vai para a 
     // O gesto terminou: nenhum realce, nenhum diálogo, nenhum erro.
     expect(zonaAcesa("fld_clientes")).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -477,7 +478,7 @@ describe("Arrastar na árvore — reordenar, Espaços, diálogo, recusa e árvor
 
     arrastarPara(ALFA, "spc_ops", 50);
 
-    const dialogo = await screen.findByRole("alertdialog", { name: "Mover “Alfa”" });
+    const dialogo = await screen.findByRole("dialog", { name: "Mover “Alfa”" });
     expect(dialogo).toBeTruthy();
     const endereco = await enderecoAtual();
     expect(endereco.get("mover")).toBe(ALFA);

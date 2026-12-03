@@ -14,8 +14,10 @@
  *  - Tarefas abertas, Vencidas e Para hoje: o digesto do servidor
  *    (`useDigestoDoMembro`, 18-17), que calcula com as mesmas funções do domínio
  *    (`tarefasAbertasDoMembro` e os recortes de Minhas Tarefas) — cada atalho
- *    leva ao recorte com o MESMO número. A fila "Suas Tarefas" vem das 50
- *    primeiras abertas dele (`filaDoInicio`); o total é exato.
+ *    leva ao recorte com o MESMO número. "Para hoje" é a aba "Hoje" de Minhas
+ *    Tarefas (WP4, trabalho-28: o que vence hoje, com ou sem hora). A fila
+ *    "Suas Tarefas" vem das 50 primeiras abertas dele (`filaDoInicio`); o total
+ *    é exato.
  *  - Leads a atender: `GET /crm/inicio/leads-a-atender` (`useLeadsAAtender`) —
  *    Contatos de que sou Proprietário com a Qualificação "Lead" (lead é
  *    Qualificação, não entidade: DO-CON-05) ainda sem contato ou esperando
@@ -34,12 +36,27 @@
  *
  * Os números só existem depois da hidratação — a casca já garante (o miolo
  * da tela só monta hidratado) e, nas Tarefas, depois do digesto: até lá os
- * atalhos e a fila mostram só a forma, nunca um 0 inventado. O "agora" é
- * conferido a cada minuto.
+ * atalhos e a fila mostram só a forma, nunca um 0 inventado. O "agora" é o
+ * relógio da tela (`useAgoraDaTela`, Terceira passada · P3-2): o mesmo instante
+ * da barra global, das notificações e do robô, que vira com o minuto, com a
+ * volta à aba e com o foco da janela. Antes este bloco tinha o relógio próprio,
+ * e numa aba aberta de um dia para o outro o card Vencidas já estava no dia
+ * novo com o selo da barra e o sino ainda no anterior.
+ *
+ * Segunda passada (U-016, U-077): o que vem da api tem três estados, e só a
+ * leitura boa vira número. Antes, a falha de `GET /conversas` virava "0
+ * Mensagens novas · nada novo nas suas Conversas" (`data?.itens ?? []`), e a dos
+ * Leads e das estatísticas, zeros: a pessoa concluía que não tinha nada para
+ * responder quando a tela não tinha conseguido ler. Agora a falha diz "Não
+ * consegui ler agora" com "Tentar de novo" (no atalho, no bloco e nas métricas
+ * do CRM), a primeira leitura diz "Carregando…", e "Nenhuma Mensagem nova." só
+ * aparece com a leitura boa. E o gráfico sem nada no período diz isso em
+ * palavras: sete trilhos iguais pareciam sete barras cheias.
  */
 
 import Link from "next/link";
-import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useSWRConfig } from "swr";
 import {
   ArrowRight,
   CalendarClock,
@@ -81,9 +98,67 @@ import { ICONE_DE_OBJETO, Selo, SeloDaTarefa } from "@/features/estrutura/icone-
 import { Colunas } from "@/features/paineis/graficos";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { relogio } from "@n1/dominio/relogio";
-import { ConditionMarker, EmptyState, Icone, Pilula, Segmentos, type Segmento } from "@/features/shell/ui";
+import { Button, ConditionMarker, EmptyState, Icone, Pilula, Segmentos, TextoTruncado, formatarNumero, useAgoraDaTela, type Segmento } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 import { filaDoInicio } from "./fila-do-inicio";
+
+/**
+ * U-016 — o estado de uma leitura da api: "ok" (a resposta chegou: o número vale,
+ * zero inclusive), "carregando" (a primeira resposta ainda não chegou) ou
+ * "falhou" (sem resposta boa para mostrar). Só "ok" escreve número ou vazio.
+ */
+type Leitura = "ok" | "carregando" | "falhou";
+
+/** A frase da leitura que falhou, a mesma no atalho, no bloco e nas métricas. */
+const NAO_CONSEGUI_LER = "Não consegui ler agora";
+/** As chaves SWR do Início que o "Tentar de novo" relê (os prefixos de `dados/crm/inicio.ts`). */
+const CHAVE_DOS_LEADS = "/crm/inicio/leads-a-atender";
+const CHAVE_DAS_ESTATISTICAS = "/crm/inicio/estatisticas";
+
+/** As métricas que vêm do CRM (a api); "Tarefas concluídas" vem do servidor das Tarefas (`GET /tarefas/estatisticas`). */
+const METRICAS_DO_CRM: ReadonlySet<MetricaDoResumo> = new Set<MetricaDoResumo>(["mensagensEnviadas", "conversasResolvidas", "negociosGanhos"]);
+
+/**
+ * U-077 — o gráfico sem nada no período: em palavras, no lugar de sete trilhos
+ * iguais. "Nenhuma Tarefa concluída nos últimos 7 dias."
+ */
+const NADA_NO_PERIODO: Record<MetricaDoResumo, string> = {
+  tarefasConcluidas: "Nenhuma Tarefa concluída",
+  mensagensEnviadas: "Nenhuma Mensagem enviada",
+  conversasResolvidas: "Nenhuma Conversa resolvida",
+  negociosGanhos: "Nenhum Negócio ganho",
+};
+const NO_PERIODO: Record<PeriodoDoResumo, string> = {
+  semana: "nos últimos 7 dias",
+  mes: "nos últimos 30 dias",
+  trimestre: "nas últimas 13 semanas",
+  ano: "nos últimos 12 meses",
+};
+export function fraseDoGraficoVazio(metrica: MetricaDoResumo, periodo: PeriodoDoResumo): string {
+  return `${NADA_NO_PERIODO[metrica]} ${NO_PERIODO[periodo]}.`;
+}
+
+/** U-016 — a leitura de uma lista do SWR: com dados é "ok" (mesmo que a releitura tenha falhado depois); sem, o erro decide. */
+function leituraDe(resposta: { readonly data: unknown; readonly error: unknown }): Leitura {
+  if (resposta.data !== undefined) return "ok";
+  return resposta.error !== undefined ? "falhou" : "carregando";
+}
+
+/** O vazio de quem não conseguiu ler: a frase e o "Tentar de novo", nunca o "nenhum" de quem leu. */
+function FalhaDaLeitura({ titulo, aoTentar }: { readonly titulo: string; readonly aoTentar: () => void }) {
+  return (
+    <EmptyState
+      compact
+      title={titulo}
+      hint="A tela não conseguiu falar com o servidor. Nada foi perdido."
+      action={
+        <Button size="sm" onClick={aoTentar}>
+          Tentar de novo
+        </Button>
+      }
+    />
+  );
+}
 
 /** O título do resumo: o atalho do palco (e o robô flutuante que some) levam o foco a ele. */
 export const ID_DO_TITULO_DO_RESUMO = "inicio-resumo-titulo";
@@ -92,8 +167,6 @@ const ID_DO_TITULO = ID_DO_TITULO_DO_RESUMO;
 const ID_DOS_LEADS = "inicio-leads";
 /** Quantas linhas cada bloco mostra antes de "Mostrando n de m" (PADROES §15). */
 const POR_BLOCO = 5;
-/** De quanto em quanto o "agora" do resumo é conferido (ms). */
-const CONFERIR_A_CADA = 60_000;
 
 /** Rola o corpo do Início até um alvo e leva o foco a ele — sem rolar duas vezes. */
 function irPara(origem: HTMLElement, alvo: HTMLElement | null, topo?: number) {
@@ -127,19 +200,24 @@ export function ResumoDoInicio() {
   const { memberId } = useSession();
   const state = useData((dados) => dados);
   const fmt = useFormat();
-  const [agora, setAgora] = useState(() => new Date());
-  useEffect(() => {
-    const relogioDoResumo = window.setInterval(() => setAgora(new Date()), CONFERIR_A_CADA);
-    return () => window.clearInterval(relogioDoResumo);
-  }, []);
+  // Terceira passada · P3-2 (r2-trabalho-1-1-01): o relógio da tela, o mesmo da barra global e do robô.
+  const agora = useAgoraDaTela();
   const fuso = state.workspace.locale.timezone;
 
-  // As Tarefas do Membro em todas as Listas vêm do digesto do servidor (18-17); `undefined` até ele chegar.
-  const digesto = useDigestoDoMembro();
+  // As Tarefas do Membro em todas as Listas vêm do digesto do servidor (18-17); `undefined` até ele chegar. O relógio da
+  // tela vai junto: sem o servidor (o modo inteiro) o digesto conta no mesmo instante do resto do Início.
+  const digesto = useDigestoDoMembro(agora);
   // O CRM vem das rotas (15-23): as Qualificações "Lead" são do Catálogo (store), os Leads são do servidor.
-  const { leads } = useLeadsAAtender(qualificacoesDeLead(state));
+  const lidos = useLeadsAAtender(qualificacoesDeLead(state));
+  const { leads } = lidos;
   const mensagens = useConversas({ naoLidas: true, atribuidoId: memberId, limite: LIMITES_CRM.paginaMaxima });
   const novas = mensagensNovasDasConversas(mensagens.data?.itens ?? [], mensagens.data?.total ?? 0);
+  // U-016: o número só vale com a leitura boa; a falha diz isso e tenta de novo (no cache desta tela).
+  const leituraDosLeads: Leitura = lidos.erro ? "falhou" : lidos.carregando ? "carregando" : "ok";
+  const leituraDasMensagens = leituraDe(mensagens);
+  const { mutate: revalidar } = useSWRConfig();
+  const relerLeads = () => void revalidar((chave) => typeof chave === "string" && chave.startsWith(CHAVE_DOS_LEADS));
+  const relerMensagens = () => void mensagens.mutate();
 
   const semContato = leads.filter((lead) => lead.motivo === "semContato").length;
   // A vencida mais antiga, pelo DIA do vencimento no fuso do Espaço de Trabalho, já escolhida pelo digesto.
@@ -151,10 +229,12 @@ export function ResumoDoInicio() {
       ? `em ${fmt.civilDate(vencidaMaisAntiga.value)}`
       : fmt.relative(vencidaMaisAntiga.value, agora.getTime())
     : null;
-  // A agenda de hoje: o próximo horário que ainda não passou, ou quantos já passaram.
+  // "Para hoje" é a aba "Hoje" de Minhas Tarefas: o número e a agenda vêm do digesto (o recorte `hoje`, 18-17). O
+  // detalhe fala da agenda com hora (o próximo horário, ou quantos já passaram) e, sem ela, do dia inteiro.
   const agendaDeHoje = digesto?.hoje ?? [];
-  const proximaDeHoje = agendaDeHoje.find((task) => !isOverdue(state, task, agora));
-  const jaPassaram = agendaDeHoje.filter((task) => isOverdue(state, task, agora)).length;
+  const comHora = agendaDeHoje.filter((task) => task.dueDate?.form === "instant");
+  const proximaDeHoje = comHora.find((task) => !isOverdue(state, task, agora));
+  const jaPassaram = comHora.filter((task) => isOverdue(state, task, agora)).length;
   const abertas = digesto?.abertas.total;
   const vencidas = digesto?.contagens.vencidas;
   const paraHoje = digesto?.contagens.hoje;
@@ -194,14 +274,16 @@ export function ResumoDoInicio() {
       lavado: "var(--aviso-lavado)",
       rotulo: "Para hoje",
       ...(paraHoje !== undefined ? { valor: paraHoje } : {}),
-      // O detalhe fala do MESMO conjunto do número (a agenda de hoje, com hora).
+      // O detalhe fala do MESMO conjunto do número: o que vence hoje, com hora ou no dia inteiro.
       detalhe: !digesto
         ? ""
         : proximaDeHoje && proximaDeHoje.dueDate
           ? `próxima às ${horaDe(proximaDeHoje.dueDate.value)}`
           : jaPassaram > 0
             ? `${fmt.number(jaPassaram)} já ${jaPassaram === 1 ? "passou" : "passaram"}`
-            : "nenhum horário hoje",
+            : paraHoje !== undefined && paraHoje > 0
+              ? "sem hora marcada"
+              : "nada vence hoje",
     },
     {
       chave: "leads",
@@ -212,6 +294,8 @@ export function ResumoDoInicio() {
       lavado: "var(--sucesso-lavado)",
       rotulo: "Leads a atender",
       valor: leads.length,
+      leitura: leituraDosLeads,
+      tentarDeNovo: relerLeads,
       detalhe:
         leads.length === 0
           ? "nenhum esperando"
@@ -229,6 +313,8 @@ export function ResumoDoInicio() {
       lavado: "var(--info-lavado)",
       rotulo: novas.naoLidas === 1 ? "Mensagem nova" : "Mensagens novas",
       valor: novas.naoLidas,
+      leitura: leituraDasMensagens,
+      tentarDeNovo: relerMensagens,
       // Passando do que a api devolveu de uma vez, o número é das Conversas lidas e o detalhe diz isso.
       detalhe:
         novas.conversas === 0
@@ -262,8 +348,8 @@ export function ResumoDoInicio() {
 
         <div className="inicio-resumo-blocos">
           <BlocoDeTarefas state={state} digesto={digesto} agora={agora} />
-          <BlocoDeLeads leads={leads} agora={agora} />
-          <BlocoDeMensagens novas={novas} agora={agora} />
+          <BlocoDeLeads leads={leads} agora={agora} leitura={leituraDosLeads} aoTentar={relerLeads} />
+          <BlocoDeMensagens novas={novas} agora={agora} leitura={leituraDasMensagens} aoTentar={relerMensagens} />
         </div>
 
         <Estatisticas state={state} agora={agora} />
@@ -276,7 +362,6 @@ export function ResumoDoInicio() {
 
 type DadosDoAtalho = {
   readonly chave: string;
-  /** Sem `valor` o atalho espera a resposta do servidor: só a forma, nunca um 0 inventado. */
   readonly href: string;
   /** O alvo é um bloco do próprio resumo (rola até ele, sem trocar o endereço). */
   readonly noResumo?: boolean;
@@ -284,9 +369,13 @@ type DadosDoAtalho = {
   readonly cor: string;
   readonly lavado: string;
   readonly rotulo: string;
+  /** Sem `valor` (e sem `leitura`) o atalho espera a resposta do servidor: só a forma, nunca um 0 inventado. */
   readonly valor?: number;
   readonly detalhe: string;
   readonly alarme?: boolean;
+  /** U-016: o número vem da api; sem a leitura boa, o atalho não o escreve. Sem isto, é do store (sempre "ok"). */
+  readonly leitura?: Leitura;
+  readonly tentarDeNovo?: () => void;
 };
 
 /**
@@ -294,9 +383,40 @@ type DadosDoAtalho = {
  * para onde a leitura continua. Zero fica recolhido (`data-atenuado`) e o
  * número em `--texto-4`; um alarme (Vencidas) recolore o ícone e a linha, e
  * diz em texto — a cor nunca é o único sinal.
+ *
+ * U-016: o número da api só aparece com a leitura boa. Carregando, o atalho
+ * diz "Carregando…" no lugar do número (nunca um zero); sem leitura, deixa de
+ * ser link e diz "Não consegui ler agora" com "Tentar de novo".
  */
 function Atalho({ dados, fmtNumero }: { readonly dados: DadosDoAtalho; readonly fmtNumero: (n: number) => string }) {
-  const zero = dados.valor === 0;
+  const leitura = dados.leitura ?? "ok";
+  if (leitura === "falhou") {
+    return (
+      <li>
+        <div className="item-solto inicio-atalho" data-bloco="true" data-estatico="true" data-falhou="true">
+          <span className="inicio-atalho-topo">
+            <span aria-hidden="true" className="inicio-atalho-icone" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
+              <Icone de={dados.icone} tamanho="md" />
+            </span>
+          </span>
+          <span className="app-base truncate" style={{ color: "var(--texto-1)" }}>
+            {dados.rotulo}
+          </span>
+          <span className="app-meta flex min-w-0 items-center gap-1" style={{ color: "var(--aviso)" }}>
+            <Icone de={CircleAlert} tamanho="xs" />
+            <span className="truncate">{NAO_CONSEGUI_LER}</span>
+          </span>
+          {dados.tentarDeNovo ? (
+            <Button size="sm" variant="ghost" onClick={dados.tentarDeNovo}>
+              Tentar de novo
+            </Button>
+          ) : null}
+        </div>
+      </li>
+    );
+  }
+  const carregando = leitura === "carregando";
+  const zero = dados.valor === 0 || carregando;
   const conteudo = (
     <>
       <span className="inicio-atalho-topo">
@@ -305,11 +425,11 @@ function Atalho({ dados, fmtNumero }: { readonly dados: DadosDoAtalho; readonly 
         </span>
         <Icone de={ArrowRight} tamanho="xs" style={{ color: "var(--texto-4)" }} />
       </span>
-      {dados.valor === undefined ? (
+      {dados.valor === undefined && !carregando ? (
         <span aria-hidden="true" className="esqueleto block" style={{ width: "2.5rem", height: "1.75rem" }} />
       ) : (
         <span className="ed-titulo app-numero" style={{ color: zero ? "var(--texto-4)" : "var(--texto)" }}>
-          {fmtNumero(dados.valor)}
+          {carregando || dados.valor === undefined ? <span aria-hidden="true">…</span> : fmtNumero(dados.valor)}
         </span>
       )}
       <span className="app-base truncate" style={{ color: "var(--texto-1)" }}>
@@ -317,7 +437,7 @@ function Atalho({ dados, fmtNumero }: { readonly dados: DadosDoAtalho; readonly 
       </span>
       <span className="app-meta flex min-w-0 items-center gap-1" style={dados.alarme ? { color: "var(--erro)" } : undefined}>
         {dados.alarme ? <Icone de={CircleAlert} tamanho="xs" /> : null}
-        <span className="truncate">{dados.detalhe}</span>
+        <span className="truncate">{carregando ? "Carregando…" : dados.detalhe}</span>
       </span>
     </>
   );
@@ -375,7 +495,8 @@ function CabecaDoBloco({
       <h3 id={id} className="app-coluna" tabIndex={-1}>
         {titulo}
       </h3>
-      {contagem !== undefined ? <span className="app-meta app-numero">{contagem}</span> : null}
+      {/* Fechamento · Frente D5 (U-064): o número em pt-BR ("1.234"). */}
+      {contagem !== undefined ? <span className="app-meta app-numero">{formatarNumero(contagem)}</span> : null}
       <span className="inicio-bloco-linha" aria-hidden="true" />
       {acao}
     </div>
@@ -411,7 +532,7 @@ function Corte({
   if (total <= mostrando) return null;
   return (
     <p className="app-meta app-numero inicio-corte">
-      Mostrando {mostrando} de {total}.{" "}
+      {`Mostrando ${formatarNumero(mostrando)} de ${formatarNumero(total)}.`}{" "}
       <Link href={href} onNavigate={() => marcarSeMuda(href)} className="inicio-bloco-acao">
         {rotulo}
         <Icone de={ArrowRight} tamanho="xs" />
@@ -484,8 +605,8 @@ function LinhaDeTarefa({ state, task, vencida }: { readonly state: DataState; re
       <Link href={href} onNavigate={() => marcarSeMuda(href)} className="item-solto py-3">
         <SeloDaTarefa state={state} task={task} {...(vencida ? { tom: "erro" as const } : {})} />
         <span className="min-w-0 flex-1">
-          <span className="app-base block truncate text-[var(--texto)]">{task.title}</span>
-          <span className="app-sm block truncate text-[var(--texto-3)]">{meta}</span>
+          <TextoTruncado className="app-base text-[var(--texto)]">{task.title}</TextoTruncado>
+          <TextoTruncado className="app-sm text-[var(--texto-3)]">{meta}</TextoTruncado>
         </span>
         {vencida ? (
           <ConditionMarker tone="danger">Vencida</ConditionMarker>
@@ -508,17 +629,31 @@ function LinhaDeTarefa({ state, task, vencida }: { readonly state: DataState; re
  * aviso ("Esperando resposta há 2 horas"), sem marcador à direita: numa coluna
  * de um quinto, ele espremia o nome.
  */
-function BlocoDeLeads({ leads, agora }: { readonly leads: readonly LeadAAtenderDoCrm[]; readonly agora: Date }) {
+function BlocoDeLeads({
+  leads,
+  agora,
+  leitura = "ok",
+  aoTentar,
+}: {
+  readonly leads: readonly LeadAAtenderDoCrm[];
+  readonly agora: Date;
+  readonly leitura?: Leitura;
+  readonly aoTentar?: () => void;
+}) {
   const fmt = useFormat();
   return (
     <section id={ID_DOS_LEADS} aria-labelledby="inicio-leads-titulo" className="min-w-0">
       <CabecaDoBloco
         id="inicio-leads-titulo"
         titulo="Leads a atender"
-        contagem={leads.length}
+        {...(leitura === "ok" ? { contagem: leads.length } : {})}
         acao={<AcaoDoBloco href="/crm/contatos" rotulo="Contatos" />}
       />
-      {leads.length === 0 ? (
+      {leitura === "falhou" ? (
+        <FalhaDaLeitura titulo="Não consegui ler os Leads agora." aoTentar={() => aoTentar?.()} />
+      ) : leitura === "carregando" ? (
+        <p className="app-meta inicio-bloco-carregando">Carregando os Leads…</p>
+      ) : leads.length === 0 ? (
         <EmptyState compact title="Nenhum Lead esperando por você." hint="Os Contatos seus com a Qualificação Lead aparecem aqui até serem atendidos." />
       ) : (
         <>
@@ -533,12 +668,12 @@ function BlocoDeLeads({ leads, agora }: { readonly leads: readonly LeadAAtenderD
                       <AvatarDoContato nome={lead.nome} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="app-base block truncate text-[var(--texto)]">{lead.nome}</span>
-                      <span className="app-sm block truncate" style={{ color: aguardando ? "var(--aviso)" : "var(--texto-3)" }}>
+                      <TextoTruncado className="app-base text-[var(--texto)]">{lead.nome}</TextoTruncado>
+                      <TextoTruncado className="app-sm" style={{ color: aguardando ? "var(--aviso)" : "var(--texto-3)" }}>
                         {aguardando
                           ? `Esperando resposta ${fmt.relative(lead.desde, agora.getTime())}`
                           : `Sem contato ${fmt.relative(lead.desde, agora.getTime())}`}
-                      </span>
+                      </TextoTruncado>
                     </span>
                   </Link>
                 </li>
@@ -559,7 +694,17 @@ function BlocoDeLeads({ leads, agora }: { readonly leads: readonly LeadAAtenderD
  * Mensagem saiu no 15-23: a lista de Conversas da api não o traz (a Caixa de
  * Entrada abre a Conversa para ler).
  */
-function BlocoDeMensagens({ novas, agora }: { readonly novas: MensagensNovasDoMembro; readonly agora: Date }) {
+function BlocoDeMensagens({
+  novas,
+  agora,
+  leitura = "ok",
+  aoTentar,
+}: {
+  readonly novas: MensagensNovasDoMembro;
+  readonly agora: Date;
+  readonly leitura?: Leitura;
+  readonly aoTentar?: () => void;
+}) {
   const fmt = useFormat();
   const caixa = "/crm/caixa-de-entrada?escopo=minhas";
   return (
@@ -567,10 +712,14 @@ function BlocoDeMensagens({ novas, agora }: { readonly novas: MensagensNovasDoMe
       <CabecaDoBloco
         id="inicio-mensagens-titulo"
         titulo="Mensagens novas"
-        contagem={novas.naoLidas}
+        {...(leitura === "ok" ? { contagem: novas.naoLidas } : {})}
         acao={<AcaoDoBloco href={caixa} rotulo="Caixa de Entrada" />}
       />
-      {novas.linhas.length === 0 ? (
+      {leitura === "falhou" ? (
+        <FalhaDaLeitura titulo="Não consegui ler as Mensagens agora." aoTentar={() => aoTentar?.()} />
+      ) : leitura === "carregando" ? (
+        <p className="app-meta inicio-bloco-carregando">Carregando as Mensagens…</p>
+      ) : novas.linhas.length === 0 ? (
         <EmptyState compact title="Nenhuma Mensagem nova." hint="As Conversas atribuídas a você com Mensagem não lida aparecem aqui." />
       ) : (
         <>
@@ -583,7 +732,7 @@ function BlocoDeMensagens({ novas, agora }: { readonly novas: MensagensNovasDoMe
                     <Selo icone={ICONE_DE_OBJETO.conversa} cor="var(--info)" lavado="var(--info-lavado)" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
-                        <span className="app-base min-w-0 flex-1 truncate text-[var(--texto)]">{contatoNome ?? "Contato não resolvido"}</span>
+                        <TextoTruncado className="app-base min-w-0 flex-1 text-[var(--texto)]">{contatoNome ?? "Contato não resolvido"}</TextoTruncado>
                         <span className="app-meta shrink-0">{fmt.relative(ultimaAtividade, agora.getTime())}</span>
                       </span>
                       <span className="app-sm block truncate text-[var(--texto-3)]">
@@ -622,12 +771,14 @@ const JANELA: Record<
   ano: { descricao: "Últimos 12 meses", comparacao: "comparados ao período anterior, de mesma duração", anterior: "no período anterior", unidade: "por mês", rotulosACada: 1 },
 };
 
-// As cores por nome inteiro: a sentinela de tokens lê cada `var(--…)` literal.
-const METRICA: Record<MetricaDoResumo, { readonly rotulo: string; readonly cor: string }> = {
-  tarefasConcluidas: { rotulo: "Tarefas concluídas", cor: "var(--serie-1)" },
-  mensagensEnviadas: { rotulo: "Mensagens enviadas", cor: "var(--serie-2)" },
-  conversasResolvidas: { rotulo: "Conversas resolvidas", cor: "var(--serie-3)" },
-  negociosGanhos: { rotulo: "Negócios ganhos", cor: "var(--serie-4)" },
+// As cores por nome inteiro: a sentinela de tokens lê cada `var(--…)` literal. O artigo vai na frase da leitura que
+// falhou (Fechamento · Frente D5, U-064: "Não consegui ler os Negócios ganhos agora.", com o substantivo do domínio em
+// maiúscula, como "Não consegui ler as Mensagens agora." do bloco; antes o rótulo ia todo em minúscula).
+const METRICA: Record<MetricaDoResumo, { readonly rotulo: string; readonly artigo: "as" | "os"; readonly cor: string }> = {
+  tarefasConcluidas: { rotulo: "Tarefas concluídas", artigo: "as", cor: "var(--serie-1)" },
+  mensagensEnviadas: { rotulo: "Mensagens enviadas", artigo: "as", cor: "var(--serie-2)" },
+  conversasResolvidas: { rotulo: "Conversas resolvidas", artigo: "as", cor: "var(--serie-3)" },
+  negociosGanhos: { rotulo: "Negócios ganhos", artigo: "os", cor: "var(--serie-4)" },
 };
 
 /**
@@ -652,8 +803,13 @@ function Estatisticas({ state, agora }: { readonly state: DataState; readonly ag
   const recusado = atual.erro !== undefined || anterior.erro !== undefined;
   // As Tarefas concluídas do Membro nas duas janelas vêm do servidor (18-17); até chegarem, a métrica não tem número.
   const concluidas = useConcluidasDoPeriodo(periodo, agora);
-  const semTarefas = concluidas === undefined;
   const leitura = estatisticasComConcluidas(concluidas ?? [], fuso, periodo, agora, crm);
+  // U-016: a métrica sem leitura boa não escreve zero: as do CRM esperam a api do CRM, as Tarefas concluídas esperam o servidor.
+  const leituraDoCrm: Leitura = recusado ? "falhou" : atual.carregando || anterior.carregando ? "carregando" : "ok";
+  const leituraDasTarefas: Leitura = concluidas === undefined ? "carregando" : "ok";
+  const { mutate: revalidar } = useSWRConfig();
+  const relerEstatisticas = () => void revalidar((chave) => typeof chave === "string" && chave.startsWith(CHAVE_DAS_ESTATISTICAS));
+  const leituraDaFonte = (chave: MetricaDoResumo): Leitura => (METRICAS_DO_CRM.has(chave) ? leituraDoCrm : leituraDasTarefas);
   // Sem escolha da pessoa, abre a métrica que mais tem o que mostrar no período.
   const [escolhidaPelaPessoa, setMetrica] = useState<MetricaDoResumo | null>(null);
   const metrica =
@@ -676,9 +832,15 @@ function Estatisticas({ state, agora }: { readonly state: DataState; readonly ag
         {janela.descricao}, {janela.comparacao}.
       </p>
       {recusado ? (
-        <p role="status" className="app-meta inicio-estatisticas-janela" style={{ color: "var(--aviso)" }}>
-          As estatísticas do CRM não carregaram: Mensagens enviadas, Conversas resolvidas e Negócios ganhos aparecem zeradas.
-        </p>
+        <div className="inicio-estatisticas-janela flex flex-wrap items-center gap-2">
+          <p role="status" className="app-meta" style={{ color: "var(--aviso)" }}>
+            Não consegui ler as estatísticas do CRM agora: Mensagens enviadas, Conversas resolvidas e Negócios ganhos ficam sem número até a
+            leitura voltar.
+          </p>
+          <Button size="sm" variant="ghost" onClick={relerEstatisticas}>
+            Tentar de novo
+          </Button>
+        </div>
       ) : null}
       {/* O corpo no molde da grade: largo, o gráfico sob as Tarefas e as
           métricas 2×2 sob Leads e Mensagens; médio, as métricas nas metades
@@ -687,9 +849,9 @@ function Estatisticas({ state, agora }: { readonly state: DataState; readonly ag
         <ul className="inicio-metricas" aria-label="Métricas">
           {METRICAS_DO_RESUMO.map((chave) => {
             const leituraDaMetrica = leitura.metricas[chave];
+            const lida = leituraDaFonte(chave);
             const diferenca = leituraDaMetrica.valor - leituraDaMetrica.anterior;
             const escolhidaAgora = chave === metrica;
-            const esperando = chave === "tarefasConcluidas" && semTarefas;
             const IconeDaVariacao = diferenca > 0 ? TrendingUp : diferenca < 0 ? TrendingDown : Minus;
             const variacao = diferenca > 0 ? `+${fmt.number(diferenca)}` : diferenca < 0 ? `−${fmt.number(-diferenca)}` : "igual";
             const frase =
@@ -703,26 +865,31 @@ function Estatisticas({ state, agora }: { readonly state: DataState; readonly ag
                   className="item-solto inicio-metrica"
                   aria-pressed={escolhidaAgora}
                   data-destacado={escolhidaAgora ? "true" : undefined}
-                  data-atenuado={leituraDaMetrica.valor === 0 && !escolhidaAgora ? "true" : undefined}
+                  data-atenuado={(leituraDaMetrica.valor === 0 || lida !== "ok") && !escolhidaAgora ? "true" : undefined}
                   onClick={() => setMetrica(chave)}
                 >
                   <span className="app-coluna flex items-center gap-2">
                     <span aria-hidden="true" className="inicio-metrica-ponto" style={{ background: METRICA[chave].cor }} />
                     {METRICA[chave].rotulo}
                   </span>
-                  <span className="ed-subtitulo app-numero" style={{ color: leituraDaMetrica.valor === 0 || esperando ? "var(--texto-4)" : "var(--texto)" }}>
-                    {esperando ? "—" : fmt.number(leituraDaMetrica.valor)}
-                  </span>
-                  {leituraDaMetrica.valorMonetario ? (
-                    <span className="app-sm app-numero text-[var(--texto-2)]">{fmt.money(leituraDaMetrica.valorMonetario)}</span>
-                  ) : null}
-                  {esperando ? (
-                    <span className="app-meta">carregando…</span>
+                  {lida === "ok" ? (
+                    <>
+                      <span className="ed-subtitulo app-numero" style={{ color: leituraDaMetrica.valor === 0 ? "var(--texto-4)" : "var(--texto)" }}>
+                        {fmt.number(leituraDaMetrica.valor)}
+                      </span>
+                      {leituraDaMetrica.valorMonetario ? (
+                        <span className="app-sm app-numero text-[var(--texto-2)]">{fmt.money(leituraDaMetrica.valorMonetario)}</span>
+                      ) : null}
+                      <span className="app-meta flex items-center gap-1" title={frase}>
+                        <Icone de={IconeDaVariacao} tamanho="xs" />
+                        <span aria-hidden="true">{variacao} vs. antes</span>
+                        <span className="sr-only">{frase}</span>
+                      </span>
+                    </>
                   ) : (
-                    <span className="app-meta flex items-center gap-1" title={frase}>
-                      <Icone de={IconeDaVariacao} tamanho="xs" />
-                      <span aria-hidden="true">{variacao} vs. antes</span>
-                      <span className="sr-only">{frase}</span>
+                    // U-016: sem a leitura da fonte, nem o número nem a variação (o zero seria falso).
+                    <span className="app-sm" style={{ color: lida === "falhou" ? "var(--aviso)" : "var(--texto-3)" }}>
+                      {lida === "falhou" ? NAO_CONSEGUI_LER : "Carregando…"}
                     </span>
                   )}
                 </button>
@@ -733,19 +900,41 @@ function Estatisticas({ state, agora }: { readonly state: DataState; readonly ag
         <div className="item-solto inicio-grafico" data-bloco="true" data-estatico="true">
           <p className="app-sm inicio-grafico-titulo">
             {METRICA[metrica].rotulo} {janela.unidade}
-            <span className="app-meta"> · {metrica === "tarefasConcluidas" && semTarefas ? "—" : fmt.number(escolhida.valor)} no período</span>
+            {leituraDaFonte(metrica) === "ok" ? <span className="app-meta"> · {fmt.number(escolhida.valor)} no período</span> : null}
           </p>
-          <Colunas
-            colunas={leitura.janela.baldes.map((balde, i) => ({
-              rotulo: balde.rotulo,
-              rotuloLongo: balde.rotuloLongo,
-              valor: escolhida.porBalde[i] ?? 0,
-            }))}
-            formata={fmt.number}
-            legenda={`${METRICA[metrica].rotulo} ${janela.unidade}, ${janela.descricao.toLocaleLowerCase("pt-BR")}`}
-            cor={METRICA[metrica].cor}
-            rotulosACada={janela.rotulosACada}
-          />
+          {leituraDaFonte(metrica) === "falhou" ? (
+            <div className="inicio-grafico-vazio">
+              <p className="app-base" style={{ color: "var(--aviso)" }}>
+                {`Não consegui ler ${METRICA[metrica].artigo} ${METRICA[metrica].rotulo} agora.`}
+              </p>
+              <Button size="sm" onClick={relerEstatisticas}>
+                Tentar de novo
+              </Button>
+            </div>
+          ) : leituraDaFonte(metrica) === "carregando" ? (
+            <div className="inicio-grafico-vazio">
+              <p className="app-meta">Carregando…</p>
+            </div>
+          ) : escolhida.valor === 0 ? (
+            // U-077: nada no período, em palavras; sete trilhos iguais pareciam sete barras cheias.
+            <div className="inicio-grafico-vazio">
+              <p className="app-base" style={{ color: "var(--texto-2)" }}>
+                {fraseDoGraficoVazio(metrica, periodo)}
+              </p>
+            </div>
+          ) : (
+            <Colunas
+              colunas={leitura.janela.baldes.map((balde, i) => ({
+                rotulo: balde.rotulo,
+                rotuloLongo: balde.rotuloLongo,
+                valor: escolhida.porBalde[i] ?? 0,
+              }))}
+              formata={fmt.number}
+              legenda={`${METRICA[metrica].rotulo} ${janela.unidade}, ${janela.descricao.toLocaleLowerCase("pt-BR")}`}
+              cor={METRICA[metrica].cor}
+              rotulosACada={janela.rotulosACada}
+            />
+          )}
         </div>
       </div>
     </section>

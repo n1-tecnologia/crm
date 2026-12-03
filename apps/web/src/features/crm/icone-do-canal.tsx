@@ -1,0 +1,91 @@
+"use client";
+
+/**
+ * O ÍCONE DE CANAL, num lugar só (WP3 do pente fino). Antes cada tela desenhava o
+ * seu: a aba do fio com o Lucide cru no traço 2, o disco da lista a 12 px, a
+ * coluna do Contato com a arroba no lugar do Instagram (a arroba é menção, não
+ * Instagram). Agora cada tipo de Canal tem UM desenho, no traço 1,5 do sistema:
+ *
+ *   - `IconeDoCanal` (o tipo e o tamanho do token): o Lucide pelo `<Icone>` e as
+ *     marcas desenhadas (Instagram, LinkedIn) na mesma medida.
+ *   - `CHANNEL_ICON`: o mapa por tipo que as telas de antes leem, com a medida na
+ *     CLASSE (`size-[var(--icone-xs)]`). Continua exportado, aqui e pelo
+ *     `conversation-thread.tsx` (o teste da página da Conversa o simula, e a ficha
+ *     da Tarefa, a Lista e Conectar Canal o leem), agora no traço 1,5.
+ *
+ * Todo ícone de Canal é decoração: o nome do Canal está sempre ao lado (ou no
+ * nome acessível do controle), então o desenho é `aria-hidden`.
+ */
+
+import type { CSSProperties, ReactNode } from "react";
+import { Globe, Mail, MessageCircle, type LucideIcon } from "lucide-react";
+import { InstagramIcon, LinkedinIcon } from "@/features/crm/brand-icons";
+import { Icone, cn, type TamanhoIcone } from "@/features/shell/ui";
+import type { ChannelType } from "@n1/dominio/types";
+
+/** Os tipos que o Lucide desenha; os outros são marca (`brand-icons.tsx`). */
+const DO_LUCIDE: Partial<Record<ChannelType, LucideIcon>> = {
+  whatsapp: MessageCircle,
+  email: Mail,
+  chatDoSite: Globe,
+};
+
+const DA_MARCA: Partial<Record<ChannelType, (props: { readonly className?: string; readonly style?: CSSProperties }) => ReactNode>> = {
+  instagram: InstagramIcon,
+  linkedin: LinkedinIcon,
+};
+
+/** A mesma medida do `<Icone>`: o token, que cresce nos degraus. */
+const MEDIDA: Record<TamanhoIcone, string> = {
+  xs: "var(--icone-xs)",
+  sm: "var(--icone-sm)",
+  md: "var(--icone-md)",
+  lg: "var(--icone-lg)",
+};
+
+export function IconeDoCanal({
+  tipo,
+  tamanho = "sm",
+  className,
+  style,
+  medidaNaClasse = false,
+}: {
+  readonly tipo: ChannelType;
+  readonly tamanho?: TamanhoIcone;
+  readonly className?: string;
+  readonly style?: CSSProperties;
+  /** A medida vem da classe de quem chama (o `CHANNEL_ICON` de antes), não do token de `tamanho`. */
+  readonly medidaNaClasse?: boolean;
+}): ReactNode {
+  const doLucide = DO_LUCIDE[tipo];
+  if (doLucide) {
+    // Sem a medida do token no `style`, a classe de quem chama dimensiona (o `<Icone>` põe a do token por padrão).
+    const semMedida = medidaNaClasse ? { width: undefined, height: undefined } : undefined;
+    return <Icone de={doLucide} tamanho={tamanho} className={className} style={{ ...semMedida, ...style }} />;
+  }
+  const Marca = DA_MARCA[tipo] ?? InstagramIcon;
+  return (
+    <Marca
+      className={cn("shrink-0", className)}
+      style={medidaNaClasse ? style : { width: MEDIDA[tamanho], height: MEDIDA[tamanho], ...style }}
+    />
+  );
+}
+
+/** O ícone de um tipo com a medida na classe: o contrato do `CHANNEL_ICON`. */
+type IconeDeCanalNaClasse = (props: { readonly className?: string }) => ReactNode;
+
+function naClasse(tipo: ChannelType): IconeDeCanalNaClasse {
+  function IconeDoTipoNaClasse({ className }: { readonly className?: string }) {
+    return <IconeDoCanal tipo={tipo} medidaNaClasse className={className} />;
+  }
+  return IconeDoTipoNaClasse;
+}
+
+export const CHANNEL_ICON: Record<ChannelType, IconeDeCanalNaClasse> = {
+  whatsapp: naClasse("whatsapp"),
+  instagram: naClasse("instagram"),
+  linkedin: naClasse("linkedin"),
+  email: naClasse("email"),
+  chatDoSite: naClasse("chatDoSite"),
+};

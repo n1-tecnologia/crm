@@ -16,7 +16,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { AlignLeft, Bot, Fingerprint, Landmark, Sparkles, Type, UserRound } from "lucide-react";
+import { AlignLeft, Fingerprint, Landmark, Sparkles, Type, UserRound } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
   arquivarHabilidade,
@@ -34,11 +34,36 @@ import {
 import { disponibilidadeDaConcessao, efeitoDeclarado, rascunhoDaHabilidade, versaoCorrenteDaHabilidade } from "@n1/dominio/derive-ia";
 import type { Skill, SkillGrant, SkillVersion } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
-import { EditorDeTexto, useAvisos, useNomeDoAtor } from "@/features/shell/ficha";
+import { EditorDeTexto, useNomeDoAtor } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "../avisos";
 import { EFFECT_CLASS_LABEL } from "@/features/shell/format";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { marcarChegada, useRecente } from "@/features/shell/recente";
-import { ActionMenu, Button, CabecalhoDePainel, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, PageHeader, Painel, Pilula, RecordPanel, RecordRow, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
+import {
+  AcoesDoCabecalho,
+  ActionMenu,
+  Button,
+  CabecalhoDePainel,
+  ConditionMarker,
+  ConfirmDialog,
+  CorpoDeTela,
+  EmptyState,
+  Field,
+  Icone,
+  PageHeader,
+  Painel,
+  Pilula,
+  RecordPanel,
+  RecordRow,
+  ReguaDeSecao,
+  Select,
+  StateSeal,
+  type AcaoDoCabecalho,
+  type ItemDeMenu,
+} from "@/features/shell/ui";
+import { Leitura } from "../leitura";
+import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
+import { ListaDeProblemas, contarProblemas } from "../lista-de-problemas";
 import { useFormat } from "@/features/shell/use-format";
 import { DISPONIBILIDADE_TOM, EFEITO_LABEL, EFEITO_TOM, VERSAO_LABEL, VERSAO_TOM } from "../rotulos";
 import { ConcederHabilidadeDialog, recusaDeConcederAAlgumAgente } from "./conceder-habilidade-dialog";
@@ -62,7 +87,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
   const run = useRun();
   const fmt = useFormat();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const authorLabel = useNomeDoAtor();
   const recente = useRecente();
   const [navegar] = useNavegar();
@@ -71,14 +96,16 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
   const [versaoTocada, setVersaoTocada] = useState<number | null>(null);
   // A Concessão do último diálogo (fixar, revogar) fica lembrada para o diálogo sair animando em vez de desmontar.
   const [concessaoEmFoco, setConcessaoEmFoco] = useState<string | null>(null);
+  // WP6a (U-130): o formulário do rascunho tem mudança não gravada — publicar agora publicaria o gravado, não o que está na tela.
+  const [rascunhoSujo, setRascunhoSujo] = useState(false);
 
   const skill = state.skills.find((s) => s.id === skillId);
   if (!skill) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Habilidade não encontrada" />
         <CorpoDeTela>
-          <EmptyState title="Habilidade não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
+          <EmptyState title="Habilidade não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
       </div>
     );
@@ -87,8 +114,9 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
   const corrente = versaoCorrenteDaHabilidade(skill);
   const rascunho = rascunhoDaHabilidade(skill);
   const plataforma = skill.ownership === "plataforma";
-  const recusaEditar = recusaDeGovernarHabilidade(state, memberId, skill, "editar");
-  const recusaAdministrar = recusaDeGovernarHabilidade(state, memberId, skill, "administrar");
+  // WP6a (U-138): a frase do domínio vai à faixa, ao `title` das linhas e ao motivo do ⋯; sem o código da regra.
+  const recusaEditar = motivoSemCodigo(recusaDeGovernarHabilidade(state, memberId, skill, "editar"));
+  const recusaAdministrar = motivoSemCodigo(recusaDeGovernarHabilidade(state, memberId, skill, "administrar"));
   const motivoLeitura = recusaEditar ?? (skill.lifecycle !== "ativo" ? "Restaure a Habilidade antes de editar." : undefined);
   const problemas = rascunho ? validarRascunhoDaHabilidade(state, skill, rascunho) : [];
   const n = problemas.length;
@@ -96,15 +124,16 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
     recusaAdministrar ??
     (skill.lifecycle !== "ativo" ? "Restaure a Habilidade antes de publicar." : undefined) ??
     (!rascunho ? "Não há rascunho para publicar." : undefined) ??
-    (n > 0 ? `${n} problema${n > 1 ? "s" : ""} de validação (RN-HAB-06).` : undefined);
-  const recusaRascunhoNovo = motivoLeitura ?? (rascunho ? "A Habilidade já tem um rascunho: edite-o ou descarte-o (RN-HAB-04)." : undefined);
-  const recusaDescartar = recusaEditar ?? (!rascunho ? "Não há rascunho para descartar." : skill.versions.length === 1 ? "Este é a única Versão da Habilidade: descartá-la a deixaria vazia (INV-HAB-01)." : undefined);
+    (rascunhoSujo ? "Grave o rascunho antes de publicar: há mudanças não gravadas." : undefined) ??
+    (n > 0 ? `Corrija antes de publicar: ${contarProblemas(n)}.` : undefined);
+  const recusaRascunhoNovo = motivoLeitura ?? (rascunho ? "A Habilidade já tem um rascunho: edite-o ou descarte-o." : undefined);
+  const recusaDescartar = recusaEditar ?? (!rascunho ? "Não há rascunho para descartar." : skill.versions.length === 1 ? "Esta é a única Versão da Habilidade: descartá-la a deixaria vazia." : undefined);
   // Conceder sem Versão publicada é permitido: a Concessão nasce indisponível e o diálogo avisa (RN-HAB-03).
   // Mas sem Agente ao alcance (Convidado, ou Membro sem Agente próprio) não há a quem conceder: o botão diz por quê (§11).
   const recusaConceder = skill.lifecycle !== "ativo" ? "Só uma Habilidade ativa é concedida." : recusaDeConcederAAlgumAgente(state, memberId);
   const concessoes = state.skillGrants.filter((g) => g.skillId === skill.id);
   const versoes = [...skill.versions].sort((a, b) => b.number - a.number);
-  const activity = state.activity.filter((a) => a.objectId === skill.id);
+  const activity = atividadesSemCodigo(state.activity.filter((a) => a.objectId === skill.id));
   const fechar = () => setDialogo(null);
 
   const gravar = (patch: Parameters<typeof editarHabilidade>[3], mensagem: string) => report(run((data, me) => editarHabilidade(data, me, skill.id, patch)), mensagem);
@@ -114,14 +143,32 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
     report(r, r.ok ? `Rascunho v${r.value.number} criado${numero !== undefined ? ` a partir da v${numero}` : " a partir da corrente"}.` : "");
   };
 
-  const menu = [
-    ...(plataforma ? [{ label: "Copiar para o Espaço de Trabalho", onSelect: () => setDialogo({ tipo: "copiar" }), ...(corrente ? {} : { disabledReason: "A Habilidade da plataforma não tem Versão publicada para copiar." }) }] : []),
-    { label: "Criar rascunho a partir da corrente", onSelect: () => criarRascunhoDe(), ...(recusaRascunhoNovo ? { disabledReason: recusaRascunhoNovo } : !corrente ? { disabledReason: "Não há Versão publicada: parta de uma Versão na tabela." } : {}) },
-    { label: "Descartar rascunho", destructive: true, onSelect: () => setDialogo({ tipo: "descartar" }), ...(recusaDescartar ? { disabledReason: recusaDescartar } : {}) },
-    { label: "Conceder a um Agente", onSelect: () => setDialogo({ tipo: "conceder" }), ...(recusaConceder ? { disabledReason: recusaConceder } : {}) },
-    skill.lifecycle === "arquivado"
-      ? { label: "Restaurar", onSelect: () => report(run((data, me) => restaurarHabilidade(data, me, skill.id)), "Habilidade restaurada: as Concessões voltam a ser avaliadas."), ...(recusaAdministrar ? { disabledReason: recusaAdministrar } : {}) }
-      : { label: "Arquivar", destructive: true, onSelect: () => setDialogo({ tipo: "arquivar" }), ...(recusaAdministrar ? { disabledReason: recusaAdministrar } : skill.lifecycle !== "ativo" ? { disabledReason: "Só uma Habilidade ativa é arquivada." } : {}) },
+  /*
+    WP6a (U-130) — UMA ação sólida, a do estado: a da plataforma copia; a
+    arquivada restaura; com rascunho, publica; sem rascunho, cria um a partir
+    da corrente. Publicar não se repete na Validação, e o que é botão não se
+    repete no ⋯.
+  */
+  const restaurar = () => report(run((data, me) => restaurarHabilidade(data, me, skill.id)), "Habilidade restaurada: as Concessões voltam a ser avaliadas.");
+  const primaria: AcaoDoCabecalho | undefined = plataforma
+    ? { rotulo: "Copiar para o Espaço de Trabalho", onClick: () => setDialogo({ tipo: "copiar" }), ...(corrente ? {} : { desligadoPor: "A Habilidade da plataforma não tem Versão publicada para copiar." }) }
+    : skill.lifecycle === "arquivado"
+      ? { rotulo: "Restaurar", onClick: restaurar, ...(recusaAdministrar ? { desligadoPor: recusaAdministrar } : {}) }
+      : rascunho
+        ? { rotulo: `Publicar v${rascunho.number}`, onClick: () => setDialogo({ tipo: "publicar" }), ...(recusaPublicar ? { desligadoPor: recusaPublicar } : {}) }
+        : corrente
+          ? { rotulo: `Criar rascunho a partir da v${corrente.number}`, onClick: () => criarRascunhoDe(), ...(recusaRascunhoNovo ? { desligadoPor: recusaRascunhoNovo } : {}) }
+          : undefined;
+  const menu: ItemDeMenu[] = [
+    { label: "Conceder a um Agente…", onSelect: () => setDialogo({ tipo: "conceder" }), ...(recusaConceder ? { disabledReason: recusaConceder } : {}) },
+    ...(skill.lifecycle === "arquivado" && plataforma ? [{ label: "Restaurar", onSelect: restaurar, ...(recusaAdministrar ? { disabledReason: recusaAdministrar } : {}) }] : []),
+  ];
+  // Arquivar é destrutiva aqui e no cartão de Personalizar: fim do ⋯, em vermelho, com confirmação destrutiva.
+  const destrutivas: Omit<ItemDeMenu, "destructive">[] = [
+    ...(rascunho ? [{ label: "Descartar rascunho…", onSelect: () => setDialogo({ tipo: "descartar" }), ...(recusaDescartar ? { disabledReason: recusaDescartar } : {}) }] : []),
+    ...(skill.lifecycle !== "arquivado"
+      ? [{ label: "Arquivar…", onSelect: () => setDialogo({ tipo: "arquivar" }), ...(recusaAdministrar ? { disabledReason: recusaAdministrar } : skill.lifecycle !== "ativo" ? { disabledReason: "Só uma Habilidade ativa é arquivada." } : {}) }]
+      : []),
   ];
 
   const versaoObsoletando = dialogo?.tipo === "obsoletar" ? skill.versions.find((v) => v.number === dialogo.numero) : undefined;
@@ -139,20 +186,13 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
         title={skill.name}
         seal={
           <>
-            <StateSeal state={skill.lifecycle} />
+            <StateSeal state={skill.lifecycle} genero="feminino" />
             {corrente ? <Pilula tom="sucesso">v{corrente.number} publicada</Pilula> : <ConditionMarker tone="neutral">sem Versão publicada</ConditionMarker>}
             {rascunho ? <Pilula tom="aviso">v{rascunho.number} em rascunho</Pilula> : null}
             {plataforma ? <Pilula tom="info">da plataforma</Pilula> : null}
           </>
         }
-        actions={
-          <>
-            <Button variant="primary" size="sm" onClick={() => setDialogo({ tipo: "publicar" })} disabled={recusaPublicar !== undefined} {...(recusaPublicar ? { disabledReason: recusaPublicar } : {})}>
-              Publicar v{rascunho?.number ?? (corrente ? corrente.number + 1 : 1)}
-            </Button>
-            <ActionMenu items={menu} />
-          </>
-        }
+        actions={<AcoesDoCabecalho {...(primaria ? { primaria } : {})} menu={menu} destrutivas={destrutivas} rotuloDoMenu="Ações da Habilidade" />}
       />
 
       {motivoLeitura ? (
@@ -171,28 +211,33 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
                 <div className="grid min-w-0 content-start gap-0.5">
                   <LinhaDeProp icone={Type} rotulo="Nome" valor={skill.name} editavel={!motivoLeitura} motivo={motivoLeitura} editor={<EditorDeTexto valor={skill.name} onSave={(v) => gravar({ name: v }, "Habilidade renomeada.")} />} />
                   <LinhaDeProp icone={AlignLeft} rotulo="Descrição" valor={skill.description || "Adicionar descrição…"} editavel={!motivoLeitura} motivo={motivoLeitura} editor={<EditorDeTexto valor={skill.description} onSave={(v) => gravar({ description: v }, "Descrição alterada.")} placeholder="O que a Habilidade faz" />} />
-                  <LinhaDeProp icone={Landmark} rotulo="Pertencimento" valor={plataforma ? "plataforma" : "Espaço de Trabalho"} motivo={plataforma ? "Uma Habilidade da plataforma não é editada pelo Espaço de Trabalho: copie-a (INV-HAB-07)." : "Nasceu no Espaço de Trabalho."} />
+                  {/* WP6a (U-130): o que não se edita é TEXTO (`controle`), não um botão desligado que parecia editável. */}
+                  <LinhaDeProp icone={Landmark} rotulo="Pertencimento" controle={<Leitura>{plataforma ? "plataforma" : "Espaço de Trabalho"}</Leitura>} />
                 </div>
                 <div className="grid min-w-0 content-start gap-0.5">
-                  <LinhaDeProp icone={UserRound} rotulo="Criador" valor={`${authorLabel(skill.createdBy)} · ${fmt.relative(skill.createdAt)}`} motivo="Imutável: a Habilidade tem Criador e Publicador, nunca Proprietário (B71)." />
-                  <LinhaDeProp icone={Fingerprint} rotulo="Proveniência" valor={skill.provenance ? `cópia de “${skill.provenance.sourceName}” · ${fmt.relative(skill.provenance.at)}` : "Nenhuma"} motivo="Sem vínculo vivo com a origem (DO-HAB-07)." />
-                  <LinhaDeProp icone={Bot} rotulo="Agentes com Concessão" valor={<span className="app-numero">{concessoes.length}</span>} motivo="Muda por “Conceder” e “Revogar”." />
+                  <LinhaDeProp icone={UserRound} rotulo="Criador" controle={<Leitura>{`${authorLabel(skill.createdBy)} · ${fmt.relative(skill.createdAt)}`}</Leitura>} />
+                  <LinhaDeProp
+                    icone={Fingerprint}
+                    rotulo="Proveniência"
+                    controle={<Leitura>{skill.provenance ? `cópia de “${skill.provenance.sourceName}” · ${fmt.relative(skill.provenance.at)}` : "Nenhuma"}</Leitura>}
+                  />
+                  {/* "Agentes com Concessão" saiu daqui: o painel ao lado já conta (aparecia duas vezes). */}
                 </div>
               </div>
             </Painel>
 
             {rascunho && !motivoLeitura ? (
-              <RascunhoDaHabilidade key={`${skill.id}-v${rascunho.number}`} skill={skill} rascunho={rascunho} report={report} />
+              <RascunhoDaHabilidade key={`${skill.id}-v${rascunho.number}`} skill={skill} rascunho={rascunho} report={report} aoMudar={setRascunhoSujo} />
             ) : rascunho ? (
               <VersaoEmLeitura skill={skill} versao={rascunho} titulo={`Rascunho v${rascunho.number}`} nota={motivoLeitura ?? "Só leitura."} />
             ) : null}
 
             {corrente ? (
-              <VersaoEmLeitura skill={skill} versao={corrente} titulo={`Versão corrente · v${corrente.number}`} nota="Uma Versão publicada não é editada (RN-HAB-07): mudar é criar um rascunho a partir dela." />
+              <VersaoEmLeitura skill={skill} versao={corrente} titulo={`Versão corrente · v${corrente.number}`} nota="Uma Versão publicada não é editada: mudar é criar um rascunho a partir dela." />
             ) : (
               <Painel className="min-w-0">
                 <CabecalhoDePainel titulo="Versão corrente" />
-                <EmptyState compact title="Sem Versão publicada." hint="Nenhuma Concessão exerce esta Habilidade até publicar uma Versão (RN-HAB-03)." />
+                <EmptyState compact title="Sem Versão publicada." hint="Nenhuma Concessão exerce esta Habilidade até publicar uma Versão." />
               </Painel>
             )}
 
@@ -218,7 +263,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
                           <span className="app-md" style={{ color: "var(--texto)" }}>
                             v{v.number}
                           </span>
-                          {fixadas > 0 ? <span className="app-meta"> · {fixadas === 1 ? "1 Concessão fixada" : `${fixadas} Concessões fixadas`}</span> : null}
+                          {fixadas > 0 ? <span className="app-meta"> · {fmt.contagem(fixadas, "Concessão fixada", "Concessões fixadas")}</span> : null}
                         </td>
                         <td className="whitespace-nowrap">
                           <Pilula tom={VERSAO_TOM[v.state]}>{VERSAO_LABEL[v.state]}</Pilula>
@@ -253,36 +298,20 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
 
           {/* ------------------------------------------------ coluna lateral */}
           <div className="grid min-w-0 content-start gap-3">
-            <RecordPanel title="Validação" count={rascunho ? n : undefined}>
+            {/* WP6a (U-130): a Validação só valida; Publicar mora no cabeçalho. */}
+            <RecordPanel title="Validação" {...(rascunho && n > 0 ? { count: n } : {})}>
               {!rascunho ? (
                 <p className="app-sm" style={{ color: "var(--texto-3)" }}>
                   Sem rascunho: nada a validar. Crie um a partir de uma Versão para editar.
                 </p>
-              ) : n === 0 ? (
-                <p className="app-sm" style={{ color: "var(--sucesso)" }}>
-                  Nenhum problema. O rascunho pode ser publicado.
-                </p>
               ) : (
-                <ol className="grid gap-2">
-                  {problemas.map((p, i) => (
-                    <li key={i} className="app-sm flex items-start gap-2" style={{ color: "var(--texto-2)" }}>
-                      <ConditionMarker tone="danger">{p.regra}</ConditionMarker>
-                      <span className="min-w-0 flex-1">{p.mensagem}</span>
-                    </li>
-                  ))}
-                </ol>
+                <ListaDeProblemas itens={problemas.map((p) => ({ mensagem: p.mensagem, tipo: "problema" as const }))} semProblema="Nenhum problema: o rascunho pode ser publicado." />
               )}
-              {rascunho ? (
-                <div className="mt-3">
-                  <Button variant="primary" full onClick={() => setDialogo({ tipo: "publicar" })} disabled={recusaPublicar !== undefined} {...(recusaPublicar ? { disabledReason: recusaPublicar } : {})}>
-                    Publicar v{rascunho.number}
-                  </Button>
-                </div>
-              ) : null}
             </RecordPanel>
 
             <RecordPanel
-              title="Agentes com Concessão"
+              // Terceira passada · P3-1 (U-138): o painel diz quem tem a Habilidade; "Concessão" fica nos diálogos e no ⋯.
+              title="Agentes com esta Habilidade"
               count={concessoes.length}
               action={
                 <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "conceder" })} disabled={recusaConceder !== undefined} {...(recusaConceder ? { disabledReason: recusaConceder } : {})}>
@@ -291,7 +320,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
               }
             >
               {concessoes.length === 0 ? (
-                <EmptyState compact title="Nenhum Agente tem esta Habilidade concedida." hint="A Concessão é a única origem de executar (RN-HAB-12)." />
+                <EmptyState compact title="Nenhum Agente tem esta Habilidade concedida." hint="Só o Agente que recebe a Habilidade pode usá-la." />
               ) : (
                 <ul className="pilha-solta cascata">
                   {concessoes.map((grant) => (
@@ -373,7 +402,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "arquivar"}
         title={`Arquivar “${skill.name}”?`}
-        description={`${concessoes.length === 0 ? "Nenhuma Concessão depende dela" : concessoes.length === 1 ? "A Concessão a um Agente fica indisponível" : `As ${concessoes.length} Concessões ficam indisponíveis`}; exercícios em curso terminam com a Versão carregada (RN-HAB-14). O rascunho fica preservado e o nome continua reservado (RN-HAB-02).`}
+        description={`${concessoes.length === 0 ? "Nenhuma Concessão depende dela" : concessoes.length === 1 ? "A Concessão a um Agente fica indisponível" : `As ${fmt.number(concessoes.length)} Concessões ficam indisponíveis`}; exercícios em curso terminam com a Versão carregada. O rascunho fica preservado e o nome continua reservado.`}
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
@@ -385,7 +414,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "descartar"}
         title={`Descartar o rascunho v${rascunho?.number ?? ""}?`}
-        description="O que foi editado desde a última publicação se perde; a numeração não é reutilizada. Para voltar a editar, crie um rascunho a partir de uma Versão (12.2)."
+        description="O que foi editado desde a última publicação se perde; a numeração não é reutilizada. Para voltar a editar, crie um rascunho a partir de uma Versão."
         confirmLabel="Descartar"
         destructive
         onConfirm={() => {
@@ -397,7 +426,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "obsoletar"}
         title={`Obsoletar a Versão ${versaoObsoletando?.number ?? ""}?`}
-        description={`Uma Versão obsoleta nunca é exercida (RN-HAB-03). ${fixadasNaObsoletando === 0 ? "Nenhuma Concessão está fixada nela." : fixadasNaObsoletando === 1 ? "A Concessão fixada nela fica indisponível." : `As ${fixadasNaObsoletando} Concessões fixadas nela ficam indisponíveis.`} Execuções passadas ficam íntegras (INV-HAB-03).`}
+        description={`Uma Versão obsoleta nunca é exercida. ${fixadasNaObsoletando === 0 ? "Nenhuma Concessão está fixada nela." : fixadasNaObsoletando === 1 ? "A Concessão fixada nela fica indisponível." : `As ${fmt.number(fixadasNaObsoletando)} Concessões fixadas nela ficam indisponíveis.`} Execuções passadas ficam íntegras.`}
         confirmLabel="Obsoletar"
         destructive
         onConfirm={() => {
@@ -425,7 +454,7 @@ export function HabilidadeCompleta({ skillId }: { readonly skillId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "revogar"}
         title={concessaoEmDialogo ? `Revogar de ${state.agents.find((a) => a.id === concessaoEmDialogo.agentId)?.name ?? "Agente"}?` : "Revogar a Concessão?"}
-        description="O Agente deixa de exercer esta Habilidade a partir da próxima Execução; exercícios em curso terminam com a Versão carregada (RN-HAB-14). Isto cria a Versão seguinte do Agente (RN-AGE-06)."
+        description="O Agente deixa de exercer esta Habilidade a partir da próxima Execução; exercícios em curso terminam com a Versão carregada. Isto cria a Versão seguinte do Agente."
         confirmLabel="Revogar"
         destructive
         onConfirm={() => {
@@ -452,7 +481,7 @@ function VersaoEmLeitura({ skill, versao, titulo, nota }: { readonly skill: Skil
       <span className="identificador">{p.name}</span>
       <span className="app-meta">{TIPO_DE_PARAMETRO_LABEL[p.type] ?? p.type}</span>
       {p.required ? <span className="app-coluna">obrigatório</span> : null}
-      {p.description ? <span className="app-meta">— {p.description}</span> : null}
+      {p.description ? <span className="app-meta">· {p.description}</span> : null}
     </li>
   );
   return (
@@ -550,14 +579,14 @@ function VersaoEmLeitura({ skill, versao, titulo, nota }: { readonly skill: Skil
                 })}
               </ul>
             )}
-            <p className="app-meta mt-1">Declaração, não concessão (RN-HAB-10).</p>
+            <p className="app-meta mt-1">Sugestão: não dá acesso às Coleções.</p>
           </div>
         </div>
         <dl className="grid gap-x-6 sm:grid-cols-2">
           <RecordRow label="Criada">{fmt.relative(versao.createdAt)}</RecordRow>
-          <RecordRow label="Publicada">{versao.publishedAt ? `${versao.publishedBy ? `${authorLabel({ kind: "member", id: versao.publishedBy })} · ` : ""}${fmt.instant(versao.publishedAt)}` : "—"}</RecordRow>
+          <RecordRow label="Publicada">{versao.publishedAt ? `${versao.publishedBy ? `${authorLabel({ kind: "member", id: versao.publishedBy })} · ` : ""}${fmt.instant(versao.publishedAt)}` : "não publicada"}</RecordRow>
         </dl>
-        {skill.ownership === "plataforma" ? <p className="app-meta">Publicada pela plataforma; o Espaço de Trabalho só a referencia ou copia (INV-HAB-07).</p> : null}
+        {skill.ownership === "plataforma" ? <p className="app-meta">Publicada pela plataforma; o Espaço de Trabalho só a referencia ou copia.</p> : null}
       </div>
     </Painel>
   );
@@ -598,21 +627,21 @@ function LinhaDeConcessao({
         <ActionMenu
           label={`Ações da Concessão a ${agent?.name ?? "Agente"}`}
           items={[
-            { label: "Fixar versão…", onSelect: onFixar, ...(governar ? { disabledReason: governar } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar (RN-HAB-03)." } : {}) },
+            { label: "Fixar Versão…", onSelect: onFixar, ...(governar ? { disabledReason: governar } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar." } : {}) },
             { label: "Seguir a corrente", onSelect: onSeguir, ...(governar ? { disabledReason: governar } : grant.pinnedVersion === undefined ? { disabledReason: "Já segue a corrente." } : {}) },
             { label: "Revogar", destructive: true, onSelect: onRevogar, ...(governar ? { disabledReason: governar } : {}) },
           ]}
         />
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
+        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `Versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
         <Pilula tom={DISPONIBILIDADE_TOM[disponibilidade.disponivel ? "disponivel" : "indisponivel"]}>{disponibilidade.disponivel ? "disponível" : "indisponível"}</Pilula>
       </div>
       {!disponibilidade.disponivel ? (
         <ul className="mt-1 grid gap-0.5">
           {disponibilidade.motivos.map((motivo) => (
             <li key={motivo} className="app-meta">
-              · {motivo}
+              · {semCodigoDeRegra(motivo)}
             </li>
           ))}
         </ul>
@@ -645,9 +674,10 @@ function FixarVersaoDialog({
   const motivo = escolhida === undefined ? "Escolha a Versão a fixar." : escolhida === grant.pinnedVersion ? "A Concessão já está fixada nesta Versão." : undefined;
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={`Fixar a Versão para ${agent?.name ?? "o Agente"}`}
-      description={`Fixada, a Concessão não acompanha publicações futuras: só uma Versão publicada é exercível (RN-HAB-03), e obsoletar a fixada a torna indisponível. Hoje ${grant.pinnedVersion !== undefined ? `está fixada na v${grant.pinnedVersion}` : `segue a corrente${corrente ? ` (v${corrente.number})` : ""}`}.`}
+      description={`Fixada, a Concessão não acompanha publicações futuras: só uma Versão publicada é exercível, e obsoletar a fixada a torna indisponível. Hoje ${grant.pinnedVersion !== undefined ? `está fixada na v${grant.pinnedVersion}` : `segue a corrente${corrente ? ` (v${corrente.number})` : ""}`}.`}
       confirmLabel="Fixar"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => {

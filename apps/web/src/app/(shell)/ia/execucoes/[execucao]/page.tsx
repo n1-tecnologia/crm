@@ -22,7 +22,8 @@ import Link from "next/link";
 import { use } from "react";
 import { useData } from "@/dados/store";
 import { executionChainOf } from "@n1/dominio/derive";
-import { ACTOR_KIND_LABEL, EFFECT_CLASS_LABEL } from "@/features/shell/format";
+import { MARCADOR_DA_REFERENCIA_LABEL, RESULTADO_DO_PASSO_LABEL } from "@/features/ia/rotulos";
+import { ACTOR_KIND_LABEL, AUTONOMY_LABEL, EFFECT_CLASS_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
   ActorAvatar,
@@ -30,6 +31,7 @@ import {
   ConditionMarker,
   CorpoDeTela,
   EmptyState,
+  limparTextoDoDominio,
   PageHeader,
   Painel,
   Pilula,
@@ -73,6 +75,21 @@ const ORIGIN_LABEL: Record<string, string> = {
   agente: "outro Agente",
   caixaDeEntrada: "Caixa de Entrada",
 };
+
+/** Fechamento · Frente D3 (U-064): o elo da Cadeia pelo nome da família, não pelo código ("automacao", sem acento). */
+const ELO_DA_CADEIA_LABEL: Record<string, string> = {
+  agente: "Agente",
+  automacao: "Automação",
+};
+
+/**
+ * O motivo do término como frase: sem o código da regra que o domínio às vezes leva ("Modelo inexistente
+ * (RN-AGE-08)") e com um ponto final só (o motivo escrito por um Membro já pode terminar em ponto).
+ */
+function fraseDoMotivo(motivo: string): string {
+  const limpo = limparTextoDoDominio(motivo);
+  return /[.!?…]$/u.test(limpo) ? limpo : `${limpo}.`;
+}
 
 /** O bloco de texto imutável — entrada, saída, objeto de um Passo. */
 function Bruto({ children, compacto = false }: { readonly children: React.ReactNode; readonly compacto?: boolean }) {
@@ -141,10 +158,10 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
         details={
           <>
             <span className="app-meta">origem: {ORIGIN_LABEL[record.origin] ?? record.origin}</span>
-            <span className="app-meta">autonomia efetiva: {record.effectiveAutonomy}</span>
+            <span className="app-meta">autonomia efetiva: {AUTONOMY_LABEL[record.effectiveAutonomy] ?? record.effectiveAutonomy}</span>
             <span className="app-meta">iniciada {fmt.relative(record.startedAt)}</span>
             {record.rehearsal ? (
-              <ConditionMarker tone="warning" title="B82 — escritas simuladas, sem efeito e sem memória.">
+              <ConditionMarker tone="warning" title="Ensaio: as escritas são simuladas, sem efeito e sem Memória.">
                 ensaio
               </ConditionMarker>
             ) : null}
@@ -152,13 +169,14 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
         }
       />
 
-      {isTerminal ? (
+      {/* WP6a (U-155): a faixa citava um botão "Tentar de novo" que a tela não tem, em linguagem de
+          especificação. Fica só quando há motivo a dizer, em palavras comuns. */}
+      {isTerminal && record.terminationReason ? (
         <p
           className="app-base shrink-0 px-4 py-2"
           style={{ background: "var(--superficie-2)", color: "var(--texto-3)", borderBottom: "1px solid var(--linha)" }}
         >
-          Estado terminal, imutável. “Tentar de novo” é uma Execução nova, não a continuação desta.
-          {record.terminationReason ? ` Motivo: ${record.terminationReason}.` : ""}
+          Esta Execução terminou e não muda mais. Motivo: {fraseDoMotivo(record.terminationReason)}
         </p>
       ) : null}
 
@@ -183,7 +201,7 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
                         ) : null}
                         <Pilula tom={link.id === record.id ? "acento" : "neutro"}>
                           {link.name}
-                          <span className="app-xs opacity-70">{link.kind}</span>
+                          <span className="app-xs opacity-70">{ELO_DA_CADEIA_LABEL[link.kind] ?? link.kind}</span>
                         </Pilula>
                       </li>
                     ))}
@@ -258,7 +276,10 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
               <Painel>
                 <CabecalhoDePainel titulo="Saída" />
                 <div className="p-3">
-                  <Bruto>{record.output}</Bruto>
+                  {/* Fechamento · Frente D (portão, U-064): a Saída de um Ensaio é frase do domínio ("Ensaio concluído: 3
+                      passo(s), 1 escrita(s) simulada(s).", `operations/ia/agentes.ts`) e sai limpa; a de uma Execução de
+                      verdade é o texto do Agente, livre, e fica como veio. */}
+                  <Bruto>{record.rehearsal ? limparTextoDoDominio(record.output) : record.output}</Bruto>
                 </div>
               </Painel>
             ) : null}
@@ -281,11 +302,12 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
                             {reference.documentTitle}
                           </span>
                           <span className="app-meta shrink-0">
-                            v{reference.version} · {reference.fragmentIds.length} Fragmento(s) ·{" "}
+                            v{reference.version} · {fmt.contagem(reference.fragmentIds.length, "Fragmento", "Fragmentos")} ·{" "}
                             {reference.collectionName}
                           </span>
+                          {/* Fechamento · Frente D3 (U-064): o marcador por extenso, não o código do domínio ("documentoNaLixeira"). */}
                           {reference.marker ? (
-                            <ConditionMarker tone="warning">{String(reference.marker)}</ConditionMarker>
+                            <ConditionMarker tone="warning">{MARCADOR_DA_REFERENCIA_LABEL[reference.marker]}</ConditionMarker>
                           ) : null}
                         </Link>
                       </li>
@@ -299,14 +321,21 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
           <aside className="grid min-w-0 content-start gap-3">
             <RecordPanel title="Quem agiu">
               <div className="grid gap-2">
-                <ActorLine label="Invocador" actor={record.invokedBy} state={state} />
+                <ActorLine label="Quem pediu" actor={record.invokedBy} state={state} />
                 {record.delegate ? (
                   <ActorLine label="Em nome de" actor={record.delegate} state={state} />
                 ) : null}
+                {/* Terceira passada · P3-1 (U-138): o efeito, não a língua da especificação ("interseção", "delegante").
+                    Três casos, e não dois: o delegante pode ser uma Automação ou um Agente (DO-AUT-15, o seed tem a
+                    `aut_proposta`), que não entra na conta (A9.3). Ali "Ninguém delegou" desmentiria o "Em nome de"
+                    logo acima. "As próprias permissões", e não "as permissões dele": na frase do meio, "dele" já é o
+                    Membro, e o segundo "dele" se leria como as permissões do Membro, o contrário do que aconteceu. */}
                 <p className="app-meta">
                   {record.delegate?.kind === "member"
-                    ? "A permissão efetiva é a interseção entre o Agente e este Membro."
-                    : "Sem delegante Membro: o Agente age só com as próprias permissões."}
+                    ? "O Agente só pôde fazer o que ele e este Membro têm permissão para fazer."
+                    : record.delegate
+                      ? "Só um Membro limita o que o Agente faz em nome dele: aqui, o Agente agiu só com as próprias permissões."
+                      : "Ninguém delegou: o Agente agiu só com as próprias permissões."}
                 </p>
               </div>
             </RecordPanel>
@@ -323,33 +352,37 @@ export default function ExecucaoPage({ params }: { params: Promise<{ execucao: s
                   )}
                 </RecordRow>
                 <RecordRow label="Versão">v{record.agentVersion}</RecordRow>
+                {/* Fechamento · Frente D3 (U-064): nunca o id cru. O padrão indisponível fica gravado como "padraoDaPlataforma",
+                    e o Modelo que saiu do catálogo, pelo id: as duas frases são as do domínio e da ficha do Agente. */}
                 <RecordRow label="Modelo">
-                  {state.models.find((m) => m.id === record.modelId)?.name ?? record.modelId}
+                  {record.modelId === "padraoDaPlataforma"
+                    ? "o padrão da plataforma"
+                    : (state.models.find((m) => m.id === record.modelId)?.name ?? "não existe mais")}
                 </RecordRow>
-                <RecordRow label="Autonomia efetiva">{record.effectiveAutonomy}</RecordRow>
+                <RecordRow label="Autonomia efetiva">{AUTONOMY_LABEL[record.effectiveAutonomy] ?? record.effectiveAutonomy}</RecordRow>
               </dl>
-              <p className="app-meta mt-2">A versão e o Modelo são fixados no início e não mudam no meio.</p>
+              <p className="app-meta mt-2">A Versão e o Modelo são fixados no início e não mudam no meio.</p>
             </RecordPanel>
 
             <RecordPanel title="Composição do Contexto">
               <dl>
                 <RecordRow label="Âncora">{record.contextComposition.anchor?.name ?? "nenhuma"}</RecordRow>
-                <RecordRow label="Registros lidos">{record.contextComposition.readRecordIds.length}</RecordRow>
-                <RecordRow label="Fragmentos">{record.contextComposition.fragmentRefs.length}</RecordRow>
-                <RecordRow label="Itens de memória">{record.contextComposition.memoryItemIds.length}</RecordRow>
-                <RecordRow label="Mensagens de Chat">{record.contextComposition.chatMessageIds.length}</RecordRow>
+                <RecordRow label="Registros lidos">{fmt.number(record.contextComposition.readRecordIds.length)}</RecordRow>
+                <RecordRow label="Fragmentos">{fmt.number(record.contextComposition.fragmentRefs.length)}</RecordRow>
+                <RecordRow label="Itens de Memória">{fmt.number(record.contextComposition.memoryItemIds.length)}</RecordRow>
+                <RecordRow label="Mensagens de Chat">{fmt.number(record.contextComposition.chatMessageIds.length)}</RecordRow>
               </dl>
-              <p className="app-meta mt-2">Só as referências: o Contexto é efêmero e nunca é guardado em conteúdo.</p>
+              <p className="app-meta mt-2">A Execução guarda só o que o Agente leu (as referências), nunca o conteúdo lido.</p>
             </RecordPanel>
 
             <RecordPanel title="Custo">
               <dl>
                 <RecordRow label="Unidades de Modelo">{fmt.number(record.cost.modelUnits)}</RecordRow>
-                <RecordRow label="Chamadas de Ferramenta">{record.cost.toolCalls}</RecordRow>
-                <RecordRow label="Execuções filhas">{record.cost.childExecutions}</RecordRow>
+                <RecordRow label="Chamadas de Ferramenta">{fmt.number(record.cost.toolCalls)}</RecordRow>
+                <RecordRow label="Execuções filhas">{fmt.number(record.cost.childExecutions)}</RecordRow>
                 <RecordRow label="Duração">{fmt.number(Math.round(record.cost.durationMs / 100) / 10)} s</RecordRow>
               </dl>
-              <p className="app-meta mt-2">O Custo é da Execução, nunca do Agente.</p>
+              <p className="app-meta mt-2">Estes números são só desta Execução.</p>
             </RecordPanel>
 
             <RecordPanel title="Solicitações de Aprovação" count={approvals.length}>
@@ -412,7 +445,7 @@ function StepResult({ result }: { readonly result: ExecutionStep["result"] }) {
           : "var(--texto-3)";
   return (
     <Pilula cor={color}>
-      {result}
+      {RESULTADO_DO_PASSO_LABEL[result] ?? result}
     </Pilula>
   );
 }
@@ -434,14 +467,22 @@ function ActorLine({
         : actor.kind === "automation"
           ? (state.automations.find((a) => a.id === actor.id)?.name ?? "Automação")
           : (ACTOR_KIND_LABEL[actor.kind] ?? actor.kind);
+  // WP6a (U-155): quem pediu leva ao registro dele (a Automação, o Agente), em vez de um nome solto.
+  const href = actor.kind === "automation" ? `/ia/automacoes/${actor.id}` : actor.kind === "agent" ? `/ia/agentes/${actor.id}` : undefined;
   return (
     <div className="flex items-center gap-2">
       <ActorAvatar kind={actor.kind as ActorKind} name={name} />
       <span className="min-w-0">
         <span className="app-meta block">{label}</span>
-        <span className="app-base block truncate" style={{ color: "var(--texto)" }}>
-          {name}
-        </span>
+        {href ? (
+          <Link href={href} className="app-base block truncate hover:underline" style={{ color: "var(--texto)" }} title={name}>
+            {name}
+          </Link>
+        ) : (
+          <span className="app-base block truncate" style={{ color: "var(--texto)" }} title={name}>
+            {name}
+          </span>
+        )}
       </span>
     </div>
   );

@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { montarTarefaConversacional } from "./tarefa-conversacional-de-teste";
 import { PAPEL_DO_VINCULO } from "@n1/dominio/derive-conversacional";
@@ -124,6 +124,29 @@ describe("a ficha da Tarefa conversacional lê o resumo da api", () => {
     expect(link?.getAttribute("href")).toBe("/crm/caixa-de-entrada/cv_nova_9");
   });
 
+  it("Terceira passada · P3-5 (U-091): o ⋯ da Tarefa conversacional não repete «Abrir na Caixa de Entrada»; o link do bloco é o caminho", () => {
+    state.links.push({
+      id: "lk_conversa_do_menu",
+      fromType: "task",
+      fromId: TAREFA,
+      toType: "conversation",
+      toId: "cv_do_menu_3",
+      role: PAPEL_DO_VINCULO.conversa,
+      createdBy: { kind: "member", id: state.workspace.ownerMemberId },
+      createdAt: "2026-11-04T12:00:00.000Z",
+    });
+    resumo.atual = RESUMO;
+    montar();
+    fireEvent.click(screen.getAllByRole("button", { name: "Ações" })[0] as HTMLElement);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /Abrir na Caixa de Entrada/ })).toBeNull();
+    // Os atos do CRM que só o ⋯ tem continuam lá.
+    expect(within(menu).getByRole("menuitem", { name: /Criar Negócio a partir desta Tarefa/ })).toBeTruthy();
+    // O caminho para a Conversa é o link da linha Conversa, à vista no bloco.
+    const link = screen.getByText("Abrir na Caixa de Entrada").closest("a");
+    expect(link?.getAttribute("href")).toBe("/crm/caixa-de-entrada/cv_do_menu_3");
+  });
+
   it("(c) sem Contato no resumo, o aviso aparece e nada do Contato do seed é mostrado (D-01)", () => {
     resumo.atual = { taskId: TAREFA, contato: null, canal: null, ultimaMensagem: null, negocio: null, empresa: null, qualificacaoId: null, conversa: null } satisfies ResumoDaTarefaConversacional;
     montar();
@@ -165,7 +188,7 @@ describe("a ficha mostra Empresa, qualificação, estado e Atribuído do resumo 
     expect(screen.queryByText("Sem Atribuído")).toBeNull();
   });
 
-  it("(h) Atribuído Agente pelo nome do Agente; sem Atribuído, \"Sem Atribuído\"", () => {
+  it("(h) Atribuído Agente pelo nome do Agente; sem Atribuído, \"Ninguém atribuído\" (U-025)", () => {
     state.agents.push({ id: "ag_resumo", name: "Agente do Resumo" } as unknown as DataState["agents"][number]);
     resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: { tipo: "agente", id: "ag_resumo" } } };
     montar();
@@ -174,7 +197,21 @@ describe("a ficha mostra Empresa, qualificação, estado e Atribuído do resumo 
 
     resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: null } };
     montar();
-    expect(screen.getByText("Sem Atribuído")).toBeTruthy();
+    expect(screen.getByText("Ninguém atribuído")).toBeTruthy();
+    expect(screen.queryByText("Sem Atribuído")).toBeNull();
+  });
+
+  it("(h2) Fechamento · Frente D (portão): o Atribuído que o estado não conhece diz «Membro não encontrado» ou «Agente não encontrado», a frase da Fila e da Conversa", () => {
+    resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: { tipo: "membro", id: "mem_que_nao_existe" } } };
+    montar();
+    expect(screen.getByText("Membro não encontrado")).toBeTruthy();
+    expect(screen.queryByText(/indisponível/)).toBeNull();
+    cleanup();
+
+    resumo.atual = { ...RESUMO, conversa: { ...CONVERSA, atribuido: { tipo: "agente", id: "ag_que_nao_existe" } } };
+    montar();
+    expect(screen.getByText("Agente não encontrado")).toBeTruthy();
+    expect(screen.queryByText(/indisponível/)).toBeNull();
   });
 
   it("(i) D-15-06: a temperatura do Contato não aparece na ficha", () => {

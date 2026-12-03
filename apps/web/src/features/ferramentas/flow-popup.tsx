@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ChevronRight, Fingerprint, Hash, KeyRound, Radio, RefreshCw, Send, Tag, Type, Workflow } from "lucide-react";
+import { BadgeCheck, CircleDot, Cloud, Fingerprint, KeyRound, PencilLine, Radio, RefreshCw, Send, Tag, Type, Workflow } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { adicionarNotaNoAtivo, arquivarFlow, copiarFlow, criarRascunhoAPartirDe, definirPontoDeTrocaDeDados, descartarRascunho, despublicarFlow, editarFlow, enviarFlow, enviarFlowALixeira, recusaDeAdministracao, recusaDeEnvioDeFlow, regenerarChavesDoPonto, removerPontoDeTrocaDeDados, restaurarFlow, restaurarFlowDaLixeira, sincronizarFlow } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
@@ -17,14 +17,43 @@ import { responseWindowOpenUntil } from "@n1/dominio/derive";
 import { enviosDoFlow, metricasDoFlow, telasOrdenadas, versaoCorrente, versaoPublicada } from "@n1/dominio/derive-ferramentas";
 import type { CategoriaDeFlow, Flow } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
-import { AsideDeAtividade, EditorDeTexto, useAvisos, useNomeDoAtor, type Report } from "@/features/shell/ficha";
+import { AsideDeAtividade, EditorDeTexto, rotuloPeloMapa, useNomeDoAtor, type Report } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextArea, TextInput } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, limparMotivoDoDominio, limparTextoDoDominio, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextArea, TextInput, TextoTruncado } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
-import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM, VERSAO_LABEL, VERSAO_TOM } from "./rotulos";
+import { CATEGORIA_DE_FLOW_LABEL, ESTADO_NO_PROVEDOR_LABEL, ESTADO_NO_PROVEDOR_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM, VERSAO_LABEL, VERSAO_TOM, estadoDoCanal } from "./rotulos";
+import { atividadesSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
+import { Leitura } from "@/features/ia/leitura";
 
-export function FlowPopup({ flowId, onClose, onAbrirConstrutor }: { readonly flowId: string | null; readonly onClose: () => void; readonly onAbrirConstrutor: (flowId: string) => void }) {
+/**
+ * O antes e o depois do Registro do Flow em palavras (Fechamento · Frente D, portão): "Flow sincronizado" grava a chave
+ * da Sincronização ("nuncaConferido → sincronizado", `operations/ferramentas/flows.ts`), e a linha a mostra como a pílula.
+ */
+const ROTULO_DO_REGISTRO_DO_FLOW = rotuloPeloMapa(SINCRONIZACAO_LABEL);
+
+/**
+ * WP6a (U-262): o Flow que acabou de ir para a lixeira, para QUEM MOSTRA A
+ * LISTA dar o aviso com Desfazer. O aviso do popup morria junto com ele (o
+ * popup fecha em seguida), e a lista dizia "Nenhum Flow ainda".
+ */
+export interface FlowNaLixeira {
+  readonly id: string;
+  readonly nome: string;
+}
+
+export function FlowPopup({
+  flowId,
+  onClose,
+  onAbrirConstrutor,
+  aoEnviarALixeira,
+}: {
+  readonly flowId: string | null;
+  readonly onClose: () => void;
+  readonly onAbrirConstrutor: (flowId: string) => void;
+  readonly aoEnviarALixeira?: (flow: FlowNaLixeira) => void;
+}) {
   if (flowId === null) return null;
   return (
     <SidePanel
@@ -40,17 +69,27 @@ export function FlowPopup({ flowId, onClose, onAbrirConstrutor }: { readonly flo
         </span>
       }
     >
-      <FlowCompleto flowId={flowId} onClose={onClose} onAbrirConstrutor={onAbrirConstrutor} />
+      <FlowCompleto flowId={flowId} onClose={onClose} onAbrirConstrutor={onAbrirConstrutor} {...(aoEnviarALixeira ? { aoEnviarALixeira } : {})} />
     </SidePanel>
   );
 }
 
-export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly flowId: string; readonly onClose?: () => void; readonly onAbrirConstrutor: (flowId: string) => void }) {
+export function FlowCompleto({
+  flowId,
+  onClose,
+  onAbrirConstrutor,
+  aoEnviarALixeira,
+}: {
+  readonly flowId: string;
+  readonly onClose?: () => void;
+  readonly onAbrirConstrutor: (flowId: string) => void;
+  readonly aoEnviarALixeira?: (flow: FlowNaLixeira) => void;
+}) {
   const state = useData((data) => data);
   const run = useRun();
   const fmt = useFormat();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const authorLabel = useNomeDoAtor();
   const [confirmando, setConfirmando] = useState<"lixeira" | "arquivar" | "despublicar" | "chaves" | "descartar" | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -67,7 +106,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
   if (!flow) {
     return (
       <div className="p-6">
-        <EmptyState title="Flow não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+        <EmptyState title="Flow não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
       </div>
     );
   }
@@ -77,11 +116,11 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
   const rascunho = versaoCorrente(flow);
   const naLixeira = flow.lifecycle === "naLixeira";
   const somenteLeitura = naLixeira ? "Um Flow na lixeira é somente leitura." : undefined;
-  const adm = recusaDeAdministracao(state, memberId);
+  const adm = limparMotivoDoDominio(recusaDeAdministracao(state, memberId));
   const recusaEnvio = recusaSePronta(canaisDoCrm, () => recusaDeEnvioDeFlow(state, flow, crm));
   const metricas = metricasDoFlow(state, flow.id);
   const envios = enviosDoFlow(state, flow.id).slice(0, 8);
-  const activity = state.activity.filter((a) => a.objectId === flow.id);
+  const activity = atividadesSemCodigo(state.activity.filter((a) => a.objectId === flow.id));
   const versoes = [...flow.versoes].sort((a, b) => b.numero - a.numero);
 
   const gravar = (patch: Parameters<typeof editarFlow>[3], mensagem: string) => report(run((data, me) => editarFlow(data, me, flow.id, patch, crm)), mensagem);
@@ -105,12 +144,18 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
       <ConfirmDialog
         open={confirmando === "lixeira"}
         title={`Enviar “${flow.nome}” à lixeira?`}
-        description="As Mensagens mantêm o valor; o objeto no provedor não é tocado (INV-ATV-05)."
+        description="Ele sai da lista e fica na lixeira até alguém restaurá-lo: na lista de Flows, “Mostrar os da lixeira” o traz de volta à vista. As Mensagens já enviadas continuam valendo, e o Flow publicado no WhatsApp não é tocado."
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={() => {
           const r = run((data, me) => enviarFlowALixeira(data, me, flow.id));
           setConfirmando(null);
+          // WP6a (U-262): o popup fecha, então o aviso (com Desfazer) é da tela que mostra a lista.
+          if (r.ok && aoEnviarALixeira && onClose) {
+            aoEnviarALixeira({ id: flow.id, nome: flow.nome });
+            onClose();
+            return;
+          }
           report(r, "Flow enviado à lixeira.");
           if (r.ok) onClose?.();
         }}
@@ -119,7 +164,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
       <ConfirmDialog
         open={confirmando === "arquivar"}
         title={`Arquivar “${flow.nome}”?`}
-        description={publicada ? "Arquivado, o Flow não é enviável; a Versão publicada continua no provedor até você despublicar (12.5). Despublicar é outro ato." : "Arquivado, o Flow não é enviável; o rascunho fica preservado."}
+        description={publicada ? "Arquivado, o Flow não é enviável; a Versão publicada continua no provedor até você despublicar. Despublicar é outro ato." : "Arquivado, o Flow não é enviável; o rascunho fica preservado."}
         confirmLabel="Arquivar"
         onConfirm={() => {
           setConfirmando(null);
@@ -143,7 +188,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
       <ConfirmDialog
         open={confirmando === "chaves"}
         title="Regenerar as chaves do Ponto de troca de dados?"
-        description="O par anterior deixa de valer e a Versão publicada precisa ser republicada (RN-FLW-10). A chave privada nunca é exibida (INV-FLW-09)."
+        description="O par anterior deixa de valer e a Versão publicada precisa ser republicada. A chave privada nunca é exibida."
         confirmLabel="Regenerar"
         destructive
         onConfirm={() => {
@@ -155,7 +200,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
       <ConfirmDialog
         open={confirmando === "descartar"}
         title={`Descartar o rascunho v${rascunho?.numero ?? ""}?`}
-        description="O que foi editado desde a última publicação se perde. Para voltar a editar, crie um rascunho a partir de uma Versão (RN-FLW-05)."
+        description="O que foi editado desde a última publicação se perde. Para voltar a editar, crie um rascunho a partir de uma Versão."
         confirmLabel="Descartar"
         destructive
         onConfirm={() => {
@@ -166,6 +211,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
       />
       {enviando ? <EnviarFlowDialog flow={flow} onClose={() => setEnviando(false)} report={report} /> : null}
       <ConfirmDialog
+        modo="formulario"
         open={ponto !== null}
         title="Ponto de troca de dados"
         description="O endereço externo que responde às Ações “troca de dados”. A plataforma gera o par de chaves e grava só a pública."
@@ -193,12 +239,13 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                   <Icone de={Workflow} tamanho="xs" />
                   Flow
                 </Pilula>
-                <StateSeal state={flow.lifecycle} />
+                <StateSeal state={flow.lifecycle} genero="masculino" />
                 {publicada ? <Pilula tom="sucesso">v{publicada.numero} publicada</Pilula> : <ConditionMarker tone="neutral">sem Versão publicada</ConditionMarker>}
                 {rascunho ? <Pilula tom="aviso">v{rascunho.numero} em rascunho</Pilula> : null}
                 {(flow.canalId === undefined || canaisDoCrm.pronto) && !canal ? <ConditionMarker tone="warning">sem Canal publicador</ConditionMarker> : null}
                 <span className="ml-auto">
-                  <ActionMenu items={menu} />
+                  {/* WP6a: cada ⋯ com o nome do que ele age (eram todos "Ações", o da ficha e o de cada Versão). */}
+                  <ActionMenu label="Ações do Flow" items={menu} />
                 </span>
               </div>
 
@@ -225,36 +272,62 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                     rotulo="Canal publicador"
                     valor={canal ? canal.nome : "Nenhum"}
                     editavel={!naLixeira}
-                    motivo={somenteLeitura ?? (publicada ? "Trocar com Versão publicada exige administrar e torna a publicada obsoleta (RN-FLW-09)." : undefined)}
+                    motivo={somenteLeitura ?? (publicada ? "Trocar com Versão publicada exige administrar e torna a publicada obsoleta." : undefined)}
                     editor={
                       <span className="block w-64">
                         <Select
                           value={flow.canalId ?? ""}
                           onChange={(v) => gravar({ canalId: v || null }, v ? "Canal publicador alterado." : "Canal publicador removido.")}
                           placeholder="Nenhum"
-                          options={[{ value: "", label: "Nenhum" }, ...canaisDoCrm.canaisDeWhatsApp.map((c) => ({ value: c.id, label: c.nome, detail: c.conexao }))]}
+                          options={[{ value: "", label: "Nenhum" }, ...canaisDoCrm.canaisDeWhatsApp.map((c) => ({ value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao) }))]}
                         />
                       </span>
                     }
                   />
-                  <LinhaDeProp icone={Fingerprint} rotulo="Identificador externo" valor={flow.identificadorExterno ? <span className="identificador">{flow.identificadorExterno}</span> : "Ainda não publicado"} motivo="Preenchido na primeira publicação (INV-FLW-08)." />
-                  <LinhaDeProp icone={RefreshCw} rotulo="No provedor" valor={flow.estadoNoProvedor ? <Pilula tom={ESTADO_NO_PROVEDOR_TOM[flow.estadoNoProvedor]}>{ESTADO_NO_PROVEDOR_LABEL[flow.estadoNoProvedor]}</Pilula> : "—"} motivo="Espelhado pela Sincronização." />
+                  {/* WP6a (U-262, U-276): o que não se edita é TEXTO, não botão (somava paradas de Tab e parecia
+                      editável), e cada linha tem o seu ícone (No provedor e Sincronização repetiam o de recarregar). */}
+                  <LinhaDeProp
+                    icone={Fingerprint}
+                    rotulo="Identificador externo"
+                    controle={flow.identificadorExterno ? <span className="identificador min-w-0 break-all px-1">{flow.identificadorExterno}</span> : <Leitura>Ainda não publicado</Leitura>}
+                    motivo="Preenchido na primeira publicação."
+                  />
+                  <LinhaDeProp
+                    icone={Cloud}
+                    rotulo="No provedor"
+                    controle={
+                      flow.estadoNoProvedor ? (
+                        <span className="px-1">
+                          <Pilula tom={ESTADO_NO_PROVEDOR_TOM[flow.estadoNoProvedor]}>{ESTADO_NO_PROVEDOR_LABEL[flow.estadoNoProvedor]}</Pilula>
+                        </span>
+                      ) : (
+                        <Leitura>Nunca publicado</Leitura>
+                      )
+                    }
+                    motivo="Espelhado pela Sincronização."
+                  />
                   <LinhaDeProp
                     icone={RefreshCw}
                     rotulo="Sincronização"
-                    valor={
-                      <span className="flex flex-wrap items-center gap-1.5">
+                    controle={
+                      <span className="flex flex-wrap items-center gap-1.5 px-1">
                         <Pilula tom={SINCRONIZACAO_TOM[flow.sincronizacao.estado]}>{SINCRONIZACAO_LABEL[flow.sincronizacao.estado]}</Pilula>
-                        {flow.sincronizacao.detalhe ? <span className="app-meta">· {flow.sincronizacao.detalhe}</span> : null}
+                        {/* Fechamento · Frente D3 (U-064): o detalhe é frase que o domínio grava (a troca e o arquivamento do Canal publicador trazem o código da regra); sai limpa na hora de mostrar. */}
+                        {flow.sincronizacao.detalhe ? <span className="app-meta">· {limparTextoDoDominio(flow.sincronizacao.detalhe)}</span> : null}
                       </span>
                     }
                     motivo="Muda por “Sincronizar”."
                   />
                 </div>
                 <div className="grid min-w-0 content-start gap-0.5">
-                  <LinhaDeProp icone={Hash} rotulo="Versão publicada" valor={publicada ? `v${publicada.numero} · ${publicada.publicadaEm ? fmt.relative(publicada.publicadaEm) : ""}` : "Nenhuma"} motivo="Muda por “Publicar”, no construtor." />
                   <LinhaDeProp
-                    icone={Hash}
+                    icone={BadgeCheck}
+                    rotulo="Versão publicada"
+                    controle={<Leitura>{publicada ? (publicada.publicadaEm ? `v${publicada.numero} · ${fmt.relative(publicada.publicadaEm)}` : `v${publicada.numero}`) : "Nenhuma"}</Leitura>}
+                    motivo="Muda por “Publicar”, no construtor."
+                  />
+                  <LinhaDeProp
+                    icone={PencilLine}
                     rotulo="Rascunho"
                     controle={
                       rascunho ? (
@@ -266,7 +339,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                         </span>
                       ) : (
                         <span className="app-base" style={{ color: "var(--texto)" }}>
-                          Nenhum — crie a partir de uma Versão
+                          Nenhum: crie a partir de uma Versão
                         </span>
                       )
                     }
@@ -293,8 +366,32 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                       )
                     }
                   />
-                  <LinhaDeProp icone={Send} rotulo="Envios · Respostas · Taxa" valor={<span className="app-numero">{fmt.number(metricas.envios)} · {fmt.number(metricas.respostas)} · {metricas.taxa === null ? "—" : `${Math.round(metricas.taxa * 100)}%`}</span>} motivo="Derivados das Mensagens; nunca gravados. Abandono não existe (7.6)." />
-                  <LinhaDeProp icone={ChevronRight} rotulo="Estado" valor={flow.lifecycle === "ativo" ? "Ativo" : <StateSeal state={flow.lifecycle} />} motivo="O estado muda por um ato." />
+                  <LinhaDeProp
+                    icone={Send}
+                    rotulo="Envios e respostas"
+                    controle={
+                      <Leitura>
+                        {metricas.envios === 0
+                          ? "Nenhum envio ainda"
+                          : `${fmt.contagem(metricas.envios, "envio", "envios")} · ${fmt.contagem(metricas.respostas, "resposta", "respostas")}${metricas.taxa === null ? "" : ` (${Math.round(metricas.taxa * 100)}%)`}`}
+                      </Leitura>
+                    }
+                    motivo="Contados a partir das Mensagens do Flow."
+                  />
+                  <LinhaDeProp
+                    icone={CircleDot}
+                    rotulo="Estado"
+                    controle={
+                      flow.lifecycle === "ativo" ? (
+                        <Leitura>Ativo</Leitura>
+                      ) : (
+                        <span className="px-1">
+                          <StateSeal state={flow.lifecycle} genero="masculino" />
+                        </span>
+                      )
+                    }
+                    motivo="Muda pelas ações do menu: Arquivar, Enviar à lixeira, Restaurar."
+                  />
                 </div>
               </div>
 
@@ -340,20 +437,21 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                           </td>
                           <td className="whitespace-nowrap">
                             <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-                              {v.publicadaEm ? `${fmt.instant(v.publicadaEm)}${v.publicadaPor ? ` · ${authorLabel(v.publicadaPor)}` : ""}` : "—"}
+                              {v.publicadaEm ? `${fmt.instant(v.publicadaEm)}${v.publicadaPor ? ` · ${authorLabel(v.publicadaPor)}` : ""}` : "não publicada"}
                             </span>
                           </td>
                           <td className="max-w-[20ch] whitespace-nowrap">
                             <span className="app-sm block truncate" style={{ color: "var(--texto-2)" }} title={v.notas}>
-                              {v.notas ?? "—"}
+                              {v.notas ?? "sem notas"}
                             </span>
                           </td>
                           <td>
                             <ActionMenu
+                              label={`Ações da v${v.numero}`}
                               items={[
                                 { label: v.estado === "rascunho" ? "Abrir no construtor" : "Ver no construtor", onSelect: () => onAbrirConstrutor(flow.id) },
-                                { label: "Criar rascunho a partir desta", onSelect: () => report(run((data, me) => criarRascunhoAPartirDe(data, me, flow.id, v.id)), `Rascunho criado a partir da v${v.numero}.`), ...(rascunho ? { disabledReason: "Já há um rascunho: descarte-o antes (RN-FLW-02)." } : naLixeira ? { disabledReason: "Na lixeira." } : {}) },
-                                ...(v.estado === "rascunho" ? [{ label: "Descartar rascunho", destructive: true, onSelect: () => setConfirmando("descartar"), ...(flow.versoes.length === 1 ? { disabledReason: "É a única Versão do Flow (RN-FLW-03)." } : {}) }] : []),
+                                { label: "Criar rascunho a partir desta", onSelect: () => report(run((data, me) => criarRascunhoAPartirDe(data, me, flow.id, v.id)), `Rascunho criado a partir da v${v.numero}.`), ...(rascunho ? { disabledReason: "Já há um rascunho: descarte-o antes." } : naLixeira ? { disabledReason: "Na lixeira." } : {}) },
+                                ...(v.estado === "rascunho" ? [{ label: "Descartar rascunho…", destructive: true, onSelect: () => setConfirmando("descartar"), ...(flow.versoes.length === 1 ? { disabledReason: "É a única Versão do Flow." } : {}) }] : []),
                               ]}
                             />
                           </td>
@@ -374,7 +472,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                     }
                   />
                   {envios.length === 0 ? (
-                    <EmptyState compact title="Nenhum envio ainda." hint="Só a Versão publicada é enviável (RN-FLW-01)." />
+                    <EmptyState compact title="Nenhum envio ainda." hint="Só a Versão publicada é enviável." />
                   ) : (
                     <ul className="pilha-solta">
                       {envios.map(({ conversa, mensagem }) => {
@@ -385,12 +483,13 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
                           <li key={mensagem.id}>
                             <Link href={`/crm/caixa-de-entrada/${conversa.id}`} className="item-solto">
                               <span className="min-w-0 flex-1">
-                                <span className="app-md block truncate" style={{ color: "var(--texto)" }}>
+                                <TextoTruncado className="app-md" style={{ color: "var(--texto)" }}>
                                   {nomeDoContato ?? conversa.title}
-                                </span>
-                                <span className="app-meta block truncate">
-                                  v{mensagem.flow?.numeroDaVersao} · {fmt.relative(mensagem.createdAt)} · {mensagem.deliveryStatus ?? ""}
-                                </span>
+                                </TextoTruncado>
+                                {/* Segunda passada · G5: o que corta leva o texto inteiro no title, e sem o "·" sobrando no fim. */}
+                                <TextoTruncado className="app-meta">
+                                  {[`v${mensagem.flow?.numeroDaVersao ?? ""}`, fmt.relative(mensagem.createdAt), mensagem.deliveryStatus].filter(Boolean).join(" · ")}
+                                </TextoTruncado>
                               </span>
                               <Pilula tom={respondeu ? "sucesso" : "neutro"}>{respondeu ? "respondido" : "sem resposta"}</Pilula>
                             </Link>
@@ -412,6 +511,7 @@ export function FlowCompleto({ flowId, onClose, onAbrirConstrutor }: { readonly 
             authorLabel={authorLabel}
             report={report}
             vazioDoRegistro="Nenhum Registro de Atividade neste Flow."
+            rotuloDoValor={ROTULO_DO_REGISTRO_DO_FLOW}
           />
         </div>
       </div>
@@ -444,21 +544,22 @@ export function EnviarFlowDialog({ flow, onClose, report }: { readonly flow: Flo
       const canalDaConversa = canaisDoCrm.todos.find((canal) => canal.id === c.channelId);
       const janela = responseWindowOpenUntil(c, canalDaConversa ? { channelType: canalDaConversa.tipo, provider: canalDaConversa.provedor } : undefined, capacidadesDoCanal);
       const fora = janela !== null && janela.getTime() < agora;
-      return { value: c.id, label: nomeDoContato ?? c.title, detail: `${c.state}${fora ? " · fora da janela de resposta" : ""}`, ...(fora ? { disabledReason: "Fora da Janela de resposta: só Mensagem de modelo (RN-CXE-19)." } : {}) };
+      return { value: c.id, label: nomeDoContato ?? c.title, detail: `${c.state}${fora ? " · fora da Janela de resposta" : ""}`, ...(fora ? { disabledReason: "Fora da Janela de resposta: só Mensagem de modelo." } : {}) };
     });
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Enviar “${flow.nome}”`}
-      description={publicada ? `A Mensagem leva a v${publicada.numero} (a publicada). O Contato abre o Flow pelo botão e a Resposta volta como Mensagem recebida (7.6).` : "O Flow não tem Versão publicada."}
+      description={publicada ? `A Mensagem leva a v${publicada.numero} (a publicada). O Contato abre o Flow pelo botão e a Resposta volta como Mensagem recebida.` : "O Flow não tem Versão publicada."}
       confirmLabel="Enviar"
       wide
-      {...(!publicada ? { confirmDisabledReason: "Publique antes de enviar (RN-FLW-01)." } : !conversationId ? { confirmDisabledReason: "Escolha a Conversa." } : !corpo.trim() ? { confirmDisabledReason: "Escreva o corpo da Mensagem." } : {})}
+      {...(!publicada ? { confirmDisabledReason: "Publique antes de enviar." } : !conversationId ? { confirmDisabledReason: "Escolha a Conversa." } : !corpo.trim() ? { confirmDisabledReason: "Escreva o corpo da Mensagem." } : {})}
       onConfirm={() => {
         const r = run((data, me) => enviarFlow(data, me, { flowId: flow.id, conversationId, corpo, rotuloDoBotao: rotulo, telaInicial }, crm));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, `Flow enviado na Conversa ${r.value.conversa.title}.`);

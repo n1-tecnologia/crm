@@ -35,10 +35,26 @@ import { FeaturesEditor, FieldDefinitionsEditor, StatusSetEditor, TaskTypesEdito
 import { EditorDeVisualizacoesPadrao } from "@/features/estrutura/editor-de-visualizacoes-padrao";
 import { FormsEditor } from "@/features/estrutura/forms-editor";
 import { CicloDeVidaDoConteiner, IdentidadeDoConteiner } from "@/features/estrutura/identidade-e-ciclo-de-vida";
+import { palavraDoConteiner } from "@/features/estrutura/ciclo-de-vida-do-conteiner";
+import { NaoEncontrado } from "@/features/estrutura/nao-encontrado";
 import { CaixaDeConfiguracoes } from "@/features/ferramentas/caixa-de-configuracoes";
+import { CONFIRMAR_DESCARTE, CONTINUAR_EDITANDO, TITULO_DO_DESCARTE } from "@/features/crm/descarte-confirmado";
 import { effectiveContainerConfig, memberReachesContainer } from "@n1/dominio/derive";
-import { FIELD_TYPE_LABEL } from "@/features/shell/format";
-import { Abas, CorpoDeTela, EmptyState, PageHeader, StateSeal, Toast, idDaAba, idDoPainel, type Aba } from "@/features/shell/ui";
+import {
+  Abas,
+  AvisosFlutuantes,
+  Button,
+  ConfirmDialog,
+  CorpoDeTela,
+  EmptyState,
+  PageHeader,
+  StateSeal,
+  Toast,
+  idDaAba,
+  idDoPainel,
+  useGuardaDeSaida,
+  type Aba,
+} from "@/features/shell/ui";
 
 /**
  * 2.1.8, D-17 — as Configurações em abas, com a aba na URL (`?aba=`). A tabela
@@ -54,7 +70,7 @@ const ABAS: ReadonlyArray<{ readonly chave: ChaveDaAba; readonly rotulo: string;
   { chave: "tipos-de-tarefa", rotulo: "Tipos de Tarefa" },
   { chave: "visualizacoes", rotulo: "Visualizações" },
   { chave: "formularios", rotulo: "Formulários", soLista: true },
-  { chave: "modelo-e-canais", rotulo: "Modelo e canais", soLista: true },
+  { chave: "modelo-e-canais", rotulo: "Modelo e Canais", soLista: true },
 ];
 
 /** O par `id` da aba / `id` do painel que `Abas` e o painel desta tela combinam (A13). */
@@ -80,8 +96,17 @@ export function ContainerSettings({
   const state = useData((data) => data);
   const { memberId } = useSession();
   const run = useRun();
-  const [notice, setNotice] = useState<string | null>(null);
+  // Terceira passada · P3-7 (U-223): o aviso pode trazer "Desfazer" (o de Arquivar, no Ciclo de vida).
+  const [notice, setNotice] = useState<{ readonly texto: string; readonly desfazer?: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /*
+    Terceira passada · P3-7 (U-225): o Nome, a Descrição, a cor ou a privacidade mudados e não salvos (a aba Geral fica
+    montada nas outras abas) seguram a saída da página: um link da árvore ou da trilha, o trilho e o atalho "/" perguntam
+    antes de descartar, e o `beforeunload` também. Trocar de aba (`?aba=`) não pergunta: a edição continua lá.
+  */
+  const [pendente, setPendente] = useState(false);
+  const [saindoPara, setSaindoPara] = useState<string | null>(null);
+  useGuardaDeSaida(pendente, setSaindoPara);
   // C36 — o tipo cujo popup de "adicionar conta" está no ar.
   const [adicionando, setAdicionando] = useState<TipoDeAtendimento | null>(null);
   const recente = useRecente();
@@ -98,10 +123,10 @@ export function ContainerSettings({
   const router = useRouter();
   const pathname = usePathname();
   const query = useSearchParams();
-  const report = (result: { ok: boolean; error?: string }, message: string) => {
+  const report = (result: { ok: boolean; error?: string }, message: string, desfazer?: () => void) => {
     if (result.ok) {
       setError(null);
-      setNotice(message);
+      setNotice({ texto: message, ...(desfazer ? { desfazer } : {}) });
     } else {
       setNotice(null);
       setError(result.error ?? "Não foi possível concluir a operação.");
@@ -109,6 +134,17 @@ export function ContainerSettings({
   };
 
   const useMayConfigureReason = useMayConfigure(kind, id);
+  // 2.1.8 — a aba ativa vive em `?aba=` (A14): trocar substitui a entrada, não empilha histórico.
+  const aba = abaDasConfiguracoes(query.get("aba"), kind);
+  /*
+    WP4 (escritor-A-12) — as abas com rascunho (Status, Campos e Tipos de Tarefa: o nome digitado a meio,
+    o Campo novo com tipo e opções) ficam MONTADAS, escondidas, depois da primeira visita, como a Geral:
+    trocar de aba não apaga o que a pessoa escrevia. Montam só quando visitadas, para a tela não pagar as
+    três de uma vez. Antes do retorno de "não encontrado", como todo gancho.
+  */
+  const [visitadas, setVisitadas] = useState<ReadonlySet<ChaveDaAba>>(() => new Set([aba]));
+  if (!visitadas.has(aba)) setVisitadas(new Set([...visitadas, aba]));
+  const montada = (chave: ChaveDaAba) => aba === chave || visitadas.has(chave);
   const container =
     kind === "space"
       ? state.spaces.find((s) => s.id === id)
@@ -118,17 +154,7 @@ export function ContainerSettings({
 
   // B38 — privado sem concessão: não existe para quem não alcança, nem as configurações.
   if (!container || !memberReachesContainer(state, memberId, kind, id)) {
-    return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Contêiner não encontrado" />
-        <CorpoDeTela>
-          <EmptyState
-            title="Contêiner não encontrado."
-            hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo."
-          />
-        </CorpoDeTela>
-      </div>
-    );
+    return <NaoEncontrado oQue={kind === "space" ? "Espaço" : kind === "folder" ? "Pasta" : "Lista"} />;
   }
 
   // What a List created right here would consume — resolved from this node,
@@ -146,8 +172,6 @@ export function ContainerSettings({
 
   const backHref = hrefOf({ type: kind, id });
 
-  // 2.1.8 — a aba ativa vive em `?aba=` (A14): trocar substitui a entrada, não empilha histórico.
-  const aba = abaDasConfiguracoes(query.get("aba"), kind);
   const abasVisiveis: ReadonlyArray<Aba> = abasDoNivel(kind).map(({ chave, rotulo }) => ({ chave, rotulo }));
   const trocarDeAba = (chave: string): void => {
     const proxima = new URLSearchParams(query.toString());
@@ -155,8 +179,8 @@ export function ContainerSettings({
     router.replace(`${pathname}?${proxima}`, { scroll: false });
   };
   const criador = state.members.find((m) => m.id === container.createdBy.id)?.displayName ?? "Sistema";
-  const fieldDefinitionIds = config?.fieldDefinitionIds ?? [];
-  const taskTypeIds = config?.taskTypeIds ?? [];
+  // A palavra do nível na pergunta de descartar ("nesta Subpasta", "neste Espaço").
+  const palavra = palavraDoConteiner(kind, container);
 
   // C35 — o modelo de Tarefa é atributo nativo da Lista (irmão de `isPrivate`),
   // não aspecto herdável: muda só enquanto ela está vazia, contando a lixeira.
@@ -192,60 +216,80 @@ export function ContainerSettings({
           </>
         }
         title={`Configurações de ${container.name}`}
-        seal={<StateSeal state={container.lifecycle} />}
+        seal={<StateSeal state={container.lifecycle} genero={kind === "space" ? "masculino" : "feminino"} />}
       />
 
       <Abas abas={abasVisiveis} ativa={aba} aoTrocar={trocarDeAba} rotulo="Configurações" idBase={ID_BASE} />
 
       <CorpoDeTela>
-        {notice ? (
-          <Toast tone="success" onDismiss={() => setNotice(null)}>
-            {notice}
-          </Toast>
-        ) : null}
-        {error ? (
-          <Toast tone="error" onDismiss={() => setError(null)}>
-            {error}
-          </Toast>
-        ) : null}
+        {/* Terceira passada · P3-7 (U-223, U-274, r2-escritor-a-1-02): os avisos flutuam no pé do que se vê
+            (`AvisosFlutuantes`, filho direto do corpo, como na Lista, na Pasta e na Lixeira). No fluxo, o aviso grudava
+            sob o cabeçalho com a aba rolada até o Ciclo de vida, ou empurrava o cartão; o de Arquivar traz "Desfazer".
+            Os editores das abas relatam por aqui (`report`), o das Visualizações também. */}
+        <AvisosFlutuantes>
+          {notice ? (
+            <Toast
+              key={notice.texto}
+              tone="success"
+              onDismiss={() => setNotice(null)}
+              {...(notice.desfazer
+                ? {
+                    acao: (
+                      <Button size="sm" variant="ghost" onClick={notice.desfazer}>
+                        Desfazer
+                      </Button>
+                    ),
+                  }
+                : {})}
+            >
+              {notice.texto}
+            </Toast>
+          ) : null}
+          {error ? (
+            <Toast tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
 
         <div className="max-w-3xl" role="tabpanel" id={idDoPainel(ID_BASE, aba)} aria-labelledby={idDaAba(ID_BASE, aba)}>
-          {aba === "geral" ? (
-            <div className="grid gap-3">
-              {/* POSC-09 — nome, descrição, cor, privacidade; e o estado próprio. A chave
-                  reinicia o formulário quando outra gravação (ou outro Membro) muda o registro. */}
-              <IdentidadeDoConteiner key={`${container.id}:${container.name}:${container.description ?? ""}:${container.color ?? ""}:${String(container.isPrivate)}`} kind={kind} container={container} report={report} />
-              {/* 2.1.9 — quem criou: o Membro, ou "Sistema" quando o registro veio do próprio sistema. */}
-              <p className="app-meta">Criado por {criador}</p>
-              <CicloDeVidaDoConteiner kind={kind} container={container} report={report} />
-            </div>
-          ) : null}
+          {/* POSC-09 — nome, descrição, cor, privacidade; e o estado próprio. A aba Geral fica
+              MONTADA (escondida) nas outras abas: trocar de aba não perde a edição a meio
+              (WP4, escritor-A-12). O formulário segue o registro sozinho enquanto ninguém mexe. */}
+          <div className="grid gap-3" hidden={aba !== "geral"}>
+            <IdentidadeDoConteiner key={container.id} kind={kind} container={container} report={report} aoMudarPendencia={setPendente} />
+            {/* 2.1.9 — quem criou: o Membro, ou "Sistema" quando o registro veio do próprio sistema. */}
+            <p className="app-meta">Criado por {criador}</p>
+            <CicloDeVidaDoConteiner kind={kind} container={container} report={report} />
+          </div>
 
-          {aba === "status" ? (
-            config === null ? (
-              <EmptyState
-                compact
-                title="Este contêiner não resolve um Conjunto de Status."
-                hint="O Espaço acima dele precisa definir um: sem isso nenhuma Lista abaixo recebe Tarefas."
-              />
-            ) : (
-              <>
-                <CabecalhoDoAspecto tipo={kind} id={id} aspecto="statusSet" />
-                <StatusSetEditor
-                  containerType={kind}
-                  containerId={id}
-                  own={container.statusSet !== undefined}
-                  set={config.statusSet}
-                  definedAtName={config.statusSetDefinedAt.name}
-                  report={report}
+          {montada("status") ? (
+            <div hidden={aba !== "status"}>
+              {config === null ? (
+                <EmptyState
+                  compact
+                  title="Este nível ainda não tem Conjunto de Status."
+                  hint="O Espaço precisa definir um: sem isso nenhuma Lista abaixo recebe Tarefas."
                 />
-              </>
-            )
+              ) : (
+                <>
+                  <CabecalhoDoAspecto tipo={kind} id={id} aspecto="statusSet" />
+                  <StatusSetEditor
+                    containerType={kind}
+                    containerId={id}
+                    own={container.statusSet !== undefined}
+                    set={config.statusSet}
+                    definedAtName={config.statusSetDefinedAt.name}
+                    report={report}
+                  />
+                </>
+              )}
+            </div>
           ) : null}
 
           {aba === "funcionalidades" ? (
             config === null ? (
-              <EmptyState compact title="Este contêiner não resolve as Funcionalidades." hint="Falta um Conjunto de Status no Espaço acima." />
+              <EmptyState compact title="Este nível ainda não tem Funcionalidades." hint="Falta um Conjunto de Status no Espaço." />
             ) : (
               <>
                 <CabecalhoDoAspecto tipo={kind} id={id} aspecto="features" />
@@ -254,70 +298,31 @@ export function ContainerSettings({
             )
           ) : null}
 
-          {aba === "campos" ? (
-            <div className="grid gap-3">
+          {/* Campos e Tipos de Tarefa: UMA lista de cada (WP4, escritor-A-13 e trabalho-35). Antes a
+              lista acumulada vinha em cima e o editor repetia os do nível embaixo, com dois vazios
+              empilhados. Agora o editor mostra os definidos aqui e, numa régua própria, os herdados. */}
+          {montada("campos") ? (
+            <div className="grid gap-3" hidden={aba !== "campos"}>
               <CabecalhoDoAspecto tipo={kind} id={id} aspecto="fieldDefinitions" />
-              {fieldDefinitionIds.length === 0 ? (
-                <EmptyState compact title="Nenhuma Definição de Campo alcança este caminho." />
-              ) : (
-                <ul className="pilha-solta">
-                  {fieldDefinitionIds.map((definitionId) => {
-                    const definition = state.fieldDefinitions.find((d) => d.id === definitionId);
-                    return (
-                      <li key={definitionId} className="item-solto flex-wrap justify-between" data-estatico="true">
-                        <span className="app-base min-w-0 truncate" style={{ color: "var(--texto)" }}>
-                          {definition?.name ?? definitionId}
-                        </span>
-                        <span className="app-meta shrink-0">
-                          {definition ? (FIELD_TYPE_LABEL[definition.type] ?? definition.type) : "—"}
-                          {definition?.required ? " · obrigatório" : ""}
-                          {definition?.definedAtId && definition.definedAtId !== id
-                            ? ` · de ${path.find((n) => n.id === definition.definedAtId)?.name ?? "acima"}`
-                            : ""}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <div className="pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
-                <FieldDefinitionsEditor containerType={kind} containerId={id} report={report} />
-              </div>
+              <FieldDefinitionsEditor containerType={kind} containerId={id} report={report} />
             </div>
           ) : null}
 
-          {aba === "tipos-de-tarefa" ? (
-            <div className="grid gap-3">
+          {montada("tipos-de-tarefa") ? (
+            <div className="grid gap-3" hidden={aba !== "tipos-de-tarefa"}>
               <CabecalhoDoAspecto tipo={kind} id={id} aspecto="taskTypes" />
-              {taskTypeIds.length === 0 ? (
-                <EmptyState compact title="Nenhum Tipo de Tarefa alcança este caminho." />
-              ) : (
-                <ul className="pilha-solta">
-                  {taskTypeIds.map((taskTypeId) => {
-                    const taskType = state.taskTypes.find((t) => t.id === taskTypeId);
-                    return (
-                      <li key={taskTypeId} className="item-solto" data-estatico="true">
-                        <span className="app-base min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
-                          {taskType?.name ?? taskTypeId}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <div className="pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
-                <TaskTypesEditor containerType={kind} containerId={id} report={report} />
-              </div>
+              <TaskTypesEditor containerType={kind} containerId={id} report={report} />
             </div>
           ) : null}
 
           {aba === "visualizacoes" ? (
             config === null ? (
-              <EmptyState compact title="Este contêiner não resolve as Visualizações padrão." hint="Falta um Conjunto de Status no Espaço acima." />
+              <EmptyState compact title="Este nível ainda não tem Visualizações padrão." hint="Falta um Conjunto de Status no Espaço." />
             ) : (
               <>
                 <CabecalhoDoAspecto tipo={kind} id={id} aspecto="defaultViews" />
-                <EditorDeVisualizacoesPadrao tipo={kind} id={id} conversacional={lista?.modeloDeTarefa === "conversacional"} />
+                {/* Revisão do P3-7 (U-223): o aviso das Visualizações também mora na camada flutuante (o `report` daqui). */}
+                <EditorDeVisualizacoesPadrao tipo={kind} id={id} conversacional={lista?.modeloDeTarefa === "conversacional"} report={report} />
               </>
             )
           ) : null}
@@ -332,7 +337,7 @@ export function ContainerSettings({
                   {
                     chave: "conversacional",
                     titulo: "Tarefas conversacionais",
-                    dica: "Cada Tarefa nasce de um Contato e traz a conversa dele; a Lista tem acesso ao CRM. Desligado: Tarefa operacional, a padrão.",
+                    dica: "Cada Tarefa nasce de um Contato e traz a Conversa dele; a Lista tem acesso ao CRM. Desligado: Tarefa operacional, a padrão.",
                     icone: MessageSquare,
                     ligado: lista.modeloDeTarefa === "conversacional",
                     onChange: (ligado) =>
@@ -391,6 +396,25 @@ export function ContainerSettings({
           ) : null}
         </div>
       </CorpoDeTela>
+
+      {/* U-225: a pergunta mora na raiz, fora do painel da aba (a Geral escondida tem `display: none` e esconderia o
+          diálogo) e depois do corpo: é o último `aria-modal` e recebe o Esc e o Tab. O mesmo gesto e os mesmos nomes do
+          descarte dos formulários do CRM; confirmar navega para onde a pessoa ia. */}
+      <ConfirmDialog
+        open={saindoPara !== null}
+        title={TITULO_DO_DESCARTE}
+        description={`O que você mudou ${palavra.feminino ? "nesta" : "neste"} ${palavra.nome} ainda não foi salvo e se perde ao sair.`}
+        confirmLabel={CONFIRMAR_DESCARTE}
+        cancelLabel={CONTINUAR_EDITANDO}
+        destructive
+        onConfirm={() => {
+          const destino = saindoPara;
+          setSaindoPara(null);
+          // `router.push` não passa pelo clique nem por `navegar`: a guarda não pergunta de novo no caminho.
+          if (destino) router.push(destino);
+        }}
+        onCancel={() => setSaindoPara(null)}
+      />
     </div>
   );
 }

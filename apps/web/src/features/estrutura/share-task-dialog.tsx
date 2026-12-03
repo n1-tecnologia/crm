@@ -4,6 +4,19 @@
  * Fase 4 — link público de uma Tarefa. Criar gera um segredo; revogar o
  * invalida na hora. O que o link mostra (comentários, anexos) é decidido ao
  * criar e fica gravado no compartilhamento.
+ *
+ * WP4 (escritor-B-07): com o link gerado, o rodapé é "Revogar link" à esquerda,
+ * "Fechar" e "Copiar link" — sem o "Cancelar", que não cancelava nada, e sem o
+ * "Gerar link" virar "Fechar" no mesmo lugar (um clique duplo fechava o diálogo).
+ * Quem não administra a Lista e abre um link já ativo não vê o link (não há o que
+ * copiar): o rodapé tem um botão só, "Fechar" (`semConfirmar`), e não dois que
+ * fazem a mesma coisa.
+ *
+ * Terceira passada · P3-7 (U-274): um nome só, "Link público", no título e no item do
+ * ⋯ da ficha, antes e depois de gerar (eram dois, "Compartilhar por link" antes); a
+ * descrição e o "Gerar link" dizem o que acontece. Revogar (confirmado) volta ao
+ * estado de gerar dizendo o que aconteceu, no topo do corpo: o aviso da ficha ficava
+ * atrás do diálogo, que reabria calado.
  */
 
 import { useState } from "react";
@@ -36,39 +49,56 @@ export function ShareTaskDialog({
   const [comentarios, setComentarios] = useState(false);
   const [anexos, setAnexos] = useState(true);
   const [revogando, setRevogando] = useState(false);
+  // U-274: o link acabou de ser revogado por este diálogo; sai ao gerar outro e ao fechar.
+  const [revogadoAgora, setRevogadoAgora] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const ativo = task.publicShare?.active ? task.publicShare : undefined;
   // Fase 9, 1.1.3: quem não administra a Lista recebe o segredo como "" — nunca se monta /p/ sem segredo.
   const link = ativo && linkVisivel(ativo.secret) ? `${typeof window === "undefined" ? "" : window.location.origin}/p/${ativo.secret}` : "";
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      report({ ok: false, error: "Não foi possível copiar: selecione o link e copie manualmente." }, "");
+    }
+  };
 
   return (
     <>
       <ConfirmDialog
+        modo="formulario"
         open={open && !revogando}
-        title="Compartilhar por link"
+        title="Link público"
         description={
           ativo
             ? "Quem tiver o link vê a Tarefa só leitura, sem entrar. Revogar o link fecha o acesso na hora."
             : "Gera um link que abre esta Tarefa só leitura para quem não é Membro. Escolha o que o link mostra."
         }
-        confirmLabel={ativo ? "Fechar" : "Gerar link"}
+        // Sem o link à mostra (quem não administra a Lista), não há o que copiar: um botão só, "Fechar".
+        confirmLabel={ativo ? (copiado ? "Copiado" : "Copiar link") : "Gerar link"}
+        {...(ativo ? { cancelLabel: "Fechar" } : {})}
+        {...(ativo && !link ? { semConfirmar: true } : {})}
         {...(!ativo && permitido ? { confirmDisabledReason: permitido } : {})}
         onConfirm={() => {
           if (ativo) {
-            onClose();
+            if (link) void copiar();
             return;
           }
           const result = run((data, me) => shareTaskPublicly(data, me, task.id, { showsComments: comentarios, showsAttachments: anexos }));
           if (result.ok) {
             report(result, "Link público criado. Copie e envie.");
             setErro(null);
+            setRevogadoAgora(false);
           } else {
             setErro(result.error);
           }
         }}
         onCancel={() => {
           setErro(null);
+          setRevogadoAgora(false);
           onClose();
         }}
         {...(ativo
@@ -87,19 +117,6 @@ export function ShareTaskDialog({
               <>
                 <p className="identificador break-all rounded-[var(--r-controle)] px-3 py-2" style={{ border: "1px solid var(--linha)", background: "var(--superficie-2)", color: "var(--texto)" }}>{link}</p>
                 <span className="flex flex-wrap gap-2">
-                  <Button
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(link);
-                        setCopiado(true);
-                        window.setTimeout(() => setCopiado(false), 2000);
-                      } catch {
-                        report({ ok: false, error: "Não foi possível copiar: selecione o link e copie manualmente." }, "");
-                      }
-                    }}
-                  >
-                    {copiado ? "Copiado" : "Copiar link"}
-                  </Button>
                   <a href={link} target="_blank" rel="noreferrer" className="app-base inline-flex items-center underline" style={{ color: "var(--acento)" }}>
                     Abrir em nova aba
                   </a>
@@ -116,6 +133,11 @@ export function ShareTaskDialog({
           </div>
         ) : (
           <div className="app-base grid gap-2" style={{ color: "var(--texto)" }}>
+            {revogadoAgora ? (
+              <p role="status" className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--sucesso-lavado)", color: "var(--texto)" }}>
+                Link revogado: quem tiver o link antigo não abre mais a Tarefa.
+              </p>
+            ) : null}
             {erro ? <p role="alert" className="app-base rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--erro-lavado)", color: "var(--erro)" }}>{erro}</p> : null}
             <span className="flex items-center gap-2">
               <Toggle checked={comentarios} onChange={setComentarios} labelledBy="share-comentarios" />
@@ -135,7 +157,10 @@ export function ShareTaskDialog({
         confirmLabel="Revogar"
         destructive
         onConfirm={() => {
-          report(run((data, me) => revokePublicShare(data, me, task.id)), "Link público revogado.");
+          const result = run((data, me) => revokePublicShare(data, me, task.id));
+          report(result, "Link público revogado.");
+          // U-274: o diálogo volta ao estado de gerar e diz, no topo do corpo, que o link antigo não abre mais.
+          if (result.ok) setRevogadoAgora(true);
           setRevogando(false);
         }}
         onCancel={() => setRevogando(false)}

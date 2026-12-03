@@ -8,14 +8,14 @@
  * processo (a UoW do `apps/api` sincroniza do mesmo jeito).
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSeed } from "@n1/dominio/seed";
-import { addTaskComment, changeTaskStatus, CP, createChatSession, createDoc, createForm, createList, createTask, resetIdSequence, sendChatMessage, syncIdSequence, updateContainer, updateDoc } from "@n1/dominio/operations";
+import { addTaskComment, changeTaskStatus, CP, createChatSession, createDoc, createForm, createList, createTask, resetIdSequence, sendChatMessage, syncIdSequence, updateContainer, updateDoc, updateTask } from "@n1/dominio/operations";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
 import { DIFERENCA_VAZIA, type Diferenca, type Ordens } from "@n1/dominio";
-import type { PedidoDeGravacao, RespostaDeGravacao, Transporte } from "./transporte";
-import { criarStore, deveAvisarAoSair, idsNaoConfirmados } from "./store";
+import { JANELA_DA_GRAVACAO_INCERTA_MS, type LeituraDaRevisao, type PedidoDeGravacao, type RespostaDeGravacao, type Transporte } from "./transporte";
+import { CRIACAO_DESCARTADA, criarStore, deveAvisarAoSair, idsNaoConfirmados } from "./store";
 
 function achar(estado: DataState, id: Id): Task {
   const t = estado.tasks.find((x) => x.id === id);
@@ -966,16 +966,20 @@ describe("revisão de código — a fila e o `confirmado` não perdem uma grava�
     expect(store.getState().confirmado).toBe(novo);
   });
 
-  it("WR-03: uma falha por prazo (`incerta`) re-hidrata, porque o servidor pode ter gravado antes de a resposta se perder", async () => {
+  it("WR-03: uma gravação `incerta` (o prazo estourou) re-hidrata, porque o servidor pode ter gravado antes de a resposta se perder", async () => {
     const doServidor = structuredClone(state);
     transporte.hidratarMock.mockResolvedValueOnce({ data: doServidor, revisao: 8, ordens: ordensDeTodasAsColecoes(doServidor), memberId: DONO });
-    transporte.gravarMock.mockResolvedValueOnce({ tipo: "falha", erro: "O servidor demorou demais para responder.", incerta: true });
+    // Fechamento · Frente A (U-226): a incerta é um desfecho próprio do transporte, não mais uma `falha` marcada.
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: "O servidor demorou demais para responder." });
 
     const r = await store.getState().runConfirmado(criar(NOME_A)).confirmado;
 
     expect(r).toEqual({ ok: false, error: "O servidor demorou demais para responder." });
     expect(transporte.hidratarMock).toHaveBeenCalledTimes(1);
     expect(store.getState().confirmado).toBe(doServidor);
+    // Fora da criação de Tarefa, a incerta sai da tela com a marca própria: a tela não diz que ela "foi desfeita".
+    expect(store.getState().lastResult).toMatchObject({ ok: false, doServidor: "incerta" });
+    expect(store.getState().naoConfirmadas).toEqual([]);
   });
 
   it("WR-03: uma falha comum (sem conexão) não re-hidrata", async () => {
@@ -1045,6 +1049,561 @@ describe("revisão de código — a fila e o `confirmado` não perdem uma grava�
 
     expect(transporte.gravarMock).toHaveBeenCalledTimes(2);
     expect(store.getState().pendentes).toBe(1);
+  });
+});
+
+/* ── Fechamento · Frente A (U-226): a criação de Tarefa cuja gravação ficou sem resposta ─────────────────── */
+
+describe("U-226 — a criação de Tarefa que fica INCERTA não volta ao confirmado: fica na tela e é conferida", () => {
+  const LISTA = "lst_prospeccao";
+  const TITULO = "Tarefa 06";
+  const SEM_RESPOSTA = "O servidor demorou demais para responder.";
+  const T0 = new Date("2026-11-25T12:00:00.000Z").getTime();
+
+  const criarTarefa = (titulo: string) => (d: DataState, m: Id) => createTask(d, m, { listId: LISTA, title: titulo });
+  const tarefasChamadas = (estado: DataState, titulo: string) => estado.tasks.filter((t) => t.title === titulo);
+
+  /**
+   * O "servidor" depois de gravar: a mesma operação numa cópia do `confirmado` de agora (o `state`, que o store
+   * muta em lugar), com o contador sincronizado como na Unidade de Trabalho. `antes`, o que outra pessoa gravou
+   * no meio (consome ids: o servidor dá à Tarefa um id que a cópia não previu).
+   */
+  function gravadaNoServidor(titulo: string, antes?: (estado: DataState) => void): { readonly estado: DataState; readonly tarefa: Task } {
+    const estado = structuredClone(state);
+    syncIdSequence(estado);
+    antes?.(estado);
+    const r = createTask(estado, DONO, { listId: LISTA, title: titulo });
+    if (!r.ok) throw new Error(`setup inválido: ${r.error}`);
+    return { estado, tarefa: r.value };
+  }
+
+  /** O `GET /estado` que devolve `estado` na revisão `revisao`. */
+  function lido(estado: DataState, revisao: number) {
+    return { data: estado, revisao, ordens: ordensDeTodasAsColecoes(estado), memberId: DONO };
+  }
+
+  /** A resposta que o servidor daria a `createTask(titulo)` sobre `base`, na revisão `de`. */
+  function respostaDeCriarTarefa(titulo: string, de: number, base: DataState = state): RespostaDeGravacao {
+    const estado = structuredClone(base);
+    syncIdSequence(estado);
+    const r = createTask(estado, DONO, { listId: LISTA, title: titulo });
+    if (!r.ok) throw new Error(`setup inválido: ${r.error}`);
+    return {
+      tipo: "diferenca",
+      resultado: r,
+      diferenca: { gravados: [{ colecao: "tasks", id: r.value.id, dados: r.value, ordem: 90_000 + de }], removidos: [] },
+      revisao: de + 1,
+      revisaoAnterior: de,
+    };
+  }
+
+  /** Acompanha a promessa de `runConfirmado` sem esperá-la: o teste vê se ela já resolveu. */
+  function acompanhar<T>(promessa: Promise<T>): { readonly resolvida: () => boolean; readonly valor: () => T | undefined } {
+    let resolvida = false;
+    let valor: T | undefined;
+    void promessa.then((v) => {
+      resolvida = true;
+      valor = v;
+    });
+    return { resolvida: () => resolvida, valor: () => valor };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    store = criarComoDono();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a releitura acha a Tarefa que o servidor gravou: ela vira confirmada SEM sair de novo, uma vez só na tela, e `runConfirmado` resolve com ela", async () => {
+    const servidor = gravadaNoServidor(TITULO);
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    transporte.hidratarMock.mockResolvedValueOnce(lido(servidor.estado, 8));
+
+    const { local, confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    const r = await confirmado;
+
+    expect(local.ok && local.value.id).toBe(servidor.tarefa.id);
+    expect(r).toMatchObject({ ok: true, value: { id: servidor.tarefa.id, title: TITULO } });
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+    expect(transporte.hidratarMock).toHaveBeenCalledTimes(1);
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+    expect(store.getState().data).toBe(store.getState().confirmado);
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(store.getState().pendentes).toBe(0);
+    // Não é uma recusa: nada vai ao canal de erro.
+    expect(store.getState().lastResult?.ok).toBe(true);
+  });
+
+  it("o servidor deu OUTRO id (alguém gravou no meio): a releitura acha a Tarefa pelo conteúdo, e o id que vale é o do servidor", async () => {
+    const servidor = gravadaNoServidor(TITULO, (estado) => {
+      const outra = createTask(estado, "mem_maryane", { listId: CP.listId, title: "Conta de outra pessoa" });
+      if (!outra.ok) throw new Error(`setup inválido: ${outra.error}`);
+    });
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    transporte.hidratarMock.mockResolvedValueOnce(lido(servidor.estado, 9));
+
+    const { local, confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    const r = await confirmado;
+
+    expect(local.ok && local.value.id).not.toBe(servidor.tarefa.id);
+    expect(r).toMatchObject({ ok: true, value: { id: servidor.tarefa.id } });
+    expect(tarefasChamadas(store.getState().data, TITULO).map((t) => t.id)).toEqual([servidor.tarefa.id]);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+    expect(store.getState().naoConfirmadas).toEqual([]);
+  });
+
+  it("sem a Tarefa na releitura, ela segue na tela como não confirmada e NUNCA sai de novo sozinha; depois da janela, 'naoGravada'", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    // A releitura logo depois da falha vem sem a Tarefa (a gravação ainda pode estar a caminho no servidor).
+    transporte.hidratarMock.mockResolvedValue(lido(structuredClone(state), 7));
+
+    const { local, confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    const promessa = acompanhar(confirmado);
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo"));
+
+    const [criacao] = store.getState().naoConfirmadas;
+    expect(criacao).toMatchObject({ listaId: LISTA, titulo: TITULO, causa: SEM_RESPOSTA, reenviando: false, id: local.ok ? local.value.id : "" });
+    // Na tela (em `data`), nunca em `confirmado`; fora da fila: a pergunta da revisão segue livre.
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+    expect(tarefasChamadas(store.getState().confirmado, TITULO)).toHaveLength(0);
+    expect(store.getState().pendentes).toBe(0);
+    expect(promessa.resolvida()).toBe(false);
+    // "Tentar de novo" só existe para a "naoGravada": antes disso, reenviar poderia duplicar.
+    expect(await store.getState().tentarNaoConfirmadaDeNovo(criacao!.chave)).toBe(false);
+
+    // Outra releitura ainda dentro da janela: segue conferindo.
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS - 1_000);
+    await store.getState().tentarSincronizar();
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo");
+
+    // Uma releitura que SAI depois da janela e não traz a Tarefa prova que ela não foi gravada.
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    await store.getState().tentarSincronizar();
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("naoGravada");
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+    expect(promessa.resolvida()).toBe(false);
+  });
+
+  it("'Tentar de novo' da 'naoGravada' relê ANTES; ainda ausente, a MESMA entrada sai de novo e a promessa de `runConfirmado` resolve com a confirmação", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    transporte.hidratarMock.mockResolvedValue(lido(structuredClone(state), 7));
+    const { confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo"));
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    await store.getState().tentarSincronizar();
+    const chave = store.getState().naoConfirmadas[0]?.chave ?? "";
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("naoGravada");
+    const releiturasAntes = transporte.hidratarMock.mock.calls.length;
+
+    transporte.gravarMock.mockResolvedValueOnce(respostaDeCriarTarefa(TITULO, 7));
+    expect(await store.getState().tentarNaoConfirmadaDeNovo(chave)).toBe(true);
+    const r = await confirmado;
+
+    expect(transporte.hidratarMock.mock.calls.length).toBe(releiturasAntes + 1);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(2);
+    const [primeiro, segundo] = transporte.gravarMock.mock.calls.map((c) => (c[0] as PedidoDeGravacao).chamadas);
+    expect(segundo).toEqual(primeiro);
+    expect(r).toMatchObject({ ok: true, value: { title: TITULO } });
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+    expect(store.getState().data).toBe(store.getState().confirmado);
+  });
+
+  it("'Tentar de novo' cuja releitura acha a Tarefa (ela confirmou tarde): vira confirmada e NÃO sai de novo", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    transporte.hidratarMock.mockResolvedValue(lido(structuredClone(state), 7));
+    const { confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo"));
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    await store.getState().tentarSincronizar();
+    const chave = store.getState().naoConfirmadas[0]?.chave ?? "";
+
+    const servidor = gravadaNoServidor(TITULO);
+    transporte.hidratarMock.mockResolvedValue(lido(servidor.estado, 8));
+    expect(await store.getState().tentarNaoConfirmadaDeNovo(chave)).toBe(true);
+
+    expect(await confirmado).toMatchObject({ ok: true, value: { id: servidor.tarefa.id } });
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+  });
+
+  it("'Tentar de novo' cuja releitura não vem: nada sai, e ela segue 'naoGravada' para outra tentativa", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    transporte.hidratarMock.mockResolvedValue(lido(structuredClone(state), 7));
+    store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo"));
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    await store.getState().tentarSincronizar();
+    const chave = store.getState().naoConfirmadas[0]?.chave ?? "";
+
+    transporte.hidratarMock.mockResolvedValue({ tipo: "falha", erro: "Sem conexão com o servidor." });
+    expect(await store.getState().tentarNaoConfirmadaDeNovo(chave)).toBe(false);
+
+    expect(store.getState().naoConfirmadas[0]).toMatchObject({ situacao: "naoGravada", reenviando: false });
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("'Descartar' tira da tela e resolve `runConfirmado` com CRIACAO_DESCARTADA; se o servidor a gravou, ela volta uma vez só, pela releitura", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    // A releitura logo depois falha (o padrão do transporte falso): ninguém sabe ainda.
+    const { confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("semResposta"));
+    expect(store.getState().falhasDeLeitura).toBe(1);
+
+    store.getState().descartarNaoConfirmada(store.getState().naoConfirmadas[0]?.chave ?? "");
+
+    expect(await confirmado).toEqual({ ok: false, error: CRIACAO_DESCARTADA });
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(0);
+    expect(store.getState().data).toBe(store.getState().confirmado);
+
+    const servidor = gravadaNoServidor(TITULO);
+    transporte.hidratarMock.mockResolvedValueOnce(lido(servidor.estado, 8));
+    await store.getState().rehidratar();
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pergunta da revisão que acha o servidor na MESMA revisão vale como releitura: dentro da janela 'conferindo', depois 'naoGravada'", async () => {
+    const leituras: LeituraDaRevisao[] = [];
+    const comRevisao: Transporte = { gravar: transporte.gravar, hidratar: transporte.hidratar, lerRevisao: async () => leituras.shift() ?? { tipo: "falha" } };
+    store = criarStore({ sessao: { memberId: DONO }, estadoInicial: { data: state, revisao: 7, ordens }, transporte: comRevisao });
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("semResposta"));
+
+    leituras.push({ tipo: "revisao", revisao: 7 });
+    await store.getState().verificarRevisao();
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo");
+
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    leituras.push({ tipo: "revisao", revisao: 7 });
+    await store.getState().verificarRevisao();
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("naoGravada");
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("duas criações com o MESMO título, só a segunda gravada (com o id que a primeira previu): a primeira não toma a Tarefa da segunda", async () => {
+    const soltar = segurarGravacoes();
+    transporte.hidratarMock.mockResolvedValue(lido(structuredClone(state), 7));
+    const primeira = store.getState().runConfirmado(criarTarefa(TITULO));
+    const segunda = store.getState().runConfirmado(criarTarefa(TITULO));
+    if (!primeira.local.ok) throw new Error("setup inválido");
+
+    soltar[0]?.({ tipo: "incerta", erro: SEM_RESPOSTA });
+    await vi.waitFor(() => expect(soltar).toHaveLength(2));
+    // O servidor não tem a primeira: grava a segunda com o id que a cópia tinha previsto para a primeira.
+    const daSegunda = respostaDeCriarTarefa(TITULO, 7);
+    expect(daSegunda.tipo === "diferenca" && daSegunda.resultado.ok && (daSegunda.resultado.value as Task).id).toBe(primeira.local.value.id);
+    soltar[1]?.(daSegunda);
+    expect(await segunda.confirmado).toMatchObject({ ok: true, value: { id: primeira.local.value.id } });
+
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    const comASegunda = structuredClone(store.getState().confirmado);
+    transporte.hidratarMock.mockResolvedValue(lido(comASegunda, 8));
+    await store.getState().tentarSincronizar();
+
+    expect(store.getState().naoConfirmadas).toHaveLength(1);
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("naoGravada");
+    expect(tarefasChamadas(store.getState().confirmado, TITULO)).toHaveLength(1);
+    // Na tela, as duas: a confirmada e a que não foi gravada (com outro id).
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(2);
+    expect(store.getState().naoConfirmadas[0]?.id).not.toBe(primeira.local.value.id);
+  });
+
+  it("a gravação da fila que cita o id da criação incerta NÃO sai (o servidor pode ter dado outro id) e resolve com o motivo", async () => {
+    const soltar = segurarGravacoes();
+    const criada = store.getState().runConfirmado(criarTarefa(TITULO));
+    if (!criada.local.ok) throw new Error("setup inválido");
+    const renomeada = store.getState().runConfirmado((d, m) => updateTask(d, m, criada.local.ok ? criada.local.value.id : "", { title: "Outro título" }));
+    expect(store.getState().pendentes).toBe(2);
+
+    soltar[0]?.({ tipo: "incerta", erro: SEM_RESPOSTA });
+    const segundo = await renomeada.confirmado;
+
+    expect(segundo.ok).toBe(false);
+    if (segundo.ok) throw new Error("esperava recusa");
+    // Revisão do fechamento: a frase não flexiona pelo título (o Tipo pode ser masculino).
+    expect(segundo.error).toMatch(/ainda não se sabe se o servidor gravou a criação/);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+    // A renomeação sai antes da releitura logo depois da falha; a criação entra no retrato quando ela volta (aqui, sem resposta).
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas).toHaveLength(1));
+    expect(store.getState().naoConfirmadas[0]?.situacao).toBe("semResposta");
+  });
+
+  it("a releitura que vem no meio do envio de OUTRA gravação (D-06) não refaz a tela por cima dela: a conferência espera o envio terminar", async () => {
+    const soltar = segurarGravacoes();
+    const NOME = "Lista do meio do envio";
+    const tarefa = store.getState().runConfirmado(criarTarefa(TITULO));
+    // A releitura logo depois da incerta falha (o padrão do transporte falso): ela fica "semResposta".
+    soltar[0]?.({ tipo: "incerta", erro: SEM_RESPOSTA });
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("semResposta"));
+
+    const lista = store.getState().runConfirmado((d, m) => createList(d, m, { name: NOME, parentType: "space", parentId: ESPACO }));
+    await vi.waitFor(() => expect(soltar).toHaveLength(2));
+    // O servidor tem as duas: a Tarefa (que gravou sem responder) e a Lista, numa revisão que não encaixa (D-06).
+    const servidor = gravadaNoServidor(TITULO);
+    const daLista = createList(servidor.estado, DONO, { name: NOME, parentType: "space", parentId: ESPACO });
+    if (!daLista.ok) throw new Error(`setup inválido: ${daLista.error}`);
+    transporte.hidratarMock.mockResolvedValueOnce(lido(servidor.estado, 9));
+    soltar[1]?.({
+      tipo: "diferenca",
+      resultado: daLista,
+      diferenca: { gravados: [{ colecao: "lists", id: daLista.value.id, dados: daLista.value, ordem: 9_999 }], removidos: [] },
+      revisao: 9,
+      revisaoAnterior: 8,
+    });
+
+    // Refeita por cima do estado que já a tinha, a Lista seria recusada ("Já existe…") e a promessa dela, falsa.
+    expect(await lista.confirmado).toMatchObject({ ok: true, value: { name: NOME } });
+    expect(await tarefa.confirmado).toMatchObject({ ok: true, value: { id: servidor.tarefa.id } });
+    expect(listasChamadas(store.getState().data, NOME)).toHaveLength(1);
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+    expect(store.getState().data).toBe(store.getState().confirmado);
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("o caso da auditoria: a 06 fica sem resposta, a 07 confirma por D-06 e a releitura traz as duas; nenhum estado publicado mostra a 06 duas vezes", async () => {
+    const soltar = segurarGravacoes();
+    const seis = store.getState().runConfirmado(criarTarefa("Tarefa 06"));
+    const sete = store.getState().runConfirmado(criarTarefa("Tarefa 07"));
+    let maximo = 0;
+    const parar = store.subscribe((estado) => {
+      maximo = Math.max(maximo, tarefasChamadas(estado.data, "Tarefa 06").length);
+    });
+
+    soltar[0]?.({ tipo: "incerta", erro: SEM_RESPOSTA });
+    await vi.waitFor(() => expect(soltar).toHaveLength(2));
+    // O servidor gravou as duas (a 06 sem conseguir responder): a resposta da 07 não encaixa na revisão desta tela.
+    const servidor = gravadaNoServidor("Tarefa 06");
+    const daSete = createTask(servidor.estado, DONO, { listId: LISTA, title: "Tarefa 07" });
+    if (!daSete.ok) throw new Error(`setup inválido: ${daSete.error}`);
+    transporte.hidratarMock.mockResolvedValueOnce(lido(servidor.estado, 9));
+    soltar[1]?.({
+      tipo: "diferenca",
+      resultado: daSete,
+      diferenca: { gravados: [{ colecao: "tasks", id: daSete.value.id, dados: daSete.value, ordem: 9_999 }], removidos: [] },
+      revisao: 9,
+      revisaoAnterior: 8,
+    });
+
+    expect(await sete.confirmado).toMatchObject({ ok: true, value: { id: daSete.value.id } });
+    expect(await seis.confirmado).toMatchObject({ ok: true, value: { id: servidor.tarefa.id } });
+    parar();
+    expect(maximo).toBe(1);
+    expect(tarefasChamadas(store.getState().data, "Tarefa 06")).toHaveLength(1);
+    expect(tarefasChamadas(store.getState().data, "Tarefa 07")).toHaveLength(1);
+    expect(store.getState().data).toBe(store.getState().confirmado);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a RECUSA continua D-14: a criação que o servidor recusou sai da tela, o erro vem com a marca 'recusa' e nada fica não confirmado", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({
+      tipo: "diferenca",
+      resultado: { ok: false, error: "Limite de Tarefas por Lista atingido." },
+      diferenca: DIFERENCA_VAZIA,
+      revisao: 7,
+      revisaoAnterior: 7,
+    });
+
+    const r = await store.getState().runConfirmado(criarTarefa(TITULO)).confirmado;
+
+    expect(r).toEqual({ ok: false, error: "Limite de Tarefas por Lista atingido." });
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(0);
+    expect(store.getState().data).toBe(store.getState().confirmado);
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(store.getState().lastResult).toMatchObject({ ok: false, doServidor: "recusa" });
+    expect(transporte.hidratarMock).not.toHaveBeenCalled();
+  });
+
+  it("a falha DEFINITIVA (a sessão, um 4xx, um 500: nada foi gravado) também continua D-14, sem conferência", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true });
+
+    const r = await store.getState().runConfirmado(criarTarefa(TITULO)).confirmado;
+
+    expect(r).toEqual({ ok: false, error: "Sua sessão expirou. Entre de novo." });
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(0);
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(store.getState().lastResult).toMatchObject({ ok: false, doServidor: "falha" });
+    expect(transporte.hidratarMock).not.toHaveBeenCalled();
+  });
+
+  /* ── Revisão do fechamento ─────────────────────────────────────────────────────────────────────────────── */
+
+  it("a releitura logo depois da falha vem SEM a Tarefa e com OUTRO registro no id previsto: a tela é refeita por cima do servidor, e a linha incerta continua não confirmada, com outro id", async () => {
+    // O servidor não tem a Tarefa 06, e outra pessoa gravou no meio uma conta que ficou com o id que a cópia previu para ela.
+    const servidor = structuredClone(state);
+    syncIdSequence(servidor);
+    const daOutra = createTask(servidor, "mem_maryane", { listId: CP.listId, title: "Conta de outra pessoa" });
+    if (!daOutra.ok) throw new Error(`setup inválido: ${daOutra.error}`);
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    transporte.hidratarMock.mockResolvedValueOnce(lido(servidor, 8));
+
+    const { local } = store.getState().runConfirmado(criarTarefa(TITULO));
+    if (!local.ok) throw new Error(`setup inválido: ${local.error}`);
+    expect(local.value.id).toBe(daOutra.value.id);
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("conferindo"));
+
+    const { data, confirmado, naoConfirmadas } = store.getState();
+    // O que a outra pessoa gravou aparece na tela (o `data` não ficou calculado sobre o `confirmado` velho).
+    expect(data.tasks.find((t) => t.id === daOutra.value.id)?.title).toBe("Conta de outra pessoa");
+    // A Tarefa 06 segue na tela, uma vez só, com OUTRO id, e esse id não é confirmado: nada abre nem grava nele (D-15).
+    const [seis, ...outras] = tarefasChamadas(data, TITULO);
+    expect(outras).toHaveLength(0);
+    expect(seis?.id).not.toBe(daOutra.value.id);
+    expect(naoConfirmadas[0]?.id).toBe(seis?.id);
+    const pendentes = idsNaoConfirmados(data, confirmado);
+    expect(pendentes.has(seis?.id ?? "")).toBe(true);
+    expect(pendentes.has(daOutra.value.id)).toBe(false);
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("durante a releitura logo depois da falha a criação segue «Salvando…» (fora do retrato, em `pendentes`); a releitura que a acha a confirma sem que nenhum estado publicado a mostre como não confirmada", async () => {
+    const servidor = gravadaNoServidor(TITULO);
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    let soltarReleitura: (lida: Awaited<ReturnType<Transporte["hidratar"]>>) => void = () => undefined;
+    transporte.hidratarMock.mockImplementationOnce(
+      () =>
+        new Promise((resolver) => {
+          soltarReleitura = resolver;
+        }),
+    );
+    let apareceu = false;
+    const parar = store.subscribe((estado) => {
+      if (estado.naoConfirmadas.length > 0) apareceu = true;
+    });
+
+    const { confirmado } = store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(transporte.hidratarMock).toHaveBeenCalledTimes(1));
+    // A releitura está a caminho: a criação ainda espera o servidor (o aviso ao fechar a aba continua valendo).
+    expect(store.getState().naoConfirmadas).toEqual([]);
+    expect(store.getState().pendentes).toBe(1);
+    expect(tarefasChamadas(store.getState().data, TITULO)).toHaveLength(1);
+
+    soltarReleitura(lido(servidor.estado, 8));
+    expect(await confirmado).toMatchObject({ ok: true, value: { id: servidor.tarefa.id } });
+    parar();
+    expect(apareceu).toBe(false);
+    expect(store.getState().pendentes).toBe(0);
+    expect(store.getState().lastResult?.ok).toBe(true);
+  });
+
+  it("a tentativa à mão cuja releitura não vem guarda a hora: a conferência na «semResposta» e o «Tentar de novo» na «naoGravada» (que não sai); a situação que muda apaga a hora", async () => {
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: SEM_RESPOSTA });
+    // A releitura logo depois falha (o padrão do transporte falso).
+    store.getState().runConfirmado(criarTarefa(TITULO));
+    await vi.waitFor(() => expect(store.getState().naoConfirmadas[0]?.situacao).toBe("semResposta"));
+    expect(store.getState().naoConfirmadas[0]?.tentativaSemRespostaEm).toBeUndefined();
+
+    // "Conferir agora" (a mesma releitura da faixa) também fica sem resposta: a criação guarda a hora dela.
+    vi.setSystemTime(T0 + 20_000);
+    expect(await store.getState().tentarSincronizar()).toBe(false);
+    expect(store.getState().naoConfirmadas[0]).toMatchObject({ situacao: "semResposta", tentativaSemRespostaEm: T0 + 20_000 });
+
+    // O servidor volta sem ela, dentro da janela: outra situação, e a hora de antes sai.
+    transporte.hidratarMock.mockResolvedValue(lido(structuredClone(state), 7));
+    vi.setSystemTime(T0 + 30_000);
+    expect(await store.getState().tentarSincronizar()).toBe(true);
+    expect(store.getState().naoConfirmadas[0]).toMatchObject({ situacao: "conferindo", tentativaSemRespostaEm: undefined });
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 1_000);
+    await store.getState().tentarSincronizar();
+    const chave = store.getState().naoConfirmadas[0]?.chave ?? "";
+    expect(store.getState().naoConfirmadas[0]).toMatchObject({ situacao: "naoGravada", tentativaSemRespostaEm: undefined });
+
+    // "Tentar de novo" cuja releitura não vem: nada sai, e a hora desta tentativa vai ao retrato.
+    transporte.hidratarMock.mockResolvedValue({ tipo: "falha", erro: "Sem conexão com o servidor." });
+    vi.setSystemTime(T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 60_000);
+    expect(await store.getState().tentarNaoConfirmadaDeNovo(chave)).toBe(false);
+    expect(store.getState().naoConfirmadas[0]).toMatchObject({
+      situacao: "naoGravada",
+      reenviando: false,
+      tentativaSemRespostaEm: T0 + JANELA_DA_GRAVACAO_INCERTA_MS + 60_000,
+    });
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ── Fechamento · Frente A (resto do U-005): o 403 e o token atrasado não são queda do servidor ─────────── */
+
+describe("Fechamento · Frente A — a leitura de fundo que recebe 403, ou fica sem o token a tempo, não conta como queda", () => {
+  function comLeituras(leituras: LeituraDaRevisao[], hidratar: Transporte["hidratar"] = transporte.hidratar) {
+    const comPergunta: Transporte = { gravar: transporte.gravar, hidratar, lerRevisao: async () => leituras.shift() ?? { tipo: "falha" } };
+    return criarStore({ sessao: { memberId: "mem_maryane" }, estadoInicial: { data: state, revisao: 7, ordens }, transporte: comPergunta });
+  }
+
+  it("o 403 liga `semAcesso` com a frase da api, sem contar falha; a leitura boa desliga, e a que falha por outro motivo conta e desliga", async () => {
+    const s = comLeituras([
+      { tipo: "semAcesso", motivo: "Seu acesso foi suspenso." },
+      { tipo: "semAcesso", motivo: "Seu acesso foi suspenso." },
+      { tipo: "revisao", revisao: 7 },
+      { tipo: "semAcesso", motivo: "Sua participação neste Espaço de Trabalho foi encerrada." },
+      { tipo: "falha" },
+    ]);
+    for (let vez = 0; vez < 2; vez += 1) {
+      expect(await s.getState().verificarRevisao()).toBe(false);
+      expect(s.getState().semAcesso).toBe("Seu acesso foi suspenso.");
+      expect(s.getState().falhasDeLeitura).toBe(0);
+    }
+    await s.getState().verificarRevisao();
+    expect(s.getState().semAcesso).toBeNull();
+    await s.getState().verificarRevisao();
+    expect(s.getState().semAcesso).toBe("Sua participação neste Espaço de Trabalho foi encerrada.");
+    await s.getState().verificarRevisao();
+    expect(s.getState().semAcesso).toBeNull();
+    expect(s.getState().falhasDeLeitura).toBe(1);
+  });
+
+  it("o token que não chega a tempo liga `sessaoLenta`, sem contar falha, e publica a hora da última leitura boa de verdade", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-25T12:00:00.000Z"));
+      const s = comLeituras([{ tipo: "revisao", revisao: 7 }, { tipo: "sessaoLenta" }, { tipo: "semSessao" }, { tipo: "revisao", revisao: 7 }]);
+      const carga = s.getState().ultimaLeituraBoaEm;
+      vi.setSystemTime(new Date("2026-11-25T12:30:00.000Z"));
+      await s.getState().verificarRevisao();
+      // Com tudo em dia a hora não é regravada (nenhum aviso aos assinantes a cada 5 s)...
+      expect(s.getState().ultimaLeituraBoaEm).toBe(carga);
+      vi.setSystemTime(new Date("2026-11-25T12:31:00.000Z"));
+      await s.getState().verificarRevisao();
+      expect(s.getState().sessaoLenta).toBe(true);
+      expect(s.getState().falhasDeLeitura).toBe(0);
+      // ...mas a faixa da sessão lenta mostra a da última boa (12:30), não a da carga.
+      expect(s.getState().ultimaLeituraBoaEm).toBe(new Date("2026-11-25T12:30:00.000Z").getTime());
+      // Cada leitura deixa ligado só o motivo dela.
+      await s.getState().verificarRevisao();
+      expect(s.getState().sessaoLenta).toBe(false);
+      expect(s.getState().sessaoExpirada).toBe(true);
+      await s.getState().verificarRevisao();
+      expect(s.getState().sessaoExpirada).toBe(false);
+      expect(s.getState().sessaoLenta).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a re-hidratação com 403 ou sem o token a tempo: `tentarSincronizar` dá false e liga o motivo certo, sem contar falha", async () => {
+    transporte.hidratarMock.mockResolvedValueOnce({ tipo: "falha", erro: "Seu acesso foi suspenso.", semAcesso: true });
+    const s = comLeituras([]);
+    expect(await s.getState().tentarSincronizar()).toBe(false);
+    expect(s.getState().semAcesso).toBe("Seu acesso foi suspenso.");
+    expect(s.getState().falhasDeLeitura).toBe(0);
+    expect(s.getState().lastResult).toBeNull();
+
+    transporte.hidratarMock.mockResolvedValueOnce({ tipo: "falha", erro: "A sessão demorou demais para responder. Tente de novo.", sessaoLenta: true });
+    expect(await s.getState().tentarSincronizar()).toBe(false);
+    expect(s.getState().semAcesso).toBeNull();
+    expect(s.getState().sessaoLenta).toBe(true);
+    expect(s.getState().falhasDeLeitura).toBe(0);
+
+    transporte.hidratarMock.mockResolvedValueOnce({ data: state, revisao: 8, ordens, memberId: "mem_maryane" });
+    expect(await s.getState().tentarSincronizar()).toBe(true);
+    expect(s.getState().sessaoLenta).toBe(false);
   });
 });
 

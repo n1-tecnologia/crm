@@ -24,12 +24,12 @@
 
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
-import { Anchor, Bot, Info, Wrench } from "lucide-react";
+import { Anchor, Bot, Check, Copy, Info, Wrench } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { useRecente } from "@/features/shell/recente";
 import { membroVeSessaoDeChat } from "@n1/dominio/derive";
 import { configureChatSession, sendChatMessage } from "@n1/dominio/operations";
-import { reduzido } from "@/design/movimento";
+import { lerDuracao, reduzido } from "@/design/movimento";
 import { ancoraDaEscolha, nomesDaEscolha, useDialogoDeAncora } from "@/features/ia/ancora-do-chat";
 import { useChatFolderDialogs } from "@/features/ia/chat-folder-dialogs";
 import { CompositorDoChat, type AjustesDoChat } from "@/features/ia/compositor-do-chat";
@@ -37,6 +37,8 @@ import { useLarguraDoChat } from "@/features/ia/largura-do-chat";
 import { ACTOR_KIND_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
+  BotaoDeIcone,
+  BotaoLink,
   CorpoDeTela,
   EmptyState,
   Icone,
@@ -75,6 +77,14 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
   const [largura, setLargura] = useLarguraDoChat();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // WP6a: a Mensagem que acabou de ser copiada. O retorno é do próprio botão (o ícone vira o visto por um
+  // instante), não um Toast acima do fio: o bloco novo encolhia o corpo que rola e o fio saltava.
+  const [copiadaId, setCopiadaId] = useState<string | null>(null);
+  useEffect(() => {
+    if (copiadaId === null) return;
+    const timer = setTimeout(() => setCopiadaId(null), lerDuracao("--dur-realce", { medidor: true }));
+    return () => clearTimeout(timer);
+  }, [copiadaId]);
   const fimDoFio = useRef<HTMLDivElement>(null);
   const jaRolou = useRef(false);
 
@@ -111,13 +121,25 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
   const { dialogo: dialogoDaAncora, abrir: abrirAncora } = useDialogoDeAncora((escolha) => ajustarSessao({ anchor: ancoraDaEscolha(escolha) }, nomesDaEscolha(escolha)));
 
   if (!record) {
+    // Terceira passada · P3-2 (U-019): a saída do não encontrado, o mesmo par da Estrutura (a lista e a busca). O painel
+    // acende o Chat nesta rota (`chatSemLinha`, na casca): a Sessão que não é linha da árvore não acendia nada.
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Sessão não encontrada" />
         <CorpoDeTela>
           <EmptyState
             title="Sessão não encontrada."
-            hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la."
+            hint="O endereço pode estar errado, ou você não tem permissão para vê-la."
+            action={
+              <span className="flex flex-wrap items-center justify-center gap-2">
+                <BotaoLink href="/ia/chat" size="sm">
+                  Ir para o Chat
+                </BotaoLink>
+                <BotaoLink href="/buscar" size="sm" variant="ghost">
+                  Buscar
+                </BotaoLink>
+              </span>
+            }
           />
         </CorpoDeTela>
       </div>
@@ -139,7 +161,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
           <NoAccessState what="Sessão de Chat de outro Membro" />
           <p className="app-base mt-3" style={{ color: "var(--texto-3)" }}>
             Nenhum Papel dá acesso a Sessão de Chat alheia, nem o de Proprietário do Espaço de
-            Trabalho. Só o compartilhamento explícito abre a leitura (DO-CHT-09).
+            Trabalho. Só o compartilhamento explícito abre a leitura.
           </p>
         </CorpoDeTela>
       </div>
@@ -151,7 +173,6 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
     (a) => a.id === (record.mainAgentId ?? state.workspace.defaultAgentId),
   );
 
-  const podeEscrever = isOwner && record.lifecycle === "ativo";
   const somenteLeitura = !isOwner
     ? "Você tem leitura desta Sessão; escrever é do Proprietário."
     : record.lifecycle !== "ativo"
@@ -201,7 +222,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
       tamanho={tamanho}
       valor={draft}
       aoMudar={setDraft}
-      placeholder={tamanho === "palco" ? "O que você quer criar ou resolver?" : "Escreva a próxima mensagem"}
+      placeholder={tamanho === "palco" ? "O que você quer criar ou resolver?" : "Escreva a próxima Mensagem"}
       aoEnviar={send}
       rotuloDoEnvio="Enviar"
       {...(bloqueio ? { bloqueio } : {})}
@@ -218,7 +239,26 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
     />
   );
 
-  const nota = "A resposta nasce de uma Execução; este protótipo registra a mensagem e não executa Modelo.";
+  /*
+    WP6a (U-232) — o Chat ainda não responde (nenhum Modelo roda nesta versão), e o
+    único aviso era uma linha miúda sob a caixa: quem escrevia esperava uma resposta
+    que não vinha. Agora a faixa no alto diz isso em palavras comuns, e a última
+    mensagem sem resposta diz, logo abaixo dela, que não haverá resposta.
+  */
+  const PREVIA = "Prévia: o Chat ainda não responde. O que você escreve fica guardado nesta Sessão.";
+  const ultima = mensagens.at(-1);
+  const semResposta = ultima !== undefined && ultima.role === "usuario";
+  // WP6a (U-243): copiar a mensagem (editar e apagar não existem: a Mensagem de Chat é imutável, B84).
+  const copiar = (mensagemId: string, texto: string) => {
+    if (!navigator.clipboard) {
+      setError("Não foi possível copiar: o navegador não deu acesso à área de transferência.");
+      return;
+    }
+    void navigator.clipboard.writeText(texto).then(
+      () => setCopiadaId(mensagemId),
+      () => setError("Não foi possível copiar: o navegador não deu acesso à área de transferência."),
+    );
+  };
 
   return (
     <div className="chat-tela" data-largura={largura}>
@@ -240,7 +280,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
           </>
         }
         title={record.title}
-        seal={<StateSeal state={record.lifecycle} />}
+        seal={<StateSeal state={record.lifecycle} genero="feminino" />}
         actions={
           <>
             <span className="app-meta flex min-w-0 items-center gap-1.5">
@@ -262,6 +302,18 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
         }
       />
 
+      <p role="note" className="app-base shrink-0 px-4 py-2" style={{ background: "var(--info-lavado)", color: "var(--info)", borderBottom: "1px solid var(--linha)" }}>
+        {PREVIA}
+      </p>
+      {/* À vista, um aviso só: a faixa de Prévia acima. Estas regiões vivas, montadas desde a chegada (uma região
+          que nasce já com o texto costuma não ser anunciada), dizem ao leitor de tela o que a vista já mostra. */}
+      <p role="status" className="sr-only">
+        {semResposta ? "Sem resposta: o Chat está em prévia e ainda não responde." : ""}
+      </p>
+      <p role="status" className="sr-only">
+        {copiadaId !== null ? "Mensagem copiada." : ""}
+      </p>
+
       {error ? (
         <div className="px-4 pt-3">
           <Toast tone="error" onDismiss={() => setError(null)}>
@@ -277,7 +329,6 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
               {isOwner ? "No que vamos trabalhar?" : "O Proprietário ainda não escreveu nada aqui."}
             </h2>
             {compositor("palco")}
-            <p className="app-sm chat-nota">{nota}</p>
           </div>
         </CorpoDeTela>
       ) : (
@@ -326,7 +377,7 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
                   return (
                     <li
                       key={message.id}
-                      className={`flex flex-col ${minha ? "items-end" : "items-start"} ${message.replaced ? "opacity-60" : ""}${surgir}`}
+                      className={`group flex flex-col ${minha ? "items-end" : "items-start"} ${message.replaced ? "opacity-60" : ""}${surgir}`}
                     >
                       {/*
                         Como o ChatGPT: o que eu disse é um balão à direita, com
@@ -358,7 +409,9 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
                               <li key={`${reference.documentId}-${index}`}>
                                 Conhecimento consultado:{" "}
                                 <Link href={`/ia/conhecimento/documentos/${reference.documentId}`} className="hover:underline">
-                                  {state.documents.find((d) => d.id === reference.documentId)?.title ?? reference.documentId}
+                                  {/* Fechamento · Frente D3 (U-064): o Documento que saiu do estado aparece pelo título que a
+                                      Referência guardou, nunca pelo id. */}
+                                  {state.documents.find((d) => d.id === reference.documentId)?.title ?? reference.documentTitle}
                                 </Link>
                               </li>
                             ))}
@@ -381,6 +434,14 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
                           {message.replaced ? " · substituída" : ""}
                         </p>
                       ) : null}
+                      {/* À vista no hover, no foco e no toque (sem hover). */}
+                      <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                        {copiadaId === message.id ? (
+                          <BotaoDeIcone rotulo="Mensagem copiada" icone={Check} tamanho="xs" onClick={() => copiar(message.id, message.content)} />
+                        ) : (
+                          <BotaoDeIcone rotulo="Copiar Mensagem" icone={Copy} tamanho="xs" onClick={() => copiar(message.id, message.content)} />
+                        )}
+                      </span>
                     </li>
                   );
                 })}
@@ -394,7 +455,6 @@ export default function SessaoPage({ params }: { params: Promise<{ sessao: strin
           <div className="chat-rodape">
             <div className="chat-coluna doca-do-robo">
               {compositor("rodape")}
-              {podeEscrever ? <p className="app-xs chat-rodape-nota">{nota}</p> : null}
             </div>
           </div>
         </>

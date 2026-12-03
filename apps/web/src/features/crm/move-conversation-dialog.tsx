@@ -20,6 +20,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { moverConversa } from "@/dados/crm/conversas";
+import { caminhoAgora } from "@/features/crm/create-record-dialog";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
 import { ConfirmDialog, Field } from "@/features/shell/ui";
 
@@ -32,18 +33,20 @@ export function useMoveConversationDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
+  // O caminho da hora do gesto (N-crm-01): lido no render, logo depois de trocar de Conversa pela lista, era o da
+  // Conversa ANTERIOR, e o "Mover…" abria o diálogo sobre ela (o risco de mover a Conversa errada).
   return {
     moving: query.has(MOVE_CONVERSATION_PARAM),
     openMoveConversation: () => {
       const next = new URLSearchParams(query.toString());
       next.set(MOVE_CONVERSATION_PARAM, "");
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeMoveConversation: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(MOVE_CONVERSATION_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
@@ -121,6 +124,7 @@ export function MoveConversationDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Mover Conversa para outro Contato"
       description={`O Canal ${canalNome} não muda, e nenhuma Mensagem é movida: só a quem a Conversa pertence.`}

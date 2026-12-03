@@ -11,6 +11,7 @@ import type {
   EstadoDeSincronizacao,
   EstadoDoPedido,
   EstadoNoProvedor,
+  OperadorDeCondicao,
   OrigemDaParticipacao,
   OrigemDeCriacao,
   PapelDoCanal,
@@ -22,6 +23,7 @@ import type {
   VersionState,
 } from "@n1/dominio/types";
 import type { FaixaDeOcupacao, MarcadorDaComunidade, MarcadorDoGrupo } from "@n1/dominio/derive-ferramentas";
+import type { ConexaoDoCanal } from "@n1/dominio/crm/canais";
 import type { TomPilula } from "@/features/shell/ui";
 
 export const SINCRONIZACAO_LABEL: Record<EstadoDeSincronizacao, string> = {
@@ -30,6 +32,18 @@ export const SINCRONIZACAO_LABEL: Record<EstadoDeSincronizacao, string> = {
   inacessivel: "inacessível",
   semPrivilegio: "sem privilégio",
   orfao: "órfão",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): a Comunidade é feminina ("sincronizada", "órfã", "nunca conferida"); o rótulo acima é
+ * o do Grupo e do Flow. O tom é o mesmo.
+ */
+export const SINCRONIZACAO_DA_COMUNIDADE_LABEL: Record<EstadoDeSincronizacao, string> = {
+  nuncaConferido: "nunca conferida",
+  sincronizado: "sincronizada",
+  inacessivel: "inacessível",
+  semPrivilegio: "sem privilégio",
+  orfao: "órfã",
 };
 
 export const SINCRONIZACAO_TOM: Record<EstadoDeSincronizacao, TomPilula> = {
@@ -55,6 +69,12 @@ export const PAPEL_DO_CANAL_TOM: Record<PapelDoCanal, TomPilula> = {
 export const ORIGEM_DE_CRIACAO_LABEL: Record<OrigemDeCriacao, string> = {
   importado: "importado",
   criadoPelaPlataforma: "criado pela plataforma",
+};
+
+/** Fechamento · Frente D3 (U-064): a origem da Comunidade, no feminino ("importada", "criada pela plataforma"). */
+export const ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL: Record<OrigemDeCriacao, string> = {
+  importado: "importada",
+  criadoPelaPlataforma: "criada pela plataforma",
 };
 
 export const FAIXA_DE_OCUPACAO_LABEL: Record<FaixaDeOcupacao, string> = {
@@ -173,11 +193,12 @@ export const VERSAO_TOM: Record<VersionState, TomPilula> = {
   obsoleta: "neutro",
 };
 
+/** WP6a (U-159): com maiúscula, como as opções dos outros seletores do app. */
 export const CATEGORIA_DE_FLOW_LABEL: Record<CategoriaDeFlow, string> = {
-  formularioDeCadastro: "formulário de cadastro",
-  agendamento: "agendamento",
-  pesquisa: "pesquisa",
-  outro: "outro",
+  formularioDeCadastro: "Formulário de cadastro",
+  agendamento: "Agendamento",
+  pesquisa: "Pesquisa",
+  outro: "Outro",
 };
 
 export const ESTADO_NO_PROVEDOR_LABEL: Record<EstadoNoProvedor, string> = {
@@ -192,6 +213,20 @@ export const ESTADO_NO_PROVEDOR_TOM: Record<EstadoNoProvedor, TomPilula> = {
   bloqueadoPeloProvedor: "erro",
   descontinuado: "aviso",
   removido: "neutro",
+};
+
+/**
+ * Fechamento · Frente D3 (U-064): o operador da Condição de um Componente, por extenso. O formulário já dizia "não
+ * contém"; a prévia do Flow mostrava o código ("naoContem"). Os dois leem daqui.
+ */
+export const OPERADOR_DE_CONDICAO_LABEL: Record<OperadorDeCondicao, string> = {
+  igual: "igual a",
+  diferente: "diferente de",
+  contem: "contém",
+  naoContem: "não contém",
+  maior: "maior que",
+  menor: "menor que",
+  preenchido: "preenchido",
 };
 
 export const TIPO_DE_ACAO_LABEL: Record<TipoDeAcao, string> = {
@@ -220,3 +255,17 @@ export const TIPO_DE_ENTRADA_LABEL: Record<TipoDeEntradaDeTexto, string> = {
 
 /** "812 / 1 024" — a Ocupação como o cabeçalho a lê. */
 export const ocupacaoTexto = (vigentes: number, teto: number, formatar: (n: number) => string): string => `${formatar(vigentes)} / ${formatar(teto)}`;
+
+/**
+ * WP6a (U-148): o estado da conexão de um Canal, em português e concordando
+ * com "o Canal" (antes os seletores mostravam o código cru: "com_erro",
+ * "desconectada"). Um lugar só para o Novo Grupo, a Nova Comunidade, o Novo
+ * Flow, a ficha e o construtor do Flow.
+ */
+export const ESTADO_DO_CANAL_LABEL: Record<ConexaoDoCanal, string> = {
+  conectada: "conectado",
+  desconectada: "desconectado",
+  com_erro: "com erro",
+};
+
+export const estadoDoCanal = (conexao: ConexaoDoCanal): string => ESTADO_DO_CANAL_LABEL[conexao];

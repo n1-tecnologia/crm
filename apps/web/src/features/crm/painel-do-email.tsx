@@ -33,7 +33,7 @@ import {
 } from "@/dados/crm/canais";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { irParaForaDoApp } from "@/features/crm/ir-para-fora";
-import { Button, ConfirmDialog, Field, RecordRow, Select, TextInput } from "@/features/shell/ui";
+import { Button, ConfirmDialog, Field, limparTextoDoDominio, RecordRow, Select, TextInput } from "@/features/shell/ui";
 
 type Predefinicao = "gmail" | "outlook";
 
@@ -178,7 +178,9 @@ export function PainelDoEmail({ canal, onFechar, onConectado }: PropriedadesDoPa
     } catch (falha) {
       limparASenha();
       setOcupado(false);
-      if (falha instanceof ErroDeApi) setErro({ texto: semASenha(falha.message, digitada), campo: falha.campo });
+      // Fechamento · Frente D (portão): a senha se acha na frase CRUA da api e só depois a frase é limpa. A `message` já
+      // vem sem o que parece código, e uma senha "Abc(B12)" ecoada nela viraria "Abc" e escaparia da máscara.
+      if (falha instanceof ErroDeApi) setErro({ texto: limparTextoDoDominio(semASenha(falha.fraseDaApi, digitada)), campo: falha.campo });
       else setErro({ texto: FRASE_SEM_RESPOSTA, campo: undefined });
     }
   };
@@ -190,6 +192,7 @@ export function PainelDoEmail({ canal, onFechar, onConectado }: PropriedadesDoPa
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title="Conectar a caixa de e-mail"

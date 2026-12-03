@@ -9,6 +9,10 @@
  *
  * `usePodeNoCrm` só desabilita o botão com o motivo (B35); quem barra de
  * verdade é `POST /canais`.
+ *
+ * Segunda passada (U-110, U-185): o "Conectar" de cada cartão é secundário (eram quatro botões sólidos iguais)
+ * e se chama pelo provedor ("Conectar WhatsApp oficial"): pela lista de links, o leitor de tela ouvia quatro
+ * "Conectar". O motivo de desligado sai sem o código da regra.
  */
 
 import Link from "next/link";
@@ -17,12 +21,12 @@ import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { CHANNEL_ICON } from "@/features/crm/conversation-thread";
 import { ORIENTACAO_DO_PROVEDOR } from "@/features/crm/conectar-canal";
 import { SeloDoProvedor } from "@/features/crm/selo-do-provedor";
-import { Button, CorpoDeTela, PageHeader } from "@/features/shell/ui";
+import { BotaoLink, Button, CorpoDeTela, motivoSemCodigo, PageHeader } from "@/features/shell/ui";
 
 const DESTINO = "/crm/caixa-de-entrada/configuracoes";
 
 export default function ConectarCanalPage() {
-  const permissao = usePodeNoCrm("criar", "canal");
+  const permissao = motivoSemCodigo(usePodeNoCrm("criar", "canal"));
 
   return (
     <div className="flex h-full flex-col">
@@ -43,7 +47,7 @@ export default function ConectarCanalPage() {
 
       <CorpoDeTela>
         <p className="app-base mb-4" style={{ color: "var(--texto-2)" }}>
-          Escolha o provedor da conta. O Espaço pode ter vários Canais, inclusive dois WhatsApps — um oficial e um não oficial.
+          Escolha o provedor da conta. O Espaço pode ter vários Canais, inclusive dois WhatsApps: um oficial e um não oficial.
         </p>
         <ul className="grade-solta sm:grid-cols-2">
           {PROVEDORES_DE_CANAL.map((provedor) => {
@@ -60,13 +64,14 @@ export default function ConectarCanalPage() {
                 </p>
                 <p className="app-meta flex-1">{ORIENTACAO_DO_PROVEDOR[provedor].quandoUsar}</p>
                 <div>
+                  {/* O nome diz o provedor (U-185), à vista, como o "Conectar" das Integrações (WP6b). */}
                   {permissao === undefined ? (
-                    <Link href={`${DESTINO}/canais/conectar/${provedor}`} className="btn btn-solido btn-sm alvo-toque">
-                      Conectar
-                    </Link>
+                    <BotaoLink href={`${DESTINO}/canais/conectar/${provedor}`} size="sm">
+                      {`Conectar ${rotulo}`}
+                    </BotaoLink>
                   ) : (
-                    <Button variant="primary" size="sm" disabled disabledReason={permissao}>
-                      Conectar
+                    <Button variant="secondary" size="sm" disabled disabledReason={permissao}>
+                      {`Conectar ${rotulo}`}
                     </Button>
                   )}
                 </div>

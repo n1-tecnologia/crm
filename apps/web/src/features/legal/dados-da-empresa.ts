@@ -15,7 +15,12 @@ export const EMPRESA = {
   razaoSocial: null as string | null,
   cnpj: null as string | null,
   endereco: null as string | null,
-  /** Canal que recebe pedidos de titulares (LGPD, art. 18) e pedidos de exclusão de dados. */
+  /**
+   * Canal que recebe pedidos de titulares (LGPD, art. 18) e pedidos de exclusão de dados. Preenchido, vira o
+   * link `mailto:` das seções de direitos, de exclusão e de contato da Política e da de contato dos Termos; vazio,
+   * as páginas dizem como pedir hoje, sem prometer um "escreva para nós" sem endereço (segunda passada, U-015).
+   * O dado é do dono: o repositório não o inventa.
+   */
   emailPrivacidade: null as string | null,
   /** Nome e contato do Encarregado (LGPD, art. 41), se houver um designado. */
   encarregado: null as string | null,

@@ -9,9 +9,9 @@
 
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { notificacoesDoMembro } from "@n1/dominio/derive";
+import { notificacoesDoMembro, tarefasAbertasDoMembro } from "@n1/dominio/derive";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import { buildSeed } from "@n1/dominio/seed";
 import { conversaAntigaDeTeste } from "@/testes/crm-antigo-de-teste";
@@ -142,5 +142,52 @@ describe("useNotificacoesDoMembro (15-14)", () => {
     expect(result.current.carregando).toBe(true);
     expect(result.current.conversas).toEqual([]);
     expect(result.current.total).toBe(notificacoesDoMembro(dados, THIAGO, new Date(), SEM_CONVERSAS).total);
+  });
+});
+
+/* ── Terceira passada · P3-2 (r2-trabalho-1-1-01): o relógio da tela ───────────────────────────────────────────── */
+
+describe("useNotificacoesDoMembro conta no relógio da tela (Terceira passada · P3-2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a Tarefa que vence hoje entra nas vencidas (e no total) quando o relógio passa da meia-noite, sem remontar o hook", () => {
+    // Antes, o "agora" era fixado na montagem: o sino e o painel (casca, que nunca remonta) ficavam no dia anterior.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(2026, 10, 26, 23, 59, 30));
+    const { Envoltorio, dados } = envolver();
+    const tarefa = tarefasAbertasDoMembro(dados, THIAGO)[0];
+    if (!tarefa) throw new Error("o seed precisa de uma Tarefa aberta do Thiago");
+    tarefa.dueDate = { form: "civilDay", value: "2026-11-26" };
+
+    const { result } = renderHook(() => useNotificacoesDoMembro(), { wrapper: Envoltorio });
+    expect(result.current.vencidas.map((t) => t.id)).not.toContain(tarefa.id);
+    const totalAntes = result.current.total;
+
+    // A virada do minuto que é a da meia-noite: o mesmo hook, montado antes, já conta o dia novo.
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(result.current.vencidas.map((t) => t.id)).toContain(tarefa.id);
+    expect(result.current.total).toBe(totalAntes + 1);
+  });
+
+  it("a volta à aba também renova o dia do sino", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(2026, 10, 26, 22, 0, 0));
+    const { Envoltorio, dados } = envolver();
+    const tarefa = tarefasAbertasDoMembro(dados, THIAGO)[0];
+    if (!tarefa) throw new Error("o seed precisa de uma Tarefa aberta do Thiago");
+    tarefa.dueDate = { form: "civilDay", value: "2026-11-26" };
+
+    const { result } = renderHook(() => useNotificacoesDoMembro(), { wrapper: Envoltorio });
+    expect(result.current.vencidas.map((t) => t.id)).not.toContain(tarefa.id);
+    // A aba ficou escondida a noite inteira (os timers do navegador dormem): voltar a ela conta o dia de hoje.
+    vi.setSystemTime(new Date(2026, 10, 27, 8, 15, 0));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(result.current.vencidas.map((t) => t.id)).toContain(tarefa.id);
   });
 });

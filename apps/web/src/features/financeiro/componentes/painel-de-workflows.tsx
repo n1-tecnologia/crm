@@ -16,6 +16,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { EXECUTION_STATE_LABEL } from "@/features/shell/format";
 import { type Column, RecordList } from "@/features/shell/record-list";
 import { Button, ConfirmDialog, Painel, Pilula, Section, Toast } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
@@ -51,6 +52,15 @@ function corDeExecucao(status: string): string {
   return COR_DE_EXECUCAO[status] ?? COR_NEUTRA_DE_EXECUCAO;
 }
 
+/**
+ * U-064: o status chega como CÓDIGO do `automation/` ("concluida", sem acento) e a pílula o escrevia assim. Sai pelo
+ * rótulo das Execuções da IA (`EXECUTION_STATE_LABEL`: "concluída"); o código que ele não conhece ("aguardando") sai
+ * como veio, nunca some.
+ */
+function rotuloDaExecucao(status: string): string {
+  return EXECUTION_STATE_LABEL[status] ?? status;
+}
+
 export function PainelDeWorkflows({
   catalogo,
   historico,
@@ -80,11 +90,16 @@ export function PainelDeWorkflows({
   const columns: ReadonlyArray<Column<ExecucaoDeWorkflow>> = [
     { key: "workflow", label: "Workflow", render: (item) => item.workflowNome },
     { key: "inicio", label: "Início", render: (item) => fmt.instant(item.iniciadaEm) },
-    { key: "fim", label: "Fim", render: (item) => (item.finalizadaEm ? fmt.instant(item.finalizadaEm) : "—") },
+    {
+      key: "fim",
+      label: "Fim",
+      // A célula vazia não escreve travessão (U-064): nada à vista, e a frase para o leitor de tela.
+      render: (item) => (item.finalizadaEm ? fmt.instant(item.finalizadaEm) : <span className="sr-only">Ainda não terminou</span>),
+    },
     {
       key: "status",
       label: "Status",
-      render: (item) => <Pilula cor={corDeExecucao(item.status)}>{item.status}</Pilula>,
+      render: (item) => <Pilula cor={corDeExecucao(item.status)}>{rotuloDaExecucao(item.status)}</Pilula>,
     },
   ];
 
@@ -123,7 +138,7 @@ export function PainelDeWorkflows({
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <Pilula tom="neutro">{workflow.tenant}</Pilula>
-                    <Pilula cor={corDeExecucao(statusAtual)}>{statusAtual}</Pilula>
+                    <Pilula cor={corDeExecucao(statusAtual)}>{rotuloDaExecucao(statusAtual)}</Pilula>
                   </div>
                 </div>
                 {workflow.executavelManualmente ? (

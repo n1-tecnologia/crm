@@ -5,7 +5,8 @@
  * store (T-15-36). Listas, Documentos etc. seguem do store; as Tarefas da Busca vêm de `GET /tarefas`
  * (Fase 18, `dados/tarefas/busca.test.tsx`).
  *
- * Nenhuma rede: `fetch` roteado por caminho e filtros, sessão falsa, `StoreProvider` de verdade com
+ * Nenhuma rede: `fetch` roteado por caminho e filtros (o `GET /tarefas?q=` filtra por `q`, só o ativo e respeita o
+ * `limite`, como a rota), sessão falsa, `StoreProvider` de verdade com
  * o seed (que ainda traz Contatos, Empresas, Negócios e Conversas ANTIGOS — a prova de que a tela
  * não os mostra é que eles não aparecem quando a api não os devolve).
  */
@@ -18,15 +19,24 @@ import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import type { EmpresaResumo } from "@n1/dominio/crm/empresas";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
 import { buildSeed } from "@n1/dominio/seed";
+import { LIMITES_DA_BUSCA } from "@n1/dominio/consultas-de-tarefas";
+import { effectiveListConfig, memberSeesTask } from "@n1/dominio/derive";
+import type { DataState } from "@n1/dominio/state";
+import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import BuscarPage from "@/app/(shell)/buscar/page";
 import LixeiraPage from "@/app/(shell)/configuracoes/lixeira/page";
 
-const { obterSessao, parametros } = vi.hoisted(() => ({
+const { obterSessao, parametros, roteador } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
   parametros: { atual: new URLSearchParams() },
+  // Um só roteador (e um só `replace`) para todas as telas: os casos do WP2 (a Busca) e do WP4 (a Lixeira)
+  // conferem o endereço que a tela grava.
+  roteador: { replace: vi.fn(), push: vi.fn() },
 }));
+/** O `replace` do roteador único, pelo nome que os casos do WP2 usam. */
+const substituir = roteador.replace;
 
 vi.mock("@/autenticacao/cliente-navegador", () => ({
   clienteDoNavegador: () => ({ auth: { getSession: obterSessao } }),
@@ -34,7 +44,7 @@ vi.mock("@/autenticacao/cliente-navegador", () => ({
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/buscar",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => roteador,
   useSearchParams: () => parametros.atual,
 }));
 
@@ -107,23 +117,55 @@ function resposta(status: number, corpo: unknown): Response {
 let fetchMock: ReturnType<typeof vi.fn>;
 /** O que a api devolve por recurso e estado; o que não está aqui volta vazio. */
 let paginas: Partial<Record<`${Recurso}:${string}`, Pagina>>;
+/** Uma resposta que só sai quando o caso quiser (a api que responde depois do primeiro desenho). */
+let atrasos: Partial<Record<Recurso, Promise<void>>>;
 let recusas: Partial<Record<Recurso, { status: number; error: string }>>;
 /** Respostas das gravações (`POST /contatos/<id>/restaurar`…), por "METODO caminho". */
 let gravacoes: Record<string, () => Response>;
+/** As Tarefas que `GET /tarefas?q=` conhece (Fase 18): a Busca não lê mais `state.tasks`, ela pergunta ao servidor. */
+let tarefasDoServidor: Task[];
+
+/** O que o servidor tem: as Tarefas do `estado` que o Thiago vê (quem recorta o acesso é a rota, não a tela). */
+function servirTarefasDe(estado: DataState): void {
+  tarefasDoServidor = estado.tasks.filter((t) => memberSeesTask(estado, THIAGO, t.id));
+}
+
+/** `GET /tarefas?q=`: o termo em título, código e descrição, só o ativo (e o arquivado se pedido), `limite` até o teto da rota. */
+function paginaDeTarefasDoServidor(endereco: URL): Response {
+  const q = (endereco.searchParams.get("q") ?? "").toLowerCase();
+  const limite = Number(endereco.searchParams.get("limite") ?? LIMITES_DA_BUSCA.paginaPadrao);
+  if (!Number.isInteger(limite) || limite < 1 || limite > LIMITES_DA_BUSCA.paginaMaxima) {
+    return resposta(400, { ok: false, error: `O limite vai de 1 a ${LIMITES_DA_BUSCA.paginaMaxima}.`, codigo: "limite" });
+  }
+  const comArquivadas = endereco.searchParams.get("incluirArquivadas") === "1";
+  const achadas = tarefasDoServidor.filter(
+    (t) =>
+      (t.lifecycle === "ativo" || (comArquivadas && t.lifecycle === "arquivado")) &&
+      [t.title, t.readableId ?? "", t.description].some((campo) => campo.toLowerCase().includes(q)),
+  );
+  return resposta(200, { ok: true, revisao: 1, itens: achadas.slice(0, limite), total: achadas.length });
+}
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_API_URL = "http://api";
   obterSessao.mockReset();
   obterSessao.mockResolvedValue({ data: { session: { access_token: "tok" } } });
   parametros.atual = new URLSearchParams();
+  // O mesmo `replace` que os casos do WP2 chamam de `substituir`.
+  roteador.replace.mockClear();
   paginas = {};
   recusas = {};
   gravacoes = {};
+  atrasos = {};
+  tarefasDoServidor = [];
   fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
     const endereco = new URL(url);
     const gravacao = gravacoes[`${init.method ?? "GET"} ${endereco.pathname}`];
     if (gravacao) return gravacao();
+    if (endereco.pathname === "/tarefas") return paginaDeTarefasDoServidor(endereco);
     const recurso = endereco.pathname.slice(1) as Recurso;
+    const atraso = atrasos[recurso];
+    if (atraso) await atraso;
     const recusa = recusas[recurso];
     if (recusa) return resposta(recusa.status, { ok: false, error: recusa.error });
     const pagina = paginas[`${recurso}:${endereco.searchParams.get("estado") ?? "ativo"}`] ?? { itens: [], total: 0 };
@@ -200,7 +242,7 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     expect(chamadas()).toEqual([]);
   });
 
-  it("o total da api conta, não a página: mostra 10 de 14", async () => {
+  it("o total da api conta, não a página: mostra 10 de 14, e «Ver mais» pede à api uma página maior (WP2)", async () => {
     parametros.atual = new URLSearchParams("q=Ana");
     paginas["contatos:ativo"] = {
       itens: Array.from({ length: 10 }, (_, i) => contato(`ctt_${i}`, `Ana ${i}`)),
@@ -209,13 +251,35 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
 
     await montar(<BuscarPage />);
 
-    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 14. Refine o termo para ver o restante.")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 14.")).toBeTruthy());
+    // Era "Refine o termo para ver o restante." sem botão nenhum.
+    expect(screen.queryByText(/Refine o termo/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Ver mais 4" }));
+    });
+    await vi.waitFor(() =>
+      expect(chamadas().some((u) => u.pathname === "/contatos" && u.searchParams.get("limite") === "30")).toBe(true),
+    );
+  });
+
+  it("WP2: o cabeçalho conta sem «(s)», e quem tem o termo no nome vem antes de quem casou pelo resto", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    paginas["contatos:ativo"] = { itens: [contato("ctt_x", "Maria"), contato("ctt_ana", "Ana Souza")], total: 2 };
+
+    await montar(<BuscarPage />);
+
+    await vi.waitFor(() => expect(screen.getByText("Ana Souza")).toBeTruthy());
+    const nomes = [...document.querySelectorAll('a[href^="/crm/contatos/"]')].map((a) => a.querySelector(".texto-truncado")?.textContent);
+    expect(nomes).toEqual(["Ana Souza", "Maria"]);
+    expect(screen.getByText(/^\d+ resultados? em /)).toBeTruthy();
+    expect(screen.queryByText(/resultado\(s\)|família\(s\)/)).toBeNull();
   });
 
   it("o arquivado só é consultado quando a pessoa marca 'Incluir arquivadas', e a lixeira nunca (D-18-10)", async () => {
     parametros.atual = new URLSearchParams("q=Ana");
     paginas["contatos:na_lixeira"] = { itens: [contato("ctt_lix", "Ana Descartada", "na_lixeira")], total: 1 };
     paginas["empresas:arquivado"] = { itens: [empresa("emp_arq", "Ana Antiga", "arquivado")], total: 1 };
+    paginas["negocios:arquivado"] = { itens: [negocio("neg_arq", "Proposta antiga da Ana", "arquivado")], total: 1 };
     paginas["conversas:na_lixeira"] = { itens: [conversa("cnv_lix", "Conversa da Ana", "na_lixeira")], total: 1 };
 
     await montar(<BuscarPage />);
@@ -240,8 +304,14 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     expect(estados).not.toContain("/conversas:arquivado");
     expect(screen.queryByText("Ana Descartada")).toBeNull();
     expect(screen.queryByText("Conversa da Ana")).toBeNull();
-    const linha = screen.getByText("Ana Antiga").closest("a")!;
-    expect(within(linha).getByText("arquivado")).toBeTruthy();
+    // Fechamento · Frente B (U-272): o selo concorda com a família do grupo (`group.genero`): a Empresa é
+    // «arquivada», o Negócio é «arquivado».
+    const linhaDaEmpresa = screen.getByText("Ana Antiga").closest("a")!;
+    expect(within(linhaDaEmpresa).getByText("arquivada")).toBeTruthy();
+    expect(within(linhaDaEmpresa).queryByText("arquivado")).toBeNull();
+    const linhaDoNegocio = screen.getByText("Proposta antiga da Ana").closest("a")!;
+    expect(within(linhaDoNegocio).getByText("arquivado")).toBeTruthy();
+    expect(within(linhaDoNegocio).queryByText("arquivada")).toBeNull();
   });
 
   it("uma recusa da api é dita na tela, sem inventar resultado do store", async () => {
@@ -251,6 +321,201 @@ describe("Busca › Contatos, Empresas, Negócios e Conversas pelas rotas REST (
     await montar(<BuscarPage />);
 
     await vi.waitFor(() => expect(screen.getByText(/Seu Papel não lê Contatos\./)).toBeTruthy());
+  });
+});
+
+/** O seed com `n` Tarefas a mais, todas numa Lista que o Thiago alcança, com o título de `titulo(i)`; o servidor as conhece. */
+function comTarefas(n: number, titulo: (i: number) => string) {
+  const estado = buildSeed();
+  const base = estado.tasks.find((t) => t.lifecycle === "ativo" && memberSeesTask(estado, THIAGO, t.id))!;
+  for (let i = 0; i < n; i += 1) estado.tasks.push({ ...base, id: `tsk_wp2_${i}`, title: titulo(i), readableId: `WP2-${i}` });
+  servirTarefasDe(estado);
+  return estado;
+}
+
+/** As famílias na ordem da tela. */
+const familiasNaTela = (): string[] => [...document.querySelectorAll<HTMLElement>("ul[data-familia]")].map((ul) => ul.dataset.familia ?? "");
+
+/** O que o leitor de tela ouve como descrição do campo (os ids do `aria-describedby`). */
+const descricaoDoCampo = (el: HTMLElement): string =>
+  (el.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ")
+    .trim();
+
+describe("Busca › WP2: o endereço, o «Limpar a busca», o «Ver mais» e a ordem estável", () => {
+  it("a opção dos arquivados é LIDA do endereço (?inativos=1): já chega marcada e a consulta de arquivados sai; a lixeira, nunca (D-18-10)", async () => {
+    parametros.atual = new URLSearchParams("q=Ana&inativos=1");
+    await montar(<BuscarPage />);
+    expect((screen.getByLabelText("Incluir arquivadas") as HTMLInputElement).checked).toBe(true);
+    await vi.waitFor(() => expect(chamadas().some((u) => u.pathname === "/contatos" && u.searchParams.get("estado") === "arquivado")).toBe(true));
+    expect(chamadas().some((u) => u.searchParams.get("estado") === "na_lixeira")).toBe(false);
+  });
+
+  it("e ESCRITA no endereço: marcar grava ?inativos=1 sem rolar; desmarcar tira", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    await montar(<BuscarPage />);
+    const opcao = screen.getByLabelText("Incluir arquivadas");
+    await act(async () => {
+      fireEvent.click(opcao);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar?q=Ana&inativos=1", { scroll: false });
+    await act(async () => {
+      fireEvent.click(opcao);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar?q=Ana", { scroll: false });
+  });
+
+  it("«Limpar a busca» limpa o termo do endereço e devolve o foco ao campo", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    await montar(<BuscarPage />);
+    const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+    // O X do próprio campo (o vazio também tem o seu, desde a segunda passada).
+    const doCampo = within(campo.closest("label")?.parentElement as HTMLElement).getByRole("button", { name: "Limpar a busca" });
+    await act(async () => {
+      fireEvent.click(doCampo);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar", { scroll: false });
+    expect(document.activeElement).toBe(campo);
+  });
+
+  it("U-072: o vazio diz o termo entre aspas curvas numa região viva, sem «Registros» nem «acima», e tem o próprio «Limpar a busca»", async () => {
+    parametros.atual = new URLSearchParams("q=zzqx");
+    await montar(<BuscarPage />);
+    const vazio = await screen.findByText("Nada encontrado para “zzqx”.");
+    const regiao = vazio.closest('[role="status"]') as HTMLElement;
+    expect(regiao).not.toBeNull();
+    expect(regiao.getAttribute("aria-live")).toBe("polite");
+    expect(regiao.textContent).toContain("Confira a grafia, ou marque Incluir arquivadas. O que está na lixeira fica só na tela Lixeira.");
+    expect(regiao.textContent).not.toMatch(/Registros?|acima|"/);
+    const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+    const barra = campo.closest("label")?.parentElement as HTMLElement;
+    const doVazio = screen.getAllByRole("button", { name: "Limpar a busca" }).find((botao) => !barra.contains(botao));
+    expect(doVazio).toBeTruthy();
+    // O botão não entra no que a região anuncia.
+    expect(regiao.contains(doVazio as HTMLElement)).toBe(false);
+    await act(async () => {
+      fireEvent.click(doVazio as HTMLElement);
+    });
+    expect(substituir).toHaveBeenLastCalledWith("/buscar", { scroll: false });
+    expect(document.activeElement).toBe(campo);
+  });
+
+  it("U-050: o código casa do jeito que se digita («OPS 6578», «OPS6578»), Enter abre a Tarefa do código exato e o nome do cartão separa o título do resto", async () => {
+    const estado = buildSeed();
+    const tarefa = estado.tasks.find((t) => t.lifecycle === "ativo" && t.parentTaskId === undefined && memberSeesTask(estado, THIAGO, t.id))!;
+    tarefa.readableId = "OPS-6578";
+    servirTarefasDe(estado);
+    for (const termo of ["OPS 6578", "ops6578", "OPS-6578"]) {
+      cleanup();
+      roteador.push.mockClear();
+      parametros.atual = new URLSearchParams({ q: termo });
+      await montar(<BuscarPage />, structuredClone(estado));
+      // As Tarefas chegam da rota, depois do primeiro desenho; o termo vai a ela no formato gravado ("OPS-6578").
+      await vi.waitFor(() => expect(document.querySelector('ul[data-familia="Tarefas"]')).not.toBeNull());
+      expect(chamadas().filter((u) => u.pathname === "/tarefas").every((u) => u.searchParams.get("q") === "OPS-6578")).toBe(true);
+      const lista = document.querySelector('ul[data-familia="Tarefas"]') as HTMLElement;
+      const cartao = within(lista).getAllByRole("link")[0] as HTMLAnchorElement;
+      expect(cartao.getAttribute("href")).toBe(`/estrutura/tarefas/${tarefa.id}`);
+      expect(cartao.textContent?.startsWith(`${tarefa.title}, OPS-6578 · `)).toBe(true);
+      const campo = screen.getByRole("searchbox", { name: "Termo da busca" });
+      expect(descricaoDoCampo(campo)).toBe(`Enter no campo abre OPS-6578, ${tarefa.title}.`);
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(roteador.push).toHaveBeenCalledWith(`/estrutura/tarefas/${tarefa.id}`);
+    }
+  });
+
+  it("U-050: o termo com cara de código que não acha nada lembra o formato do código, e Enter sem código exato não leva a lugar nenhum", async () => {
+    parametros.atual = new URLSearchParams("q=OPS 99999");
+    await montar(<BuscarPage />);
+    const vazio = await screen.findByText("Nada encontrado para “OPS 99999”.");
+    expect((vazio.closest('[role="status"]') as HTMLElement).textContent).toContain("Códigos têm o formato OPS-1234. Confira o número");
+    roteador.push.mockClear();
+    fireEvent.keyDown(screen.getByRole("searchbox", { name: "Termo da busca" }), { key: "Enter" });
+    expect(roteador.push).not.toHaveBeenCalled();
+  });
+
+  it("revisão do U-050: só o prefixo do Espaço faz um código; «Sprint 3» sem resultado pede para conferir a grafia, sem falar do formato do código", async () => {
+    parametros.atual = new URLSearchParams("q=Sprint 3");
+    await montar(<BuscarPage />);
+    const vazio = await screen.findByText("Nada encontrado para “Sprint 3”.");
+    const regiao = vazio.closest('[role="status"]') as HTMLElement;
+    expect(regiao.textContent).toContain("Confira a grafia, ou marque Incluir arquivadas. O que está na lixeira fica só na tela Lixeira.");
+    expect(regiao.textContent).not.toContain("Códigos têm o formato");
+  });
+
+  // O caso "no store, «Ver mais» passa de 200 (230 Tarefas)" saiu com a Fase 18: as Tarefas da Busca vêm de `GET /tarefas?q=`,
+  // com teto de 50 no «Ver mais» (D-18-05); o teto e o «Refine o termo» delas estão provados em `dados/tarefas/busca.test.tsx`.
+
+  it("o último «Ver mais» some com o botão, e o foco vai ao primeiro resultado novo (não ao <body>)", async () => {
+    parametros.atual = new URLSearchParams("q=Zebrafinch");
+    await montar(<BuscarPage />, comTarefas(25, (i) => `Zebrafinch ${String(i).padStart(2, "0")}`));
+    const verMais = await screen.findByRole("button", { name: "Ver mais 15" });
+    act(() => verMais.focus());
+    await act(async () => {
+      fireEvent.click(verMais);
+    });
+    // A página maior (limite 30) vem da rota: os 25 entram, os 10 que já estavam à vista ficam onde estavam.
+    await vi.waitFor(() => expect(document.querySelectorAll('ul[data-familia="Tarefas"] > li')).toHaveLength(25));
+    expect(chamadas().filter((u) => u.pathname === "/tarefas").map((u) => Number(u.searchParams.get("limite")))).toEqual([10, 30]);
+    expect(screen.queryByRole("button", { name: /^Ver mais/ })).toBeNull();
+    const decimoPrimeiro = document.querySelector('ul[data-familia="Tarefas"] > li:nth-child(11) a');
+    expect(decimoPrimeiro?.textContent).toContain("Zebrafinch 10");
+    expect(document.activeElement).toBe(decimoPrimeiro);
+  });
+
+  it("no CRM, o «Ver mais» vai até o teto da api (200) e o número do botão nunca promete além dele", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    paginas["contatos:ativo"] = { itens: Array.from({ length: 200 }, (_, i) => contato(`ctt_${i}`, `Ana ${i}`)), total: 500 };
+    await montar(<BuscarPage />);
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 500.")).toBeTruthy());
+    const rotulos: string[] = [];
+    for (let vez = 0; vez < 15 && screen.queryByRole("button", { name: /^Ver mais/ }); vez += 1) {
+      const botao = screen.getByRole("button", { name: /^Ver mais/ });
+      rotulos.push(botao.textContent ?? "");
+      await act(async () => {
+        fireEvent.click(botao);
+      });
+    }
+    // 10 → 30 → … → 190 de 20 em 20, e o último lote é de 10 (o que falta até 200).
+    expect(rotulos.at(-1)).toBe("Ver mais 10");
+    expect(rotulos.slice(0, -1).every((r) => r === "Ver mais 20")).toBe(true);
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 200 de 500.")).toBeTruthy());
+    expect(screen.getByText("Refine o termo para ver o restante.")).toBeTruthy();
+    expect(chamadas().some((u) => u.pathname === "/contatos" && u.searchParams.get("limite") === "200")).toBe(true);
+    expect(chamadas().some((u) => u.pathname === "/contatos" && Number(u.searchParams.get("limite")) > 200)).toBe(false);
+  });
+
+  it("os números grandes saem no formato do pt-BR («Mostrando 10 de 1.234.»)", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    paginas["contatos:ativo"] = { itens: Array.from({ length: 10 }, (_, i) => contato(`ctt_${i}`, `Ana ${i}`)), total: 1234 };
+    await montar(<BuscarPage />);
+    await vi.waitFor(() => expect(screen.getByText("Mostrando 10 de 1.234.")).toBeTruthy());
+    // O cabeçalho soma o CRM com o que o seed tem de "ana" (semana, Mariana…): passa de mil, com o ponto.
+    expect(screen.getByText(/^\d{1,3}(\.\d{3})+ resultados em /)).toBeTruthy();
+  });
+
+  it("a resposta do CRM que chega DEPOIS do primeiro desenho entra abaixo do que já está à vista, mesmo com nota melhor", async () => {
+    parametros.atual = new URLSearchParams("q=Ana");
+    let soltar = () => {};
+    atrasos.contatos = new Promise<void>((pronto) => {
+      soltar = pronto;
+    });
+    paginas["contatos:ativo"] = { itens: [contato("ctt_ana", "Ana")], total: 1 };
+    await montar(<BuscarPage />, comTarefas(3, (i) => `Ana, retorno ${i}`));
+    // As Tarefas também vêm da rota (e respondem na hora); o Contato é que fica preso até a pessoa o soltar.
+    await vi.waitFor(() => expect(familiasNaTela()).toContain("Tarefas"));
+    expect(familiasNaTela()).not.toContain("Contatos");
+    const primeiroLink = document.querySelector('ul[data-familia="Tarefas"] a');
+
+    await act(async () => {
+      soltar();
+    });
+    await vi.waitFor(() => expect(familiasNaTela()).toContain("Contatos"));
+    // O Contato "Ana" (o nome É o termo, nota 0) entrou abaixo das Tarefas (nota 1), que não saíram do lugar.
+    expect(familiasNaTela().indexOf("Tarefas")).toBeLessThan(familiasNaTela().indexOf("Contatos"));
+    expect(document.querySelector('ul[data-familia="Tarefas"] a')).toBe(primeiroLink);
   });
 });
 
@@ -311,7 +576,7 @@ describe("Lixeira › Contatos, Empresas, Negócios e Conversas pelas rotas REST
     await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
 
     await act(async () => {
-      fireEvent.click(within(linhaDe("Ana Descartada")).getByRole("button", { name: "Restaurar" }));
+      fireEvent.click(within(linhaDe("Ana Descartada")).getByRole("button", { name: /^Restaurar / }));
     });
 
     await vi.waitFor(() => expect(screen.queryByText("Ana Descartada", { selector: "a" })).toBeNull());
@@ -329,7 +594,7 @@ describe("Lixeira › Contatos, Empresas, Negócios e Conversas pelas rotas REST
     await vi.waitFor(() => expect(screen.getByText("Conversa Descartada")).toBeTruthy());
 
     await act(async () => {
-      fireEvent.click(within(linhaDe("Conversa Descartada")).getByRole("button", { name: "Restaurar" }));
+      fireEvent.click(within(linhaDe("Conversa Descartada")).getByRole("button", { name: /^Restaurar / }));
     });
 
     await vi.waitFor(() => expect(screen.queryByText("Conversa Descartada", { selector: "a" })).toBeNull());
@@ -345,7 +610,7 @@ describe("Lixeira › Contatos, Empresas, Negócios e Conversas pelas rotas REST
     const listagensAntes = chamadasA("GET", "/contatos").length;
 
     await act(async () => {
-      fireEvent.click(within(linhaDe("Ana Descartada")).getByRole("button", { name: "Restaurar" }));
+      fireEvent.click(within(linhaDe("Ana Descartada")).getByRole("button", { name: /^Restaurar / }));
     });
 
     await vi.waitFor(() => expect(screen.getByText("O Contato já está ativo.")).toBeTruthy());
@@ -369,7 +634,7 @@ describe("Lixeira › Contatos, Empresas, Negócios e Conversas pelas rotas REST
     });
     await montarLixeira();
     await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
-    const botao = within(linhaDe("Ana Descartada")).getByRole("button", { name: "Restaurar" });
+    const botao = within(linhaDe("Ana Descartada")).getByRole("button", { name: /^Restaurar / });
 
     await act(async () => {
       fireEvent.click(botao);
@@ -394,7 +659,7 @@ describe("Lixeira › Contatos, Empresas, Negócios e Conversas pelas rotas REST
     await vi.waitFor(() => expect(screen.getByText("Comércio Descartado")).toBeTruthy());
 
     await act(async () => {
-      fireEvent.click(within(linhaDe("Comércio Descartado")).getByRole("button", { name: "Restaurar" }));
+      fireEvent.click(within(linhaDe("Comércio Descartado")).getByRole("button", { name: /^Restaurar / }));
     });
 
     await vi.waitFor(() => expect(screen.getByText(/Toda Empresa precisa de ao menos um Contato admin\./)).toBeTruthy());
@@ -419,5 +684,162 @@ describe("Lixeira › Contatos, Empresas, Negócios e Conversas pelas rotas REST
     await montarLixeira();
 
     await vi.waitFor(() => expect(screen.getByText(/Seu Papel não lê Contatos\./)).toBeTruthy());
+  });
+});
+
+/* ───────────── WP4 do pente fino: a Lixeira com centenas de itens ───────────── */
+
+describe("Lixeira › busca, família, ⋯ da linha e a linha restaurada no lugar (WP4)", () => {
+  /** Duas Tarefas e uma Lista na lixeira, do store; um Contato, do CRM. */
+  function lixeiraCheia() {
+    const seed = buildSeed();
+    const [primeira, segunda] = seed.tasks.filter((t) => t.parentTaskId === undefined);
+    primeira!.lifecycle = "naLixeira";
+    primeira!.trashedAt = AGORA;
+    segunda!.lifecycle = "naLixeira";
+    segunda!.trashedAt = "2026-10-30T10:00:00.000Z";
+    const lista = seed.lists[0]!;
+    lista.lifecycle = "naLixeira";
+    lista.trashedAt = "2026-10-29T10:00:00.000Z";
+    paginas["contatos:na_lixeira"] = { itens: [contato("ctt_lix", "Ana Descartada", "na_lixeira")], total: 1 };
+    return { seed, primeira: primeira!, segunda: segunda!, lista };
+  }
+
+  it("a busca filtra pelo nome e a família recorta, sem tirar nada da lixeira", async () => {
+    const { seed, primeira, segunda } = lixeiraCheia();
+    await montarLixeira(seed);
+    await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText("Buscar na lixeira"), { target: { value: primeira.title.slice(0, 12) } });
+    expect(screen.getByText(primeira.title)).toBeTruthy();
+    expect(screen.queryByText("Ana Descartada")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Buscar na lixeira"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Família" }));
+    fireEvent.click(screen.getByRole("option", { name: "Contato" }));
+    expect(screen.getByText("Ana Descartada")).toBeTruthy();
+    expect(screen.queryByText(segunda.title)).toBeNull();
+  });
+
+  it("«Excluir permanentemente» (era «Eliminar agora», P3-8) mora no ⋯ da linha da Tarefa, em vermelho; nas famílias que não saem de vez não há ⋯ (trabalho-38)", async () => {
+    const { seed, primeira, lista } = lixeiraCheia();
+    await montarLixeira(seed);
+    await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
+
+    expect(screen.queryByRole("button", { name: "Excluir permanentemente" })).toBeNull();
+    // Terceira passada · P3-8 (r2-escritor-a-1-01 e a revisão): o contrato do WP4 muda só nos nomes, os mesmos das linhas
+    // do CRM: o item "Excluir permanentemente" e o gatilho "Ações de {nome}" (era "Mais ações de").
+    fireEvent.click(within(linhaDe(primeira.title)).getByRole("button", { name: `Ações de ${primeira.title}` }));
+    const eliminar = screen.getByRole("menuitem", { name: "Excluir permanentemente" });
+    expect(eliminar.getAttribute("data-destrutivo")).toBe("true");
+    fireEvent.click(eliminar);
+    expect(screen.getByRole("alertdialog", { name: `Excluir “${primeira.title}” permanentemente?` })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    // Um ⋯ com um item morto não é controle: a família que não sai de vez daqui (a Lista) fica sem ⋯ nenhum. O Contato
+    // tem o ⋯ "Ações de Ana Descartada", com o mesmo item da Tarefa (U-259).
+    expect(within(linhaDe(lista.name)).queryByRole("button", { name: /^(Mais ações|Ações) de / })).toBeNull();
+    expect(within(linhaDe("Ana Descartada")).getByRole("button", { name: "Ações de Ana Descartada" })).toBeTruthy();
+  });
+
+  it("as contagens contam só o que segue na lixeira: a linha restaurada fica, mas sai da régua", async () => {
+    const { seed } = lixeiraCheia();
+    gravacoes["POST /contatos/ctt_lix/restaurar"] = () => {
+      paginas["contatos:na_lixeira"] = { itens: [], total: 0 };
+      return resposta(200, { ok: true, dados: { contato: { id: "ctt_lix" }, identificadores: [], vinculos: [] } });
+    };
+    await montarLixeira(seed);
+    await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
+    const contagem = () => Number(/(\d+)/.exec(screen.getByText("Na lixeira").parentElement?.textContent ?? "")?.[1]);
+    const antes = contagem();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restaurar “Ana Descartada”" }));
+    });
+    await vi.waitFor(() => expect(within(linhaDe("Ana Descartada")).getByText("Restaurado")).toBeTruthy());
+    expect(contagem()).toBe(antes - 1);
+  });
+
+  it("?origem= abre recortada pelo contêiner (ele e o que veio de dentro), com o recorte à vista e «Ver toda a lixeira»", async () => {
+    const seed = buildSeed();
+    const doComercial = seed.tasks.find((t) => t.listId === "lst_prospeccao" && t.parentTaskId === undefined)!;
+    const daEntrega = seed.tasks.find((t) => t.parentTaskId === undefined && effectiveListConfig(seed, t.listId)?.path[0]?.id === "spc_ops")!;
+    for (const t of [doComercial, daEntrega]) {
+      t.lifecycle = "naLixeira";
+      t.trashedAt = AGORA;
+    }
+    parametros.atual = new URLSearchParams("origem=spc_com");
+    await montarLixeira(seed);
+
+    expect(screen.getByText(doComercial.title)).toBeTruthy();
+    expect(screen.queryByText(daEntrega.title)).toBeNull();
+    expect(screen.getByText("De “Comercial”")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver toda a lixeira" }));
+    const destino = String(roteador.replace.mock.calls.at(-1)?.[0] ?? "");
+    expect(new URL(destino, "http://x").searchParams.has("origem")).toBe(false);
+  });
+
+  it("o Restaurar diz de qual registro é, e a linha restaurada fica no lugar com «Abrir» (a de baixo não sobe)", async () => {
+    const { seed } = lixeiraCheia();
+    gravacoes["POST /contatos/ctt_lix/restaurar"] = () => {
+      paginas["contatos:na_lixeira"] = { itens: [], total: 0 };
+      return resposta(200, { ok: true, dados: { contato: { id: "ctt_lix" }, identificadores: [], vinculos: [] } });
+    };
+    await montarLixeira(seed);
+    await vi.waitFor(() => expect(screen.getByText("Ana Descartada")).toBeTruthy());
+
+    const linhasAntes = document.querySelectorAll("tbody tr").length;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restaurar “Ana Descartada”" }));
+    });
+
+    await vi.waitFor(() => expect(within(linhaDe("Ana Descartada")).getByText("Restaurado")).toBeTruthy());
+    expect(document.querySelectorAll("tbody tr").length).toBe(linhasAntes);
+    const linha = linhaDe("Ana Descartada");
+    expect(within(linha).getByRole("link", { name: "Abrir Ana Descartada" }).getAttribute("href")).toBe("/crm/contatos/ctt_lix");
+    expect(within(linha).queryByRole("button", { name: /^Restaurar / })).toBeNull();
+  });
+
+  it("restaurar uma Tarefa do store traz «Desfazer» no aviso", async () => {
+    const { seed, primeira } = lixeiraCheia();
+    await montarLixeira(seed);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `Restaurar “${primeira.title}”` }));
+    });
+    expect(screen.getByRole("button", { name: "Desfazer" })).toBeTruthy();
+  });
+
+  it("o aviso do Restaurar flutua no pé do corpo (`AvisosFlutuantes`) e não desce as linhas, como na lixeira de Contatos", async () => {
+    const { seed, primeira } = lixeiraCheia();
+    await montarLixeira(seed);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `Restaurar “${primeira.title}”` }));
+    });
+    const aviso = screen.getByText(`Tarefa restaurada: ${primeira.title}.`);
+    // A camada (de altura zero, `sticky`) é filha DIRETA do corpo: o bloco de contenção do sticky é o pai.
+    const camada = aviso.closest(".avisos-flutuantes") as HTMLElement | null;
+    expect(camada).not.toBeNull();
+    expect(camada?.parentElement?.classList.contains("corpo-de-tela")).toBe(true);
+  });
+
+  it("a busca da Lixeira é a busca da tela do «/» (`data-atalho-busca`), e o campo anuncia a tecla", async () => {
+    const { seed } = lixeiraCheia();
+    await montarLixeira(seed);
+    const campo = screen.getByRole("searchbox", { name: "Buscar na lixeira" });
+    expect(campo.hasAttribute("data-atalho-busca")).toBe(true);
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("/");
+  });
+
+  it("os dias que restam vêm no plural certo, numa linha só, e de onde a Tarefa veio aparece sob o nome", async () => {
+    const { seed, primeira } = lixeiraCheia();
+    await montarLixeira(seed);
+
+    const linha = linhaDe(primeira.title);
+    expect(within(linha).getByText(/^\d+ dias?$/)).toBeTruthy();
+    expect(linha.textContent).not.toContain("dia(s)");
+    expect(within(linha).getByText(/›/)).toBeTruthy();
+    // A frase de cada família foi para a Dica do Restaurar: sob o nome, só o lugar de onde veio.
+    expect(within(linha).queryByText("Volta ao estado que tinha antes de ir à lixeira.", { selector: "span.app-meta" })).toBeNull();
   });
 });

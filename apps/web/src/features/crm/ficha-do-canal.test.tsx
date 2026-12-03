@@ -54,7 +54,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => parametros.atual,
 }));
 
-const AVISO_DA_SIMULACAO = "Conexão simulada: o Canal aparece conectado para testar o chat, mas nenhuma Mensagem sai da plataforma.";
+const AVISO_DA_SIMULACAO = "Conexão simulada: o Canal aparece conectado para testar as Conversas, mas nenhuma Mensagem sai da plataforma.";
 
 function resposta(status: number, corpo: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => corpo } as Response;
@@ -142,18 +142,37 @@ function chamadasRest() {
   return fetchMock.mock.calls as Array<[string, RequestInit | undefined]>;
 }
 
+/** U-092: Desconectar e Arquivar moram no ⋯ "Ações de {Canal}" do cabeçalho (eram botões soltos na seção Conexão). */
+async function itemDoMenu(nome: string, canal = "Suporte do Zap"): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: `Ações de ${canal}` }));
+  return screen.getByRole("menuitem", { name: nome });
+}
+
+/** Os itens do ⋯ do cabeçalho, na ordem (abre e fecha o menu). */
+async function itensDoMenu(canal = "Suporte do Zap"): Promise<string[]> {
+  const gatilho = await screen.findByRole("button", { name: `Ações de ${canal}` });
+  fireEvent.click(gatilho);
+  const itens = screen.getAllByRole("menuitem").map((item) => item.textContent ?? "");
+  fireEvent.keyDown(document, { key: "Escape" });
+  return itens;
+}
+
 describe("08-09 — a ficha do Canal relacional", () => {
   it("(1) Administrador: mostra provedor, origem e Simular conexão; o clique faz POST sem corpo e re-hidrata", async () => {
     rotas["POST /canais/uuid-1/simular-conexao"] = () => resposta(200, { ok: true, dados: { id: "uuid-1", conexao: "conectada" } });
     await montar("uuid-1", canalRelacional());
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    // No cabeçalho e na linha do painel: o selo do provedor e a origem aparecem nos dois.
-    expect(screen.getAllByText("não oficial").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("WhatsApp não oficial", { selector: "span" })).toBeTruthy();
-    expect(screen.getAllByText("cadastrado").length).toBeGreaterThanOrEqual(2);
+    // Terceira passada · P3-1 (r2-crm-1-01): o provedor é dito UMA vez, na linha Provedor ("WhatsApp não oficial"). O
+    // selo saiu da faixa do cabeçalho e, aqui, também da linha: "não oficial" só repetiria o rótulo. U-128: o selo
+    // "cadastrado" saiu.
+    expect(screen.getAllByText("WhatsApp não oficial", { selector: "span" })).toHaveLength(1);
+    expect(screen.queryAllByText("não oficial")).toHaveLength(0);
+    expect(screen.queryByText("cadastrado")).toBeNull();
     const botao = screen.getByRole("button", { name: "Simular conexão" });
     expect(screen.queryByRole("button", { name: "Desconectar" })).toBeNull();
+    // U-092: desconectado, o ⋯ só tem o Arquivar (Desconectar não se aplica).
+    expect(await itensDoMenu()).toEqual(["Arquivar"]);
 
     fireEvent.click(botao);
 
@@ -176,6 +195,8 @@ describe("08-09 — a ficha do Canal relacional", () => {
     expect(screen.queryByRole("button", { name: "Simular conexão" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Desconectar" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Arquivar" })).toBeNull();
+    // Sem item para o Membro, o ⋯ nem existe.
+    expect(screen.queryByRole("button", { name: "Ações de Suporte do Zap" })).toBeNull();
   });
 
   it("(3) Canal conectado por simulação: marca, aviso fixo e o botão Desconectar", async () => {
@@ -187,22 +208,36 @@ describe("08-09 — a ficha do Canal relacional", () => {
     expect(screen.getByText(AVISO_DA_SIMULACAO)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Simular conexão" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Desconectar" }));
+    fireEvent.click(await itemDoMenu("Desconectar"));
 
     await waitFor(() => expect(chamadasRest().some(([url]) => url === "http://api/canais/uuid-1/desconectar")).toBe(true));
     await waitFor(() => expect(hidratar).toHaveBeenCalled());
     expect(await screen.findByText("Canal desconectado.")).toBeTruthy();
   });
 
-  it("CR-01 (16-17): Canal ligado a um provedor e desconectado: sem Simular conexão, com a frase de como reconectar", async () => {
-    // Os quatro provedores conectam pela tela (o e-mail, na Fase 17): a frase do CR-01 fica para o Canal já ligado que o botão
-    // Conectar do QR code não alcança (aqui, o não oficial conectado).
+  it("CR-01 (16-17) + U-092: o Canal ligado a um provedor e conectado não simula e diz só que está conectado (sem a frase de simulação)", async () => {
+    // Revisão da segunda passada: a frase do CR-01 ("não volta a ser simulado… ligue-o de novo ao provedor") aparecia no
+    // Canal real CONECTADO, falando de uma simulação que em produção nem existe e de uma reconexão sem botão.
     await montar("uuid-1", canalRelacional({ ligadoAoProvedor: true, conexao: "conectada" }));
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Simular conexão" })).toBeNull();
-    expect(screen.getByText(FRASE_DO_CANAL_REAL)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Arquivar" })).toBeTruthy();
+    expect(screen.queryByText(FRASE_DO_CANAL_REAL)).toBeNull();
+    expect(screen.getByText("Canal conectado.")).toBeTruthy();
+    expect(await itemDoMenu("Arquivar")).toBeTruthy();
+  });
+
+  it("U-092 (revisão): quem não pode conectar lê \"Quem administra…\"; o Canal arquivado diz que não se conecta, para todos", async () => {
+    await montar("uuid-1", canalRelacional({ ligadoAoProvedor: true, conexao: "desconectada" }), "mem_julia");
+    expect(await screen.findByText("Quem administra o Espaço de Trabalho conecta este Canal.")).toBeTruthy();
+    expect(screen.queryByText(FRASE_DO_CANAL_REAL)).toBeNull();
+    cleanup();
+
+    // O arquivado: nem quem administra o conecta, e a frase não manda ninguém procurar quem conecta.
+    await montar("uuid-1", canalRelacional({ estado: "arquivado", conexao: "desconectada", ligadoAoProvedor: true }));
+    expect(await screen.findByText("Um Canal arquivado não se conecta: a conta pode ser conectada de novo num Canal novo.")).toBeTruthy();
+    expect(screen.queryByText("Quem administra o Espaço de Trabalho conecta este Canal.")).toBeNull();
+    expect(screen.queryByText(FRASE_DO_CANAL_REAL)).toBeNull();
   });
 
   it("CR-01 + Sessão 4: o não oficial ligado e desconectado não simula, e reconectar é o botão Conectar (QR code), não a frase antiga", async () => {
@@ -218,15 +253,17 @@ describe("08-09 — a ficha do Canal relacional", () => {
     await montar("uuid-1", canalRelacional({ ligadoAoProvedor: true, conexao: "conectada" }));
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Desconectar" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Simular conexão" })).toBeNull();
+    // U-092: o Arquivar vem no fim, depois do separador, em vermelho.
+    expect(await itensDoMenu()).toEqual(["Desconectar", "Arquivar"]);
+    expect((await itemDoMenu("Arquivar")).getAttribute("data-destrutivo")).toBe("true");
   });
 
   it("(4) Arquivar pede confirmação e só então faz POST …/arquivar", async () => {
     rotas["POST /canais/uuid-1/arquivar"] = () => resposta(200, { ok: true, dados: { id: "uuid-1", estado: "arquivado" } });
     await montar("uuid-1", canalRelacional());
 
-    fireEvent.click(await screen.findByRole("button", { name: "Arquivar" }));
+    fireEvent.click(await itemDoMenu("Arquivar"));
 
     const dialogo = await screen.findByRole("alertdialog");
     expect(within(dialogo).getByText("Arquivar o Canal?")).toBeTruthy();
@@ -249,7 +286,8 @@ describe("08-09 — a ficha do Canal relacional", () => {
     await montar("uuid-1", canalRelacional());
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("combobox")[0]!);
+    // Terceira passada · P3-1 (U-080): o seletor se acha pelo nome do rótulo da linha, não pela posição.
+    fireEvent.click(screen.getByRole("combobox", { name: "Setor (Fila padrão)" }));
     fireEvent.click(await screen.findByRole("option", { name: "Comercial" }));
 
     // O mesmo endereço também é o GET da ficha: o PATCH é a chamada com método próprio.
@@ -277,7 +315,8 @@ describe("08-09 — a ficha do Canal relacional", () => {
     await montar("uuid-1", canalRelacional(), "mem_rafael", 37);
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    expect(await screen.findByText(/37 Conversa\(s\)/)).toBeTruthy();
+    // Segunda passada: "37 Conversas", sem o "Conversa(s)" de máquina.
+    expect(await screen.findByText(/37 Conversas/)).toBeTruthy();
     const pedido = chamadasRest().find(([url]) => String(url).includes("/conversas"));
     expect(pedido).toBeTruthy();
     const url = new URL(String(pedido![0]));
@@ -289,7 +328,10 @@ describe("08-09 — a ficha do Canal relacional", () => {
     await montar("uuid-1", canalRelacional({ filaPadraoId: "fila_com", configuradoPor: "mem_rafael" }));
 
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
-    expect(screen.getByText("+5511977770001")).toBeTruthy();
+    // U-128: a conta uma vez, no formato de exibição; o identificador canônico fica nos "Detalhes técnicos", recolhidos.
+    expect(screen.getByText("+55 11 97777-0001")).toBeTruthy();
+    expect(screen.getByText("+5511977770001").closest("details")).not.toBeNull();
+    expect(screen.getByText("Detalhes técnicos")).toBeTruthy();
     expect(screen.getByRole("link", { name: "ver a Fila" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes/filas/fila_com");
     const seed = buildSeed();
     expect(screen.getByText(seed.members.find((m) => m.id === "mem_rafael")!.displayName)).toBeTruthy();
@@ -309,7 +351,8 @@ describe("Sessão 8 — a ficha do Canal do Instagram conecta de verdade", () =>
     expect(await screen.findByRole("heading", { name: /Instagram da loja/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Simular conexão" })).toBeNull();
     expect(screen.getByText(/entre com a conta @loja\.n1/)).toBeTruthy();
-    expect(screen.getByText("só o Contato reabre a conversa")).toBeTruthy();
+    // U-064: Conversa com maiúscula, como no glossário.
+    expect(screen.getByText("só o Contato reabre a Conversa")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Conectar com o Instagram" }));
 
@@ -340,7 +383,9 @@ describe("Sessão 8 — a ficha do Canal do Instagram conecta de verdade", () =>
     expect(screen.getByText("Conectado como")).toBeTruthy();
     expect(screen.queryByText(AVISO_DA_SIMULACAO)).toBeNull();
     expect(screen.queryByRole("button", { name: "Conectar com o Instagram" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Desconectar" })).toBeTruthy();
+    expect(await itemDoMenu("Desconectar", "Instagram da loja")).toBeTruthy();
+    // U-092: o texto do login só mora junto do botão, que não existe com o Canal conectado.
+    expect(screen.queryByText(/O botão abre o login do Instagram/)).toBeNull();
   });
 
   it("Membro não vê o botão de conectar", async () => {
@@ -378,13 +423,13 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
 
     expect(await screen.findByRole("button", { name: "Reconectar" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conectar" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Desconectar" })).toBeTruthy();
+    expect(await itemDoMenu("Desconectar")).toBeTruthy();
   });
 
   it("Canal conectado de verdade: sem Conectar, com Desconectar", async () => {
     await montar("uuid-1", semSimulacao({ conexao: "conectada", ligadoAoProvedor: true }));
 
-    expect(await screen.findByRole("button", { name: "Desconectar" })).toBeTruthy();
+    expect(await itemDoMenu("Desconectar")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conectar" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reconectar" })).toBeNull();
   });
@@ -414,7 +459,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp" });
     expect(within(dialogo).getByText("Conectar o WhatsApp")).toBeTruthy();
     expect(within(dialogo).getByText(/final 0001/)).toBeTruthy();
     const imagem = await within(dialogo).findByAltText("QR code para conectar o WhatsApp deste Canal");
@@ -432,7 +477,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     expect(Object.keys(cabecalhos).map((k) => k.toLowerCase())).not.toContain("content-type");
 
     fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("?conectar=1 (depois de criar o Canal): abre o painel sozinho, uma vez, e limpa o endereço", async () => {
@@ -440,7 +485,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     parametros.atual = new URLSearchParams("conectar=1");
     await montar("uuid-1", semSimulacao());
 
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Conectar o WhatsApp" })).toBeTruthy();
     expect(await screen.findByAltText("QR code para conectar o WhatsApp deste Canal")).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/crm/caixa-de-entrada/configuracoes/canais/uuid-1"));
     expect(router.replace).toHaveBeenCalledTimes(1);
@@ -451,7 +496,7 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     await montar("uuid-1", semSimulacao());
 
     expect(await screen.findByRole("button", { name: "Conectar" })).toBeTruthy();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(router.replace).not.toHaveBeenCalled();
     expect(chamadasRest().some(([url]) => String(url).endsWith("/conectar"))).toBe(false);
   });
@@ -461,14 +506,14 @@ describe("Sessão 4 — a ficha do WhatsApp não oficial conecta lendo um QR cod
     await montar("uuid-1", semSimulacao(), "mem_julia");
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     cleanup();
     router.replace.mockReset();
 
     await montar("uuid-1", semSimulacao({ tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "loja.n1" }));
     expect(await screen.findByRole("button", { name: "Conectar com o Instagram" })).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(chamadasRest().some(([url]) => String(url).endsWith("/conectar"))).toBe(false);
   });
 });
@@ -506,12 +551,37 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
     rotas["GET /canais/uuid-1/whatsapp-oficial/numero"] = () => resposta(200, NUMERO);
     await montar("uuid-1", oficial({ conexao: "conectada", ligadoAoProvedor: true }));
 
-    expect(await screen.findByRole("button", { name: "Desconectar" })).toBeTruthy();
+    expect(await itemDoMenu("Desconectar")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conectar" })).toBeNull();
+    // U-128: o número uma vez (o da Meta), e os dois IDs nos "Detalhes técnicos", recolhidos.
     expect(await screen.findByText("+55 11 97777-0001")).toBeTruthy();
-    expect(screen.getByText("1098765432100")).toBeTruthy();
-    expect(screen.getByText("100200300400500")).toBeTruthy();
+    expect(screen.getAllByText("+55 11 97777-0001")).toHaveLength(1);
+    expect(screen.getByText("1098765432100").closest("details")).not.toBeNull();
+    expect(screen.getByText("100200300400500").closest("details")).not.toBeNull();
+    // U-092: o texto do token só mora junto do botão, que não existe com o Canal conectado.
+    expect(screen.queryByText(/O botão pede o ID do número/)).toBeNull();
     expect(document.body.textContent).not.toContain("token-permanente");
+  });
+
+  it("U-128 (revisão): o número da Meta vai no formato dos cartões, e o Canal chamado pelo próprio número não o repete na linha da conta", async () => {
+    // A Meta devolve "+1 555-203-6473"; os cartões e o valor de antes da resposta dizem "+1 555 203-6473".
+    const DA_META = { ok: true, dados: { phoneNumberId: "1098765432100", wabaId: "100200300400500", numeroExibido: "+1 555-203-6473" } };
+    rotas["GET /canais/uuid-1/whatsapp-oficial/numero"] = () => resposta(200, DA_META);
+    await montar("uuid-1", oficial({ nome: "Vendas EUA", identificadorExterno: "+15552036473", conexao: "conectada", ligadoAoProvedor: true }));
+    await waitFor(() => expect(chamadasRest().some(([url]) => String(url).endsWith("/whatsapp-oficial/numero"))).toBe(true));
+    expect(await screen.findByText("+1 555 203-6473")).toBeTruthy();
+    expect(screen.queryByText("+1 555-203-6473")).toBeNull();
+    cleanup();
+
+    // O caso auditado: o Canal se chama "+1 555 203-6473". O título já diz o número: a linha da conta não o repete.
+    rotas["GET /canais/uuid-1/whatsapp-oficial/numero"] = () => resposta(200, DA_META);
+    await montar("uuid-1", oficial({ nome: "+1 555 203-6473", identificadorExterno: "+15552036473", conexao: "conectada", ligadoAoProvedor: true }));
+    expect(await screen.findByRole("heading", { name: /\+1 555 203-6473/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("1098765432100")).toBeTruthy());
+    expect(screen.queryByText("Número")).toBeNull();
+    expect(screen.queryByText("+1 555-203-6473")).toBeNull();
+    // O identificador canônico continua nos "Detalhes técnicos", recolhidos.
+    expect(screen.getByText("+15552036473").closest("details")).not.toBeNull();
   });
 
   it("Canal que ainda não está conectado de verdade não lê o número (nenhuma chamada a /whatsapp-oficial/numero)", async () => {
@@ -534,7 +604,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp oficial" });
     expect(within(dialogo).getByText("Conectar o WhatsApp oficial")).toBeTruthy();
     expect(within(dialogo).getByText(/final 0001/)).toBeTruthy();
     expect(within(dialogo).queryByAltText("QR code para conectar o WhatsApp deste Canal")).toBeNull();
@@ -547,7 +617,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
     fireEvent.change(within(dialogo).getByLabelText(/^Token de acesso/), { target: { value: ` ${TOKEN}\n` } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Conectar" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const enviados = posts("/canais/uuid-1/whatsapp-oficial/conectar");
     expect(enviados).toHaveLength(1);
     expect(JSON.parse(enviados[0]![1]!.body as string)).toEqual({ phoneNumberId: "1098765432100", wabaId: "100200300400500", token: TOKEN });
@@ -560,7 +630,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
     parametros.atual = new URLSearchParams("conectar=1");
     await montar("uuid-1", oficial());
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp oficial" });
     expect(within(dialogo).getByText("Conectar o WhatsApp oficial")).toBeTruthy();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/crm/caixa-de-entrada/configuracoes/canais/uuid-1"));
     expect(router.replace).toHaveBeenCalledTimes(1);
@@ -573,7 +643,7 @@ describe("Sessão 7 — a ficha do WhatsApp oficial conecta colando o token", ()
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar o WhatsApp" });
     expect(within(dialogo).getByText("Conectar o WhatsApp")).toBeTruthy();
     expect(within(dialogo).queryByText("Conectar o WhatsApp oficial")).toBeNull();
     expect(within(dialogo).queryByLabelText(/^Token de acesso/)).toBeNull();
@@ -624,11 +694,16 @@ describe("Sessão 7 — as Mensagens de modelo na ficha do WhatsApp oficial (7.3
     expect(within(linha("promocao")).getByText("Rejeitado")).toBeTruthy();
     expect(linha("promocao").textContent).toContain("Marketing");
     expect(linha("promocao").textContent).toContain("Motivo da Meta: INVALID_FORMAT");
-    expect(within(linha("com_imagem")).getByText("Aprovado")).toBeTruthy();
-    expect(linha("com_imagem").textContent).toContain("Aprovado, mas não sai pelo CRM: Modelo com cabeçalho de imagem");
+    // U-119: o aprovado que o CRM não envia não leva o selo verde: "Não enviável pelo CRM", com o motivo na dica e na linha.
+    expect(within(linha("com_imagem")).queryByText("Aprovado")).toBeNull();
+    const selo = within(linha("com_imagem")).getByText("Não enviável pelo CRM");
+    expect(selo.getAttribute("title")).toContain("Modelo com cabeçalho de imagem");
+    expect(linha("com_imagem").textContent).toContain("Aprovado na Meta, mas o CRM não envia: Modelo com cabeçalho de imagem");
     expect(within(linha("em_analise")).getByText("Em análise")).toBeTruthy();
-    // O que dá para enviar e quando foi a última leitura da Meta.
-    expect(screen.getByText(/1 de 4 podem ser enviados pelo CRM\./)).toBeTruthy();
+    // O topo diz quantos saem pelo CRM, e os enviáveis vêm primeiro; o pé diz a última leitura da Meta.
+    expect(screen.getByText("1 de 4 enviáveis pelo CRM.")).toBeTruthy();
+    const ordem = Array.from(document.querySelectorAll("[data-modelo]")).map((no) => no.getAttribute("data-modelo"));
+    expect(ordem[0]).toBe("pedido_saiu");
     expect(screen.getByText(/Última sincronização:/)).toBeTruthy();
   });
 
@@ -690,11 +765,14 @@ describe("Sessão 7 — as Mensagens de modelo na ficha do WhatsApp oficial (7.3
     expect(screen.getByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
   });
 
-  it("(8) o Canal NÃO oficial mantém o texto de hoje e nem pede modelos à api", async () => {
+  it("(8) U-092: o Canal NÃO oficial não tem a seção de modelos (ocupava a coluna larga para dizer que não havia) e nem pede modelos à api", async () => {
     await montar("uuid-1", canalRelacional({ simulacaoPermitida: false }));
 
-    expect(await screen.findByText("Nenhuma Mensagem de modelo sincronizada.")).toBeTruthy();
-    expect(screen.getByText("Este tipo de Canal não exige modelo para enviar.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
+    expect(screen.queryByText("Mensagens de modelo")).toBeNull();
+    expect(screen.queryByText("Nenhuma Mensagem de modelo sincronizada.")).toBeNull();
+    // A regra do tipo continua dita nas capacidades.
+    expect(screen.getByText("envio livre")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sincronizar com a Meta" })).toBeNull();
     expect(pedidosDeModelos()).toHaveLength(0);
   });
@@ -735,7 +813,7 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     await montar("uuid-1", email());
 
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar a caixa de e-mail" });
     expect(within(dialogo).getByText("Conectar a caixa de e-mail")).toBeTruthy();
     // O QR code e o token não são deste Canal; sem Google e Microsoft no servidor, só "Outro servidor".
     expect(within(dialogo).queryByRole("button", { name: "Entrar com o Google" })).toBeNull();
@@ -747,7 +825,7 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     fireEvent.change(within(dialogo).getByLabelText(/^Servidor SMTP/), { target: { value: "smtp.empresa.com.br" } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Conectar" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const enviados = posts("/canais/uuid-1/email/conectar");
     expect(enviados).toHaveLength(1);
     expect(JSON.parse(enviados[0]![1]!.body as string)).toEqual({
@@ -812,7 +890,7 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     expect(screen.getByText("Desconectada")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conectar" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Entrar de novo" }));
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog", { name: "Conectar a caixa de e-mail" });
     expect(within(dialogo).getByText("Conectar a caixa de e-mail")).toBeTruthy();
   });
 
@@ -828,5 +906,134 @@ describe("Fase 17 — a ficha do Canal de e-mail conecta a caixa e mostra a cont
     await montar("uuid-1", canalRelacional());
     expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
     expect(chamadasRest().some(([url]) => String(url).includes("/email/"))).toBe(false);
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): a redação da ficha do Canal", () => {
+  const oficial = (sobre: Partial<CanalNaFicha> = {}) =>
+    canalRelacional({ provedor: "whatsapp-cloud", simulacaoPermitida: false, conexao: "conectada", ligadoAoProvedor: true, ...sobre });
+  const umModelo = {
+    id: "m1",
+    canalId: "uuid-1",
+    idNoProvedor: "meta_m1",
+    nome: "pedido_saiu",
+    idioma: "pt_BR",
+    categoria: "utilidade",
+    estado: "aprovado",
+    motivoDeRejeicao: null,
+    componentes: [{ type: "BODY", text: "Olá {{1}}" }],
+    quantidadeDeVariaveis: 1,
+    sincronizadoEm: "2026-11-13T12:00:00.000Z",
+    enviavel: true,
+    motivoDeNaoEnviavel: null,
+  };
+
+  it("(D2-1) o cabeçalho conta as Conversas com o milhar, e quem configurou sem estar no estado é 'Membro não encontrado'", async () => {
+    await montar("uuid-1", canalRelacional({ configuradoPor: "mem_que_nao_existe" }), "mem_rafael", 1234);
+
+    expect(await screen.findByText(/1\.234 Conversas/)).toBeTruthy();
+    // A frase do CRM inteiro (a das Integrações, "Configurada por"): nem o "não encontrado" solto de antes, nem "indisponível".
+    expect(screen.getByText("Membro não encontrado")).toBeTruthy();
+    expect(screen.queryByText("não encontrado")).toBeNull();
+    expect(screen.queryByText(/\b1234\b|indisponível/)).toBeNull();
+  });
+
+  it("(D2-2) a sincronização dos modelos põe o milhar e concorda o verbo com o número ('1 … ficou de fora')", async () => {
+    rotas["GET /canais/uuid-1/modelos"] = () => resposta(200, { ok: true, itens: [umModelo], total: 1 });
+    rotas["POST /canais/uuid-1/modelos/sincronizar"] = () => resposta(200, { ok: true, dados: { criados: 1234, atualizados: 1, removidos: 0, ignorados: 1 } });
+    await montar("uuid-1", oficial());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sincronizar com a Meta" }));
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Modelos sincronizados com a Meta: 1.234 novos, 1 atualizado, 0 removidos."));
+    expect(screen.getByRole("status").textContent).toContain("1 de um tipo que o CRM ainda não conhece ficou de fora.");
+    expect(screen.getByText("1 de 1 enviável pelo CRM.")).toBeTruthy();
+    expect(within(document.querySelector("[data-modelo=\"pedido_saiu\"]") as HTMLElement).getByText(/1 variável$/)).toBeTruthy();
+  });
+});
+
+/**
+ * Terceira passada · P3-1 (r2-crm-1-01, U-080, U-019): a faixa do cabeçalho só com o que pede atenção, o selo do
+ * provedor só na linha Provedor e só quando acrescenta ao rótulo, os seletores da Configuração com o nome do rótulo
+ * da linha e o Canal não encontrado com a trilha e a volta às Configurações da Caixa.
+ */
+describe("Terceira passada · P3-1: o cabeçalho, os seletores e o não encontrado da ficha do Canal", () => {
+  /** A faixa de baixo do cabeçalho (os `details` do PageHeader): o que vem logo depois do `<header>` da tela. */
+  const faixa = (): HTMLElement | null => (document.querySelector("header.cabecalho-de-tela")?.nextElementSibling as HTMLElement | null) ?? null;
+  /** O valor da linha Provedor do painel Configuração. */
+  const linhaDoProvedor = (): HTMLElement => screen.getByText("Provedor", { selector: "dt" }).nextElementSibling as HTMLElement;
+
+  it("(r2-crm-1-01) o Canal ativo e conectado de verdade não tem a faixa; o selo do provedor mora só na linha Provedor, e só quando acrescenta ao rótulo", async () => {
+    // WhatsApp não oficial: o rótulo já diz o selo, e nada o repete.
+    await montar("uuid-1", canalRelacional({ conexao: "conectada", ligadoAoProvedor: true }));
+    expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
+    expect(faixa()).toBeNull();
+    expect(linhaDoProvedor().textContent).toBe("WhatsApp não oficial");
+    expect(screen.queryAllByText("não oficial")).toHaveLength(0);
+    cleanup();
+
+    // Instagram: "oficial" acrescenta ao rótulo e aparece uma vez, na linha Provedor.
+    await montar(
+      "uuid-1",
+      canalRelacional({ nome: "Instagram da loja", tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "loja.n1", conexao: "conectada", ligadoAoProvedor: true }),
+    );
+    expect(await screen.findByRole("heading", { name: /Instagram da loja/ })).toBeTruthy();
+    expect(faixa()).toBeNull();
+    expect(within(linhaDoProvedor()).getByText("oficial")).toBeTruthy();
+    expect(screen.getAllByText("oficial")).toHaveLength(1);
+    cleanup();
+
+    // E-mail: "IMAP/SMTP" acrescenta e aparece uma vez, na linha Provedor.
+    await montar(
+      "uuid-1",
+      canalRelacional({ nome: "Caixa do suporte", tipo: "email", provedor: "email-imap-smtp", identificadorExterno: "suporte@empresa.com.br", conexao: "conectada", ligadoAoProvedor: true }),
+    );
+    expect(await screen.findByRole("heading", { name: /Caixa do suporte/ })).toBeTruthy();
+    expect(faixa()).toBeNull();
+    expect(within(linhaDoProvedor()).getByText("IMAP/SMTP")).toBeTruthy();
+    expect(screen.getAllByText("IMAP/SMTP")).toHaveLength(1);
+  });
+
+  it("(r2-crm-1-01) com erro, desconectado, simulado ou arquivado, a faixa existe e traz só o estado, nunca o selo do provedor", async () => {
+    const casos: ReadonlyArray<readonly [Partial<CanalNaFicha>, readonly string[]]> = [
+      [{ conexao: "com_erro", ligadoAoProvedor: true }, ["com erro"]],
+      [{ conexao: "desconectada" }, ["desconectada"]],
+      [{ conexao: "conectada", conexaoSimulada: true }, ["conexão simulada"]],
+      [{ estado: "arquivado", conexao: "desconectada" }, ["arquivado", "desconectada"]],
+    ];
+    for (const [sobre, esperado] of casos) {
+      await montar("uuid-1", canalRelacional(sobre));
+      expect(await screen.findByRole("heading", { name: /Suporte do Zap/ })).toBeTruthy();
+      const daFaixa = faixa();
+      expect(daFaixa, JSON.stringify(sobre)).not.toBeNull();
+      for (const texto of esperado) expect(within(daFaixa as HTMLElement).getByText(texto)).toBeTruthy();
+      expect(within(daFaixa as HTMLElement).queryByText("não oficial")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("(U-080) Setor e Origem se chamam pelo rótulo da linha, também desligados para o Membro", async () => {
+    await montar("uuid-1", canalRelacional());
+    expect(await screen.findByRole("combobox", { name: "Setor (Fila padrão)" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Origem padrão" })).toBeTruthy();
+    cleanup();
+
+    await montar("uuid-1", canalRelacional(), "mem_julia");
+    const setor = await screen.findByRole("combobox", { name: "Setor (Fila padrão)" });
+    const origem = screen.getByRole("combobox", { name: "Origem padrão" });
+    for (const seletor of [setor, origem]) {
+      expect(seletor.getAttribute("aria-disabled")).toBe("true");
+      // O motivo do desligado continua no `title`; o nome é o rótulo, não o valor nem o motivo.
+      expect(seletor.getAttribute("title")).toBeTruthy();
+    }
+  });
+
+  it("(U-019) o Canal não encontrado tem a trilha da ficha e volta às Configurações da Caixa", async () => {
+    await montar("chn_inexistente", null);
+    expect(await screen.findByText("Canal não encontrado.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Canal não encontrado" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Caixa de Entrada" }).getAttribute("href")).toBe("/crm/caixa-de-entrada");
+    expect(screen.getByRole("link", { name: "Configurações" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
+    expect(screen.getByRole("link", { name: "Voltar para Configurações" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes");
   });
 });

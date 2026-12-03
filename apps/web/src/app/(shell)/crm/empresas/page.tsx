@@ -10,16 +10,23 @@
  *
  * A Empresa escolhida abre num popup por `?empresa=<id>` (a lista fica atrás) —
  * a mesma ficha da página cheia (`FichaDeEmpresa modo="popup"`), com "Abrir
- * página cheia" no rodapé. Na Lixeira cada linha traz Restaurar (que pede o
- * Contato admin, D-08) e Excluir permanentemente; nas Arquivadas, Restaurar.
- * As recusas da api (RN-EMP-09/10) aparecem por `MensagemDeRecusa`, com os
- * links do que bloqueia.
+ * página cheia" no cabeçalho dela. Na Lixeira cada linha traz Restaurar (que
+ * pede o Contato admin, D-08) e, no ⋯, Excluir permanentemente, com o diálogo
+ * na página, FORA da tabela (`useExclusaoNaLista`, Lei 2), conferindo antes o
+ * que impede (`ConferenciaDaEmpresa`); nas Arquivadas, Restaurar. As recusas
+ * da api (RN-EMP-09/10) aparecem por `MensagemDeRecusa`, com os links do que
+ * bloqueia, num aviso que flutua sobre a lista. Sem a coluna Estado (a aba já
+ * diz); o Documento aparece a partir de `@4xl` do contêiner da lista.
  *
  * Saíram desta tela, de propósito:
  *   - o `CreateRecordDialog` antigo: a criação nova é o `DialogoNovaEmpresa`,
  *     que exige o Contato admin no mesmo envio (D-08);
  *   - o popup antigo da Empresa e a coluna "Negócios" do modelo em memória: a
  *     seção de Negócios da Empresa chega com o 07-11.
+ *
+ * Segunda passada (U-122, U-123): cada aba diz o total dela (Ativas · Arquivadas · Lixeira, por
+ * `limite=1`) e o cabeçalho diz o recorte ("1 Empresa", "0 na Lixeira", "0 de 1 na busca"); a Lixeira vazia
+ * tem a frase única do CRM; a busca sem resultado tem "Limpar a busca", e a aba vazia não mostra a busca.
  *
  * Nota de paginação: o `RecordList` do sistema fatia a tabela em 25 linhas com
  * o próprio "Mostrar mais"; o daqui, abaixo dele, busca as próximas 50 no
@@ -28,17 +35,29 @@
 
 import { Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ESTADOS_CRM, LIMITES_CRM, type EstadoCrm } from "@n1/dominio/crm/comum";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { excluirEmpresaPermanentemente, restaurarEmpresa, useEmpresa, useEmpresas } from "@/dados/crm/empresas";
 import { useNomeDoMembro, usePodeNoCrm } from "@/dados/crm/sessao";
-import { AbasDeEstado, AcoesDeCicloDeVida, MensagemDeRecusa, seloDoEstado } from "@/features/crm/ciclo-de-vida";
+import {
+  AbasDeEstado,
+  AcoesDaLinhaDaLixeira,
+  contagemDoRecorte,
+  focarAbaAtiva,
+  FRASE_DA_LIXEIRA_DO_CRM,
+  MensagemDeRecusa,
+  SemValorNaCelula,
+  useExclusaoNaLista,
+} from "@/features/crm/ciclo-de-vida";
+import { ConferenciaDaEmpresa } from "@/features/crm/conferencia-de-exclusao";
 import { useCreateRecordDialog } from "@/features/crm/create-record-dialog";
 import { DialogoNovaEmpresa } from "@/features/crm/formulario-de-empresa";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoDeRestauracao, FichaDeEmpresa } from "@/features/crm/ficha-de-empresa";
+import { consumirChegada, lerChegada } from "@/features/shell/recente";
 import {
+  AvisosFlutuantes,
   BarraDeFiltros,
   Button,
   ConfirmDialog,
@@ -48,7 +67,6 @@ import {
   Icone,
   PageHeader,
   SidePanel,
-  StateSeal,
   Toast,
 } from "@/features/shell/ui";
 import { RecordList } from "@/features/shell/record-list";
@@ -66,7 +84,7 @@ const VAZIO_POR_ESTADO: Record<EstadoCrm, { readonly titulo: string; readonly di
   },
   na_lixeira: {
     titulo: "Nenhuma Empresa na Lixeira.",
-    dica: "Restaurar uma Empresa da Lixeira pede um Contato admin.",
+    dica: FRASE_DA_LIXEIRA_DO_CRM,
   },
 };
 
@@ -74,10 +92,19 @@ function estadoDaUrl(valor: string | null): EstadoCrm {
   return (ESTADOS_CRM as readonly string[]).includes(valor ?? "") ? (valor as EstadoCrm) : "ativo";
 }
 
-/** O popup da Empresa: lê a ficha pela api e a desenha no `SidePanel` com o rodapé "Abrir página cheia". */
-function PopupDaEmpresa({ empresaId, onFechar }: { readonly empresaId: string; readonly onFechar: () => void }) {
+/** O popup da Empresa: lê a ficha pela api e a desenha no `SidePanel`, com "Abrir página cheia" no cabeçalho dela. */
+function PopupDaEmpresa({
+  empresaId,
+  onFechar,
+  avisar,
+}: {
+  readonly empresaId: string;
+  readonly onFechar: () => void;
+  /** O aviso que fica na lista quando a ficha some (a exclusão permanente). */
+  readonly avisar: (texto: string) => void;
+}) {
   const { data, error } = useEmpresa(empresaId);
-  if (data) return <FichaDeEmpresa empresaId={empresaId} detalhado={data} modo="popup" onFechar={onFechar} />;
+  if (data) return <FichaDeEmpresa empresaId={empresaId} detalhado={data} modo="popup" onFechar={onFechar} avisarNaLista={avisar} />;
   return (
     <SidePanel title="Empresa" open onClose={onFechar}>
       {error ? (
@@ -108,6 +135,7 @@ function RestauracaoDaLinha({
   if (data) return <DialogoDeRestauracao detalhado={data} onFechar={onFechar} avisar={avisar} />;
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Restaurar ${nome}`}
       description={error ? "Não foi possível abrir a Empresa. Tente de novo." : "Carregando a Empresa…"}
@@ -133,9 +161,16 @@ export default function EmpresasPage() {
   const [busca, setBusca] = useState("");
   const [q, setQ] = useState("");
   const [limite, setLimite] = useState<number>(LIMITES_CRM.paginaPadrao);
-  const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly texto: string } | null>(null);
+  // A ficha excluída de vez volta para cá com o aviso (escritor-C-14): ele viaja com a navegação.
+  const [aviso, setAviso] = useState<{ readonly tom: "success" | "error"; readonly texto: string } | null>(() => {
+    const chegada = lerChegada(pathname);
+    return chegada ? { tom: "success", texto: chegada } : null;
+  });
   const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
   const [restaurando, setRestaurando] = useState<{ readonly id: string; readonly nome: string } | null>(null);
+  useEffect(() => {
+    consumirChegada(pathname);
+  }, [pathname]);
 
   // Espera de 300 ms antes de trocar a chave: digitar não dispara uma ida ao servidor por letra.
   useEffect(() => {
@@ -147,12 +182,35 @@ export default function EmpresasPage() {
   }, [busca]);
 
   const { data, error, isLoading, isValidating } = useEmpresas({ estado, q, limite });
+  // U-122: o total de cada aba (sem a busca), um pedido de uma linha por aba.
+  const ativas = useEmpresas({ estado: "ativo", limite: 1 });
+  const arquivadas = useEmpresas({ estado: "arquivado", limite: 1 });
+  const naLixeira = useEmpresas({ estado: "na_lixeira", limite: 1 });
+  const campoDaBusca = useRef<HTMLInputElement>(null);
+  const abas = useRef<HTMLDivElement>(null);
 
   // `keepPreviousData` mostra a lista anterior enquanto a nova chega; ao trocar de aba ela é de outro estado.
   const dados = data && data.itens.every((item) => item.estado === estado) ? data : undefined;
   const itens = dados?.itens ?? [];
   const total = dados?.total ?? 0;
   const carregando = isLoading || (dados === undefined && !error) || (isValidating && itens.length === 0);
+  // A aba que está à vista e sem busca conta pela própria lista (o mesmo número que a tela mostra).
+  const daAba = (aba: EstadoCrm, leitura: { readonly data?: { readonly total: number } | undefined }): number | undefined =>
+    aba === estado && q === "" && dados ? dados.total : leitura.data?.total;
+  const contagens = { ativo: daAba("ativo", ativas), arquivado: daAba("arquivado", arquivadas), na_lixeira: daAba("na_lixeira", naLixeira) };
+  const totalDaAba = contagens[estado];
+  // U-123: a aba vazia, sem nada digitado, não tem o que buscar.
+  const semBusca = totalDaAba === 0 && busca === "";
+
+  const limparBusca = () => {
+    setBusca("");
+    setQ("");
+    setLimite(LIMITES_CRM.paginaPadrao);
+    // Na aba vazia a barra da busca some com o próprio gesto (sem nada digitado, não há o que buscar): o foco vai à
+    // aba ativa, que fica, em vez de ao campo que sai da tela e o deixaria no <body>.
+    if (totalDaAba === 0) focarAbaAtiva(abas.current);
+    else campoDaBusca.current?.focus();
+  };
 
   const trocarEstado = (proximo: EstadoCrm) => {
     const seguinte = new URLSearchParams(parametros.toString());
@@ -190,8 +248,19 @@ export default function EmpresasPage() {
 
   const vazio =
     q !== ""
-      ? { titulo: "Nenhuma Empresa encontrada.", dica: `Nada corresponde a “${q}”. Confira a grafia ou limpe a busca.` }
+      ? { titulo: "Nenhuma Empresa encontrada.", dica: `Nada corresponde a “${q}” nesta aba. Confira a grafia ou limpe a busca.` }
       : VAZIO_POR_ESTADO[estado];
+
+  // A linha da Lixeira só pede; o diálogo é daqui, fora da tabela (Lei 2), e confere antes o que impede.
+  const exclusao = useExclusaoNaLista({
+    tipo: "empresa",
+    excluir: (id) => excluirEmpresaPermanentemente(id),
+    aoExcluir: (alvo) => {
+      setRecusa(null);
+      setAviso({ tom: "success", texto: `${alvo.rotulo} excluída permanentemente.` });
+    },
+    conferir: (id, aoConferir) => <ConferenciaDaEmpresa empresaId={id} acao="permanente" aoConferir={aoConferir} />,
+  });
 
   const colunaDeAcoes =
     estado === "ativo"
@@ -203,14 +272,12 @@ export default function EmpresasPage() {
             render: (item: (typeof itens)[number]) => {
               const nome = item.nomeDeExibicao;
               return estado === "na_lixeira" ? (
-                <AcoesDeCicloDeVida
-                  compacto
-                  estado="na_lixeira"
+                <AcoesDaLinhaDaLixeira
                   rotulo={nome}
                   motivoSemPermissao={semPermissaoParaRestaurar}
                   // D-08: da Lixeira a Empresa volta com um Contato admin.
                   onRestaurar={() => setRestaurando({ id: item.id, nome })}
-                  onExcluirPermanentemente={() => agir(() => excluirEmpresaPermanentemente(item.id), `${nome} excluída permanentemente.`)}
+                  onExcluirPermanentemente={() => exclusao.pedir({ id: item.id, rotulo: nome })}
                 />
               ) : (
                 <Button
@@ -230,7 +297,7 @@ export default function EmpresasPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Empresas"
-        meta={`${total} ${total === 1 ? "Empresa" : "Empresas"}`}
+        {...(dados ? { meta: contagemDoRecorte(estado, total, { um: "Empresa", varios: "Empresas", feminino: true }, { termo: q, totalDaAba }) } : {})}
         actions={semPermissao === undefined ? <Button variant="primary" onClick={openCreate}>Nova Empresa</Button> : undefined}
       />
 
@@ -244,37 +311,46 @@ export default function EmpresasPage() {
         }}
       />
 
-      <AbasDeEstado valor={estado} onChange={trocarEstado} feminino />
-      <BarraDeFiltros>
-        <span className="relative min-w-56 flex-1">
-          <Icone
-            de={Search}
-            tamanho="xs"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-            style={{ color: "var(--texto-4)" }}
-          />
-          <label htmlFor="busca-empresas" className="sr-only">
-            Buscar Empresa
-          </label>
-          <input
-            id="busca-empresas"
-            type="search"
-            value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
-            placeholder="Buscar por nome, domínio ou documento"
-            className="campo pl-9"
-            style={{ height: "var(--controle-h-sm)" }}
-          />
-        </span>
-      </BarraDeFiltros>
+      <div ref={abas} className="contents">
+        <AbasDeEstado valor={estado} onChange={trocarEstado} feminino contagens={contagens} />
+      </div>
+      {semBusca ? null : (
+        <BarraDeFiltros>
+          <span className="relative min-w-56 flex-1">
+            {/* O ícone centra por flex, como na busca da Caixa: nada de `transform` em repouso. */}
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center" style={{ color: "var(--texto-4)" }}>
+              <Icone de={Search} tamanho="xs" />
+            </span>
+            <label htmlFor="busca-empresas" className="sr-only">
+              Buscar Empresa
+            </label>
+            <input
+              ref={campoDaBusca}
+              id="busca-empresas"
+              type="search"
+              data-atalho-busca=""
+              aria-keyshortcuts="/"
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              placeholder="Buscar por nome, domínio ou documento"
+              className="campo pl-9"
+              style={{ height: "var(--controle-h-sm)" }}
+            />
+          </span>
+        </BarraDeFiltros>
+      )}
+
+      {exclusao.dialogo}
 
       <CorpoDeTela semRespiro>
-        {aviso ? (
-          <Toast tone={aviso.tom} onDismiss={() => setAviso(null)}>
-            {aviso.texto}
-          </Toast>
-        ) : null}
-        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone={aviso.tom} onDismiss={() => setAviso(null)}>
+              {aviso.texto}
+            </Toast>
+          ) : null}
+          <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        </AvisosFlutuantes>
         {error && dados === undefined ? (
           <EmptyState
             title="Não foi possível carregar as Empresas."
@@ -291,13 +367,13 @@ export default function EmpresasPage() {
               hrefOf={(item) => hrefDaLinha(item.id)}
               emptyTitle={vazio.titulo}
               emptyHint={vazio.dica}
+              {...(q !== "" ? { aoLimparBusca: limparBusca } : {})}
               columns={[
                 { key: "nome", label: "Nome de exibição", render: (item) => <span className="truncate" title={item.nomeDeExibicao}>{item.nomeDeExibicao}</span> },
-                { key: "dominio", label: "Domínio", render: (item) => item.dominioPrincipal ?? "—" },
-                { key: "documento", label: "Documento", className: "hidden @6xl:table-cell", render: (item) => item.documentoPrincipal ?? "—" },
-                { key: "matriz", label: "Empresa matriz", render: (item) => item.matriz?.nome ?? "—" },
+                { key: "dominio", label: "Domínio", render: (item) => item.dominioPrincipal ?? <SemValorNaCelula /> },
+                { key: "documento", label: "Documento", className: "hidden @4xl:table-cell", render: (item) => item.documentoPrincipal ?? <SemValorNaCelula /> },
+                { key: "matriz", label: "Empresa matriz", render: (item) => item.matriz?.nome ?? <SemValorNaCelula /> },
                 { key: "proprietario", label: "Proprietário", render: (item) => nomeDoMembro(item.proprietarioId) },
-                { key: "estado", label: "Estado", render: (item) => <StateSeal state={seloDoEstado(item.estado)} /> },
                 ...colunaDeAcoes,
               ]}
             />
@@ -312,7 +388,16 @@ export default function EmpresasPage() {
         )}
       </CorpoDeTela>
 
-      {aberta !== null ? <PopupDaEmpresa empresaId={aberta} onFechar={fecharPopup} /> : null}
+      {aberta !== null ? (
+        <PopupDaEmpresa
+          empresaId={aberta}
+          onFechar={fecharPopup}
+          avisar={(texto) => {
+            setRecusa(null);
+            setAviso({ tom: "success", texto });
+          }}
+        />
+      ) : null}
       {restaurando !== null ? (
         <RestauracaoDaLinha
           empresaId={restaurando.id}

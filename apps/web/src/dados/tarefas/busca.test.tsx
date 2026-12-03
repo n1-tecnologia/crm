@@ -254,6 +254,10 @@ describe("a página Buscar (D-18-05, D-18-10)", () => {
   // Uma Tarefa que o store NÃO tem: só chega à tela se vier da rota.
   const daLista: Task = { ...doStore, id: "tsk_so_do_servidor", title: "Tarefa que só o servidor conhece" };
   const nomeDaLista = seed.lists.find((l) => l.id === doStore.listId)!.name;
+  // A primeira página do servidor: dez Tarefas (a primeira é a `daLista`), de um total de 14.
+  const outrasDoServidor = (de: number, ate: number): Task[] =>
+    Array.from({ length: ate - de }, (_, i) => ({ ...doStore, id: `tsk_so_do_servidor_${de + i}`, title: `Outra Tarefa do servidor ${de + i}` }));
+  const primeiraPagina: Task[] = [daLista, ...outrasDoServidor(1, 10)];
 
   async function montarPagina(inativos?: Transporte["inativos"]) {
     const transporte: Transporte = {
@@ -277,7 +281,7 @@ describe("a página Buscar (D-18-05, D-18-10)", () => {
   beforeEach(() => {
     fetchMock.mockImplementation(async (url: string) => {
       const endereco = new URL(url);
-      if (endereco.pathname === "/tarefas") return paginaDeTarefas([daLista], 14);
+      if (endereco.pathname === "/tarefas") return paginaDeTarefas(primeiraPagina, 14);
       return resposta(200, { ok: true, itens: [], total: 0 });
     });
   });
@@ -292,9 +296,86 @@ describe("a página Buscar (D-18-05, D-18-10)", () => {
     expect(url.searchParams.get("q")).toBe("Contrato");
     expect(url.searchParams.get("limite")).toBe("10");
     expect(url.searchParams.has("incluirArquivadas")).toBe(false);
-    expect(screen.getByText(daLista.title).closest("a")?.getAttribute("href")).toBe(`/estrutura/tarefas/${daLista.id}`);
-    expect(screen.getByText(nomeDaLista, { selector: "span.app-sm" })).toBeTruthy();
-    expect(screen.getByText("Mostrando 10 de 14. Refine o termo para ver o restante.")).toBeTruthy();
+    const link = screen.getByText(daLista.title).closest("a");
+    expect(link?.getAttribute("href")).toBe(`/estrutura/tarefas/${daLista.id}`);
+    // O detalhe do cartão é "identificador · Lista · Status" (WP2): o nome da Lista está nele.
+    expect(link?.textContent).toContain(nomeDaLista);
+    expect(screen.getByText("Mostrando 10 de 14.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ver mais 4" })).toBeTruthy();
+  });
+
+  it("«Ver mais» pede ao servidor uma página maior do MESMO termo, e as Tarefas já vistas não somem enquanto ela não chega", async () => {
+    parametros.atual = new URLSearchParams("q=Contrato");
+    let soltar: () => void = () => undefined;
+    const segundaPagina = new Promise<void>((pronto) => {
+      soltar = pronto;
+    });
+    const outra: Task = { ...doStore, id: "tsk_segunda_pagina", title: "Tarefa da segunda página" };
+    const segunda: Task[] = [...primeiraPagina, outra, ...outrasDoServidor(11, 14)];
+    fetchMock.mockImplementation(async (url: string) => {
+      const endereco = new URL(url);
+      if (endereco.pathname !== "/tarefas") return resposta(200, { ok: true, itens: [], total: 0 });
+      if (endereco.searchParams.get("limite") === "30") {
+        await segundaPagina;
+        return paginaDeTarefas(segunda, 14);
+      }
+      return paginaDeTarefas(primeiraPagina, 14);
+    });
+    await montarPagina();
+    await waitFor(() => expect(screen.getByText(daLista.title)).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Ver mais 4" }));
+    });
+    await waitFor(() => expect(chamadasDeTarefas().some((u) => u.searchParams.get("limite") === "30")).toBe(true));
+    // A página maior ainda não chegou: a Tarefa que já estava à vista continua lá (o hook sozinho a perderia).
+    expect(chamadasDeTarefas().every((u) => u.searchParams.get("q") === "Contrato")).toBe(true);
+    expect(screen.getByText(daLista.title)).toBeTruthy();
+
+    await act(async () => {
+      soltar();
+    });
+    await waitFor(() => expect(screen.getByText(outra.title)).toBeTruthy());
+    expect(screen.getByText(daLista.title)).toBeTruthy();
+  });
+
+  it("o «Ver mais» das Tarefas vai até o teto da rota (50) e nunca pede mais", async () => {
+    parametros.atual = new URLSearchParams("q=Contrato");
+    fetchMock.mockImplementation(async (url: string) => {
+      const endereco = new URL(url);
+      if (endereco.pathname !== "/tarefas") return resposta(200, { ok: true, itens: [], total: 0 });
+      const limite = Number(endereco.searchParams.get("limite"));
+      const itens = Array.from({ length: limite }, (_, i) => ({ ...doStore, id: `tsk_${i}`, title: `Contrato ${String(i).padStart(2, "0")}` }));
+      return paginaDeTarefas(itens, 300);
+    });
+    await montarPagina();
+    await waitFor(() => expect(screen.getByText("Mostrando 10 de 300.")).toBeTruthy());
+    const rotulos: string[] = [];
+    for (let vez = 0; vez < 10 && screen.queryByRole("button", { name: /^Ver mais/ }); vez += 1) {
+      const botao = screen.getByRole("button", { name: /^Ver mais/ });
+      rotulos.push(botao.textContent ?? "");
+      await act(async () => {
+        fireEvent.click(botao);
+      });
+      await waitFor(() => expect(chamadasDeTarefas().length).toBeGreaterThan(vez + 1));
+    }
+    // 10 → 30 → 50: dois lotes de 20, e depois o botão cede ao "Refine o termo".
+    expect(rotulos).toEqual(["Ver mais 20", "Ver mais 20"]);
+    await waitFor(() => expect(screen.getByText("Mostrando 50 de 300.")).toBeTruthy());
+    expect(screen.getByText("Refine o termo para ver o restante.")).toBeTruthy();
+    expect(chamadasDeTarefas().map((u) => Number(u.searchParams.get("limite")))).toEqual([10, 30, 50]);
+  });
+
+  it("um termo que é o código da Tarefa («n1 6578», «N16578») vai à rota no formato gravado («N1-6578»)", async () => {
+    const prefixo = buildSeed().workspace.taskReadableId.prefix;
+    for (const digitado of [`${prefixo.toLowerCase()} 6578`, `${prefixo}6578`]) {
+      cleanup();
+      fetchMock.mockClear();
+      parametros.atual = new URLSearchParams({ q: digitado });
+      await montarPagina();
+      await waitFor(() => expect(chamadasDeTarefas().length).toBeGreaterThan(0));
+      expect(chamadasDeTarefas().map((u) => u.searchParams.get("q"))).toEqual([`${prefixo}-6578`]);
+    }
   });
 
   it("com menos de 2 caracteres não pede Tarefa ao servidor", async () => {

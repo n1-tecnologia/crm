@@ -13,10 +13,14 @@ import "./globals.css";
 const sans = Inter({ variable: "--font-sans", subsets: ["latin"] });
 const mono = JetBrains_Mono({ variable: "--font-mono", subsets: ["latin"] });
 
+/**
+ * A descrição é a que o navegador e quem recebe o link leem: o que o produto
+ * faz, sem a linguagem de especificação de antes ("protótipo navegável",
+ * "ontologia v1.0") nem travessão (segunda passada · G5).
+ */
 export const metadata: Metadata = {
   title: "N1 Digital",
-  description:
-    "Plataforma de trabalho, CRM e IA — protótipo navegável construído sobre a ontologia v1.0.",
+  description: "Tarefas, CRM, Caixa de Entrada, Financeiro e IA da sua empresa, num Espaço de Trabalho só.",
 };
 
 /**

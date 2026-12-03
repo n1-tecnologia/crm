@@ -15,7 +15,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Box, MousePointerClick, Plus, TextCursorInput, Type, Workflow, type LucideIcon } from "lucide-react";
+import { Box, Database, Flag, Hash, MousePointerClick, Plus, TextCursorInput, Type, Workflow, type LucideIcon } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import {
   CATALOGO_DE_COMPONENTES,
@@ -35,6 +35,8 @@ import {
   removerComponente,
   removerTela,
   reordenarTela,
+  restaurarFlow,
+  restaurarFlowDaLixeira,
   validarVersao,
   type GrupoDoCatalogo,
 } from "@n1/dominio/operations";
@@ -42,15 +44,44 @@ import { componentesDaTela, telasOrdenadas, versaoCorrente, versaoPublicada } fr
 import type { ComponenteDeFlow, CrmDasFerramentas, DadoDeTela, Flow, TelaDeFlow, TipoDeComponente, TipoDeDadoDeTela, VersaoDeFlow } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
 import { Selo } from "@/features/estrutura/icone-de-tipo";
-import { EditorDeTexto, useAvisos, type Report } from "@/features/shell/ficha";
+import { EditorDeTexto, type Report } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, PageHeader, Painel, Pilula, RecordPanel, ReguaDeSecao, Select, SetaDeOrdem, TextInput, Toggle, cn } from "@/features/shell/ui";
+import {
+  AcoesDoCabecalho,
+  ActionMenu,
+  BotaoLink,
+  Button,
+  ConditionMarker,
+  ConfirmDialog,
+  CorpoDeTela,
+  EmptyState,
+  Field,
+  Icone,
+  limparMotivoDoDominio,
+  PageHeader,
+  Painel,
+  Pilula,
+  RecordPanel,
+  ReguaDeSecao,
+  Select,
+  SetaDeOrdem,
+  TextInput,
+  TextoTruncado,
+  Toggle,
+  cn,
+  type AcaoDoCabecalho,
+  type ItemDeMenu,
+} from "@/features/shell/ui";
+import { ListaDeProblemas, contarProblemas, type ItemDaValidacao } from "@/features/ia/lista-de-problemas";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
+import { ICONE_DO_COMPONENTE } from "./icone-do-componente";
 import { EnviarFlowDialog } from "./flow-popup";
 import { PreviaDoFlow } from "./flow-previa";
 import { FormularioDeComponente } from "./flow-componente-form";
 import { resumoDoComponente } from "./flow-spec";
-import { TIPO_DE_ACAO_LABEL, TIPO_DE_DADO_LABEL, VERSAO_LABEL, VERSAO_TOM } from "./rotulos";
+import { TIPO_DE_ACAO_LABEL, TIPO_DE_DADO_LABEL, VERSAO_LABEL, VERSAO_TOM, estadoDoCanal } from "./rotulos";
 import { useParametros } from "./url";
 
 const COR_DO_GRUPO: Record<GrupoDoCatalogo, { readonly cor: string; readonly lavado: string; readonly icone: LucideIcon }> = {
@@ -67,7 +98,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
   const fmt = useFormat();
   const { memberId } = useSession();
   const { get, set } = useParametros();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const [componenteId, setComponenteId] = useState<string | null>(null);
   const [dialogo, setDialogo] = useState<"tela" | "componente" | "publicar" | "descartar" | "enviar" | null>(null);
   // O Canal publicador vem de GET /canais (3.4.8), não do store.
@@ -80,7 +111,16 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
       <div className="flex h-full flex-col">
         <PageHeader path={<TrilhaDeFlows />} icon={<Icone de={Workflow} tamanho="sm" />} title="Flow" />
         <CorpoDeTela>
-          <EmptyState title="Flow não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+          {/* WP6a (U-227): o não encontrado leva de volta à lista. */}
+          <EmptyState
+            title="Flow não encontrado."
+            hint="O endereço pode estar errado, ou você não tem permissão para vê-lo."
+            action={
+              <BotaoLink href="/ferramentas/flows" size="sm">
+                Ver os Flows
+              </BotaoLink>
+            }
+          />
         </CorpoDeTela>
       </div>
     );
@@ -100,19 +140,71 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
     );
   }
   const editavel = rascunho !== undefined && flow.lifecycle === "ativo";
-  const motivoLeitura = flow.lifecycle !== "ativo" ? "Restaure o Flow antes de editar." : !rascunho ? "Sem rascunho: só a Versão em rascunho é editável (RN-FLW-04)." : undefined;
+  const motivoLeitura = flow.lifecycle !== "ativo" ? "Restaure o Flow antes de editar." : !rascunho ? "Sem rascunho: as Telas e os Componentes só mudam num rascunho." : undefined;
   const telas = telasOrdenadas(versao);
   const telaSelecionada = telas.find((t) => t.id === get("tela")) ?? telas[0];
   const problemas = validarVersao(flow, versao, state.files);
   const canal = canaisDoCrm.canalPorId(flow.canalId);
-  const adm = recusaDeAdministracao(state, memberId);
-  const recusaPublicar = !rascunho ? "Não há rascunho para publicar." : (recusaSePronta(canaisDoCrm, () => recusaDePublicacao(state, flow, crm)) ?? adm ?? (problemas.length > 0 ? `${problemas.length} problema${problemas.length > 1 ? "s" : ""} de validação (7.5).` : undefined));
+  const adm = limparMotivoDoDominio(recusaDeAdministracao(state, memberId));
+  const recusaPublicar = !rascunho
+    ? "Não há rascunho para publicar."
+    : (recusaSePronta(canaisDoCrm, () => recusaDePublicacao(state, flow, crm)) ?? adm ?? (problemas.length > 0 ? `Corrija antes de publicar: ${contarProblemas(problemas.length)}.` : undefined));
   const selecionarTela = (id: string) => {
     setComponenteId(null);
     set({ tela: id });
   };
+  const hrefDaFicha = `/ferramentas/flows?flow=${flow.id}`;
+
+  /*
+    WP6a (U-130) — a falta do Canal publicador era uma faixa no topo, enquanto a
+    Validação dizia em verde "pode ser publicada" ao lado de dois Publicar
+    desligados. Agora é um item da Validação, com "Corrigir" que leva à ficha
+    (onde o Canal se escolhe), e só quando a lista de Canais já chegou.
+  */
+  const doCanal: ItemDaValidacao[] =
+    !canaisDoCrm.pronto && flow.canalId !== undefined
+      ? []
+      : !canal
+        ? [{ mensagem: "Escolha o Canal publicador na ficha do Flow: publicar exige um Canal de WhatsApp conectado.", tipo: "problema", onde: "Canal publicador", corrigir: () => router.push(hrefDaFicha) }]
+        : canal.conexao !== "conectada"
+          ? [{ mensagem: `O Canal ${canal.nome} está ${estadoDoCanal(canal.conexao)}: publicar espera a conexão voltar.`, tipo: "problema" }]
+          : [];
+  const itensDaValidacao: ItemDaValidacao[] = [
+    ...doCanal,
+    ...problemas.map((p) => ({
+      mensagem: p.mensagem,
+      tipo: "problema" as const,
+      ...(p.telaId
+        ? {
+            onde: telas.find((t) => t.id === p.telaId)?.titulo ?? "Tela",
+            corrigir: () => {
+              set({ tela: p.telaId ?? null });
+              setComponenteId(p.componenteId ?? null);
+            },
+          }
+        : {}),
+    })),
+  ];
 
   const componenteSelecionado = telaSelecionada ? componentesDaTela(telaSelecionada).find((c) => c.componente.id === componenteId)?.componente : undefined;
+
+  // Uma ação sólida, a do estado; o resto no ⋯, sem repetir o botão (U-130, U-154). Fora de uso, a
+  // sólida é Restaurar (PADRÕES §1): a faixa diz "Restaure o Flow antes de editar.", e o caminho fica ao lado.
+  const primaria: AcaoDoCabecalho | undefined =
+    flow.lifecycle === "arquivado"
+      ? { rotulo: "Restaurar", onClick: () => report(run((data, me) => restaurarFlow(data, me, flow.id)), "Flow restaurado.") }
+      : flow.lifecycle === "naLixeira"
+        ? { rotulo: "Restaurar da lixeira", onClick: () => report(run((data, me) => restaurarFlowDaLixeira(data, me, flow.id)), "Flow restaurado da lixeira.") }
+        : rascunho
+        ? { rotulo: `Publicar v${rascunho.numero}`, onClick: () => setDialogo("publicar"), ...(recusaPublicar ? { desligadoPor: recusaPublicar } : {}) }
+        : { rotulo: `Criar rascunho a partir da v${versao.numero}`, onClick: () => report(run((data, me) => criarRascunhoAPartirDe(data, me, flow.id, versao.id)), `Rascunho criado a partir da v${versao.numero}.`) };
+  const menu: ItemDeMenu[] = [
+    { label: "Ver a ficha do Flow", onSelect: () => router.push(hrefDaFicha) },
+    { label: "Enviar a um Contato…", onSelect: () => setDialogo("enviar"), ...(publicada ? {} : { disabledReason: "Sem Versão publicada." }) },
+  ];
+  const destrutivas: Omit<ItemDeMenu, "destructive">[] = rascunho
+    ? [{ label: "Descartar rascunho…", onSelect: () => setDialogo("descartar"), ...(flow.versoes.length === 1 ? { disabledReason: "É a única Versão." } : {}) }]
+    : [];
 
   return (
     <div className="flex h-full flex-col">
@@ -125,28 +217,12 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
             v{versao.numero} · {VERSAO_LABEL[versao.estado]}
           </Pilula>
         }
-        actions={
-          <>
-            <Button variant="primary" size="sm" onClick={() => setDialogo("publicar")} disabled={recusaPublicar !== undefined} {...(recusaPublicar ? { disabledReason: recusaPublicar } : {})}>
-              Publicar v{rascunho?.numero ?? versao.numero}
-            </Button>
-            <ActionMenu
-              items={[
-                { label: "Ver a ficha do Flow", onSelect: () => router.push(`/ferramentas/flows?flow=${flow.id}`) },
-                { label: "Enviar a um Contato", onSelect: () => setDialogo("enviar"), ...(publicada ? {} : { disabledReason: "Sem Versão publicada (RN-FLW-01)." }) },
-                ...(rascunho
-                  ? [{ label: "Descartar rascunho", destructive: true, onSelect: () => setDialogo("descartar"), ...(flow.versoes.length === 1 ? { disabledReason: "É a única Versão (RN-FLW-03)." } : {}) }]
-                  : [{ label: `Criar rascunho a partir da v${versao.numero}`, onSelect: () => report(run((data, me) => criarRascunhoAPartirDe(data, me, flow.id, versao.id)), `Rascunho criado a partir da v${versao.numero}.`) }]),
-              ]}
-            />
-          </>
-        }
+        actions={<AcoesDoCabecalho {...(primaria ? { primaria } : {})} menu={menu} destrutivas={destrutivas} rotuloDoMenu="Ações do Flow" />}
         details={
           <>
-            <span className="app-meta">Esquema {versao.versaoDeEsquema}</span>
-            <span className="app-meta">· Canal publicador: {canal ? `${canal.nome} (${canal.conexao})` : canaisDoCrm.pronto || flow.canalId === undefined ? "nenhum" : "…"}</span>
-            {publicada ? <span className="app-meta">· publicada v{publicada.numero}</span> : <span className="app-meta">· nunca publicado</span>}
-            <span className="app-meta">· {telas.length} Tela{telas.length === 1 ? "" : "s"}</span>
+            <span className="app-meta">Canal publicador: {canal ? `${canal.nome} (${estadoDoCanal(canal.conexao)})` : canaisDoCrm.pronto || flow.canalId === undefined ? "nenhum" : "…"}</span>
+            {publicada ? <span className="app-meta">· publicada a v{publicada.numero}</span> : <span className="app-meta">· nunca publicado</span>}
+            <span className="app-meta">· {fmt.contagem(telas.length, "Tela", "Telas")}</span>
           </>
         }
       />
@@ -154,14 +230,6 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
       {motivoLeitura ? (
         <p className="app-base shrink-0 px-4 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}>
           {motivoLeitura}
-        </p>
-      ) : !canaisDoCrm.pronto && flow.canalId !== undefined ? null : !canal ? (
-        <p className="app-base shrink-0 px-4 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}>
-          Sem Canal publicador: dá para editar e validar, mas publicar exige um Canal de WhatsApp conectado (RN-FLW-06). Escolha-o na ficha do Flow.
-        </p>
-      ) : canal.conexao !== "conectada" ? (
-        <p className="app-base shrink-0 px-4 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}>
-          O Canal {canal.nome} está desconectado: publicar espera a conexão voltar.
         </p>
       ) : null}
 
@@ -173,7 +241,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
           <Painel className="min-w-0">
             <div className="flex items-center justify-between gap-2 px-3 py-2" style={{ borderBottom: "1px solid var(--linha)" }}>
               <span className="app-md" style={{ color: "var(--texto)" }}>
-                Telas <span className="app-meta app-numero">{telas.length}</span>
+                Telas <span className="app-meta app-numero">{fmt.number(telas.length)}</span>
               </span>
               <Button size="sm" variant="ghost" icon={<Icone de={Plus} tamanho="xs" />} onClick={() => setDialogo("tela")} disabled={!editavel} {...(motivoLeitura ? { disabledReason: motivoLeitura } : {})}>
                 Tela
@@ -186,16 +254,20 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
                   <li key={t.id} className="item-solto min-w-0" data-destacado={t.id === telaSelecionada?.id ? "true" : undefined} style={{ paddingInline: "var(--e-2)" }}>
                     <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => selecionarTela(t.id)}>
                       <span className="app-meta app-numero w-4 shrink-0">{i + 1}</span>
+                      {/* WP6a (U-261): o nome cortado diz o texto inteiro no title (só quando corta). */}
                       <span className="min-w-0 flex-1">
-                        <span className="app-base block truncate" style={{ color: "var(--texto)" }}>
+                        <TextoTruncado className="app-base" style={{ color: "var(--texto)" }}>
                           {t.titulo}
-                        </span>
-                        <span className="app-meta block truncate">
-                          <span className="identificador">{t.identificador}</span>
-                          {t.terminal ? " · terminal" : ""}
-                        </span>
+                        </TextoTruncado>
+                        <TextoTruncado className="app-meta identificador">{`${t.identificador}${t.terminal ? " · terminal" : ""}`}</TextoTruncado>
                       </span>
-                      {problemasDaTela > 0 ? <ConditionMarker tone="danger">{problemasDaTela}</ConditionMarker> : null}
+                      {/* O número vermelho sozinho não dizia o que contava: "2 problemas" no title e para o leitor de tela. */}
+                      {problemasDaTela > 0 ? (
+                        <ConditionMarker tone="danger" title={contarProblemas(problemasDaTela)}>
+                          {problemasDaTela}
+                          <span className="sr-only"> {problemasDaTela === 1 ? "problema" : "problemas"}</span>
+                        </ConditionMarker>
+                      ) : null}
                     </button>
                     {editavel ? (
                       <span className="flex shrink-0 items-center">
@@ -249,39 +321,9 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
 
           {/* ── Validação, publicar, versões, prévia ── */}
           <div className="grid min-w-0 content-start gap-3">
-            <RecordPanel title="Validação" count={problemas.length}>
-              {problemas.length === 0 ? (
-                <p className="app-sm" style={{ color: "var(--sucesso)" }}>
-                  Nenhum problema. A Versão pode ser publicada.
-                </p>
-              ) : (
-                <ol className="grid gap-2">
-                  {problemas.map((p, i) => (
-                    <li key={i} className="app-sm flex items-start gap-2" style={{ color: "var(--texto-2)" }}>
-                      <ConditionMarker tone="danger">{p.regra}</ConditionMarker>
-                      <span className="min-w-0 flex-1">{p.mensagem}</span>
-                      {p.telaId ? (
-                        <button
-                          type="button"
-                          className="app-sm shrink-0 underline"
-                          style={{ color: "var(--acento)" }}
-                          onClick={() => {
-                            set({ tela: p.telaId ?? null });
-                            setComponenteId(p.componenteId ?? null);
-                          }}
-                        >
-                          ir
-                        </button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ol>
-              )}
-              <div className="mt-3">
-                <Button variant="primary" full onClick={() => setDialogo("publicar")} disabled={recusaPublicar !== undefined} {...(recusaPublicar ? { disabledReason: recusaPublicar } : {})}>
-                  Publicar v{rascunho?.numero ?? versao.numero}
-                </Button>
-              </div>
+            {/* WP6a (U-130): a Validação só valida (Publicar mora no cabeçalho), sem o número da regra como rótulo. */}
+            <RecordPanel title="Validação" {...(itensDaValidacao.length > 0 ? { count: itensDaValidacao.length } : {})}>
+              <ListaDeProblemas itens={itensDaValidacao} semProblema={rascunho ? "Nenhum problema: o rascunho pode ser publicado." : `Nenhum problema na v${versao.numero}.`} />
             </RecordPanel>
 
             <RecordPanel title="Versões" count={flow.versoes.length} defaultOpen={false}>
@@ -324,7 +366,7 @@ export function FlowBuilder({ flowId }: { readonly flowId: string }) {
       <ConfirmDialog
         open={dialogo === "descartar"}
         title={`Descartar o rascunho v${rascunho?.numero ?? ""}?`}
-        description="O que foi editado desde a última publicação se perde. Para editar de novo, crie um rascunho a partir de uma Versão (RN-FLW-05)."
+        description="O que foi editado desde a última publicação se perde. Para editar de novo, crie um rascunho a partir de uma Versão."
         confirmLabel="Descartar"
         destructive
         onConfirm={() => {
@@ -380,24 +422,25 @@ function TelaSelecionada({
         </div>
       </div>
       <div className="grid gap-0.5 px-2 py-2">
-        <LinhaDeProp icone={Workflow} rotulo="Título" valor={tela.titulo} editavel={editavel} motivo={motivoLeitura} editor={<EditorDeTexto valor={tela.titulo} onSave={(v) => gravarTela({ titulo: v }, "Título da Tela alterado.")} />} />
+        {/* WP6a (U-276): um ícone por atributo; o do Flow servia para os quatro. */}
+        <LinhaDeProp icone={Type} rotulo="Título" valor={tela.titulo} editavel={editavel} motivo={motivoLeitura} editor={<EditorDeTexto valor={tela.titulo} onSave={(v) => gravarTela({ titulo: v }, "Título da Tela alterado.")} />} />
         <LinhaDeProp
-          icone={Workflow}
+          icone={Hash}
           rotulo="Identificador"
           valor={<span className="identificador">{tela.identificador}</span>}
           editavel={editavel}
-          motivo={motivoLeitura ?? "Renomear reescreve toda Ação que aponta para esta Tela (RN-FLW-08)."}
-          editor={<EditorDeTexto valor={tela.identificador} onSave={(v) => gravarTela({ identificador: v }, "Identificador renomeado; as Ações que o citavam foram reescritas (RN-FLW-08).")} placeholder="letras_minusculas" />}
+          motivo={motivoLeitura ?? "Renomear reescreve toda Ação que aponta para esta Tela."}
+          editor={<EditorDeTexto valor={tela.identificador} onSave={(v) => gravarTela({ identificador: v }, "Identificador renomeado; as Ações que o citavam foram reescritas.")} placeholder="letras_minusculas" />}
         />
         <LinhaDeProp
-          icone={Workflow}
+          icone={Flag}
           rotulo="Terminal"
           controle={
             <ToggleTerminal ligado={tela.terminal} onChange={(v) => gravarTela({ terminal: v }, v ? "Tela marcada como terminal." : "Tela deixou de ser terminal.")} motivo={motivoLeitura} />
           }
         />
         <LinhaDeProp
-          icone={Workflow}
+          icone={Database}
           rotulo="Dados de Tela"
           controle={
             <span className="app-base flex min-w-0 flex-wrap items-center gap-1.5" style={{ color: "var(--texto)" }}>
@@ -433,13 +476,18 @@ function TelaSelecionada({
               return (
                 <li key={c.id} className="item-solto min-w-0" data-destacado={c.id === componenteId ? "true" : undefined} style={{ marginLeft: nivel > 0 ? `calc(${nivel} * var(--e-5))` : undefined, paddingInline: "var(--e-2)" }}>
                   <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onSelecionarComponente(c.id === componenteId ? null : c.id)} disabled={!editavel} title={motivoLeitura}>
-                    <Selo icone={cor.icone} cor={cor.cor} lavado={cor.lavado} />
+                    <Selo icone={ICONE_DO_COMPONENTE[c.tipo] ?? cor.icone} cor={cor.cor} lavado={cor.lavado} />
                     <span className="min-w-0 flex-1">
                       <span className="app-base flex items-center gap-1.5 truncate" style={{ color: "var(--texto)" }}>
                         {def.rotulo}
                         {c.nome ? <span className="identificador">{c.nome}</span> : null}
                         {c.propriedades.obrigatorio ? <Pilula tom="neutro">obrigatório</Pilula> : null}
-                        {n > 0 ? <ConditionMarker tone="danger">{n}</ConditionMarker> : null}
+                        {n > 0 ? (
+                          <ConditionMarker tone="danger" title={contarProblemas(n)}>
+                            {n}
+                            <span className="sr-only"> {n === 1 ? "problema" : "problemas"}</span>
+                          </ConditionMarker>
+                        ) : null}
                       </span>
                       <span className="app-meta block truncate">
                         {resumoDoComponente(c.tipo, c.propriedades, c.nome)}
@@ -451,17 +499,17 @@ function TelaSelecionada({
                     <span className="flex shrink-0 items-center">
                       <SetaDeOrdem
                         direcao="subir"
-                        motivo={c.tipo === "rodape" ? "O Rodapé é sempre o último Componente da Tela (7.5.6)." : indice <= 0 ? "Já é o primeiro." : undefined}
+                        motivo={c.tipo === "rodape" ? "O Rodapé é sempre o último Componente da Tela." : indice <= 0 ? "Já é o primeiro." : undefined}
                         onClick={() => report(run((data, me) => moverComponente(data, me, flow.id, tela.id, c.id, { direcao: "subir" })), "Componente movido.")}
                       />
                       <SetaDeOrdem
                         direcao="descer"
-                        motivo={c.tipo === "rodape" ? "O Rodapé é sempre o último Componente da Tela (7.5.6)." : indice >= lugar.length - 1 ? "Já é o último." : lugar[indice + 1]?.tipo === "rodape" ? "O Rodapé fica por último; nada desce abaixo dele (7.5.6)." : undefined}
+                        motivo={c.tipo === "rodape" ? "O Rodapé é sempre o último Componente da Tela." : indice >= lugar.length - 1 ? "Já é o último." : lugar[indice + 1]?.tipo === "rodape" ? "O Rodapé fica por último; nada desce abaixo dele." : undefined}
                         onClick={() => report(run((data, me) => moverComponente(data, me, flow.id, tela.id, c.id, { direcao: "descer" })), "Componente movido.")}
                       />
                       <ActionMenu
                         items={[
-                          { label: "Duplicar", onSelect: () => report(run((data, me) => duplicarComponente(data, me, flow.id, tela.id, c.id)), "Componente duplicado."), ...(c.tipo === "rodape" ? { disabledReason: "A Tela só tem um Rodapé (7.5.6)." } : {}) },
+                          { label: "Duplicar", onSelect: () => report(run((data, me) => duplicarComponente(data, me, flow.id, tela.id, c.id)), "Componente duplicado."), ...(c.tipo === "rodape" ? { disabledReason: "A Tela só tem um Rodapé." } : {}) },
                           ...conteineres
                             .filter((x) => x.componente.id !== c.id && x.componente.id !== paiId && !(c.filhos && componentesDaTela({ ...tela, componentes: c.filhos }).some((y) => y.componente.id === x.componente.id)))
                             // Dois Formulários na mesma Tela precisam de nomes distintos no menu: o ordinal entre os contêineres desempata.
@@ -520,15 +568,16 @@ function NovaTelaDialog({ flow, versao, onClose, onCreated }: { readonly flow: F
   const motivo = !identificador ? "Dê um Identificador à Tela." : invalido ? "Só letras minúsculas e sublinhado." : repetido ? "Já existe uma Tela com este Identificador nesta Versão." : !titulo.trim() ? "Dê um título à Tela." : undefined;
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Nova Tela"
-      description="Entra no fim da ordem — a navegação padrão segue a ordem (7.2). A última Tela precisa ser terminal para publicar."
+      description="Entra no fim: o Flow segue a ordem das Telas. A última Tela precisa ser terminal para publicar."
       confirmLabel="Adicionar Tela"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => {
         const r = run((data, me) => adicionarTela(data, me, flow.id, { identificador, titulo, terminal }));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         onCreated(r.value.id);
@@ -537,7 +586,7 @@ function NovaTelaDialog({ flow, versao, onClose, onCreated }: { readonly flow: F
     >
       <div className="grid gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Identificador" required hint="[a-z_]+ — o alvo das Ações “navegar”." {...(invalido ? { error: "Só letras minúsculas e sublinhado." } : repetido ? { error: "Já existe nesta Versão." } : {})}>
+          <Field label="Identificador" required hint="Só letras minúsculas e _: é o nome que o botão “ir para a Tela” usa." {...(invalido ? { error: "Só letras minúsculas e sublinhado." } : repetido ? { error: "Já existe nesta Versão." } : {})}>
             {(id) => <TextInput id={id} value={identificador} onChange={(v) => setIdentificador(v.toLowerCase())} placeholder="dados_pessoais" invalid={invalido || repetido} />}
           </Field>
           <Field label="Título" required hint="No cabeçalho da Tela no aparelho.">
@@ -547,7 +596,7 @@ function NovaTelaDialog({ flow, versao, onClose, onCreated }: { readonly flow: F
         <div className="flex items-center gap-3">
           <Toggle checked={terminal} onChange={setTerminal} labelledBy="nova-tela-terminal" />
           <span id="nova-tela-terminal" className="app-base" style={{ color: "var(--texto)" }}>
-            Terminal — o preenchimento pode concluir aqui
+            Terminal: o preenchimento pode concluir aqui
           </span>
         </div>
         {erro ? (
@@ -567,15 +616,16 @@ function DadosDeTelaDialog({ flow, tela, onClose, report }: { readonly flow: Flo
   const mudar = (i: number, patch: Partial<DadoDeTela>) => setDados(dados.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Dados da Tela “${tela.titulo}”`}
-      description="Declarações {nome, tipo, exemplo} do que a Tela recebe da anterior (carga útil de navegar) ou do Ponto de troca de dados. Uma {dados.x} usada aqui precisa estar declarada (7.5.4)."
+      description="O que esta Tela recebe da Tela anterior ou do serviço de troca de dados: um nome, o tipo e um exemplo. Todo {dados.x} que a Tela usa precisa estar aqui."
       confirmLabel="Gravar"
       wide
       onConfirm={() => {
         const r = run((data, me) => editarTela(data, me, flow.id, tela.id, { dados }));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, "Dados de Tela gravados.");
@@ -619,9 +669,10 @@ function CatalogoDialog({ flow, tela, onClose, onCreated, report }: { readonly f
   const grupos = (Object.keys(GRUPO_DO_CATALOGO_LABEL) as GrupoDoCatalogo[]).map((g) => ({ grupo: g, tipos: TIPOS_DO_CATALOGO.filter((t) => CATALOGO_DE_COMPONENTES[t].grupo === g) }));
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Adicionar Componente"
-      description={`Catálogo do esquema 7.3 (23, 7.4). Entra na Tela “${tela.titulo}”, antes do Rodapé.`}
+      description={`As peças que uma Tela de Flow pode ter. Entra na Tela “${tela.titulo}”, antes do Rodapé.`}
       confirmLabel="Adicionar"
       wide
       {...(tipo ? {} : { confirmDisabledReason: "Escolha um Tipo." })}
@@ -629,7 +680,7 @@ function CatalogoDialog({ flow, tela, onClose, onCreated, report }: { readonly f
         if (!tipo) return;
         const r = run((data, me) => adicionarComponente(data, me, flow.id, tela.id, { tipo, ...(paiId ? { paiId } : {}) }));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, `${CATALOGO_DE_COMPONENTES[tipo].rotulo} adicionado.`);
@@ -645,7 +696,7 @@ function CatalogoDialog({ flow, tela, onClose, onCreated, report }: { readonly f
               {tipos.map((t) => {
                 const def = CATALOGO_DE_COMPONENTES[t];
                 const cor = COR_DO_GRUPO[def.grupo];
-                const bloqueado = t === "rodape" && temRodape ? "A Tela já tem um Rodapé (7.5.6)." : undefined;
+                const bloqueado = t === "rodape" && temRodape ? "A Tela já tem um Rodapé." : undefined;
                 return (
                   <button
                     key={t}
@@ -659,7 +710,7 @@ function CatalogoDialog({ flow, tela, onClose, onCreated, report }: { readonly f
                     title={bloqueado}
                     style={bloqueado ? { opacity: 0.5 } : undefined}
                   >
-                    <Selo icone={cor.icone} cor={cor.cor} lavado={cor.lavado} />
+                    <Selo icone={ICONE_DO_COMPONENTE[t] ?? cor.icone} cor={cor.cor} lavado={cor.lavado} />
                     <span className="min-w-0 flex-1">
                       <span className="app-base block" style={{ color: "var(--texto)" }}>
                         {def.rotulo}
@@ -694,14 +745,15 @@ function PublicarDialog({ crm, flow, rascunho, publicada, onClose, report }: { r
   const [erro, setErro] = useState<string | null>(null);
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title={`Publicar v${rascunho.numero}?`}
-      description={`A Definição publicável vai ao provedor pelo Canal publicador. ${publicada ? `A v${publicada.numero} vira obsoleta; ` : ""}a v${rascunho.numero} vira publicada e um rascunho novo (v${rascunho.numero + 1}) abre a partir dela — editar nunca parte do vazio (DO-FLW-03).`}
+      description={`O Flow vai ao WhatsApp pelo Canal publicador. ${publicada ? `A v${publicada.numero} vira obsoleta; ` : ""}a v${rascunho.numero} vira publicada e um rascunho novo (v${rascunho.numero + 1}) abre a partir dela, para a próxima edição.`}
       confirmLabel="Publicar"
       onConfirm={() => {
         const r = run((data, me) => publicarVersao(data, me, flow.id, { notas }, crm));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, `v${r.value.publicada.numero} publicada; v${r.value.rascunho.numero} aberta em rascunho.`);
@@ -710,7 +762,7 @@ function PublicarDialog({ crm, flow, rascunho, publicada, onClose, report }: { r
       onCancel={onClose}
     >
       <div className="grid gap-3">
-        <Field label="Notas da versão" hint="Opcional. O que mudou.">
+        <Field label="Notas da Versão" hint="Opcional. O que mudou.">
           {(id) => <TextInput id={id} value={notas} onChange={setNotas} placeholder="Por exemplo: pergunta o WhatsApp da clínica" />}
         </Field>
         {erro ? (

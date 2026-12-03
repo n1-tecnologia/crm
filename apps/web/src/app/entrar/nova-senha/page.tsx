@@ -1,96 +1,58 @@
-"use client";
-
 /**
- * 12.3.4 — criar a senha, depois do link do e-mail de convite ou de
- * "Esqueci a senha". No convite pede também o nome, que vira o nome do Membro.
- * Mesma casca de `/entrar`: cartão sólido sobre a grade de pontos.
+ * 12.3.4 — criar a senha, depois do link do e-mail de convite ou de "Esqueci a
+ * senha" (`/entrar/confirmar` já trocou o token do link pela sessão).
+ *
+ * Segunda passada · G5 (U-044): Server Component, para a tela dizer de qual
+ * conta é a senha. Lê a conta da sessão no servidor (o e-mail e, quando a conta
+ * tem, o nome) e entrega só esses dois textos ao formulário. É o `getUser()` de
+ * `usuarioAtual` (que valida o token), lido aqui direto porque o nome mora nos
+ * metadados da conta, que o `Usuario` não carrega. Sem sessão a página nem roda:
+ * o `proxy.ts` leva a `/entrar` com o aviso do link vencido (U-062).
+ *
+ * Terceira passada · P3-6 (U-044, decisão do plano, para o dono vetar): no link
+ * de convite (`?tipo=invite`), a página pergunta à api se o convite da conta
+ * ainda espera o aceite (`situacaoDoConvite`). Quem já é Membro ativo vê a troca
+ * de senha, com a frase de que o convite já foi aceito, sem "Seu nome" nem
+ * "Boas-vindas": antes via o aceite, e o envio trocava a senha e depois falhava
+ * no aceite, que a api recusa a quem não está pendente. Com o convite pendente,
+ * ou sem resposta da api, fica o convite de sempre. A troca de senha comum nem
+ * pergunta. U-063: a aba diz a tela ("Nova senha · N1 Digital").
  */
 
-import { Suspense, useActionState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Button, Field } from "@/design/components";
-import { Painel } from "@/features/shell/ui";
-import { TAMANHO_MINIMO_DA_SENHA } from "@/autenticacao/senha";
-import { definirSenha, type EstadoDaNovaSenha } from "./actions";
+import type { Metadata } from "next";
+import { situacaoDoConvite } from "@/autenticacao/api-do-servidor";
+import { clienteDoServidor } from "@/autenticacao/cliente-servidor";
+import { MARCA } from "@/features/shell/titulo-da-aba";
+import { FormularioDeNovaSenha } from "./formulario-de-nova-senha";
 
-const inicial: EstadoDaNovaSenha = {};
+export const metadata: Metadata = {
+  title: `Nova senha · ${MARCA}`,
+};
 
-export default function NovaSenhaPage() {
-  return (
-    <Suspense>
-      <FormularioDeNovaSenha />
-    </Suspense>
-  );
+/** O nome guardado na conta (o `nome` de quem foi criado pela linha de comando, ou o `name` de um provedor). */
+function nomeDaConta(metadados: unknown): string | undefined {
+  if (!metadados || typeof metadados !== "object") return undefined;
+  for (const chave of ["nome", "name", "full_name"] as const) {
+    const valor = (metadados as Record<string, unknown>)[chave];
+    if (typeof valor === "string" && valor.trim() !== "") return valor.trim();
+  }
+  return undefined;
 }
 
-function FormularioDeNovaSenha() {
-  const tipo = useSearchParams().get("tipo") === "invite" ? "invite" : "recovery";
+export default async function NovaSenhaPage({ searchParams }: { readonly searchParams: Promise<{ readonly tipo?: string | string[] }> }) {
+  const { tipo } = await searchParams;
   const convite = tipo === "invite";
-  const [estado, acao, pendente] = useActionState(definirSenha, inicial);
-
+  const supabase = await clienteDoServidor();
+  const [{ data }, situacao] = await Promise.all([supabase.auth.getUser(), convite ? situacaoDoConvite() : Promise.resolve(undefined)]);
+  const jaAceito = situacao === "aceito";
+  const email = data.user?.email;
+  const nome = nomeDaConta(data.user?.user_metadata);
   return (
-    <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-sm">
-        <Painel solido className="p-6">
-          <h1 className="ed-titulo">{convite ? "Boas-vindas à N1 Digital" : "Crie uma senha nova"}</h1>
-          <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>
-            {convite
-              ? "Para aceitar o convite, diga o seu nome e crie a senha da sua conta."
-              : `A senha precisa ter pelo menos ${TAMANHO_MINIMO_DA_SENHA} caracteres.`}
-          </p>
-
-          <form action={acao} className="mt-6 flex flex-col gap-4">
-            <input type="hidden" name="tipo" value={tipo} />
-
-            {convite ? (
-              <Field label="Seu nome">
-                {(id) => <input id={id} name="nome" type="text" autoComplete="name" required autoFocus maxLength={80} className="campo alvo-toque" />}
-              </Field>
-            ) : null}
-
-            <Field label="Senha nova" hint={convite ? `Pelo menos ${TAMANHO_MINIMO_DA_SENHA} caracteres.` : undefined}>
-              {(id) => (
-                <input
-                  id={id}
-                  name="senha"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={TAMANHO_MINIMO_DA_SENHA}
-                  autoFocus={!convite}
-                  className="campo alvo-toque"
-                  aria-invalid={Boolean(estado.erro)}
-                />
-              )}
-            </Field>
-
-            <Field label="Confirme a senha">
-              {(id) => (
-                <input
-                  id={id}
-                  name="confirmacao"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={TAMANHO_MINIMO_DA_SENHA}
-                  className="campo alvo-toque"
-                  aria-invalid={Boolean(estado.erro)}
-                />
-              )}
-            </Field>
-
-            {estado.erro ? (
-              <p role="alert" className="app-sm" style={{ color: "var(--erro)" }}>
-                {estado.erro}
-              </p>
-            ) : null}
-
-            <Button type="submit" variant="primary" full disabled={pendente}>
-              {pendente ? "Gravando…" : convite ? "Aceitar o convite" : "Gravar a senha"}
-            </Button>
-          </form>
-        </Painel>
-      </div>
-    </main>
+    <FormularioDeNovaSenha
+      tipo={convite && !jaAceito ? "invite" : "recovery"}
+      {...(jaAceito ? { conviteJaAceito: true } : {})}
+      {...(email ? { email } : {})}
+      {...(nome ? { nomeAtual: nome } : {})}
+    />
   );
 }

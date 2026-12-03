@@ -153,6 +153,16 @@ describe("a Tarefa nova na Lista — aparece salvando e só abre depois de confi
     expect(detalhes.getAttribute("aria-disabled")).toBe("true");
     expect(detalhes.textContent).toContain("Salvando…");
 
+    // A ação rápida da linha diz de qual Tarefa é (U-071) e fica desligada com o mesmo motivo, na descrição.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    const rapida = screen.getByRole("button", { name: `Abrir detalhes de ${TITULO}` });
+    expect(rapida.getAttribute("aria-disabled")).toBe("true");
+    const motivo = (rapida.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(motivo).toContain("Salvando…");
+
     await act(async () => {
       soltar();
     });
@@ -184,6 +194,9 @@ describe("a Subtarefa nova na Tarefa aberta — aparece sem link até confirmar 
     });
     segurar();
 
+    // WP4 — a seção vazia mostra só a régua e o "+": o compositor abre por ele.
+    const abrirSubtarefa = screen.queryByRole("button", { name: "Acrescentar Subtarefa" });
+    if (abrirSubtarefa) fireEvent.click(abrirSubtarefa);
     fireEvent.change(screen.getByPlaceholderText("Título da nova Subtarefa"), { target: { value: "Subtarefa recém-criada" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Nova Subtarefa" }));

@@ -30,7 +30,8 @@ export function PapelDialog({
 }: {
   readonly papel?: Role;
   readonly onClose: () => void;
-  readonly onDone: (frase: string) => void;
+  /** A frase do aviso e o id do Papel criado ou alterado (a página rola até ele e o acende). */
+  readonly onDone: (frase: string, papelId?: string) => void;
 }) {
   const run = useRun();
   const editando = papel !== undefined;
@@ -55,16 +56,17 @@ export function PapelDialog({
       setErro(r.error);
       return;
     }
-    onDone(editando ? `Papel ${r.value.name} alterado.` : `Papel ${r.value.name} criado.`);
+    onDone(editando ? `Papel ${r.value.name} alterado.` : `Papel ${r.value.name} criado.`, r.value.id);
     onClose();
   };
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       wide
       title={editando ? `Editar ${papel.name}` : "Novo Papel"}
-      description="Um Papel personalizado declara uma base, que é o teto do que ele pode, e os módulos que libera. Por enquanto o menu e as páginas ainda não escondem os módulos desmarcados."
+      description="Um Papel personalizado declara uma base, que é o teto do que ele pode, e os módulos que libera."
       confirmLabel={editando ? "Gravar" : "Criar Papel"}
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={gravar}
@@ -91,6 +93,11 @@ export function PapelDialog({
         </Field>
         <fieldset>
           <legend className="rotulo">Módulos que o Papel libera</legend>
+          {/* U-222: a chave que ainda não vale diz isso ao lado dela, antes do clique, e uma vez só (sem a pílula de antes). */}
+          <p role="note" className="app-sm mt-2 rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
+            Os módulos ainda são só informativos: desmarcar um não o esconde do menu nem das páginas, e quem tem este Papel
+            continua vendo tudo. A escolha fica gravada para quando a restrição passar a valer.
+          </p>
           <ul className="mt-2 grid gap-2 sm:grid-cols-2">
             {MODULOS.map((modulo) => (
               <li key={modulo} className="flex items-center gap-3">

@@ -125,7 +125,16 @@ describe("página /crm/empresas — a lista pela api", () => {
     expect(screen.getByText("Júlia Prado")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Nova Empresa" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Alfa/ }).getAttribute("href")).toContain("/crm/empresas?empresa=e1");
-    expect(screen.getByRole("tab", { name: "Ativas" })).toBeTruthy();
+    // U-122: a aba diz o total dela (a lista à vista conta por ela mesma).
+    expect(screen.getByRole("tab", { name: /^Ativas/ }).textContent).toBe("Ativas1");
+
+    // WP5 (crm-39, crm-50): sem a coluna Estado, vazia em Ativas; e a lista é o contêiner das colunas que somem
+    // por largura (antes não havia `@container` e o Documento nunca aparecia).
+    const cabecalhos = screen.getAllByRole("columnheader").map((coluna) => coluna.textContent);
+    expect(cabecalhos).not.toContain("Estado");
+    const tabela = screen.getByRole("table");
+    expect(tabela.parentElement?.classList.contains("@container")).toBe(true);
+    expect(screen.getByRole("columnheader", { name: "Documento" }).className).toContain("@4xl:table-cell");
   });
 
   it("(a) um Convidado não vê Nova Empresa", async () => {
@@ -160,12 +169,15 @@ describe("página /crm/empresas — a lista pela api", () => {
     rotas["POST /empresas/e1/restaurar"] = () => resposta(200, { ok: true, dados: detalhado() });
     render(provedores(<EmpresasPage />));
 
-    expect(await screen.findByRole("button", { name: "Excluir permanentemente" }, { timeout: 3000 })).toBeTruthy();
+    // WP5: Restaurar à vista e Excluir permanentemente no ⋯ da linha (a destrutiva nunca fica solta numa linha).
+    fireEvent.click(await screen.findByRole("button", { name: "Ações de Alfa" }, { timeout: 3000 }));
+    expect(screen.getByRole("menuitem", { name: "Excluir permanentemente" }).getAttribute("data-destrutivo")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Excluir permanentemente" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
     // O diálogo troca de "Carregando…" para o pedido de admin quando a ficha chega: relê o nó.
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog", { name: /^Restaurar / });
     expect(await screen.findByText("Ana Souza", undefined, { timeout: 3000 })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restaurar Empresa" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: /^Restaurar / })).getByRole("button", { name: "Restaurar Empresa" }));
 
     await waitFor(() => {
       const chamada = (fetchMock.mock.calls as Array<[string, RequestInit | undefined]>).find(([url, init]) => init?.method === "POST" && url.endsWith("/restaurar"));
@@ -181,7 +193,7 @@ describe("página /crm/empresas — a lista pela api", () => {
     render(provedores(<EmpresasPage />));
     fireEvent.click(await screen.findByRole("button", { name: "Restaurar" }, { timeout: 3000 }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => (init as RequestInit | undefined)?.method === "POST" && String(url).endsWith("/restaurar"))).toBe(true));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -212,6 +224,8 @@ describe("página /crm/empresas/[empresa] — a ficha nova e o não encontrado (
     const container = await montarPagina("nao-existe");
     await vi.waitFor(() => expect(container.textContent).toContain("Empresa não encontrada."), { timeout: 3000 });
     expect(container.textContent).toContain("Ela pode ter sido excluída permanentemente.");
+    // Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só "Empresa".
+    expect(container.querySelector("h1")?.textContent).toBe("Empresa não encontrada");
   });
 
   it("(g) 404 da api para um id que existe no modelo antigo também mostra Empresa não encontrada (sem recuo, UCR-06)", async () => {

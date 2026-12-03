@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { TempoRegistrado } from "@n1/dominio/derive";
-import { minutos, textoDoTempo, valorDaLinhaDeTempo } from "./tempo";
+import { minutos, SEM_TEMPO_LANCADO, textoDoTempo, valorDaLinhaDeTempo } from "./tempo";
 
 const tempo = (parcial: Partial<TempoRegistrado>): TempoRegistrado => ({
   minutos: 0,
@@ -40,8 +40,10 @@ describe("textoDoTempo", () => {
 });
 
 describe("valorDaLinhaDeTempo", () => {
-  it("sem lançamentos e sem Subtarefas com tempo: Iniciar", () => {
-    expect(valorDaLinhaDeTempo(tempo({}))).toBe("Iniciar");
+  it("sem lançamentos e sem Subtarefas com tempo: diz o fato, não convida a iniciar (U-177)", () => {
+    expect(valorDaLinhaDeTempo(tempo({}))).toBe("Nenhum tempo lançado");
+    expect(SEM_TEMPO_LANCADO).toBe("Nenhum tempo lançado");
+    expect(valorDaLinhaDeTempo(tempo({}))).not.toMatch(/Iniciar/i);
   });
 
   it("só um cronômetro aberto", () => {
@@ -66,8 +68,16 @@ describe("valorDaLinhaDeTempo", () => {
     ];
     for (const t of casos) {
       const linha = valorDaLinhaDeTempo(t);
-      if (linha === "Iniciar") continue;
+      if (linha === SEM_TEMPO_LANCADO) continue;
       expect(linha.startsWith(textoDoTempo(t).total)).toBe(true);
     }
+  });
+});
+
+describe("o número em pt-BR (U-064)", () => {
+  it("as horas e os registros levam o ponto de milhar, e o registro concorda com o número", () => {
+    expect(minutos(1234 * 60 + 5)).toBe("1.234 h 05 min");
+    expect(valorDaLinhaDeTempo(tempo({ minutos: 60, lancamentos: 1234, minutosComSubtarefas: 60 }))).toBe("1 h 00 min · 1.234 registros");
+    expect(valorDaLinhaDeTempo(tempo({ minutos: 60, lancamentos: 1, minutosComSubtarefas: 60 }))).toBe("1 h 00 min · 1 registro");
   });
 });

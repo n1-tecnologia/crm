@@ -448,6 +448,9 @@ describe("estrutura + fatia da Lista = o Espaço ativo do Membro (D-18-01)", () 
       expect(da!.abertas, l.id).toBe(abertasEmLiteral(estado, l.id));
       expect(da!.total, l.id).toBe(estado.tasks.filter((t) => t.listId === l.id && !t.parentTaskId && t.lifecycle === "ativo").length);
       expect(da!.todas, l.id).toBe(estado.tasks.filter((t) => t.listId === l.id).length);
+      // O que o ciclo de vida do contêiner diz: as ativas em qualquer nível (Subtarefas inclusive) e as fora da lixeira.
+      expect(da!.ativas, l.id).toBe(estado.tasks.filter((t) => t.listId === l.id && t.lifecycle === "ativo").length);
+      expect(da!.foraDaLixeira, l.id).toBe(estado.tasks.filter((t) => t.listId === l.id && t.lifecycle !== "naLixeira").length);
     }
   });
 

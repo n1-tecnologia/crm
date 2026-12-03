@@ -85,7 +85,11 @@
   --texto-1: #e6e6e8;           /* corpo padrão                               */
   --texto-2: #c8c8cc;           /* rótulo de cartão, citação                  */
   --texto-3: #98989f;           /* parágrafo, nav, eyebrow                    */
-  --texto-4: #7c7c84;           /* meta, caption, placeholder                 */
+  /* meta, caption, placeholder. U-067 (segunda passada): era #7c7c84, 4,37:1
+     sobre o cartão dos diálogos; agora 5,0:1 sobre o cartão (#161617), 4,5:1
+     sobre o campo dentro dele e 5,3:1 sobre a página, um degrau abaixo do
+     --texto-3. O valor mora só aqui (Fechamento · Frente C). */
+  --texto-4: #86868e;
 
   /* ── Estados semânticos ──────────────────────────────────────────────────
      Os valores são os que o N1 já tinha auditados para o escuro.            */
@@ -262,6 +266,11 @@
   --painel-nav-w: 14.5rem;      /* 232px — etapa 2 (telas do assunto); a pessoa alarga ou estreita arrastando a borda, e `largura-do-painel.ts` sobrescreve este token no `style` do <html> */
   --item-trilha: 2.25rem;       /* 36px — o quadrado clicável da trilha       */
   --item-nav-h: 1.75rem;        /* 28px — a linha do painel de navegação      */
+  /* Larguras de coluna que eram literais nas telas. Nascem com o valor de hoje:
+     quem adota (WP3, WP7) decide se crescem nos degraus. */
+  --caixa-lista-w: 24rem;       /* a lista da Caixa de Entrada (era w-96)            */
+  --coluna-lateral-w: 22rem;    /* a coluna de atributos, o painel do Contato         */
+  --coluna-quadro-w: 19.2rem;   /* a coluna do Quadro e a do esqueleto (eram 19,2 e 17,5) */
 
   /* Peças que antes eram literais dentro dos componentes. */
   --pilula-h: 1.375rem;         /* 22px                                       */
@@ -305,6 +314,16 @@
   --barra-rolagem-w: 0.5rem;
   /* Quanto uma peça sobe ao ser apontada.                                    */
   --lift: -2px;
+  /* O flutuante preso ao gatilho (design/posicao-flutuante.ts). O JS lê os três e
+     converte rem em px: valor simples ou var() de valor simples, nunca calc(). */
+  --flutuante-folga: var(--e-1);    /* o vão entre o gatilho e o menu (era o mt-1/mb-1)      */
+  --flutuante-margem: var(--e-2);   /* o menu nunca encosta na borda da janela               */
+  --flutuante-altura-min: 10rem;    /* menos que isto dos dois lados: o menu cobre o gatilho */
+  /* A Dica (design/dica.tsx): a largura do texto antes de quebrar linha. */
+  --dica-max-w: 20rem;
+  /* O botão só de ícone pequeno (BotaoDeIcone "xs", .btn-icone-xs): o "+" e o "⋯"
+     de linha densa. Nunca abaixo de 24 px; cresce nos degraus com o --icone-xs. */
+  --botao-icone-xs: 1.5rem;
 
   /* ── Espaçamento ─────────────────────────────────────────────────────── */
   --e-1: 0.25rem;
@@ -372,6 +391,7 @@
   --dur-pulso: 1.5s;            /* laço do esqueleto e do ícone pendente      */
   --dur-giro: 1s;               /* laço do spinner                            */
   --dur-aro-compositor: 7s;     /* a luz que percorre a borda do compositor   */
+  --dur-dica: 500ms;            /* a espera antes de a Dica abrir: intenção, não movimento (não zera no reduzido) */
   --fio: 2px;                   /* barra de rota, luz do trilho, régua        */
   --trilho-luz-h: 1.25rem;      /* a luz que desliza no trilho                */
   --brilho-fio: 0 0 8px var(--lanterna-halo);
@@ -381,11 +401,8 @@
      capa do Entrar); `--duracao-aviso` na régua do Toast estende o prazo. */
   --cascata-inicio: 0ms;
   --duracao-aviso: var(--dur-aviso);
-  /* O carregador de ícones: cada ícone fica --dur-icone; o ciclo tem
-     --carregador-n ícones (os keyframes de `ciclo-icone` assumem 8). */
-  --dur-icone: 600ms;
-  --carregador-n: 8;
-  --carregador-tam: 5rem;
+  /* O carregador: o tamanho do monograma no centro da tela. */
+  --carregador-tam: 2rem;
   /* O Chat: a coluna da conversa (estreita ou larga, a pessoa escolhe) e a
      altura máxima do campo do compositor antes de ele rolar por dentro. */
   --chat-coluna: 46rem;
@@ -543,6 +560,7 @@
   --z-fundo: 0;
   --z-conteudo: 10;
   --z-cabecalho: 30;
+  --z-carregador: 31;          /* a espera cobre a área da tela e o cabeçalho sticky dela, sob a barra global (32) */
   --z-barra-global: 32;         /* o menu da conta sobre o cabeçalho sticky (30), sob o fio de rota (35) */
   --z-progresso: 35;            /* barra de rota: sobre o cabeçalho sticky    */
   --z-flutuante: 38;            /* o robô flutuante: sobre o cabeçalho sticky e a barra de rota, SOB a gaveta e o modal (o véu deles o cobre) */
@@ -550,6 +568,7 @@
   --z-modal: 50;
   --z-menu: 60;
   --z-aviso: 70;
+  --z-dica: 80;                 /* a Dica fora da camada do topo (o showPopover recusado): acima do cabeçalho, do robô e do aviso */
 
   /* ── Fontes ──────────────────────────────────────────────────────────────
      SF Pro Display é a tipografia da marca. Ela não se distribui por CDN: nos
@@ -691,6 +710,7 @@
     --icone-md: 1.375rem;
     --icone-tile: 1.625rem;
     --icone-lg: 3.25rem;
+    --botao-icone-xs: 1.625rem; /* o --icone-xs (16) e 5 px de respiro por lado */
     --barra-viz-h: 0.625rem;
     --colunas-h: 10rem;
     --gantt-dia: 2.5rem;
@@ -764,6 +784,7 @@
     --icone-md: 1.5rem;
     --icone-tile: 1.875rem;
     --icone-lg: 3.5rem;
+    --botao-icone-xs: 1.75rem;  /* o --icone-xs (18) e 5 px de respiro por lado */
     --barra-viz-h: 0.75rem;
     --colunas-h: 11rem;
     --gantt-dia: 2.875rem;
@@ -837,6 +858,7 @@
     --icone-md: 1.75rem;
     --icone-tile: 2.125rem;
     --icone-lg: 4rem;
+    --botao-icone-xs: 1.875rem; /* o --icone-xs (20) e 5 px de respiro por lado */
     --barra-viz-h: 0.875rem;
     --colunas-h: 12rem;
     --gantt-dia: 3.25rem;
@@ -951,4 +973,230 @@ svg {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/* ══ WP2 · casca e navegação ═════════════════════════════════════════════════
+   Acrescentado no fim pelo pacote WP2 do pente fino. */
+:root {
+  /* O que o vídeo do Guia do Financeiro desconta da altura da janela: o
+     respiro em volta do diálogo, o cabeçalho de duas linhas, o rodapé e o
+     respiro do corpo (`.guia-video`). Em 1366×768 o vídeo fica com 528 px de
+     altura e cabe sem rolar dentro do diálogo. */
+  --guia-video-folga: 15rem;
+}
+
+/* ── WP3 · Caixa de Entrada ──────────────────────────────────────────────────
+   Só medidas, e nos três degraus, como pede a regra dos degraus acima. O valor
+   de base do `--caixa-lista-w` (24rem) continua o da raiz; aqui ele CRESCE com o
+   texto (crm-49: com a tipografia subindo e a coluna parada, os nomes cortavam
+   mais nas telas maiores). Os dois seletores do fio e da Conversa ganham largura
+   própria: o Atribuído no cabeçalho e o "Responder por" no compositor. A lista
+   do Atribuído abre mais larga que o gatilho (`--caixa-atribuido-lista-w`): o
+   gatilho é pequeno para caber na barra, e o nome longo de um Membro ou Agente
+   cortava também nas opções. */
+:root {
+  --caixa-atribuido-w: 13rem;     /* o seletor do Atribuído no cabeçalho da Conversa */
+  --caixa-responder-por-w: 18rem; /* o "Responder por" do compositor, que não chega ao canto do robô */
+  --caixa-atribuido-lista-w: 18rem; /* a lista do Atribuído, mais larga que o gatilho */
+}
+@media (min-width: 1440px) {
+  :root {
+    --caixa-lista-w: 26rem;
+    --caixa-atribuido-w: 14rem;
+    --caixa-responder-por-w: 20rem;
+    --caixa-atribuido-lista-w: 19rem;
+  }
+}
+@media (min-width: 1760px) {
+  :root {
+    --caixa-lista-w: 28rem;
+    --caixa-atribuido-w: 15rem;
+    --caixa-responder-por-w: 22rem;
+    --caixa-atribuido-lista-w: 20rem;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --caixa-lista-w: 30rem;
+    --caixa-atribuido-w: 16rem;
+    --caixa-responder-por-w: 24rem;
+    --caixa-atribuido-lista-w: 22rem;
+  }
+}
+
+/* ── WP6a · IA, Ferramentas e Painéis ───────────────────────────────────────
+   Acrescentado no fim, num bloco só do pacote (os outros pacotes também
+   escrevem neste arquivo). */
+:root {
+  /* A sombra no topo da barra de publicar do Construtor de Agentes enquanto há
+     conteúdo por baixo dela: a pista de que a lista continua (U-136). */
+  --ab-sombra-rodape: 0 -12px 24px -12px rgb(0 0 0 / 0.8);
+}
+
+/* ══ Segunda passada · G5 · peças do design system e telas fora da casca ═════
+   Acrescentado no fim, num bloco só do grupo. Os tokens primeiro; depois, as
+   regras de peça, fora de camada como a base deste arquivo (vencem as de
+   `@layer components` de controles.css). Elas moram aqui, e não no fim de
+   controles.css, por dois motivos: lá o último bloco é o do WP6a, que tem de
+   continuar com uma regra só (`features/ia/wp6a-estilos.test.ts` lê do
+   comentário dele até o fim do arquivo); e a tinta da pílula usa função de
+   cor, que só mora neste arquivo (`scripts/verificar-tokens.mjs`). */
+:root {
+  /* U-067: o --texto-4 clareado (#86868e) mora na declaração de base, na rampa
+     de texto do começo do arquivo (Fechamento · Frente C). */
+  /* U-271: até esta largura o rótulo de um item de menu não quebra. */
+  --item-de-menu-max-w: 16rem;
+  /* U-215: a cor de dado da pílula, que a `Pilula` põe no próprio elemento. */
+  --pilula-cor: currentColor;
+}
+
+/* U-264: o confirmar do que NÃO tem volta (eliminar de vez) é o vermelho
+   cheio, com a tinta escura auditada em tokens.test.ts; o contornado
+   (`.btn-perigo`) fica para o destrutivo que se desfaz (enviar à lixeira). */
+.btn-perigo-forte {
+  background: var(--cor-perigo);
+  border-color: var(--cor-perigo);
+  color: var(--cor-perigo-texto-contraste);
+}
+.btn-perigo-forte:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--cor-perigo-forte);
+  border-color: var(--cor-perigo-forte);
+}
+
+/* U-213: o × do Chip com o alvo de 24 px. A caixa entra no respiro da pílula
+   (a margem negativa) e fica centrada na altura dela: o ícone não sai do
+   lugar e a pílula não cresce. */
+.chip-remover {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  inline-size: var(--botao-icone-xs);
+  block-size: var(--botao-icone-xs);
+  margin-block: calc((var(--pilula-h) - var(--botao-icone-xs)) / 2);
+  margin-inline-end: calc(var(--e-1) - var(--e-3));
+  border-radius: var(--r-pilula);
+}
+
+/* U-271: o menu mede pelo `min-content` (controles.css), e o rótulo de cada
+   item conta inteiro até o teto: "Quem pode mover para cá" não quebra mais em
+   192 px. Passado o teto, quebra dentro dele, e o item do menu ganha respiro
+   em cima e embaixo, para duas linhas não colarem na do vizinho (o item de uma
+   linha não muda: a altura mínima dele é maior que o texto com o respiro).
+   O menu com a largura de quem chama (o `w-72` do compositor) fica como era: lá
+   o rótulo inteiro passaria da borda. Numa janela estreita o teto sairia da
+   janela, e o rótulo volta a quebrar como antes. */
+[role="menu"]:not([class*=" w-"]) .item-menu-rotulo {
+  width: max-content;
+  max-width: var(--item-de-menu-max-w);
+}
+[role="menu"] .item-menu {
+  padding-block: var(--e-1);
+}
+@media (width < 24rem) {
+  [role="menu"]:not([class*=" w-"]) .item-menu-rotulo {
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* U-215: a pílula com a cor de DADO (Tag, Status) clareia só a cor escura até
+   a luminosidade que dá 4,5:1 sobre o fundo lavado dela, com o mesmo matiz; a
+   cor clara fica como veio. Sem a sintaxe relativa, a mistura com a tinta do
+   texto (35 % da cor) também passa de 4,5:1, até com a cor preta. */
+.pilula[data-tinta-do-dado] {
+  color: color-mix(in oklab, var(--pilula-cor) 35%, var(--texto));
+}
+@supports (color: oklch(from red l c h)) {
+  .pilula[data-tinta-do-dado] {
+    color: oklch(from var(--pilula-cor) max(l, 0.78) c h);
+  }
+}
+
+/* ══ Terceira passada · P3-2 · a trilha do cabeçalho e a faixa de rolagem ═════
+   Acrescentado no fim, num bloco só do grupo: só tokens, na raiz e nos degraus,
+   fora de camada e sem transform (o G5-1 de design/estilos-das-pecas.test.ts lê
+   do bloco do G5 até o fim deste arquivo). As cores apontam para a rampa de cima. */
+:root {
+  /* r2-crm-1-02: o teto da trilha do cabeçalho de tela (`TrilhaDoCabecalho`). Era
+     o `max-w-64` (16rem), que cortava a trilha de três níveis dos formulários de
+     conexão com mais de 600 px livres à direita. Cresce nos degraus com o texto
+     do `app-meta`. Não confundir com `--trilha-w`, a largura do trilho de assuntos. */
+  --trilha-max-w: 24rem;
+  /* U-180 (2): o alvo mínimo de um link miúdo (WCAG 2.5.8), 24 px, em qualquer degrau. */
+  --alvo-minimo: 1.5rem;
+  /* U-034: o indicador de rolagem de cima da RolagemNoTopo, à vista quando
+     transborda: a altura, o trilho e o polegar (3:1 ou mais contra o trilho sobre
+     a página, conferido em design/rolagem-no-topo.test.tsx). A altura é a da barra
+     nativa fina que a faixa mostrava no Chrome do Windows (10 px): a do sistema,
+     `--barra-rolagem-w`, a deixava 2 px mais fina que antes. */
+  --rolagem-faixa-h: 0.625rem;
+  --rolagem-trilho: var(--linha);
+  --rolagem-polegar: var(--neutro);
+  --rolagem-polegar-hover: var(--texto-3);
+}
+@media (min-width: 1440px) {
+  :root {
+    --trilha-max-w: 26rem;
+  }
+}
+@media (min-width: 1760px) {
+  :root {
+    --trilha-max-w: 28.5rem;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --trilha-max-w: 30.5rem;
+  }
+}
+
+/* ══ Terceira passada · P3-4 · a página da Lista e a lente financeira ════════
+   Acrescentado no fim, fora de camada e sem transform (o G5-1 de
+   design/estilos-das-pecas.test.ts lê do bloco do G5 até o fim).
+
+   r2-fin-3-01: a coluna Status da tabela das Listas tinha o `w-36` fixo, e o
+   teto do nome dela era calibrado no degrau de base da letra. A partir de 1760
+   o `--app-xs` vai a 13 px e o `--celula-x` a 1,25rem: sobravam 78 px para
+   "não aprovado" (85 px), que cortava em toda linha das Solicitações. Ela
+   cresce com os degraus, no molde do `--caixa-lista-w`: o texto de 85 px em
+   13 px (91,5 px em 14 px), mais os 26 px da pílula e duas vezes o
+   `--celula-x`. A conta das larguras da tabela continua a da base (9rem). */
+:root {
+  --coluna-status-w: 9rem;
+}
+@media (min-width: 1760px) {
+  :root {
+    --coluna-status-w: 10rem;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --coluna-status-w: 11rem;
+  }
+}
+
+/* ══ Terceira passada · P3-7 · o campo de data e as colunas que editam na Tabela ═
+   Acrescentado no fim, fora de camada, sem transform e sem @media (o G5-1 de
+   design/estilos-das-pecas.test.ts lê do bloco do G5 até o fim deste arquivo).
+
+   r2-escritor-a-2-02: a pausa do campo de data. O navegador dispara `input` a
+   cada pedaço da data; o campo grava o rascunho só depois desta pausa sem
+   digitar (ou no blur, ou no Enter). É tempo de leitura, não movimento: lido com
+   `medidor`, o movimento reduzido não a zera.
+
+   U-246: a largura mínima das colunas da Tabela que viram editor cabe o editor,
+   para a coluna não andar quando ele abre. As larguras crescem com a letra dos
+   degraus pela conta (o `--app-base`, o `--e-3` do campo e o `--celula-x`), sem
+   @media próprio. Medido no Chrome 158 com a Inter (o campo `.campo` com largura
+   automática): o de data pede 144, 153, 161 e 169 px com a letra de 13, 14, 15 e
+   16 px; o de data e hora, 188, 199, 211 e 222 px; o seletor da Prioridade com
+   "Sem prioridade", 139, 147, 154 e 161 px. As contas abaixo dão de 4 a 7 px a
+   mais em cada degrau. */
+:root {
+  --dur-pausa-da-data: 800ms;
+  --editor-de-data-w: calc(var(--app-base) * 8.5 + 2 * var(--e-3) + 1rem);
+  --editor-de-data-e-hora-w: calc(var(--app-base) * 11.75 + 2 * var(--e-3) + 1rem);
+  --editor-de-prioridade-w: calc(var(--app-base) * 7.5 + 2 * var(--e-3) + 1.5rem);
+  --coluna-data-w: calc(var(--editor-de-data-w) + 2 * var(--celula-x));
+  --coluna-prioridade-w: calc(var(--editor-de-prioridade-w) + 2 * var(--celula-x));
 }

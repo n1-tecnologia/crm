@@ -26,7 +26,7 @@ import type {
   NovoVinculo,
   TrocaDeAdmin,
 } from "@n1/dominio/crm/empresas";
-import { chamarCrm, ErroDeApi, invalidarCrm } from "./cliente-crm";
+import { chamarCrm, ErroDeApi, invalidarCrm, invalidarCrmSemORegistro } from "./cliente-crm";
 
 export interface FiltroDeEmpresas {
   readonly estado?: EstadoCrm;
@@ -167,7 +167,14 @@ export function enviarEmpresaParaLixeira(id: string): Promise<EmpresaDetalhada> 
   return gravar(chaveDaEmpresa(id), "DELETE");
 }
 
-/** Só parte da Lixeira; o corpo da resposta é `{ id }`, não a Empresa. */
-export function excluirEmpresaPermanentemente(id: string): Promise<{ readonly id: string }> {
-  return gravar(`${chaveDaEmpresa(id)}/permanente`, "DELETE");
+/**
+ * Só parte da Lixeira; o corpo da resposta é `{ id }`, não a Empresa. Revalida
+ * `/empresas` sem reler a própria Empresa (a ficha e o popup abertos não piscam
+ * "não encontrada" antes de sair) e `/contatos`, como as outras gravações.
+ */
+export async function excluirEmpresaPermanentemente(id: string): Promise<{ readonly id: string }> {
+  const resposta = await chamarCrm<{ ok: true; dados: { readonly id: string } }>(`${chaveDaEmpresa(id)}/permanente`, { method: "DELETE" });
+  await invalidarCrmSemORegistro("/empresas", chaveDaEmpresa(id));
+  await invalidarCrm("/contatos");
+  return resposta.dados;
 }

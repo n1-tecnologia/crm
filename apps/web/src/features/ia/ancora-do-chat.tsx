@@ -33,7 +33,8 @@ import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import type { AlvoDoCrm } from "@n1/dominio/crm/nomes";
 import type { DataState } from "@n1/dominio/state";
 import type { ChatAnchor, NomesDasAncoras } from "@n1/dominio/types";
-import { ConfirmDialog, Field, Select, TextInput, type Option } from "@/features/shell/ui";
+import { LIMITES_DA_BUSCA } from "@n1/dominio/consultas-de-tarefas";
+import { ConfirmDialog, Field, formatarNumero, Select, TextInput, type Option } from "@/features/shell/ui";
 
 /** B83 — as famílias que o Chat oferece para ancorar uma Sessão. */
 export const TIPOS_DE_ANCORA = [
@@ -82,13 +83,28 @@ export function nomesDaEscolha(escolha: EscolhaDeAncora): NomesDasAncoras {
 /**
  * Os registros ativos de uma família que ficam no store, como opções de escolha. O CRM novo e a
  * Tarefa (que o servidor recorta por Membro, RN-CHT-03) não passam por aqui.
+ *
+ * WP6a (U-135): a lista não monta tudo de uma vez: a busca filtra no navegador e o diálogo mostra
+ * as primeiras `REGISTROS_POR_BUSCA`, dizendo quantas há (busque para achar as outras); o
+ * Documento diz em que Coleção está.
  */
-function registrosDoStore(state: DataState, tipo: string): Option[] {
+function registrosDoStore(state: DataState, tipo: string, busca: string): { readonly opcoes: Option[]; readonly total: number } {
+  const termo = busca.trim().toLocaleLowerCase("pt-BR");
+  const casa = (texto: string): boolean => termo === "" || texto.toLocaleLowerCase("pt-BR").includes(termo);
   switch (tipo as TipoOferecido) {
-    case "knowledgeDocument":
-      return state.documents.filter((d) => d.lifecycle === "ativo").map((d) => ({ value: d.id, label: d.title }));
+    case "knowledgeDocument": {
+      const colecoes = new Map(state.collections.map((c) => [c.id, c.name]));
+      const todos = state.documents.filter((d) => d.lifecycle === "ativo" && casa(d.title));
+      return {
+        total: todos.length,
+        opcoes: todos.slice(0, REGISTROS_POR_BUSCA).map((d) => {
+          const colecao = colecoes.get(d.collectionId);
+          return { value: d.id, label: d.title, ...(colecao ? { detail: colecao } : {}) };
+        }),
+      };
+    }
     default:
-      return [];
+      return { opcoes: [], total: 0 };
   }
 }
 
@@ -122,10 +138,21 @@ export function useNomeDaEscolha(escolha: EscolhaDeAncora | null): string | unde
 }
 
 /**
+ * O que a lista de registros diz quando não tem opção: a leitura em curso, a busca sem resultado ou, na Tarefa, que ela só
+ * se procura pelo nome (o servidor não lista as Tarefas sem um termo).
+ */
+function textoSemOpcoes(tipo: string, busca: string, carregando: boolean): string {
+  const termo = busca.trim();
+  if (carregando) return "Carregando…";
+  if (tipo === "task" && termo.length < LIMITES_DA_BUSCA.termoMinimo) return `Busque a Tarefa pelo nome, com ao menos ${LIMITES_DA_BUSCA.termoMinimo} letras.`;
+  return termo ? `Nada encontrado para “${termo}”.` : "Nenhum registro deste tipo.";
+}
+
+/**
  * As opções de registro da família escolhida: a lista do CRM novo (com a busca indo à api) ou
  * o store. Só a família escolhida, com o diálogo aberto, vai à rede (`pausado` nas outras).
  */
-function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { readonly opcoes: Option[]; readonly carregando: boolean } {
+function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { readonly opcoes: Option[]; readonly carregando: boolean; readonly total?: number } {
   const state = useData((data) => data);
   const filtro = { q: busca, limite: REGISTROS_POR_BUSCA };
   const negocios = useNegocios(filtro, { pausado: !aberto || tipo !== "deal" });
@@ -137,6 +164,7 @@ function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { re
   const itensDeContato = contatos.data?.itens;
   const itensDeConversa = conversas.data?.itens;
   const itensDeTarefa = tarefas.data?.itens;
+  const doStore = useMemo(() => registrosDoStore(state, tipo, busca), [state, tipo, busca]);
   const opcoes = useMemo((): Option[] => {
     switch (tipo as TipoOferecido) {
       case "deal":
@@ -145,12 +173,18 @@ function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { re
         return (itensDeContato ?? []).map((c) => ({ value: c.id, label: c.nomeDeExibicao }));
       case "conversation":
         return (itensDeConversa ?? []).map((c) => ({ value: c.id, label: c.titulo, ...(c.contatoNome ? { detail: c.contatoNome } : {}) }));
-      case "task":
-        return (itensDeTarefa ?? []).map((t) => ({ value: t.id, label: t.title }));
+      case "task": {
+        // U-135: a Tarefa diz ONDE está (a Lista, e o identificador quando o Espaço o usa): oito "Danielle Pereira de Alencar" eram indistinguíveis.
+        const listas = new Map(state.lists.map((l) => [l.id, l.name]));
+        return (itensDeTarefa ?? []).map((t) => {
+          const onde = [t.readableId, listas.get(t.listId)].filter(Boolean).join(" · ");
+          return { value: t.id, label: t.title, ...(onde ? { detail: onde } : {}) };
+        });
+      }
       default:
-        return registrosDoStore(state, tipo);
+        return doStore.opcoes;
     }
-  }, [tipo, itensDeNegocio, itensDeContato, itensDeConversa, itensDeTarefa, state]);
+  }, [tipo, itensDeNegocio, itensDeContato, itensDeConversa, itensDeTarefa, doStore, state]);
 
   const carregando =
     tipo === "deal"
@@ -162,7 +196,9 @@ function useOpcoesDeRegistro(tipo: string, busca: string, aberto: boolean): { re
           : tipo === "task"
             ? tarefas.isLoading
             : false;
-  return { opcoes, carregando };
+  // Quantos há ao todo: o servidor diz na Tarefa, o store no Documento; a lista do CRM não conta.
+  const total = tipo === "task" ? tarefas.data?.total : TIPOS_NO_CRM.has(tipo) ? undefined : doStore.total;
+  return { opcoes, carregando, ...(total !== undefined ? { total } : {}) };
 }
 
 export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => void) {
@@ -173,9 +209,7 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
   const [nomeEscolhido, setNomeEscolhido] = useState<string | undefined>(undefined);
   const [busca, setBusca] = useState("");
   const noCrm = tipo !== "" && TIPOS_NO_CRM.has(tipo);
-  // A busca vai ao servidor no CRM e na Tarefa; o resto (Documento) se filtra na própria lista.
-  const buscaNoServidor = noCrm || tipo === "task";
-  const { opcoes: daLista, carregando } = useOpcoesDeRegistro(tipo, busca, aberto);
+  const { opcoes: daLista, carregando, total } = useOpcoesDeRegistro(tipo, busca, aberto);
   // H1: a Tarefa escolhida entra no store antes de o botão habilitar (a operação local recusaria a que ela não conhece).
   const garantia = useGarantirTarefa(aberto && tipo === "task" && registro !== "" ? registro : undefined);
   const opcoes = useMemo(() => {
@@ -199,6 +233,7 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
 
   const dialogo = (
     <ConfirmDialog
+      modo="formulario"
       open={aberto}
       title="Ancorar a Sessão"
       description="A Âncora dá contexto à Sessão e se fixa com a primeira Mensagem: ela guarda o nome que o registro tem agora."
@@ -229,27 +264,44 @@ export function useDialogoDeAncora(aoConfirmar: (escolha: EscolhaDeAncora) => vo
             />
           )}
         </Field>
-        {buscaNoServidor ? (
-          <Field label="Buscar registro" hint={tipo === "task" ? "A busca vai ao servidor, a partir de 2 letras; escolha em seguida." : "A busca vai à lista do CRM; escolha em seguida."}>
+        {tipo ? (
+          <Field
+            label="Buscar registro"
+            hint={
+              noCrm
+                ? "A busca vai à lista do CRM; escolha em seguida."
+                : total !== undefined && total > daLista.length
+                  ? `Mostrando ${formatarNumero(daLista.length)} de ${formatarNumero(total)}: busque para achar outro.`
+                  : tipo === "task"
+                    ? `A busca vai ao servidor, a partir de ${LIMITES_DA_BUSCA.termoMinimo} letras; escolha em seguida.`
+                    : "Parte do nome; escolha em seguida."
+            }
+          >
             {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Parte do nome" />}
           </Field>
         ) : null}
         {tipo ? (
-          <Field label="Registro">
-            {(id) => (
-              <Select
-                id={id}
-                value={registro}
-                onChange={(valor) => {
-                  setRegistro(valor);
-                  setNomeEscolhido(opcoes.find((o) => o.value === valor)?.label);
-                }}
-                searchable={!buscaNoServidor}
-                placeholder={carregando ? "Carregando…" : "Escolher"}
-                options={opcoes}
-              />
-            )}
-          </Field>
+          // Terceira passada · P3-1 (U-135): o Registro ocupa a linha inteira do diálogo. Na grade de duas colunas ele
+          // caía sozinho na primeira coluna da segunda fileira (uns 164 px, com a da direita vazia), e a lista, que tem
+          // a largura do gatilho, cortava os nomes; o código e a Lista da Tarefa descem para baixo do nome quando não
+          // cabem ao lado (a `TextoDaOpcao` do `Select`).
+          <div className="sm:col-span-2">
+            <Field label="Registro">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={registro}
+                  onChange={(valor) => {
+                    setRegistro(valor);
+                    setNomeEscolhido(opcoes.find((o) => o.value === valor)?.label);
+                  }}
+                  placeholder={carregando ? "Carregando…" : "Escolher"}
+                  semOpcoes={textoSemOpcoes(tipo, busca, carregando)}
+                  options={opcoes}
+                />
+              )}
+            </Field>
+          </div>
         ) : null}
       </div>
     </ConfirmDialog>

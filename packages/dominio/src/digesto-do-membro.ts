@@ -16,7 +16,7 @@ import {
   tarefasAbertasDoMembro,
   type NotificacoesDoMembro,
 } from "./derive";
-import { diaDoVencimento, gruposDeTarefas, recortesDeTarefas, type GruposDeTarefas } from "./recortes-de-tarefas";
+import { diaDoVencimento, gruposDeTarefas, porVencimento, recortesDeTarefas, type GruposDeTarefas } from "./recortes-de-tarefas";
 import { fail, ok, type DataState, type OperationResult } from "./state";
 import type { Id, Task } from "./types";
 
@@ -98,7 +98,9 @@ export function digestoDoMembro(visivel: DataState, memberId: Id, agora: Date): 
       aprovacoes: primeiras(n.aprovacoes),
       mencoes: primeiras(n.mencoes),
       observadas: primeiras(n.observadas),
-      vencidas: primeiras(n.vencidas),
+      // Da mais atrasada para a mais recente ANTES do corte: com mais vencidas que o limite, a lista cortada traz as mais
+      // atrasadas de todas, não as primeiras do estado (a tela das Notificações mostra as 10 mais atrasadas dela).
+      vencidas: primeiras(porVencimento(n.vencidas)),
       bloqueadas: primeiras(n.bloqueadas),
       execucoesFalhas: primeiras(n.execucoesFalhas),
       totais: {

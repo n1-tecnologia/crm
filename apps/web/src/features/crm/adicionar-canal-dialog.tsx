@@ -26,10 +26,10 @@ import type { Canal } from "@n1/dominio/crm/canais";
 import { useCanais } from "@/dados/crm/canais";
 import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { CHANNEL_TYPE_LABEL } from "@/features/shell/format";
-import { Button, ConditionMarker, ConfirmDialog } from "@/features/shell/ui";
+import { Button, ConditionMarker, ConfirmDialog, motivoSemCodigo } from "@/features/shell/ui";
 
 const PAGINA_DE_CONECTAR = "/crm/caixa-de-entrada/configuracoes/canais/conectar";
-const DESCONECTADO = "Desconectado — reconecte nas configurações da Caixa de Entrada.";
+const DESCONECTADO = "Desconectado: reconecte nas Configurações da Caixa de Entrada.";
 
 export function AdicionarCanalDialog({
   tipo,
@@ -51,7 +51,7 @@ export function AdicionarCanalDialog({
   readonly ocupadoEm?: (canal: Canal) => string | undefined;
 }) {
   const canais = useCanais({ estado: "ativo", limite: 100 }, { pausado: !open });
-  const recusaDeConectar = usePodeNoCrm("criar", "canal");
+  const recusaDeConectar = motivoSemCodigo(usePodeNoCrm("criar", "canal"));
   const [escolhido, setEscolhido] = useState("");
 
   // Cada abertura parte sem escolha.
@@ -79,6 +79,7 @@ export function AdicionarCanalDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={tipo ? `Adicionar ${rotuloDoTipo}` : "Adicionar Canal"}
       description="Escolha uma conta já cadastrada no Espaço de Trabalho para esta Lista atender por ela. Para ligar uma conta nova, conecte-a primeiro na Caixa de Entrada."

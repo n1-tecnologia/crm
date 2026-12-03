@@ -231,6 +231,26 @@ describe("FormularioPublico — componente", () => {
     }
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
+
+  it("Terceira passada · P3-1 (U-045): o título de cada seção é título de seção (ed-subtitulo), não o rótulo dos campos; a Revisão fica como era", () => {
+    const { container } = renderizar();
+    const legendas = [...container.querySelectorAll("fieldset > legend")];
+    expect(legendas.map((l) => l.textContent)).toEqual(["Sobre a solicitação", "Solicitante", "Classificação", "Fornecedor", "Documento e datas", "Pagamento"]);
+    for (const legenda of legendas) {
+      expect(legenda.classList.contains("ed-subtitulo"), legenda.textContent ?? "").toBe(true);
+      expect(legenda.classList.contains("mb-2")).toBe(true);
+      expect(legenda.classList.contains("rotulo")).toBe(false);
+    }
+    // O rótulo do campo continua o `.rotulo`: a seção Fornecedor e o campo Fornecedor já não medem igual.
+    const rotuloDoCampo = container.querySelector(`label[for="${campo("Fornecedor").id}"]`);
+    expect(rotuloDoCampo?.classList.contains("ed-subtitulo")).toBe(false);
+
+    // A Revisão (com resposta, depois das seções) segue com o rótulo miúdo.
+    fireEvent.change(campo("O que deve ser pago?"), { target: { value: "Licença do software" } });
+    const revisao = [...container.querySelectorAll("fieldset > legend")].find((l) => l.textContent === "Revisão");
+    expect(revisao?.classList.contains("rotulo")).toBe(true);
+    expect(revisao?.classList.contains("ed-subtitulo")).toBe(false);
+  });
 });
 
 describe("FormularioPublico — o Formulário como dado (checklist 1.2–1.4)", () => {
@@ -273,6 +293,108 @@ describe("FormularioPublico — o Formulário como dado (checklist 1.2–1.4)", 
     abrirEEscolher("Forma de pagamento", "Chave Pix");
     expect(screen.getByText("Necessário para seguir à aprovação.")).toBeTruthy();
   });
+
+  it("Terceira passada · P3-1 (U-045): a ajuda que chega com o código de regra aparece sem ele, e o resto do texto é o do Formulário", () => {
+    const formulario = montarFormulario();
+    // A descrição do Campo Centro de Custo, como o domínio a grava (solicitacao-de-pagamento.ts).
+    const comCodigo = { ...formulario, questions: formulario.questions.map((q) => (q.id === "q_cc" ? { ...q, help: "Quem paga (RN-SP-01: único obrigatório)." } : q)) };
+    renderizar(comCodigo);
+    expect(screen.getByText("Quem paga (único obrigatório).")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("RN-SP-01");
+    // A ajuda sem código chega igual, byte a byte.
+    abrirEEscolher("Forma de pagamento", "Chave Pix");
+    expect(screen.getByText("Necessário para seguir à aprovação.")).toBeTruthy();
+  });
+
+  it("Terceira passada · P3-1 (U-045): a ajuda do autor sem código de regra chega igual, byte a byte, com o código curto ou a seção entre parênteses no fim", () => {
+    const formulario = montarFormulario();
+    // O que o autor digita no campo de ajuda do editor. O sanitizador tiraria cada um destes parênteses, porque fecham a
+    // frase ("Informe a sala (B12)." viraria "Informe a sala."); sem código de regra, a ajuda nem passa por ele.
+    const doAutor: Readonly<Record<string, string>> = {
+      q_titulo: "Informe a sala (B12).",
+      q_descricao: "Código do centro de custo (C10).",
+      q_valor: "Versão do contrato (7.5).",
+    };
+    renderizar({
+      ...formulario,
+      questions: formulario.questions.map((q) => {
+        const help = doAutor[q.id];
+        return help === undefined ? q : { ...q, help };
+      }),
+    });
+    for (const ajuda of Object.values(doAutor)) expect(screen.getByText(ajuda).textContent).toBe(ajuda);
+  });
+});
+
+describe("FormularioPublico — segunda passada (G5)", () => {
+  /** Um Formulário de uma Lista comum, sem seções: nada de pagamento. */
+  function inscricao(): FormularioPublicoDto {
+    return {
+      formId: "frm_inscricao",
+      title: "Inscrição no evento",
+      intro: "Conte quem vai.",
+      questions: [
+        { id: "q_nome", label: "Seu nome", required: true, kind: "text" },
+        { id: "q_produto", label: "Produto", required: false, kind: "multiSelect", options: ["Curso", "Mentoria"] },
+      ],
+    };
+  }
+
+  it("U-231: o Formulário comum envia por «Enviar» e confirma sem mandar ao Financeiro, com o nome e o cabeçalho dele", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "ok", readableId: "N1-6583" });
+    renderizar(inscricao());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    await screen.findByText("Resposta enviada");
+    expect(screen.getByText("Recebemos sua resposta ao Formulário “Inscrição no evento”. Guarde o número abaixo se precisar falar com a equipe.")).toBeTruthy();
+    expect(screen.getByText("Número da resposta")).toBeTruthy();
+    expect(screen.getByText("N1-6583")).toBeTruthy();
+    // O cabeçalho do Formulário continua: a pessoa sabe a que respondeu (a introdução, instrução de preenchimento, sai).
+    expect(screen.getByRole("heading", { level: 1, name: "Inscrição no evento" })).toBeTruthy();
+    expect(screen.queryByText("Conte quem vai.")).toBeNull();
+    expect(document.body.textContent).not.toContain("Financeiro");
+    expect(document.body.textContent).not.toMatch(/solicitação/i);
+    expect(screen.getByRole("button", { name: "Enviar outra resposta" })).toBeTruthy();
+  });
+
+  it("U-231: a Solicitação de pagamento continua falando do Financeiro", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "ok", readableId: "SP-0100" });
+    renderizar();
+    preencherObrigatorios();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar solicitação" }));
+    await screen.findByText("Solicitação enviada");
+    expect(screen.getByText("Recebemos sua solicitação. Guarde o número abaixo para falar com o Financeiro.")).toBeTruthy();
+  });
+
+  it("U-231: a falha de rede diz «resposta» no Formulário comum", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "falha", erro: "Sem conexão com o servidor." });
+    renderizar(inscricao());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    expect(resumo.textContent).toContain("Não foi possível enviar a resposta.");
+  });
+
+  it("U-250: a Revisão nunca aparece vazia, e só num Formulário com seções", () => {
+    renderizar();
+    expect(screen.queryByText("Revisão")).toBeNull();
+    fireEvent.change(campo("O que deve ser pago?"), { target: { value: "Pagamento de teste" } });
+    const revisao = screen.getByText("Revisão").closest("fieldset")!;
+    expect(within(revisao).getByText("Pagamento de teste")).toBeTruthy();
+    cleanup();
+
+    // Sem seções, ela só repetiria logo abaixo o que acabou de ser digitado.
+    renderizar(inscricao());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    expect(screen.queryByText("Revisão")).toBeNull();
+  });
+
+  it("U-038: o seletor múltiplo se chama pelo rótulo da pergunta, não por «Abrir opções»", () => {
+    renderizar(inscricao());
+    expect(screen.getByRole("combobox", { name: "Produto" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Abrir opções" })).toBeNull();
+  });
 });
 
 /** Preenche todos os campos obrigatórios do formulário-fixture com valores válidos, deixando o CTA pronto para enviar. */
@@ -287,3 +409,122 @@ function preencherObrigatorios(opcoes: { readonly valorDigitado?: string } = {})
   abrirEEscolher("Forma de pagamento", "Chave Pix");
   fireEvent.change(campo("Chave pix"), { target: { value: "chave@teste.com" } });
 }
+
+/*
+ * Terceira passada · P3-9 (U-238): o resumo da validação local sai dos erros que ainda faltam. Ele era uma frase gravada
+ * no envio, com a contagem daquele instante: preenchido o campo, o link sumia e a caixa vermelha ficava no topo dizendo
+ * "Responda o campo obrigatório antes de enviar.", também depois do Tab. E o foco só ia ao resumo quando a frase mudava.
+ */
+describe("Terceira passada · P3-9 (U-238): o resumo de erros acompanha o que falta", () => {
+  /** Um Formulário comum (o botão é «Enviar»), com uma pergunta obrigatória e outra não. */
+  function umObrigatorio(): FormularioPublicoDto {
+    return {
+      formId: "frm_inscricao",
+      title: "Inscrição no evento",
+      intro: "Conte quem vai.",
+      questions: [
+        { id: "q_nome", label: "Seu nome", required: true, kind: "text" },
+        { id: "q_obs", label: "Observação", required: false, kind: "text" },
+      ],
+    };
+  }
+
+  /** Duas obrigatórias. */
+  function doisObrigatorios(): FormularioPublicoDto {
+    return {
+      formId: "frm_inscricao",
+      title: "Inscrição no evento",
+      questions: [
+        { id: "q_nome", label: "Seu nome", required: true, kind: "text" },
+        { id: "q_email", label: "Seu e-mail", required: true, kind: "email" },
+      ],
+    };
+  }
+
+  const resumoOuNulo = (): HTMLElement | null => screen.queryByRole("alert", { name: "Resumo de erros" });
+
+  it("com um obrigatório vazio, enviar mostra o resumo, e preencher o campo o tira, também depois do Tab", async () => {
+    renderizar(umObrigatorio());
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    expect(within(resumo).getByText("Responda o campo obrigatório antes de enviar.")).toBeTruthy();
+
+    const nome = campo("Seu nome");
+    fireEvent.change(nome, { target: { value: "Ana" } });
+    expect(resumoOuNulo()).toBeNull();
+    fireEvent.keyDown(nome, { key: "Tab" });
+    fireEvent.blur(nome);
+    expect(resumoOuNulo()).toBeNull();
+    // Nem o erro do campo: nada na tela diz que falta algo.
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+    expect(enviarSubmissaoMock).not.toHaveBeenCalled();
+  });
+
+  it("com dois vazios, preencher um deixa a frase no singular, com um link só, o do que falta", async () => {
+    renderizar(doisObrigatorios());
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    expect(within(resumo).getByText("Responda os 2 campos obrigatórios antes de enviar.")).toBeTruthy();
+    expect(within(resumo).getAllByRole("link")).toHaveLength(2);
+
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    const depois = screen.getByRole("alert", { name: "Resumo de erros" });
+    expect(within(depois).getByText("Responda o campo obrigatório antes de enviar.")).toBeTruthy();
+    expect(within(depois).getAllByRole("link").map((link) => link.textContent)).toEqual(["Seu e-mail"]);
+    expect(within(depois).getByRole("link").getAttribute("href")).toBe("#campo-q_email");
+  });
+
+  it("dois envios inválidos seguidos, com a mesma frase, focam o resumo nos dois", async () => {
+    renderizar(umObrigatorio());
+    const enviar = screen.getByRole("button", { name: "Enviar" });
+    fireEvent.click(enviar);
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    await waitFor(() => expect(document.activeElement).toBe(resumo));
+
+    campo("Observação").focus();
+    expect(document.activeElement).not.toBe(resumo);
+    fireEvent.click(enviar);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("alert", { name: "Resumo de erros" })));
+  });
+
+  it("a recusa do servidor continua no resumo depois de mexer no campo, até o próximo envio", async () => {
+    enviarSubmissaoMock.mockResolvedValue({ tipo: "recusado", erro: "Este e-mail já respondeu ao Formulário.", field: "q_email" });
+    renderizar(doisObrigatorios());
+    fireEvent.change(campo("Seu nome"), { target: { value: "Ana" } });
+    fireEvent.change(campo("Seu e-mail"), { target: { value: "ana@exemplo.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    expect(within(resumo).getByText("Este e-mail já respondeu ao Formulário.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(resumo));
+
+    fireEvent.change(campo("Seu e-mail"), { target: { value: "outra@exemplo.com" } });
+    const depois = screen.getByRole("alert", { name: "Resumo de erros" });
+    expect(within(depois).getByText("Este e-mail já respondeu ao Formulário.")).toBeTruthy();
+    // O link do campo mexido sai com o erro dele; a frase do servidor fica.
+    expect(within(depois).queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("a pergunta que um gatilho escondeu sai da conta do resumo", async () => {
+    const quando = (valor: string) => ({ showWhen: { questionId: "q_tipo", values: [valor] } });
+    renderizar({
+      formId: "frm_contato",
+      title: "Fale conosco",
+      questions: [
+        { id: "q_tipo", label: "Tipo de pessoa", required: true, kind: "singleSelect", options: ["Física", "Jurídica"] },
+        { id: "q_cpf", label: "CPF", required: true, kind: "text", ...quando("Física") },
+        { id: "q_cnpj", label: "CNPJ", required: true, kind: "text", ...quando("Jurídica") },
+        { id: "q_nome", label: "Seu nome", required: true, kind: "text" },
+      ],
+    });
+    abrirEEscolher("Tipo de pessoa", "Física");
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    const resumo = await screen.findByRole("alert", { name: "Resumo de erros" });
+    expect(within(resumo).getByText("Responda os 2 campos obrigatórios antes de enviar.")).toBeTruthy();
+
+    // Trocar o gatilho esconde o CPF (vazio, sem confirmação): ele não se responde mais, e o resumo conta só o Nome.
+    abrirEEscolher("Tipo de pessoa", "Jurídica");
+    const depois = screen.getByRole("alert", { name: "Resumo de erros" });
+    expect(within(depois).getByText("Responda o campo obrigatório antes de enviar.")).toBeTruthy();
+    expect(within(depois).getAllByRole("link").map((link) => link.textContent)).toEqual(["Seu nome"]);
+  });
+});

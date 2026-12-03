@@ -112,7 +112,7 @@ describe("Lixeira › o Documento (19-07, D-19-11) — o traçador", () => {
     const linha = await waitFor(() => linhaDa("Ata da reunião"));
     expect(within(linha).getByRole("link", { name: "Ata da reunião" }).getAttribute("href")).toBe(`/estrutura/documentos/${id}`);
     expect(within(linha).getByText("Documento", { selector: "td" })).toBeTruthy();
-    expect(within(linha).getByRole("button", { name: "Restaurar" })).toBeTruthy();
+    expect(within(linha).getByRole("button", { name: /^Restaurar/ })).toBeTruthy();
     // Só a Tarefa expira por prazo: a linha do Documento não promete eliminação (Pitfall 9).
     expect(within(linha).queryByText(/dia\(s\)/)).toBeNull();
   });
@@ -123,7 +123,7 @@ describe("Lixeira › o Documento (19-07, D-19-11) — o traçador", () => {
 
     const linha = await waitFor(() => linhaDa("Ata da reunião"));
     await act(async () => {
-      fireEvent.click(within(linha).getByRole("button", { name: "Restaurar" }));
+      fireEvent.click(within(linha).getByRole("button", { name: /^Restaurar/ }));
     });
 
     await screen.findByText("Documento restaurado: Ata da reunião.");
@@ -142,7 +142,7 @@ describe("Lixeira › o Documento (19-07, D-19-11) — o traçador", () => {
 
     const linha = await waitFor(() => linhaDa("Ata da reunião"));
     await act(async () => {
-      fireEvent.click(within(linha).getByRole("button", { name: "Restaurar" }));
+      fireEvent.click(within(linha).getByRole("button", { name: /^Restaurar/ }));
     });
 
     expect((await screen.findByText(`${pasta.name} está na lixeira. Restaure o contêiner antes.`)).textContent).toContain("Restaure o contêiner antes.");

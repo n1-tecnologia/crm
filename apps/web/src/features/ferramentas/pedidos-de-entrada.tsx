@@ -14,10 +14,11 @@ import { aprovarPedidoDeEntrada, receberPedidoDeEntrada, recusaExternaNoGrupo, r
 import type { Grupo, PedidoDeEntrada } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
-import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Pilula, ReguaDeSecao, Select, TextInput } from "@/features/shell/ui";
+import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Pilula, ReguaDeSecao, Select, TextInput, TextoTruncado } from "@/features/shell/ui";
 import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { crmParaSimular, recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { ESTADO_DO_PEDIDO_LABEL, ESTADO_DO_PEDIDO_TOM, ORIGEM_DA_PARTICIPACAO_LABEL } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);
@@ -54,7 +55,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       />
       {!grupo.configuracoes.administradoresAprovamEntrada ? (
         <p className="app-sm mb-2" style={{ color: "var(--texto-3)" }}>
-          O Grupo deixou de aprovar entradas: os pendentes expiram na próxima Sincronização (RN-GRP-16).
+          O Grupo deixou de aprovar entradas: os pendentes expiram na próxima Sincronização.
         </p>
       ) : null}
       {lista.length === 0 ? (
@@ -81,12 +82,17 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
                     )}
                     <Pilula tom={ESTADO_DO_PEDIDO_TOM[p.estado]}>{ESTADO_DO_PEDIDO_LABEL[p.estado]}</Pilula>
                   </span>
-                  <span className="app-meta block truncate">
-                    {fmt.relative(p.solicitadoEm)}
-                    {p.origemInformada ? ` · ${ORIGEM_DA_PARTICIPACAO_LABEL[p.origemInformada]}` : ""}
-                    {decisor ? ` · ${p.estado} por ${decisor}` : ""}
-                    {p.motivoDaRecusaId ? ` · ${state.catalog.find((c) => c.id === p.motivoDaRecusaId)?.name ?? ""}` : ""}
-                  </span>
+                  {/* Segunda passada · G5: o que corta leva o texto inteiro no title, e sem "·" sobrando quando falta um pedaço. */}
+                  <TextoTruncado className="app-meta">
+                    {[
+                      fmt.relative(p.solicitadoEm),
+                      p.origemInformada ? ORIGEM_DA_PARTICIPACAO_LABEL[p.origemInformada] : undefined,
+                      decisor ? `${p.estado} por ${decisor}` : undefined,
+                      p.motivoDaRecusaId ? state.catalog.find((c) => c.id === p.motivoDaRecusaId)?.name : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </TextoTruncado>
                 </span>
                 {p.estado === "pendente" ? (
                   <>
@@ -105,6 +111,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       )}
 
       <ConfirmDialog
+        modo="confirmacao"
         open={recusando !== null}
         title="Recusar Pedido de Entrada"
         description="A pessoa não entra; o Pedido fica na história com o motivo."
@@ -124,9 +131,10 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
       </ConfirmDialog>
 
       <ConfirmDialog
+        modo="formulario"
         open={simulando}
         title="Simular um Pedido de Entrada"
-        description="O que o provedor faria quando alguém toca no link de um Grupo que aprova entradas: o Pedido chega com o número, e o Contato é resolvido ou criado (RN-GRP-10)."
+        description="O que o provedor faria quando alguém toca no link de um Grupo que aprova entradas: o Pedido chega com o número, e o Contato é resolvido ou criado."
         confirmLabel="Receber Pedido"
         {...(numero.replace(/\D/g, "").length < 10 ? { confirmDisabledReason: "Informe um número com DDD." } : {})}
         onConfirm={() => {
@@ -136,7 +144,7 @@ export function SecaoDePedidosDeEntrada({ grupo, report }: { readonly grupo: Gru
             return receberPedidoDeEntrada(data, grupo.id, digitos, {}, crmParaSimular("receberPedidoDeEntrada", data, [grupo.id, digitos], canaisDoCrm));
           });
           if (!r.ok) {
-            setErro(r.error);
+            setErro(semCodigoDeRegra(r.error));
             return;
           }
           report(r, "Pedido de Entrada recebido.");

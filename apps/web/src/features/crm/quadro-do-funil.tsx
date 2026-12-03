@@ -14,13 +14,24 @@
  * (`invalidarCrm("/negocios")`), e uma recusa (409 `NEGOCIO_ENCERRADO`,
  * `FUNIL_INATIVO`, 403…) revalida a chave — o cartão VOLTA — e mostra a frase
  * por `MensagemDeRecusa`. A posição otimista é só de tela; o servidor é a
- * fonte da verdade (T-07-32). Mover não dá Toast de sucesso: o cartão mudar de
- * coluna já é o feedback.
+ * fonte da verdade (T-07-32). Terceira passada · P3-7 (U-239): mover avisa
+ * quando o servidor aceita ("“X” foi para Proposta.", a mesma frase do Quadro de
+ * Tarefas), pelo arrasto e pelo "Mover para" do ⋯; antes o mesmo gesto avisava
+ * no Quadro de Tarefas e ficava calado aqui. Sem "Desfazer": a volta não é exata
+ * (mover zera a probabilidade própria, RN-NEG-04), e o próprio quadro desfaz pelo
+ * arrasto de volta ou pelo ⋯.
  *
- * O menu do cartão traz, além de Abrir, Ganhar e Perder, um "Mover para
- * {Etapa}" por Etapa de destino: a alternativa a arrastar para teclado e toque
- * (WCAG 2.5.7), pelo mesmo `moverNegocio`. Ganhar, Perder e Reabrir abrem o
+ * O menu do cartão traz Abrir, Ganhar, um "Mover para {Etapa}" por Etapa de
+ * destino (a alternativa a arrastar para teclado e toque, WCAG 2.5.7, pelo
+ * mesmo `moverNegocio`) e, no fim, separado e em vermelho, Perder (escritor-C-10,
+ * crm-47: vinha no meio). Ganhar, Perder e Reabrir abrem o
  * `DialogoDeEncerramento`, que aplica as Regras do Funil antes do envio.
+ *
+ * Toda coluna tem o "+" no cabeçalho, "Novo Negócio em {Etapa}", que abre o
+ * Novo Negócio JÁ nessa Etapa (crm-46: o "+" da coluna vazia abria na Etapa 0
+ * e se chamava "Nenhum Negócio nesta Etapa."). A coluna vazia só diz que está
+ * vazia (§14). Os avisos flutuam sobre o quadro (`AvisosFlutuantes`): o Ganhar
+ * não faz o quadro pular.
  *
  * D-14 na tela: o que `usePodeNoCrm` recusa some — um Convidado não arrasta,
  * o menu dele só tem Abrir, e Reabrir um `ganho` fica desligado com o motivo
@@ -40,6 +51,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import type { FunilDetalhado } from "@n1/dominio/crm/funis";
 import { valorPonderado, type NegocioResumo } from "@n1/dominio/crm/negocios";
@@ -52,7 +64,7 @@ import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { DialogoDeEncerramento, type ModoDeEncerramento } from "@/features/crm/dialogo-de-encerramento";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { ColunaDeQuadro, VazioDaColuna } from "@/features/shell/quadro";
-import { Button, EmptyState, EsqueletoDeLinhas, Pilula, RolagemNoTopo, Section, Toast } from "@/features/shell/ui";
+import { AvisosFlutuantes, BotaoDeIcone, Button, EmptyState, EsqueletoDeLinhas, motivoSemCodigo, Pilula, RolagemNoTopo, Section, Toast } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A coluna carrega até 200 Negócios por Funil (UI-SPEC §9); acima disso, o rodapé diz "Mostrando 200 de N". */
@@ -139,8 +151,8 @@ export function QuadroDoFunil({
   proprietarioId,
 }: {
   readonly funilId: string;
-  /** O "+" das colunas vazias: abre o Novo Negócio. */
-  readonly onNovo: () => void;
+  /** O "+" de cada coluna: abre o Novo Negócio já na Etapa dela (crm-46). */
+  readonly onNovo: (etapaId: string) => void;
   /** O filtro "Meus": o Membro da sessão. Ausente, o quadro mostra todos os Negócios do Funil. */
   readonly proprietarioId?: string;
 }) {
@@ -162,8 +174,9 @@ export function QuadroDoFunil({
   const semMover = usePodeNoCrm("mover", "negocio");
   const semGanhar = usePodeNoCrm("ganhar", "negocio");
   const semPerder = usePodeNoCrm("perder", "negocio");
-  const semReabrirGanho = usePodeNoCrm("reabrir", "negocio", { situacao: "ganho" });
-  const semReabrirPerdido = usePodeNoCrm("reabrir", "negocio", { situacao: "perdido" });
+  // Os motivos do Papel sem o código da regra ("(RN-NEG-10)").
+  const semReabrirGanho = motivoSemCodigo(usePodeNoCrm("reabrir", "negocio", { situacao: "ganho" }));
+  const semReabrirPerdido = motivoSemCodigo(usePodeNoCrm("reabrir", "negocio", { situacao: "perdido" }));
 
   const detalhado = funil.data?.funil.id === funilId ? funil.data : undefined;
   const erro = funil.error ?? lista.error;
@@ -180,7 +193,7 @@ export function QuadroDoFunil({
   const abertos = negocios.filter((negocio) => negocio.situacao === "aberto");
   const encerrados = negocios.filter((negocio) => negocio.situacao !== "aberto");
   // UI-SPEC §9: até 200 por Funil; acima disso cada coluna avisa no rodapé.
-  const rodapeDaColuna = pagina.total > pagina.itens.length ? `Mostrando ${pagina.itens.length} de ${pagina.total}` : undefined;
+  const rodapeDaColuna = pagina.total > pagina.itens.length ? `Mostrando ${fmt.number(pagina.itens.length)} de ${fmt.number(pagina.total)}` : undefined;
 
   /**
    * D-05: o cartão vai para a Etapa nova na hora e `POST …/mover` sai em
@@ -193,6 +206,8 @@ export function QuadroDoFunil({
     const destino = etapas.find((etapa) => etapa.id === etapaId);
     if (!destino) return;
     setRecusa(null);
+    // U-239: o aviso do gesto anterior não fica dizendo outra coisa enquanto este grava.
+    setAviso(null);
     const atual = lista.data;
     if (atual) {
       const otimista = {
@@ -206,6 +221,7 @@ export function QuadroDoFunil({
     setRecente(negocio.id);
     try {
       await moverNegocio(negocio.id, { etapaId });
+      setAviso(`“${negocio.titulo}” foi para ${destino.nome}.`);
     } catch (falha) {
       setRecusa(comoErroDeApi(falha, "Não foi possível mover o Negócio. Tente de novo."));
       setRecente(null);
@@ -223,17 +239,18 @@ export function QuadroDoFunil({
 
   const hrefDe = (negocio: NegocioResumo) => `/crm/negocios/${negocio.id}`;
 
-  /** Abrir, Ganhar, Perder e "Mover para …" (todas as Etapas menos a atual): só o que o Papel alcança. */
+  /** Abrir, Ganhar, "Mover para …" (todas as Etapas menos a atual) e, no fim, Perder: só o que o Papel alcança. */
   const acoesDe = (negocio: NegocioResumo): AcaoDoCartao[] => {
     const acoes: AcaoDoCartao[] = [{ label: "Abrir", onSelect: () => router.push(hrefDe(negocio)) }];
     if (semGanhar === undefined) acoes.push({ label: "Ganhar", onSelect: () => setDialogo({ modo: "ganhar", negocio }) });
-    if (semPerder === undefined) acoes.push({ label: "Perder", destructive: true, onSelect: () => setDialogo({ modo: "perder", negocio }) });
     if (semMover === undefined) {
       for (const etapa of etapas) {
         if (etapa.id === negocio.etapaId) continue;
         acoes.push({ label: `Mover para ${etapa.nome}`, onSelect: () => void mover(negocio, etapa.id) });
       }
     }
+    // A destrutiva por último, separada (PADRÕES §1): o "Mover para" não fica embaixo de um Perder vermelho.
+    if (semPerder === undefined) acoes.push({ label: "Perder", destructive: true, separador: true, onSelect: () => setDialogo({ modo: "perder", negocio }) });
     return acoes;
   };
 
@@ -245,12 +262,14 @@ export function QuadroDoFunil({
 
   return (
     <>
-      <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
-      {aviso ? (
-        <Toast tone="success" onDismiss={() => setAviso(null)}>
-          {aviso}
-        </Toast>
-      ) : null}
+      <AvisosFlutuantes>
+        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        {aviso ? (
+          <Toast tone="success" onDismiss={() => setAviso(null)}>
+            {aviso}
+          </Toast>
+        ) : null}
+      </AvisosFlutuantes>
 
       {dialogo ? (
         <DialogoDeEncerramento
@@ -301,12 +320,15 @@ export function QuadroDoFunil({
                   contagem={coluna.length}
                   nome={etapa.nome}
                   {...(etapa.cor ? { cor: etapa.cor } : {})}
+                  {...(semCriar === undefined
+                    ? { mais: <BotaoDeIcone rotulo={`Novo Negócio em ${etapa.nome}`} icone={Plus} tamanho="xs" onClick={() => onNovo(etapa.id)} /> }
+                    : {})}
                   onDrop={() => soltar(etapa.id)}
                   subtitulo={`${etapa.probabilidadePadrao}% padrão · ${fmt.money({ amount: valorDaColuna, currency: MOEDA_DOS_TOTAIS })}`}
                   {...(rodapeDaColuna ? { rodape: rodapeDaColuna } : {})}
                 >
                   {coluna.length === 0 ? (
-                    <VazioDaColuna texto="Nenhum Negócio nesta Etapa." {...(semCriar === undefined ? { onCriar: onNovo } : {})} />
+                    <VazioDaColuna texto="Nenhum Negócio nesta Etapa." />
                   ) : (
                     coluna.map((negocio) => (
                       // Cartão em arraste a 60% (UI-SPEC §4): a coluna de destino não ganha cor nova.
@@ -368,7 +390,7 @@ export function QuadroDoFunil({
                         ) : null}
                       </p>
                       <p className="app-meta mt-1">
-                        Última Etapa: {etapa?.nome ?? "—"}
+                        {etapa ? `Última Etapa: ${etapa.nome}` : "Etapa não encontrada"}
                         {negocio.valor !== null ? ` · ${fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })}` : ""}
                       </p>
                     </Link>

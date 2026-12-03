@@ -134,9 +134,9 @@ export function NovaTarefaConversacionalDialog({
       : !contactId
         ? "Escolha o Contato."
         : !canalId
-          ? "Escolha o Canal da conversa."
+          ? "Escolha o Canal da Conversa."
           : verificando
-            ? "Conferindo a conversa deste Contato…"
+            ? "Conferindo a Conversa deste Contato…"
             : comModelo
               ? modelo.motivo
               : pedeMensagem && mensagem.trim() === ""
@@ -205,9 +205,10 @@ export function NovaTarefaConversacionalDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Nova Tarefa"
-      description="Escolha o Contato e o Canal — a Tarefa nasce com a conversa dele."
+      description="Escolha o Contato e o Canal: a Tarefa nasce com a Conversa dele."
       confirmLabel="Criar"
       wide
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
@@ -236,6 +237,7 @@ export function NovaTarefaConversacionalDialog({
                     value: l.id,
                     label: l.name,
                     // Por onde a Lista atende, dito antes de escolher; sem canais, não recebe Tarefa.
+                    // "canais" em minúscula, como o motivo desta opção (LISTA_SEM_CANAIS, do domínio): as duas frases mudam juntas.
                     detail: sem ? `${caminhoDe(l.id)} · sem canais` : `${caminhoDe(l.id)} · ${tiposDaListaEscolhida(l.id)}`,
                     ...(sem ? { disabledReason: LISTA_SEM_CANAIS } : {}),
                   };
@@ -245,10 +247,10 @@ export function NovaTarefaConversacionalDialog({
           </Field>
         )}
 
-        <Field label="Contato" required hint="Com quem a conversa acontece.">
+        <Field label="Contato" required hint="Com quem a Conversa acontece.">
           {(id) =>
             contatoFixo !== undefined ? (
-              <TextInput id={id} value={nomeDoContato} onChange={() => undefined} disabled disabledReason="O Contato é o desta conversa." />
+              <TextInput id={id} value={nomeDoContato} onChange={() => undefined} disabled disabledReason="O Contato é o desta Conversa." />
             ) : (
               <SeletorDeRegistro
                 id={id}
@@ -265,7 +267,7 @@ export function NovaTarefaConversacionalDialog({
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Canal" required hint="Por onde a conversa acontece.">
+          <Field label="Canal" required hint="Por onde a Conversa acontece.">
             {(id) => (
               <Select
                 id={id}
@@ -281,7 +283,7 @@ export function NovaTarefaConversacionalDialog({
                         : contactId !== "" && identificadores === undefined
                           ? "Lendo o Contato…"
                           : contactId !== "" && canais.length === 0
-                            ? "Nenhum canal desta Lista alcança este Contato"
+                            ? "Nenhum Canal desta Lista alcança este Contato"
                             : "Escolher o Canal"
                 }
                 disabled={!listId || carregandoCanais || semCanais || (contactId !== "" && canais.length === 0)}
@@ -292,7 +294,7 @@ export function NovaTarefaConversacionalDialog({
                       ? "Carregando…"
                       : semCanais
                         ? LISTA_SEM_CANAIS
-                        : "Nenhum canal desta Lista alcança este Contato: acrescente um Identificador a ele."
+                        : "Nenhum Canal desta Lista alcança este Contato: acrescente um Identificador a ele."
                 }
                 options={canais.map((c) => ({
                   value: c.id,
@@ -302,7 +304,7 @@ export function NovaTarefaConversacionalDialog({
               />
             )}
           </Field>
-          <Field label="Título" hint={`Opcional. Vazio, fica “${nomeDoContato || "o nome do Contato"}”.`}>
+          <Field label="Título" hint={nomeDoContato ? `Opcional. Se ficar vazio, o título será “${nomeDoContato}”.` : "Opcional. Se ficar vazio, o título será o nome do Contato."}>
             {(id) => <TextInput id={id} value={titulo} onChange={setTitulo} placeholder="Por exemplo: Enviar cronograma" />}
           </Field>
           {tipos.length > 1 ? (
@@ -339,7 +341,7 @@ export function NovaTarefaConversacionalDialog({
           <Field
             label="Primeira Mensagem"
             required
-            hint="Este Contato não tem conversa aberta neste Canal: a conversa nasce com esta Mensagem."
+            hint="Este Contato não tem Conversa aberta neste Canal: a Conversa nasce com esta Mensagem."
             {...(erro?.campo === "mensagem" ? { error: erro.texto } : {})}
           >
             {(id) => <TextArea id={id} value={mensagem} onChange={setMensagem} rows={3} required placeholder="O que você quer dizer ao Contato" />}

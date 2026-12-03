@@ -56,6 +56,9 @@ function tarefaSoDoServidor() {
   return tarefa!;
 }
 
+/** O nome acessível da opção da Tarefa: o título, seguido do código e da Lista que a opção traz (U-135). */
+const opcaoDaTarefa = (titulo: string): RegExp => new RegExp(`^${titulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+
 const chamadasDeTarefas = () => mundo.fetchFalso.mock.calls.map((c) => new URL(c[0] as string)).filter((u) => u.pathname === "/tarefas");
 
 function Dialogo({ aoEscolher }: { readonly aoEscolher: (e: EscolhaDeAncora) => void }) {
@@ -97,8 +100,8 @@ describe("Âncora do chat: a Tarefa vem do servidor e é garantida antes do bot�
     expect(chamadasDeTarefas()[0]!.searchParams.get("q")).toBe(alvo.title.slice(0, 4));
 
     fireEvent.click(screen.getByLabelText("Registro"));
-    await waitFor(() => expect(screen.getByRole("option", { name: alvo.title })).toBeTruthy());
-    fireEvent.click(screen.getByRole("option", { name: alvo.title }));
+    await waitFor(() => expect(screen.getByRole("option", { name: opcaoDaTarefa(alvo.title) })).toBeTruthy());
+    fireEvent.click(screen.getByRole("option", { name: opcaoDaTarefa(alvo.title) }));
 
     // A Tarefa ainda não chegou: o botão não habilita e diz por quê.
     await waitFor(() => expect(mundo.eventos).toContain(`tarefa:${alvo.id}`));
@@ -132,8 +135,8 @@ describe("Âncora do chat: a Tarefa vem do servidor e é garantida antes do bot�
       fireEvent.change(screen.getByLabelText("Buscar registro"), { target: { value: "ab" } });
     });
     fireEvent.click(screen.getByLabelText("Registro"));
-    await waitFor(() => expect(screen.getByRole("option", { name: alvo.title })).toBeTruthy(), COM_ATRASO);
-    fireEvent.click(screen.getByRole("option", { name: alvo.title }));
+    await waitFor(() => expect(screen.getByRole("option", { name: opcaoDaTarefa(alvo.title) })).toBeTruthy(), COM_ATRASO);
+    fireEvent.click(screen.getByRole("option", { name: opcaoDaTarefa(alvo.title) }));
 
     await waitFor(() => expect(mundo.eventos).toContain("tarefa:tsk_que_nao_existe"));
     await waitFor(() => expect(screen.getByText("A Tarefa não foi encontrada: escolha outra.")).toBeTruthy());

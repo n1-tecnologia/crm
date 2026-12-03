@@ -253,10 +253,10 @@ describe("Tags e Campos em Configurações com os usos do servidor (D-18-07)", (
     await act(async () => {
       responder(usos({ campos: { fd_turma: { filled: 3, archived: 2 } } }));
     });
-    await waitFor(() => expect(linhaDoCampo("Turma").textContent).toMatch(/3 registro\(s\)/));
-    expect(linhaDoCampo("Turma").textContent).toMatch(/2 valor\(es\) arquivado\(s\) fora do alcance/);
+    await waitFor(() => expect(linhaDoCampo("Turma").textContent).toMatch(/3 registros/));
+    expect(linhaDoCampo("Turma").textContent).toMatch(/2 valores arquivados fora do alcance/);
     // Campo que a resposta não traz: nenhuma Tarefa o preencheu.
-    expect(linhaDoCampo("Horas previstas").textContent).toMatch(/0 registro\(s\)/);
+    expect(linhaDoCampo("Horas previstas").textContent).toMatch(/0 registros/);
   });
 });
 
@@ -302,8 +302,8 @@ describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servido
         }),
       );
     });
-    await waitFor(() => expect(document.body.textContent).toMatch(/5 Tarefa\(s\)/));
-    expect(document.body.textContent).toMatch(/1 Tarefa\(s\)/);
+    await waitFor(() => expect(document.body.textContent).toMatch(/5 Tarefas/));
+    expect(document.body.textContent).toMatch(/1 Tarefa(?!s)/);
     expect(document.body.textContent).not.toMatch(/99 Tarefa/);
   });
 
@@ -325,8 +325,8 @@ describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servido
     await act(async () => {
       liberar(usos({ tipos: { tt_reuniao_com: 12, tt_marco_com: 0 } }));
     });
-    await waitFor(() => expect(linhaDo("Reunião").textContent).toMatch(/12 Tarefa\(s\)/));
-    expect(linhaDo("Marco").textContent).toMatch(/0 Tarefa\(s\)/);
+    await waitFor(() => expect(linhaDo("Reunião").textContent).toMatch(/12 Tarefas/));
+    expect(linhaDo("Marco").textContent).toMatch(/0 Tarefas/);
   });
 
   it("Campo: o diálogo de arquivar diz o número do servidor, e só confirma depois de ele chegar", async () => {
@@ -337,7 +337,7 @@ describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servido
       </Raiz>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Ações de Cliente" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Arquivar/ }));
     const dialogo = screen.getByRole("alertdialog");
     expect(dialogo.textContent).toMatch(/Conferindo o uso…/);
     expect(dialogo.textContent).not.toMatch(/preservam o valor/);
@@ -348,7 +348,7 @@ describe("os editores de Conjunto de Status, Campo e Tipo com os usos do servido
     await act(async () => {
       liberar(usos({ campos: { fd_cliente: { filled: 4, archived: 2 } } }));
     });
-    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefa\(s\) preservam o valor gravado/));
+    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefas preservam o valor gravado/));
   });
 });
 
@@ -366,9 +366,9 @@ describe("a ficha do Agente com os usos do servidor (D-18-07)", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/conversas"))).toBe(true));
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/tarefas/usos"))).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "Ações" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Arquivar" }));
-    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefa\(s\) e 3 Conversa\(s\) ficam sem este Responsável/));
+    fireEvent.click(screen.getByRole("button", { name: "Ações do Agente" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Arquivar/ }));
+    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toMatch(/6 Tarefas e 3 Conversas ficam sem este Responsável/));
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/tarefas/usos"))).toHaveLength(1);
   });
 });
@@ -588,7 +588,7 @@ describe("a ficha do Membro com a prévia e a Atividade sob demanda (D-18-07)", 
     await act(async () => {
       liberarPrevia(resposta(200, { ok: true, revisao: REVISAO, previa }));
     });
-    await waitFor(() => expect(document.body.textContent).toMatch(/3 atribuição\(ões\) sem Responsável/));
+    await waitFor(() => expect(document.body.textContent).toMatch(/3 atribuições sem Responsável/));
     expect(document.body.textContent).toMatch(/Agentes/);
 
     // A Atividade do Membro pede só as dele (`ator`) e uma linha a mais que as 15 mostradas.
@@ -627,6 +627,6 @@ describe("o diálogo de remover Membro só abre com a prévia carregada (T-18-55
     await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
     expect(screen.getByRole("alertdialog").textContent).toMatch(/Fica sem Responsável \(1\)/);
     expect(screen.getByRole("alertdialog").textContent).toMatch(/Tarefa que fica sem Responsável/);
-    expect(screen.getByRole("alertdialog").textContent).toMatch(/2 Solicitação\(ões\) de Aprovação/);
+    expect(screen.getByRole("alertdialog").textContent).toMatch(/2 Solicitações de Aprovação/);
   });
 });

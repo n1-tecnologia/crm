@@ -4,14 +4,14 @@ import { MOTIVO_CURTO, comoResolver, estadoEmPalavras } from "./frases-do-microf
 describe("o estado da conversa por voz em palavras", () => {
   it("o microfone de verdade: nada desligado, a frase de cada estado, e respondendo por cima", () => {
     expect(estadoEmPalavras({ microfone: "desligado", respondendo: false, simulacao: null })).toEqual({ aviso: "", agora: "" });
-    expect(estadoEmPalavras({ microfone: "ouvindo", respondendo: false, simulacao: null }).agora).toBe("Pode falar — estou ouvindo.");
+    expect(estadoEmPalavras({ microfone: "ouvindo", respondendo: false, simulacao: null }).agora).toBe("Pode falar, estou ouvindo.");
     expect(estadoEmPalavras({ microfone: "ouvindo", respondendo: true, simulacao: null }).agora).toBe("Respondendo…");
   });
 
   it("a conversa simulada: o motivo curto e o ponto da conversa", () => {
     const falando = { motivo: "sem-microfone", fase: "falando", pergunta: "Quantas tarefas vencidas eu tenho?" } as const;
     expect(estadoEmPalavras({ microfone: "desligado", respondendo: false, simulacao: falando })).toEqual({
-      aviso: "Nenhum microfone encontrado — simulando a sua fala.",
+      aviso: "Nenhum microfone encontrado: simulando a sua fala.",
       agora: "“Quantas tarefas vencidas eu tenho?”",
     });
     expect(estadoEmPalavras({ microfone: "desligado", respondendo: true, simulacao: { ...falando, fase: "esperando" } }).agora).toBe("Respondendo…");

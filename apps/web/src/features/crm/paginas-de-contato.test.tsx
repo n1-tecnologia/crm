@@ -122,6 +122,10 @@ describe("página /crm/contatos/[contato] — só o modelo novo (UCR-06)", () =>
     const container = await montarPagina("nao-existe");
     await vi.waitFor(() => expect(container.textContent).toContain("Contato não encontrado."));
     expect(container.textContent).toContain("Ele pode ter sido excluído permanentemente.");
+    // escritor-C-20: o não encontrado tem saída.
+    expect(container.querySelector('a[href="/crm/contatos"]')?.textContent).toBe("Voltar para Contatos");
+    // Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só "Contato".
+    expect(container.querySelector("h1")?.textContent).toBe("Contato não encontrado");
   });
 
   it("404 da api para um id que existe no modelo antigo também mostra Contato não encontrado (sem recuo)", async () => {
@@ -150,11 +154,11 @@ describe("página /crm/contatos/[contato] — só o modelo novo (UCR-06)", () =>
     expect(container.textContent).not.toContain("Contato não encontrado.");
   });
 
-  it("Contato mesclado (011): a página leva ao sobrevivente e não desenha a ficha do absorvido", async () => {
+  it("Contato mesclado (011): a página leva ao sobrevivente, com ?mesclado= para o aviso (escritor-C-06), e não desenha a ficha do absorvido", async () => {
     rotas["GET /contatos/c_absorvido"] = () =>
       resposta(200, { ok: true, dados: detalhado({ id: "c_absorvido", estado: "mesclado", mescladoEmId: "c_sobrevivente", mescladoEm: "2026-11-01T10:00:00.000Z" }) });
     const container = await montarPagina("c_absorvido");
-    await vi.waitFor(() => expect(trocarRota).toHaveBeenCalledWith("/crm/contatos/c_sobrevivente"));
+    await vi.waitFor(() => expect(trocarRota).toHaveBeenCalledWith("/crm/contatos/c_sobrevivente?mesclado=c_absorvido"));
     expect(container.textContent).not.toContain("ana@x.com");
     expect(container.textContent).not.toContain("Ana Souza");
   });

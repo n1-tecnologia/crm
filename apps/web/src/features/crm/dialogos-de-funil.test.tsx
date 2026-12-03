@@ -6,6 +6,7 @@
  * de antes; só a fonte muda. Nenhuma rede: `fetch` roteado por URL, sessão falsa.
  */
 
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
@@ -196,6 +197,49 @@ describe("RemoveStageDialog — remapear e remover pela api", () => {
     montar(<RemoveStageDialog funilId="f1" etapaId={null} onClose={vi.fn()} onDone={vi.fn()} />);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
+
+  it("(d) WP5: sem Negócios a Etapa só confirma (sem corpo vazio), remove por DELETE /etapas/e2 e o foco vai ao Adicionar Etapa", async () => {
+    // "Proposta" sem Negócio nenhum: o caminho de TODA remoção sem Negócios, que agora passa sempre pelo diálogo.
+    const semNegociosNaProposta = funil("f1", "Vendas", [etapa("f1", "e1", 1, "Novo", 10, { abertos: 2 }), etapa("f1", "e2", 2, "Proposta", 50)]);
+    // A leitura da ficha e o DELETE devolvem o Funil (o `invalidarCrm` é espiado: nada relê).
+    fetchMock.mockImplementation(async () => resposta(200, { ok: true, dados: semNegociosNaProposta }));
+    const onDone = vi.fn();
+    const onClose = vi.fn();
+    function ComOAdicionar({ etapaId }: { readonly etapaId: string | null }) {
+      const adicionar = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={adicionar} type="button">
+            Adicionar Etapa
+          </button>
+          <RemoveStageDialog funilId="f1" etapaId={etapaId} onClose={onClose} onDone={onDone} focoAoConcluir={adicionar} />
+        </>
+      );
+    }
+    const { rerender } = montar(<ComOAdicionar etapaId="e2" />);
+
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo.textContent).toContain("Nenhum Negócio ocupa esta Etapa");
+    // Sem Negócios e sem recusa o diálogo não tem corpo: só o cabeçalho e o rodapé (nada de faixa vazia de 32 px).
+    expect(dialogo.children.length).toBe(2);
+    expect(within(dialogo).queryByRole("combobox", { name: "Etapa de destino" })).toBeNull();
+
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Remover Etapa" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("Etapa Proposta removida."));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const [[url, init]] = escritas() as [[string, RequestInit]];
+    expect(url).toBe("http://api/etapas/e2");
+    expect(init.method).toBe("DELETE");
+
+    // A URL perde o parâmetro (a página fecha o diálogo): a linha da Etapa saiu com o ⋯, e o foco vai ao Adicionar Etapa.
+    rerender(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ComOAdicionar etapaId={null} />
+      </SWRConfig>,
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adicionar Etapa" }));
+  });
 });
 
 describe("MigrateFunnelDialog — migrar Negócios pela api", () => {
@@ -285,6 +329,36 @@ describe("MigrateFunnelDialog — migrar Negócios pela api", () => {
     rotear(() => resposta(200, { ok: true, dados: ORIGEM }));
     montar(<MigrateFunnelDialog funilId="f1" open={false} onClose={vi.fn()} onDone={vi.fn()} />);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("Fechamento · Frente D2 (U-064): as contagens dos diálogos do Funil", () => {
+  it("(D2-1) remover a Etapa: o milhar nas contagens, o zero no plural e o verbo que concorda com 1 ('precisa')", async () => {
+    FICHAS.f7 = funil("f7", "Grande", [etapa("f7", "k1", 1, "Novo", 10, { abertos: 1234, naLixeira: 1 }), etapa("f7", "k2", 2, "Proposta", 50)]);
+    rotear(() => resposta(200, { ok: true, dados: FICHAS.f7 }));
+    const onDone = vi.fn();
+    montar(<RemoveStageDialog funilId="f7" etapaId="k1" onClose={vi.fn()} onDone={onDone} />);
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1.234 abertos · 0 ganhos · 0 perdidos"));
+    expect(document.body.textContent).toContain("1 na Lixeira, que também precisa de destino");
+    expect(document.body.textContent).toContain("1.235 Negócios estão nela.");
+    expect(document.body.textContent).not.toMatch(/\b1234\b|\b1235\b/);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Etapa de destino" }));
+    fireEvent.click(screen.getByRole("option", { name: /Proposta/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remapear e remover" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("1.235 Negócios remapeados para “Proposta” e a Etapa foi removida."));
+    delete FICHAS.f7;
+  });
+
+  it("(D2-2) migrar Negócios: o aviso de sucesso leva o milhar", async () => {
+    rotear(() => resposta(200, { ok: true, dados: { migrados: 1234 } }));
+    const onDone = vi.fn();
+    montar(<MigrateFunnelDialog funilId="f1" open onClose={vi.fn()} onDone={onDone} />);
+    await escolher("Funil de destino", /Pós-venda/);
+    await screen.findByRole("combobox", { name: /Novo · 4 Negócios/ });
+    fireEvent.click(screen.getByRole("button", { name: "Migrar Negócios" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("1.234 Negócios migrados para “Pós-venda”."));
   });
 });

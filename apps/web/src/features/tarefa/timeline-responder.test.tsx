@@ -273,7 +273,7 @@ describe("(f) prova negativa: o \"ok\" no compositor raiz não confere", () => {
     publicarResumo();
     renderizar(CP.financeiroId);
 
-    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém. Ctrl+Enter envia.");
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.");
     fireEvent.change(campo, { target: { value: "ok" } });
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(transporte.gravarMock).toHaveBeenCalledTimes(1));

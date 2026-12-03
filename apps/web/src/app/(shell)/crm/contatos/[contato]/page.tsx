@@ -12,15 +12,19 @@
  * endereço abre a ficha nova.
  *
  * Contato `mesclado` (RN-CON-14, 011): o absorvido é terminal e somente leitura. A
- * ficha dele não existe; quem chega por um link velho vai para o sobrevivente.
+ * ficha dele não existe; quem chega por um link velho vai para o sobrevivente, com
+ * `?mesclado=<absorvido>` para a ficha dizer quem foi mesclado ali e quando
+ * (escritor-C-06: o link antigo levava a outro Contato, calado).
+ *
+ * O "não encontrado" tem saída: "Voltar para Contatos" (escritor-C-20).
  */
 
 import { use, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useContato } from "@/dados/crm/contatos";
-import { FichaDeContato } from "@/features/crm/ficha-de-contato";
-import { CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
+import { FichaDeContato, PARAMETRO_MESCLADO } from "@/features/crm/ficha-de-contato";
+import { BotaoLink, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
 
 export default function ContatoPage({ params }: { params: Promise<{ contato: string }> }) {
   const { contato } = use(params);
@@ -29,16 +33,25 @@ export default function ContatoPage({ params }: { params: Promise<{ contato: str
   const sobrevivente = data?.contato.estado === "mesclado" ? data.contato.mescladoEmId : null;
 
   useEffect(() => {
-    if (sobrevivente) router.replace(`/crm/contatos/${sobrevivente}`);
-  }, [sobrevivente, router]);
+    if (sobrevivente) router.replace(`/crm/contatos/${sobrevivente}?${PARAMETRO_MESCLADO}=${encodeURIComponent(contato)}`);
+  }, [sobrevivente, contato, router]);
 
   // 404 antes de tudo: um Contato excluído de vez em outro lugar não pode seguir aparecendo com o dado velho do cache.
   if (error instanceof ErroDeApi && error.status === 404) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Contato" />
+        {/* Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só o tipo. */}
+        <PageHeader title="Contato não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Contato não encontrado." hint="Ele pode ter sido excluído permanentemente." />
+          <EmptyState
+            title="Contato não encontrado."
+            hint="Ele pode ter sido excluído permanentemente."
+            action={
+              <BotaoLink href="/crm/contatos" size="sm">
+                Voltar para Contatos
+              </BotaoLink>
+            }
+          />
         </CorpoDeTela>
       </div>
     );

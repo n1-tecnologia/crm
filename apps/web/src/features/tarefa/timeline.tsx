@@ -32,22 +32,25 @@
 
 import { ChevronRight, MessageSquareReply, Send } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import { CabecalhoDaAtividade, formatarQuando, normalizarBusca, type FiltroDaAtividade } from "@/features/tarefa/feed-de-atividade";
+import { CabecalhoDaAtividade, formatarQuando, fraseDoRegistro, normalizarBusca, type FiltroDaAtividade } from "@/features/tarefa/feed-de-atividade";
 import { addTaskComment } from "@n1/dominio/operations";
-import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
 import { AlteracaoDeDescricao } from "@/features/tarefa/alteracao-de-descricao";
 import { useData, useLastResult, useRun } from "@/dados/store";
 import type { Formatters } from "@/features/shell/format";
 import { ACTOR_KIND_LABEL } from "@/features/shell/format";
 import {
   ActorAvatar,
+  atividadesSemCodigo,
   Button,
   CabecalhoDePainel,
   EmptyState,
   Esqueleto,
+  formatarNumero,
   Icone,
   Painel,
   Pilula,
+  ReservaFixaDoRobo,
+  TextoTruncado,
 } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 import type { ActivityRecord, ActorRef, Comment, Id, Task } from "@n1/dominio/types";
@@ -157,9 +160,10 @@ function entradasDaTarefa(state: DataState, task: Task): readonly Entrada[] {
   const comentarios: Entrada[] = task.comments
     .filter((c) => !c.deletedAt)
     .map((comment) => ({ tipo: "comentario", at: comment.createdAt, comment }) as const);
-  const atividades: Entrada[] = state.activity
-    .filter((record) => record.objectId === task.id || (record.objectType === "approvalRequest" && aprovacoesDaTarefa.has(record.objectId)))
-    .map((record) => ({ tipo: "atividade", at: record.at, record }) as const);
+  // U-064: a ação e o detalhe do Registro saem sem o código de regra e sem o plural de máquina do domínio.
+  const atividades: Entrada[] = atividadesSemCodigo(
+    state.activity.filter((record) => record.objectId === task.id || (record.objectType === "approvalRequest" && aprovacoesDaTarefa.has(record.objectId))),
+  ).map((record) => ({ tipo: "atividade", at: record.at, record }) as const);
   return [...comentarios, ...atividades].sort((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -227,9 +231,9 @@ function LinhaDeComentario({
         {/* Quebra quando não cabe: nome, selos e hora numa linha só empurravam o cartão para fora do painel. */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <ActorAvatar kind={comment.author.kind} name={nome} />
-          <span className="app-base min-w-0 truncate" style={{ fontWeight: 600, color: "var(--texto)" }}>
+          <TextoTruncado className="app-base min-w-0" style={{ fontWeight: 600, color: "var(--texto)" }}>
             {nome}
-          </span>
+          </TextoTruncado>
           {tipo ? <Pilula tom="neutro">{tipo}</Pilula> : null}
           {roteamento === "pagamento" ? <Pilula tom="aviso">Pedido de aprovação</Pilula> : null}
           {roteamento === "resumo" ? <Pilula tom="aviso">Conferência do Resumo</Pilula> : null}
@@ -284,8 +288,11 @@ function LinhaDeAtividade({
 }) {
   const nome = resolverNomeDoAtor(state, record.actor);
   // T-02-10 — Ator de integração: só o rótulo da ação. `before`/`after`/`detail`
-  // podem carregar payload, CPF/CNPJ ou signed URL, então nunca renderizam aqui.
-  const ehIntegracao = record.actor.kind === "integration";
+  // podem carregar payload, CPF/CNPJ ou signed URL, então nunca renderizam aqui
+  // (`fraseDoRegistro` os tira). U-184: a mesma frase do Feed da Tarefa, com as
+  // datas em dd/mm/aaaa, a Prioridade como a ficha a mostra, "Importada do
+  // ClickUp" e o Status inicial numa frase só; U-069: quem e o quê separados.
+  const frase = fraseDoRegistro(record, timeZone);
 
   // A linha discreta do ClickUp: bolinha · quem fez o quê · quando, à direita.
   return (
@@ -295,11 +302,9 @@ function LinhaDeAtividade({
       </span>
       <span className="app-sm min-w-0 flex-1 break-words leading-5" style={{ color: "var(--texto-3)", overflowWrap: "anywhere" }}>
         <span>{nome}</span>
-        {record.delegate ? ` em nome de ${resolverNomeDoAtor(state, record.delegate)}` : ""} {record.action}
-        {!ehIntegracao && !ehAlteracaoDeDescricao(record) && (record.before || record.after)
-          ? ` (${record.before ?? "—"} → ${record.after ?? "—"})`
-          : ""}
-        {!ehIntegracao && record.detail ? ` · ${record.detail}` : ""} <AlteracaoDeDescricao record={record} />
+        {record.delegate && frase.mostraDelegado ? ` em nome de ${resolverNomeDoAtor(state, record.delegate)}` : ""} · {frase.acao}
+        {frase.antesDepois}
+        {frase.detalhe ? ` · ${frase.detalhe}` : ""} <AlteracaoDeDescricao record={record} />
       </span>
       <time dateTime={record.at} className="app-sm shrink-0 whitespace-nowrap leading-5" style={{ color: "var(--texto-3)" }}>
         {formatarQuando(record.at, timeZone)}
@@ -502,7 +507,11 @@ function Compositor({
           disabled={controlador.enviando}
           aria-autocomplete="list"
           aria-controls={sugestoes.length > 0 ? `${id}-sugestoes` : undefined}
-          placeholder={resposta ? "Responder…" : "Escreva um comentário. @ menciona alguém. Ctrl+Enter envia."}
+          // O atalho que o campo atende, para o leitor de tela: o placeholder não o diz mais.
+          aria-keyshortcuts="Control+Enter"
+          // U-069 — curto para caber inteiro no campo de duas linhas; o Ctrl+Enter está na dica do enviar (também com o
+          // campo vazio) e no `aria-keyshortcuts` do campo.
+          placeholder={resposta ? "Responder…" : "Escreva um comentário. @ menciona alguém."}
           className="campo block"
           // O canto inferior direito é do botão de enviar: o texto não passa por baixo dele.
           style={{ height: "auto", paddingBlock: "var(--e-2)", paddingRight: "var(--controle-h)", resize: "none" }}
@@ -510,7 +519,7 @@ function Compositor({
         <button
           type="submit"
           aria-label={rotuloDoEnvio}
-          title={texto.trim() === "" ? "Escreva o comentário antes de enviar." : `${rotuloDoEnvio} (Ctrl+Enter)`}
+          title={texto.trim() === "" ? "Escreva o comentário antes de enviar. Ctrl+Enter envia." : `${rotuloDoEnvio} (Ctrl+Enter)`}
           disabled={texto.trim() === "" || controlador.enviando}
           className="btn-icone btn-icone-enviar absolute"
           style={{ right: "var(--e-1)", bottom: "var(--e-1)" }}
@@ -540,7 +549,7 @@ function Compositor({
                   className="item-menu w-full"
                 >
                   <ActorAvatar kind="member" name={membro.displayName} />
-                  <span className="min-w-0 flex-1 truncate">{membro.displayName}</span>
+                  <TextoTruncado className="min-w-0 flex-1">{membro.displayName}</TextoTruncado>
                 </button>
               </li>
             ))}
@@ -568,7 +577,23 @@ function Compositor({
 /** Uma sequência de Atividade maior que isto recolhe o miolo em "Mostrar mais". */
 const ATIVIDADES_SEM_RECOLHER = 4;
 
-export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonly fmt: Formatters; readonly readOnly: boolean }) {
+export function Timeline({
+  task,
+  fmt,
+  readOnly,
+  reservaDoRobo = false,
+}: {
+  readonly task: Task;
+  readonly fmt: Formatters;
+  readonly readOnly: boolean;
+  /**
+   * Terceira passada · P3-5 (U-184) — a reserva do robô no fim da coluna (a `ReservaFixaDoRobo` da casca), na página
+   * cheia: as entradas encostam embaixo, como num chat, e o robô, acima da doca do compositor, ficava sobre a hora da
+   * última. Com poucas entradas a coluna não rola, e o robô não punha a reserva dele; quando ela rola, a fixa desliga e
+   * vale a do robô. No popup, não: lá o robô já sai da frente pelo `aria-modal`, e a reserva só deixaria um vão.
+   */
+  readonly reservaDoRobo?: boolean;
+}) {
   const state = useData((data) => data);
   const [janela, setJanela] = useState(TIMELINE_PAGE_SIZE);
   const [busca, setBusca] = useState("");
@@ -600,7 +625,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
     const texto =
       entrada.tipo === "comentario"
         ? `${resolverNomeDoAtor(state, entrada.comment.author)} ${entrada.comment.content}`
-        : `${resolverNomeDoAtor(state, entrada.record.actor)} ${entrada.record.action}`;
+        : `${resolverNomeDoAtor(state, entrada.record.actor)} ${entrada.record.action} ${fraseDoRegistro(entrada.record, timeZone).acao}`;
     return normalizarBusca(texto).includes(termo);
   });
   const temMais = entradas.length > janela;
@@ -685,7 +710,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
                           style={{ color: "var(--texto-3)" }}
                         >
                           <Icone de={ChevronRight} tamanho="xs" />
-                          Mostrar mais <span className="app-numero">({escondidas})</span>
+                          Mostrar mais <span className="app-numero">({formatarNumero(escondidas)})</span>
                         </button>
                       </li>
                       {bloco.itens.slice(-2).map(linhaDeAtividade)}
@@ -695,6 +720,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
               </ol>
             </>
           )}
+          {reservaDoRobo ? <ReservaFixaDoRobo /> : null}
         </div>
       </div>
       {readOnly ? null : (
@@ -703,7 +729,7 @@ export function Timeline({ task, fmt, readOnly }: { readonly task: Task; readonl
             // 06-14 — o efeito silencioso do gap: um "ok" aqui é Comentário raiz, e a ponte só lê respostas no fio do Resumo.
             <p className="app-meta mb-2">
               {semOkPeloFio
-                ? 'Para pedir ajuste no Resumo pelo tópico, use "Responder" no Comentário do Resumo; conferir é pelo botão do card.'
+                ? 'Para pedir ajuste no Resumo pelo tópico, use "Responder" no Comentário do Resumo; conferir é pelo botão do cartão.'
                 : 'Para conferir o Resumo pelo tópico, use "Responder" no Comentário do Resumo; um comentário novo aqui não confere.'}
             </p>
           ) : null}

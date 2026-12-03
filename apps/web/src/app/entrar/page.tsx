@@ -13,21 +13,39 @@
  * A classe é a mesma, então a aparência é a mesma.
  *
  * Fora da casca: um cartão sólido centrado sobre a grade de pontos.
+ *
+ * Segunda passada · G5: a nota de arquitetura do pé ("Quem entra é o Usuário;
+ * o Membro…", U-061) virou o caminho de quem não consegue entrar; os links soltos
+ * têm 24 px de alvo (U-066); e o link de nova senha vencido ou já usado chega
+ * aqui com o aviso e o "Pedir novo link" (U-062, o `proxy.ts` manda
+ * `?aviso=link-usado`).
+ *
+ * Terceira passada · P3-6 (U-063): o h1 diz a tela, "Entrar", com o produto no
+ * sobre-título, no desenho do cabeçalho do Formulário público (era o h1 só com a
+ * marca); a aba diz "Entrar · N1 Digital" (`layout.tsx`); e o rodapé legal é o
+ * mesmo do "Esqueci a senha" (`rodape-legal.tsx`).
  */
 
 import Link from "next/link";
 import { Suspense, useActionState } from "react";
 import { useSearchParams } from "next/navigation";
 import { entrar, type EstadoDoLogin } from "./actions";
+import { ALVO_DE_LINK, RodapeLegal } from "./rodape-legal";
 import { Button, Field } from "@/design/components";
 import { Painel } from "@/features/shell/ui";
+import { MARCA } from "@/features/shell/titulo-da-aba";
 
 const inicial: EstadoDoLogin = {};
 
-/** 12.3.4 — `/entrar/confirmar` volta para cá com `?aviso=` quando o link do e-mail não serve mais. */
-const AVISOS: Readonly<Record<string, string>> = {
-  "convite-vencido": "Este link venceu. Peça outro a quem te convidou.",
-  "senha-vencida": "Este link venceu. Peça outro em “Esqueci a senha”.",
+/**
+ * 12.3.4 — `/entrar/confirmar` volta para cá com `?aviso=` quando o link do e-mail não serve mais, e o `proxy.ts`
+ * também, quando `/entrar/nova-senha` abre sem a sessão que o link daria (`link-usado`). `novoLink`: o aviso
+ * oferece "Pedir novo link" (só a senha se pede de novo por aqui; o convite, só quem convidou reenvia).
+ */
+const AVISOS: Readonly<Record<string, { readonly frase: string; readonly novoLink?: true }>> = {
+  "convite-vencido": { frase: "Este link venceu. Peça outro a quem te convidou." },
+  "senha-vencida": { frase: "Este link venceu. Peça outro em “Esqueci a senha”.", novoLink: true },
+  "link-usado": { frase: "Este link expirou ou já foi usado.", novoLink: true },
 };
 
 /**
@@ -55,15 +73,23 @@ function FormularioDeEntrada() {
     <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <Painel solido className="p-6">
-          <h1 className="ed-titulo">N1 Digital</h1>
+          <header className="grid gap-1">
+            <p className="ed-eyebrow">{MARCA}</p>
+            <h1 className="ed-titulo">Entrar</h1>
+          </header>
           <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>
             Entre com o e-mail e a senha da sua conta.
           </p>
 
           {aviso ? (
-            <p role="alert" className="app-sm mt-4" style={{ color: "var(--erro)" }}>
-              {aviso}
-            </p>
+            <div role="alert" className="app-sm mt-4 flex flex-wrap items-center gap-x-2">
+              <span style={{ color: "var(--erro)" }}>{aviso.frase}</span>
+              {aviso.novoLink ? (
+                <Link href="/entrar/esqueci" className={`underline underline-offset-2 ${ALVO_DE_LINK}`} style={{ color: "var(--acento)" }}>
+                  Pedir novo link
+                </Link>
+              ) : null}
+            </div>
           ) : null}
 
           <form action={acao} className="mt-6 flex flex-col gap-4">
@@ -110,24 +136,16 @@ function FormularioDeEntrada() {
           </form>
 
           <p className="app-sm mt-4 text-center">
-            <Link href="/entrar/esqueci" className="hover:underline">
+            <Link href="/entrar/esqueci" className={`hover:underline ${ALVO_DE_LINK}`}>
               Esqueci a senha
             </Link>
           </p>
         </Painel>
 
         <p className="app-sm mt-4 text-center" style={{ color: "var(--texto-3)" }}>
-          Quem entra é o Usuário; o Membro — e tudo o que ele pode ver — é resolvido a partir dele.
+          Problemas para entrar? Fale com o administrador da sua empresa.
         </p>
-        <p className="app-meta mt-2 text-center">
-          <Link href="/privacidade" className="hover:underline">
-            Política de Privacidade
-          </Link>
-          {" · "}
-          <Link href="/termos" className="hover:underline">
-            Termos e Condições
-          </Link>
-        </p>
+        <RodapeLegal />
       </div>
     </main>
   );

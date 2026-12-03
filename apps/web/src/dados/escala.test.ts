@@ -22,7 +22,7 @@ import { applyView, CP } from "@n1/dominio/operations";
 import { buildSeed } from "@n1/dominio/seed";
 import type { DataState } from "@n1/dominio/state";
 import type { Id, Task } from "@n1/dominio/types";
-import { applyFinanceFilters, FILTROS_INICIAIS, financeProfileOf, pagoEm, PAGAR_PROFILE } from "@/features/estrutura/financeiro/lens";
+import { applyFinanceFilters, FILTROS_INICIAIS, financeProfileOf, pagoEm, PAGAR_PROFILE, quitacoesDaLista } from "@/features/estrutura/financeiro/lens";
 import type { RespostaDeFatiaDeTarefas, Transporte } from "./transporte";
 import { criarStore } from "./store";
 
@@ -106,14 +106,18 @@ function ordensDeTodasAsColecoes(estado: DataState): Ordens {
 
 /**
  * O que a página da Lista roda sobre as Tarefas da Lista, sem a tela: o filtro de Tarefas-raiz com o ciclo EFETIVO, a
- * Visualização, a lente financeira e o `pagoEm` de cada conta paga (que varre a Atividade).
+ * Visualização, a lente financeira e o `pagoEm` de cada conta paga, com o índice das quitações montado uma vez, como a
+ * página faz (a Atividade é varrida uma vez por render, não uma por conta).
  */
 function pipelineDaPagina(estado: DataState, listId: Id): { readonly doFiltro: number; readonly filtradas: number; readonly pagas: number } {
   const todas = estado.tasks.filter((t) => t.listId === listId && t.parentTaskId === undefined).filter((t) => effectiveLifecycleOfTask(estado, t.id) === "ativo");
   const vistas = applyView(estado, todas, { filters: {} }, AGORA);
   const filtradas = applyFinanceFilters(estado, vistas, FILTROS_INICIAIS, AGORA);
+  // Como a página: o índice das quitações sai UMA vez por render (U-166) e vai a `pagoEm`; sem ele, cada conta paga
+  // montaria o próprio (uma passada pela Atividade inteira por conta).
+  const quitacoes = quitacoesDaLista(estado, listId);
   let pagas = 0;
-  for (const t of filtradas) if (financeProfileOf(t.listId) && pagoEm(estado, t) !== undefined) pagas += 1;
+  for (const t of filtradas) if (financeProfileOf(t.listId) && pagoEm(estado, t, quitacoes) !== undefined) pagas += 1;
   return { doFiltro: todas.length, filtradas: filtradas.length, pagas };
 }
 

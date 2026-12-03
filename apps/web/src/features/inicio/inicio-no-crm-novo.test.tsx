@@ -15,13 +15,19 @@ import { SWRConfig } from "swr";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import { conferirJanelaDeEstatisticas, type EstatisticasDoCrm, type LeadAAtenderDoCrm, type PanoramaDoCrm } from "@n1/dominio/crm/inicio";
 import { qualificacoesDeLead } from "@n1/dominio/derive-resumo";
-import { diaCivilNoFuso } from "@n1/dominio/recortes-de-tarefas";
+import { digestoDoMembro } from "@n1/dominio/digesto-do-membro";
+import { containerPath, effectiveLifecycleOfTask, isTerminalCategory, memberReachesContainer, memberSeesTask, statusCategory, tarefasAbertasDoMembro } from "@n1/dominio/derive";
+import { diaCivilNoFuso, recortesDeTarefas } from "@n1/dominio/recortes-de-tarefas";
+import { vencemHoje } from "@/features/estrutura/vencem-hoje";
 import { buildSeed } from "@n1/dominio/seed";
+import type { Task } from "@n1/dominio/types";
 import { conversaAntigaDeTeste } from "@/testes/crm-antigo-de-teste";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
 import { makeFormatters } from "@/features/shell/format";
+import { BarraGlobal } from "@/features/shell/barra-global";
 import { montarPanorama, useRespostaDoRobo } from "./panorama-do-robo";
+import type { RespostaComLigacoes } from "./respostas-do-robo";
 import { ResumoDoInicio } from "./resumo-do-inicio";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
@@ -116,8 +122,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function montar() {
+async function montar(ajustar?: (dados: ReturnType<typeof buildSeed>) => void) {
   const dados = buildSeed();
+  ajustar?.(dados);
   // O seed não cria mais Contato nem Conversa (15-31): a Conversa não lida do modelo antigo, que o Início NÃO lê, é posta aqui.
   dados.conversations.push(conversaAntigaDeTeste({ id: "cnv_sdr_1", atribuidaA: THIAGO, title: "Iallas, Full Face Avançado" }));
   const transporte: Transporte = {
@@ -144,6 +151,34 @@ const bloco = (titulo: string): HTMLElement => {
   if (!secao) throw new Error(`bloco ${titulo} sem seção`);
   return secao;
 };
+
+describe("Início › Para hoje (WP4, trabalho-28)", () => {
+  it("conta a Tarefa que vence hoje sem hora: o MESMO número da aba «Hoje» de Minhas Tarefas, para onde leva", async () => {
+    let esperado = 0;
+    let soComHora = 0;
+    let doDominio = 0;
+    await montar((dados) => {
+      const fuso = dados.workspace.locale.timezone;
+      const tarefa = dados.tasks.find((t) => t.parentTaskId === undefined && t.lifecycle === "ativo" && t.listId === "lst_prospeccao")!;
+      tarefa.assignees = [{ kind: "member", id: THIAGO }];
+      tarefa.dueDate = { form: "civilDay", value: diaCivilNoFuso(new Date(), fuso) };
+      const recortes = recortesDeTarefas(dados, THIAGO, new Date());
+      esperado = vencemHoje(recortes, fuso, new Date()).length;
+      // O recorte `hoje` do domínio já é "vence hoje, com ou sem hora" (o servidor o pagina e o digesto o conta): a
+      // agenda só com hora é a parte dele de forma `instant`.
+      doDominio = recortes.hoje.length;
+      soComHora = recortes.hoje.filter((t) => t.dueDate?.form === "instant").length;
+    });
+    // A agenda só com hora (a conta de antes) deixaria a Tarefa do dia inteiro de fora.
+    expect(esperado).toBe(soComHora + 1);
+    // E o domínio, que é de onde o servidor tira o número, diz o mesmo que a conta da tela.
+    expect(doDominio).toBe(esperado);
+
+    const atalho = screen.getByText("Para hoje", { selector: "span" }).closest("a") as HTMLAnchorElement;
+    expect(atalho.getAttribute("href")).toBe("/estrutura/tarefas?recorte=hoje");
+    expect(atalho.textContent).toContain(String(esperado));
+  });
+});
 
 describe("Início › Leads a atender (15-23, tracer)", () => {
   it("lista os Leads que a api devolveu, com o motivo e o link certo, e pede só as Qualificações Lead do Catálogo", async () => {
@@ -277,17 +312,124 @@ describe("Início › Estatísticas (15-23)", () => {
     });
   });
 
-  it("recusa da api: as métricas do CRM ficam em zero e a tela diz que não carregaram, sem esconder as Tarefas", async () => {
+  it("recusa da api: as métricas do CRM ficam sem número (nunca um zero falso), a tela diz que não leu e tenta de novo, sem esconder as Tarefas", async () => {
+    // Segunda passada (U-016): antes a tela dizia "aparecem zeradas" e escrevia 0 em cada uma.
+    let recusar = true;
     fetchMock.mockImplementation(async (url: string) => {
       const alvo = new URL(url);
       if (alvo.pathname === "/crm/inicio/estatisticas") {
-        return { ok: false, status: 403, json: async () => ({ ok: false, error: "Sem acesso.", codigo: "SEM_PERMISSAO" }) } as Response;
+        if (recusar) return { ok: false, status: 403, json: async () => ({ ok: false, error: "Sem acesso.", codigo: "SEM_PERMISSAO" }) } as Response;
+        return resposta({ ok: true, dados: SEM_ESTATISTICAS });
       }
       return resposta({ ok: true, itens: [], total: 0 });
     });
     await montar();
-    await waitFor(() => expect(screen.getByText(/estatísticas do CRM não carregaram/i)).toBeTruthy());
-    expect(screen.getByRole("button", { name: /Tarefas concluídas/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Não consegui ler as estatísticas do CRM agora/)).toBeTruthy());
+    for (const metrica of ["Mensagens enviadas", "Conversas resolvidas", "Negócios ganhos"]) {
+      const botao = screen.getByRole("button", { name: new RegExp(metrica) });
+      expect(botao.textContent).toContain("Não consegui ler agora");
+      expect(botao.textContent).not.toMatch(/\d/);
+    }
+    expect(screen.getByRole("button", { name: /Tarefas concluídas/ }).textContent).toMatch(/\d/);
+    // Fechamento · Frente D5 (U-064): o gráfico da métrica que não leu diz qual, com o artigo e o substantivo do domínio
+    // em maiúscula (era "Não consegui ler negócios ganhos agora.", o rótulo todo em minúscula).
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Negócios ganhos/ }));
+    });
+    expect(screen.getByText("Não consegui ler os Negócios ganhos agora.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Mensagens enviadas/ }));
+    });
+    expect(screen.getByText("Não consegui ler as Mensagens enviadas agora.")).toBeTruthy();
+
+    recusar = false;
+    const antes = chamadas("/crm/inicio/estatisticas").length;
+    await act(async () => {
+      fireEvent.click(within(screen.getByText(/Não consegui ler as estatísticas do CRM agora/).parentElement as HTMLElement).getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(chamadas("/crm/inicio/estatisticas").length).toBeGreaterThan(antes));
+    await waitFor(() => expect(screen.queryByText(/Não consegui ler as estatísticas do CRM agora/)).toBeNull());
+    expect(screen.getByRole("button", { name: /Mensagens enviadas/ }).textContent).toContain("0");
+  });
+
+  it("U-077: sem nada no período, o gráfico diz isso em palavras (não sete trilhos iguais); com valor, desenha as colunas", async () => {
+    await montar((dados) => {
+      // Nenhuma Tarefa do Membro concluída: a métrica escolhida (a que mais tem) fica em zero.
+      for (const tarefa of dados.tasks) tarefa.assignees = tarefa.assignees.filter((a) => a.id !== THIAGO);
+    });
+    await waitFor(() => expect(chamadas("/crm/inicio/estatisticas")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText("Nenhuma Tarefa concluída nos últimos 7 dias.")).toBeTruthy());
+    expect(document.querySelector("figure.colunas")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mês" }));
+    });
+    await waitFor(() => expect(screen.getByText("Nenhuma Tarefa concluída nos últimos 30 dias.")).toBeTruthy());
+  });
+
+  it("U-077: com um número no período, o gráfico desenha as colunas", async () => {
+    const dados = buildSeed();
+    const fuso = dados.workspace.locale.timezone;
+    const hoje = diaCivilNoFuso(new Date(), fuso);
+    estatisticas = (url) => {
+      const contemAgora = Date.parse(url.searchParams.get("desde") ?? "") <= Date.now() && Date.now() <= Date.parse(url.searchParams.get("ate") ?? "");
+      return { ...SEM_ESTATISTICAS, fuso, mensagensEnviadas: contemAgora ? [{ dia: hoje, quantidade: 3 }] : [] };
+    };
+    await montar((estado) => {
+      for (const tarefa of estado.tasks) tarefa.assignees = tarefa.assignees.filter((a) => a.id !== THIAGO);
+    });
+    await waitFor(() => expect(document.querySelector("figure.colunas")).not.toBeNull());
+    expect(screen.queryByText(/Nenhuma Mensagem enviada/)).toBeNull();
+  });
+});
+
+describe("Início › a leitura que falha não vira zero (segunda passada, U-016)", () => {
+  const falha = (): Response => ({ ok: false, status: 500, json: async () => ({ ok: false, error: "Erro interno." }) }) as Response;
+
+  it("sem resposta de GET /conversas, o atalho diz «Não consegui ler agora» com «Tentar de novo» (nunca «0 · nada novo»), e o bloco não diz «Nenhuma Mensagem nova.»", async () => {
+    let falhar = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/conversas") return falhar ? falha() : resposta({ ok: true, itens: conversas, total: conversas.length });
+      if (alvo.pathname === "/crm/inicio/estatisticas") return resposta({ ok: true, dados: SEM_ESTATISTICAS });
+      if (alvo.pathname === "/crm/inicio/leads-a-atender") return resposta({ ok: true, itens: [], total: 0 });
+      return resposta({ ok: true, itens: [], total: 0 });
+    });
+    await montar();
+    await waitFor(() => expect(within(bloco("Mensagens novas")).getByText("Não consegui ler as Mensagens agora.")).toBeTruthy());
+    expect(within(bloco("Mensagens novas")).queryByText("Nenhuma Mensagem nova.")).toBeNull();
+    expect(screen.queryByText("nada novo nas suas Conversas")).toBeNull();
+    const atalho = screen.getByText("Mensagens novas", { selector: "span" }).closest("li") as HTMLElement;
+    // Sem leitura, o atalho não é um link nem tem número.
+    expect(within(atalho).queryByRole("link")).toBeNull();
+    expect(atalho.textContent).toContain("Não consegui ler agora");
+    expect(atalho.textContent).not.toMatch(/\d/);
+
+    falhar = false;
+    await act(async () => {
+      fireEvent.click(within(atalho).getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(within(bloco("Mensagens novas")).getByText("Bianca Lemos do CRM")).toBeTruthy());
+    expect(screen.getByText("Mensagens novas", { selector: "span" }).closest("a")?.textContent).toContain("6");
+  });
+
+  it("sem resposta dos Leads, o bloco diz que não leu (nunca «Nenhum Lead esperando por você.») e «Tentar de novo» relê", async () => {
+    let falhar = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      const alvo = new URL(url);
+      if (alvo.pathname === "/crm/inicio/leads-a-atender") return falhar ? falha() : resposta({ ok: true, itens: leads, total: leads.length });
+      if (alvo.pathname === "/crm/inicio/estatisticas") return resposta({ ok: true, dados: SEM_ESTATISTICAS });
+      return resposta({ ok: true, itens: [], total: 0 });
+    });
+    await montar();
+    await waitFor(() => expect(within(bloco("Leads a atender")).getByText("Não consegui ler os Leads agora.")).toBeTruthy());
+    expect(within(bloco("Leads a atender")).queryByText("Nenhum Lead esperando por você.")).toBeNull();
+    const antes = chamadas("/crm/inicio/leads-a-atender").length;
+    falhar = false;
+    await act(async () => {
+      fireEvent.click(within(bloco("Leads a atender")).getByRole("button", { name: "Tentar de novo" }));
+    });
+    await waitFor(() => expect(chamadas("/crm/inicio/leads-a-atender").length).toBeGreaterThan(antes));
+    await waitFor(() => expect(within(bloco("Leads a atender")).getByRole("link", { name: /Marina Alves do CRM/ })).toBeTruthy());
   });
 });
 
@@ -313,6 +455,55 @@ describe("Início › Panorama do robô (15-23)", () => {
     expect(panorama.negocios.abertos).toBe(3);
     expect(panorama.negocios.valorPonderado).toBe(formato.money({ amount: 1500, currency: "BRL" }));
     expect(panorama.conversas.abertas).toBe(7);
+  });
+
+  it("revisão do U-047: a Tarefa citada abre no popup da Lista que o Membro alcança, e na página da Tarefa quando ele a vê sem alcançar a Lista", () => {
+    const dados = buildSeed();
+    const formato = makeFormatters(dados.workspace.locale);
+    const JULIA = "mem_julia";
+    const abertas = dados.tasks.filter(
+      (t) => !t.parentTaskId && effectiveLifecycleOfTask(dados, t.id) === "ativo" && !isTerminalCategory(statusCategory(dados, t)) && memberSeesTask(dados, JULIA, t.id),
+    );
+    const naLista = abertas[0];
+    const semALista = abertas.find((t) => t.listId !== naLista?.listId);
+    if (!naLista || !semALista) throw new Error("o seed precisa de duas Tarefas abertas da Júlia em Listas diferentes");
+    // A Júlia é Responsável só por estas duas, vencidas.
+    for (const t of dados.tasks) t.assignees = t.assignees.filter((a) => a.id !== JULIA);
+    for (const [t, titulo] of [[naLista, "Citada na Lista"], [semALista, "Citada sem a Lista"]] as const) {
+      t.title = titulo;
+      t.assignees = [{ kind: "member", id: JULIA }];
+      t.dueDate = { form: "civilDay", value: "2024-01-01" };
+    }
+    // A Lista da segunda fica privada para ela (nenhuma concessão no caminho), e a Tarefa, compartilhada com ela.
+    const caminho = new Set(containerPath(dados, "list", semALista.listId).map((no) => no.id));
+    dados.grants = dados.grants.filter((g) => !caminho.has(g.resourceId));
+    const privada = dados.lists.find((l) => l.id === semALista.listId);
+    if (!privada) throw new Error("sem a Lista");
+    privada.isPrivate = true;
+    dados.grants.push({
+      id: "gr_teste_tarefa",
+      workspaceId: dados.workspace.id,
+      subjectKind: "member",
+      subjectId: JULIA,
+      action: "ver",
+      resourceType: "task",
+      resourceId: semALista.id,
+      scope: "registro",
+      origin: "compartilhamento",
+      grantedBy: THIAGO,
+      grantedAt: new Date().toISOString(),
+    });
+    expect(memberReachesContainer(dados, JULIA, "list", semALista.listId)).toBe(false);
+    expect(memberSeesTask(dados, JULIA, semALista.id)).toBe(true);
+    expect(memberReachesContainer(dados, JULIA, "list", naLista.listId)).toBe(true);
+
+    // As Tarefas vencidas vêm do digesto do servidor (18-17); aqui ele é o do domínio sobre o estado inteiro do seed.
+    const agora = new Date();
+    const citadas = montarPanorama(dados, JULIA, formato, agora, null, undefined, digestoDoMembro(dados, JULIA, agora)).tarefas.urgentes;
+    const destino = (titulo: string) => citadas.map((c) => (typeof c === "string" ? { titulo: c } : c)).find((c) => c.titulo === titulo)?.href;
+    expect(destino("Citada na Lista")).toBe(`/estrutura/listas/${naLista.listId}?tarefa=${naLista.id}`);
+    // Na Lista que ela não alcança, o popup cairia em "Lista não encontrada": a página da Tarefa confere quem a vê.
+    expect(destino("Citada sem a Lista")).toBe(`/estrutura/tarefas/${semALista.id}`);
   });
 
   it("sem panorama (carregando) ou com bloco null (Papel sem `ler`), zeros e sem valor: o robô não inventa número", () => {
@@ -352,10 +543,118 @@ describe("Início › Panorama do robô (15-23)", () => {
       </SWRConfig>
     );
     const { result } = renderHook(() => useRespostaDoRobo(), { wrapper: Envoltorio });
-    await waitFor(() => expect(result.current("quantos negócios abertos?")).toContain("3 negócios abertos"));
-    expect(result.current("quantos contatos?")).toContain("42 contatos");
-    expect(result.current("quantos contatos?")).toContain("Ana do CRM");
-    expect(result.current("tem conversa aberta?")).toContain("7 conversas abertas");
+    // U-047: a resposta vem com as partes ligadas; o texto corrido é o que a voz diz.
+    await waitFor(() => expect(result.current("quantos negócios abertos?").texto).toContain("3 Negócios abertos"));
+    expect(result.current("quantos contatos?").texto).toContain("42 Contatos");
+    expect(result.current("quantos contatos?").texto).toContain("Ana do CRM");
+    expect(result.current("tem conversa aberta?").texto).toContain("7 Conversas abertas");
     expect(chamadas("/crm/inicio/panorama").length).toBeGreaterThan(0);
+  });
+});
+
+/* ── Terceira passada · P3-2 (r2-trabalho-1-1-01): um relógio só para a tela ───────────────────────────────────── */
+
+describe("Início › um relógio só para a tela (Terceira passada · P3-2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /*
+   * O relógio falso parte do DIA REAL: parte do app lê a data verdadeira antes do relógio falso (a seed e o "hoje" de
+   * módulo), e os casos fixavam 26/11/2026, caindo no dia seguinte. A hora do caso continua a mesma.
+   */
+  const hojeAs = (h: number, m: number, s: number): Date => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, s);
+  };
+  const diaCivil = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  /**
+   * A barra global, o Resumo e o robô na mesma montagem, com o relógio falso no instante pedido e uma Tarefa aberta do
+   * Thiago com o vencimento do caso. Devolve os quatro números (o selo de Minhas Tarefas, o card Vencidas e as duas
+   * respostas do robô, "quantas Tarefas vencidas?" e "O que espera por mim?") e um jeito de redesenhar os três por outro
+   * motivo que não o relógio (uma revisão do store faria o mesmo).
+   */
+  async function montarOsQuatro(agora: Date, vencimento: NonNullable<Task["dueDate"]>): Promise<{ readonly numeros: () => number[]; readonly redesenhar: () => void }> {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(agora);
+    const dados = buildSeed();
+    const tarefa = tarefasAbertasDoMembro(dados, THIAGO)[0];
+    if (!tarefa) throw new Error("o seed precisa de uma Tarefa aberta do Thiago");
+    tarefa.dueDate = vencimento;
+    const transporte: Transporte = {
+      gravar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+      hidratar: vi.fn(async () => ({ tipo: "falha" as const, erro: "não configurado neste teste." })),
+    };
+    let responder: ((pergunta: string | null) => RespostaComLigacoes) | null = null;
+    function Robo() {
+      responder = useRespostaDoRobo();
+      return null;
+    }
+    const arvore = () => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <StoreProvider sessao={{ memberId: THIAGO }} estadoInicial={{ data: dados, revisao: 1, ordens: {} }} transporte={transporte}>
+          <BarraGlobal />
+          <ResumoDoInicio />
+          <Robo />
+        </StoreProvider>
+      </SWRConfig>
+    );
+    let tela: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      tela = render(arvore());
+    });
+    const numeroDe = (texto: string | undefined, padrao: RegExp): number => Number(padrao.exec(texto ?? "")?.[1] ?? Number.NaN);
+    return {
+      numeros: () => {
+        const selo = document.querySelector('.barra-global a[href="/estrutura/tarefas?recorte=abertas"] .barra-global-contagem')?.textContent;
+        const card = document.querySelector('#inicio-resumo a[href="/estrutura/tarefas?recorte=vencidas"] .app-numero')?.textContent;
+        const tarefas = responder?.("quantas tarefas vencidas eu tenho?").texto;
+        const espera = responder?.("O que espera por mim?").texto;
+        return [Number(selo), Number(card), numeroDe(tarefas, /(\d+) vencidas?\b/), numeroDe(espera, /(\d+) Tarefas? vencidas?\b/)];
+      },
+      redesenhar: () => tela?.rerender(arvore()),
+    };
+  }
+
+  it("depois da virada do dia, o selo de Minhas Tarefas da barra, o card Vencidas e as duas respostas do robô dão o mesmo número", async () => {
+    // A r2: com a aba aberta antes da meia-noite, o selo, o sino e "O que espera por mim?" ficavam no dia anterior (87)
+    // e o card e "quantas Tarefas vencidas?" já no novo (104). Os quatro contam agora no mesmo instante.
+    // A Tarefa vence hoje, sem hora: passa a vencida na virada da meia-noite.
+    const { numeros } = await montarOsQuatro(hojeAs(23, 59, 30), { form: "civilDay", value: diaCivil(hojeAs(0, 0, 0)) });
+    const antes = numeros();
+    expect(antes[0]).toBeGreaterThan(0);
+    expect(new Set(antes).size).toBe(1);
+
+    // A virada do minuto que é a da meia-noite, com a mesma montagem.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    const depois = numeros();
+    expect(depois).toEqual(antes.map((n) => n + 1));
+  });
+
+  it("um prazo com hora que vence no meio do minuto entra nos quatro números juntos, na virada seguinte (o robô não conta no milissegundo da pergunta)", async () => {
+    // Vence às 10:00:40; a tela está no minuto das 10:00. Às 10:00:45 o robô contava com `new Date()` e já dizia uma
+    // vencida a mais que o card; agora os quatro esperam a virada das 10:01. No meio do minuto, a tela redesenha por
+    // outro motivo (uma revisão do store): quem contasse com `new Date()` no desenho também sairia do passo.
+    const { numeros, redesenhar } = await montarOsQuatro(hojeAs(10, 0, 30), {
+      form: "instant",
+      value: hojeAs(10, 0, 40).toISOString(),
+    });
+    const antes = numeros();
+    expect(new Set(antes).size).toBe(1);
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(numeros()).toEqual(antes);
+    await act(async () => {
+      redesenhar();
+    });
+    expect(numeros()).toEqual(antes);
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(numeros()).toEqual(antes.map((n) => n + 1));
   });
 });

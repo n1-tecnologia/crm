@@ -43,12 +43,14 @@ import {
 } from "@n1/dominio/operations";
 import { conhecimentoAcessivel, disponibilidadeDaConcessao, disponibilidadeDoAgente, versaoCorrenteDaHabilidade, versaoCorrenteDoAgente } from "@n1/dominio/derive-ia";
 import type { AgentExecution, CollectionGrant, SkillGrant } from "@n1/dominio/types";
-import { useAvisos, useNomeDoAtor } from "@/features/shell/ficha";
+import { useNomeDoAtor } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "../avisos";
 import { useConversasDoAgente } from "./conversas-do-agente";
 import { AUTONOMY_LABEL, EFFECT_CLASS_LABEL, EXECUTION_ORIGIN_LABEL, EXECUTION_STATE_LABEL, LIFECYCLE_LABEL } from "@/features/shell/format";
 import { marcarSeMuda, useNavegar } from "@/features/shell/navegacao";
 import { useRecente } from "@/features/shell/recente";
 import {
+  AcoesDoCabecalho,
   ActionMenu,
   Button,
   CabecalhoDePainel,
@@ -65,11 +67,15 @@ import {
   RecordRow,
   Select,
   StateSeal,
+  TextoTruncado,
+  type AcaoDoCabecalho,
+  type ItemDeMenu,
 } from "@/features/shell/ui";
+import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import { useFormat } from "@/features/shell/use-format";
 import { ConcederColecaoDialog } from "../conhecimento/conceder-colecao-dialog";
-import { GRANT_ACTION_LABEL } from "../conhecimento/rotulos";
-import { ConcederHabilidadeDialog } from "../habilidades/conceder-habilidade-dialog";
+import { estadoDaColecao, GRANT_ACTION_LABEL } from "../conhecimento/rotulos";
+import { ConcederHabilidadeDialog, recusaDeConcederAoAgente } from "../habilidades/conceder-habilidade-dialog";
 import { CLASSE_DE_EFEITO_TOM, DISPONIBILIDADE_TOM } from "../rotulos";
 import { EnsaiarDialog } from "./ensaiar-dialog";
 import { PermitirFerramentaDialog } from "./permitir-ferramenta-dialog";
@@ -97,7 +103,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   const run = useRun();
   const fmt = useFormat();
   const { memberId } = useSession();
-  const { avisos, report } = useAvisos();
+  const { avisos, report } = useAvisosSemCodigo();
   const authorLabel = useNomeDoAtor();
   const recente = useRecente();
   const [navegar] = useNavegar();
@@ -123,9 +129,9 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   if (!record) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Registro não encontrado" />
+        <PageHeader title="Agente não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Agente não encontrado." hint="Ele pode ter sido eliminado, ou você não tem permissão para vê-lo." />
+          <EmptyState title="Agente não encontrado." hint="O endereço pode estar errado, ou você não tem permissão para vê-lo." />
         </CorpoDeTela>
       </div>
     );
@@ -134,8 +140,9 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   const corrente = versaoCorrenteDoAgente(record);
   const padrao = state.workspace.defaultAgentId === record.id;
   const disponibilidade = disponibilidadeDoAgente(state, record);
-  const recusaEditar = recusaDeGovernarAgente(state, memberId, record, "editar");
-  const recusaAdministrar = recusaDeGovernarAgente(state, memberId, record, "administrar");
+  // WP6a (U-138): as recusas do domínio vão ao motivo da primária e dos itens do ⋯, sem o código da regra.
+  const recusaEditar = motivoSemCodigo(recusaDeGovernarAgente(state, memberId, record, "editar"));
+  const recusaAdministrar = motivoSemCodigo(recusaDeGovernarAgente(state, memberId, record, "administrar"));
   const foraDeEdicao = record.lifecycle === "arquivado" || record.lifecycle === "naLixeira" ? "Restaure o Agente antes de editar." : undefined;
   // A recusa comum a tudo que muda a configuração — as mesmas frases de `agentes.ts`.
   const recusaConfig = recusaEditar ?? foraDeEdicao;
@@ -145,24 +152,25 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
     (record.lifecycle === "naLixeira"
       ? "Restaure o Agente da lixeira antes."
       : record.lifecycle === "arquivado"
-        ? "Desarquive o Agente antes: ele volta a pausado (B94)."
+        ? "Desarquive o Agente antes: ele volta a pausado."
         : record.lifecycle === "ativo"
           ? "O Agente já está ativo."
-          : motivoParaNaoAtivar(state, corrente));
-  const motivoPausar = recusaAdministrar ?? (padrao ? "O Assistente padrão nunca é pausado (INV-AGE-11)." : record.lifecycle !== "ativo" ? "Só um Agente ativo é pausado." : undefined);
+          : motivoSemCodigo(motivoParaNaoAtivar(state, corrente)));
+  const motivoPausar = recusaAdministrar ?? (padrao ? "O Assistente padrão nunca é pausado." : record.lifecycle !== "ativo" ? "Só um Agente ativo é pausado." : undefined);
   const motivoEnsaiar =
     recusaEditar ??
     (record.lifecycle !== "rascunho" && record.lifecycle !== "ativo"
-      ? "Só um Agente em rascunho ou ativo ensaia (DO-AGE-13)."
+      ? "Só um Agente em rascunho ou ativo ensaia."
       : !corrente?.instructions.trim()
         ? "Escreva as instruções antes de ensaiar: sem elas o Agente não sabe o que fazer."
         : undefined);
-  const motivoTransferir = recusaAdministrar ?? (padrao ? "O Assistente padrão acompanha o Proprietário do Espaço de Trabalho (B33)." : undefined);
-  const motivoArquivar = recusaAdministrar ?? (padrao ? "O Assistente padrão não é arquivado (INV-AGE-11)." : record.lifecycle === "naLixeira" ? "Restaure o Agente da lixeira antes." : undefined);
-  const motivoLixeira = recusaAdministrar ?? (padrao ? "O Assistente padrão não vai à lixeira (INV-AGE-11)." : undefined);
+  const motivoTransferir = recusaAdministrar ?? (padrao ? "O Assistente padrão acompanha o Proprietário do Espaço de Trabalho." : undefined);
+  const motivoArquivar = recusaAdministrar ?? (padrao ? "O Assistente padrão não é arquivado." : record.lifecycle === "naLixeira" ? "Restaure o Agente da lixeira antes." : undefined);
+  const motivoLixeira = recusaAdministrar ?? (padrao ? "O Assistente padrão não vai à lixeira." : undefined);
   // Desarquivar/Restaurar: `administrar` e o nome livre (RN-AGE-02) — a frase que `restoreAgent` diria.
-  const motivoRestaurar = recusaDeRestaurarAgente(state, memberId, record);
-  const recusaConceder = recusaEditar ?? (foraDeEdicao ? "Um Agente arquivado ou na lixeira não recebe Concessões." : undefined);
+  const motivoRestaurar = motivoSemCodigo(recusaDeRestaurarAgente(state, memberId, record));
+  // WP6a (U-139): sem Habilidade publicada para conceder, o botão desliga antes de abrir uma lista vazia.
+  const recusaConceder = recusaEditar ?? (foraDeEdicao ? "Um Agente arquivado ou na lixeira não recebe Concessões." : recusaDeConcederAoAgente(state, record.id));
   const recusaDarColecao = record.lifecycle === "naLixeira" ? "Um Agente na lixeira não recebe acesso." : undefined;
 
   const concessoes = state.skillGrants.filter((g) => g.agentId === record.id);
@@ -175,52 +183,52 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
   );
   const execucoes = state.agentExecutions.filter((e) => e.agentId === record.id).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const versoes = [...record.versions].sort((a, b) => b.number - a.number);
-  const activity = state.activity.filter((a) => a.objectId === record.id);
+  const activity = atividadesSemCodigo(state.activity.filter((a) => a.objectId === record.id));
+  // Fase 18: o número vem de `GET /tarefas/usos` e só existe quando a resposta chega; até lá a frase diz "as Tarefas",
+  // como já diz "as Conversas" (nunca um 0 inventado).
   const tarefasAtribuidas = usos === undefined ? undefined : (usos.agentes[record.id] ?? 0);
-  const liberacao = `${tarefasAtribuidas ?? "as"} Tarefa(s) e ${conversasAtribuidas ?? "as"} Conversa(s) ficam sem este Responsável no ato (RN-AGE-20)`;
+  const liberacao = `${tarefasAtribuidas === undefined ? "as Tarefas" : fmt.contagem(tarefasAtribuidas, "Tarefa", "Tarefas")} e ${conversasAtribuidas === undefined ? "as Conversas" : fmt.contagem(conversasAtribuidas, "Conversa", "Conversas")} ficam sem este Responsável no ato`;
 
   const fechar = () => setDialogo(null);
   const ativar = () => report(run((data, me) => ativarAgente(data, me, record.id)), `${record.name} ativado.`);
-  const pausar = () => report(run((data, me) => pausarAgente(data, me, record.id)), `${record.name} pausado: responsabilidades preservadas, Execuções em curso terminam (RN-AGE-19).`);
+  const pausar = () => report(run((data, me) => pausarAgente(data, me, record.id)), `${record.name} pausado: responsabilidades preservadas, Execuções em curso terminam.`);
   const restaurar = () =>
     report(
       run((data, me) => restoreAgent(data, me, record.id)),
-      record.lifecycle === "arquivado" ? `${record.name} desarquivado: volta a pausado (B94).` : `${record.name} restaurado da lixeira.`,
+      record.lifecycle === "arquivado" ? `${record.name} desarquivado: volta a pausado.` : `${record.name} restaurado da lixeira.`,
     );
   const retirar = (toolId: string, nome: string) => {
     setFerramentaTocada({ id: toolId, acao: "retirar" });
     report(run((data, me) => retirarFerramenta(data, me, record.id, toolId)), `Ferramenta “${nome}” retirada · Versão ${(corrente?.number ?? 0) + 1}.`);
   };
 
-  const menu = [
-    { label: "Editar no Construtor", onSelect: () => navegar(`/ia/agentes?editar=${record.id}`), ...(recusaConfig ? { disabledReason: recusaConfig } : {}) },
-    { label: "Ensaiar", onSelect: () => setDialogo({ tipo: "ensaiar" }), ...(motivoEnsaiar ? { disabledReason: motivoEnsaiar } : {}) },
+  /*
+    WP6a (U-154): a primária é a do estado (Ensaiar, Ativar, Desarquivar ou
+    Restaurar) e NÃO se repete no ⋯; os rótulos são os do cartão de
+    Personalizar ("Editar no Construtor", "Arquivar…"), com reticências em tudo
+    que pede confirmação, e as destrutivas vêm no fim, separadas.
+  */
+  const primaria: AcaoDoCabecalho =
     record.lifecycle === "ativo"
-      ? { label: "Pausar", onSelect: pausar, ...(motivoPausar ? { disabledReason: motivoPausar } : {}) }
-      : { label: "Ativar", onSelect: ativar, ...(motivoAtivar ? { disabledReason: motivoAtivar } : {}) },
+      ? { rotulo: "Ensaiar", onClick: () => setDialogo({ tipo: "ensaiar" }), ...(motivoEnsaiar ? { desligadoPor: motivoEnsaiar } : {}) }
+      : record.lifecycle === "rascunho" || record.lifecycle === "pausado"
+        ? { rotulo: "Ativar", onClick: ativar, ...(motivoAtivar ? { desligadoPor: motivoAtivar } : {}) }
+        : { rotulo: record.lifecycle === "arquivado" ? "Desarquivar" : "Restaurar", onClick: restaurar, ...(motivoRestaurar ? { desligadoPor: motivoRestaurar } : {}) };
+  const foraDeUso = record.lifecycle === "arquivado" || record.lifecycle === "naLixeira";
+  const menu: ItemDeMenu[] = [
+    { label: "Editar no Construtor", onSelect: () => navegar(`/ia/agentes?editar=${record.id}`), ...(recusaConfig ? { disabledReason: recusaConfig } : {}) },
+    ...(record.lifecycle === "ativo" ? [] : [{ label: "Ensaiar", onSelect: () => setDialogo({ tipo: "ensaiar" }), ...(motivoEnsaiar ? { disabledReason: motivoEnsaiar } : {}) }]),
+    ...(record.lifecycle === "ativo" ? [{ label: "Pausar", onSelect: pausar, ...(motivoPausar ? { disabledReason: motivoPausar } : {}) }] : []),
     { label: "Transferir propriedade…", onSelect: () => setDialogo({ tipo: "transferir" }), ...(motivoTransferir ? { disabledReason: motivoTransferir } : {}) },
-    record.lifecycle === "arquivado"
-      ? { label: "Desarquivar", onSelect: restaurar, ...(motivoRestaurar ? { disabledReason: motivoRestaurar } : {}) }
-      : { label: "Arquivar", destructive: true, onSelect: () => setDialogo({ tipo: "arquivar" }), ...(motivoArquivar ? { disabledReason: motivoArquivar } : {}) },
-    record.lifecycle === "naLixeira"
-      ? { label: "Restaurar", onSelect: restaurar, ...(motivoRestaurar ? { disabledReason: motivoRestaurar } : {}) }
-      : { label: "Enviar à lixeira", destructive: true, onSelect: () => setDialogo({ tipo: "lixeira" }), ...(motivoLixeira ? { disabledReason: motivoLixeira } : {}) },
   ];
-
-  const primario =
-    record.lifecycle === "ativo" ? (
-      <Button variant="primary" size="sm" onClick={() => setDialogo({ tipo: "ensaiar" })} disabled={motivoEnsaiar !== undefined} {...(motivoEnsaiar ? { disabledReason: motivoEnsaiar } : {})}>
-        Ensaiar
-      </Button>
-    ) : record.lifecycle === "rascunho" || record.lifecycle === "pausado" ? (
-      <Button variant="primary" size="sm" onClick={ativar} disabled={motivoAtivar !== undefined} {...(motivoAtivar ? { disabledReason: motivoAtivar } : {})}>
-        Ativar
-      </Button>
-    ) : (
-      <Button variant="primary" size="sm" onClick={restaurar} disabled={motivoRestaurar !== undefined} {...(motivoRestaurar ? { disabledReason: motivoRestaurar } : {})}>
-        {record.lifecycle === "arquivado" ? "Desarquivar" : "Restaurar"}
-      </Button>
-    );
+  const destrutivas: Omit<ItemDeMenu, "destructive">[] = foraDeUso
+    ? record.lifecycle === "arquivado"
+      ? [{ label: "Enviar à lixeira…", onSelect: () => setDialogo({ tipo: "lixeira" }), ...(motivoLixeira ? { disabledReason: motivoLixeira } : {}) }]
+      : []
+    : [
+        { label: "Arquivar…", onSelect: () => setDialogo({ tipo: "arquivar" }), ...(motivoArquivar ? { disabledReason: motivoArquivar } : {}) },
+        { label: "Enviar à lixeira…", onSelect: () => setDialogo({ tipo: "lixeira" }), ...(motivoLixeira ? { disabledReason: motivoLixeira } : {}) },
+      ];
 
   const concessaoEmDialogo = dialogo?.tipo === "fixar" || dialogo?.tipo === "revogar" ? concessoes.find((g) => g.id === dialogo.grantId) : undefined;
   const memoriaEmDialogo = dialogo?.tipo === "apagarMemoria" ? record.memory.find((m) => m.id === dialogo.itemId) : undefined;
@@ -233,24 +241,14 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
         title={record.name}
         seal={
           <>
-            <StateSeal state={record.lifecycle} />
+            <StateSeal state={record.lifecycle} genero="masculino" />
             {corrente ? <Pilula tom="info">v{corrente.number}</Pilula> : null}
-            {padrao ? <Pilula tom="acento">Assistente padrão</Pilula> : null}
-            {disponibilidade.disponivel ? (
-              <Pilula tom={DISPONIBILIDADE_TOM.disponivel}>disponível</Pilula>
-            ) : (
-              <ConditionMarker tone="warning" title="Recalculada a cada leitura (11.4)">
-                indisponível: {disponibilidade.motivos.join(" · ")}
-              </ConditionMarker>
-            )}
+            {padrao && record.name.trim().toLocaleLowerCase("pt-BR") !== "assistente padrão" ? <Pilula tom="acento">Assistente padrão</Pilula> : null}
+            {/* WP6a: "disponível" só repetia o estado; o marcador aparece quando há o que dizer. */}
+            {disponibilidade.disponivel ? null : <ConditionMarker tone="warning">indisponível: {disponibilidade.motivos.map(semCodigoDeRegra).join(" · ")}</ConditionMarker>}
           </>
         }
-        actions={
-          <>
-            {primario}
-            <ActionMenu items={menu} />
-          </>
-        }
+        actions={<AcoesDoCabecalho primaria={primaria} menu={menu} destrutivas={destrutivas} rotuloDoMenu="Ações do Agente" />}
       />
 
       {/* O motivo de a ficha ser só leitura, antes de qualquer controle desligado. */}
@@ -280,7 +278,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                   <EmptyState
                     compact
                     title="Nenhuma Habilidade concedida."
-                    hint="O Agente age apenas com as instruções, as Ferramentas permitidas e o Conhecimento a que tem acesso. A Concessão é a única origem de executar (RN-HAB-12)."
+                    hint="Sem Habilidade, o Agente age só com as instruções, as Ferramentas permitidas e o Conhecimento a que tem acesso."
                   />
                 ) : (
                   <ul className="pilha-solta cascata">
@@ -311,7 +309,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                 }
               />
               <div className="grid gap-3 p-3">
-                <p className="app-meta">Permitir uma Ferramenta não concede permissão sobre nenhum registro (DO-HAB-14): é só o que o Agente pode tentar. Permitir e retirar criam Versão (RN-AGE-06).</p>
+                <p className="app-meta">Permitir uma Ferramenta não dá acesso a nenhum registro: é só o que o Agente pode tentar fazer. Cada mudança aqui cria uma Versão nova do Agente.</p>
                 {ferramentas.length === 0 ? (
                   <EmptyState compact title="Nenhuma Ferramenta permitida." hint="O Agente é puramente conversacional: responde, mas não lê nem altera registro algum." />
                 ) : (
@@ -341,7 +339,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                               <ConditionMarker tone="danger">não está no Catálogo</ConditionMarker>
                             )}
                             {desconectada ? (
-                              <ConditionMarker tone="warning" title="Cessa quando a Integração reconectar (7.7)">
+                              <ConditionMarker tone="warning" title="Volta a funcionar quando a Integração reconectar.">
                                 inoperante: Integração {integracao?.name ?? "desconhecida"} desconectada
                               </ConditionMarker>
                             ) : null}
@@ -364,14 +362,15 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                 contagem={acessiveis.length}
                 acao={
                   <Button size="sm" onClick={() => setDialogo({ tipo: "darColecao" })} disabled={recusaDarColecao !== undefined} {...(recusaDarColecao ? { disabledReason: recusaDarColecao } : {})}>
-                    Dar Coleção
+                    Dar acesso a uma Coleção
                   </Button>
                 }
               />
               <div className="grid gap-3 p-3">
-                <p className="app-meta">Visão derivada das Concessões gravadas em cada Coleção (DO-CNH-12); na consulta vale a interseção com quem delega (A9.3). Não cria Versão.</p>
+                <p className="app-meta">As Coleções que o Agente consulta. Quando ele age em nome de alguém, só vê o que essa pessoa também vê.</p>
                 {acessos.length === 0 && declaradasSemConcessao.length === 0 ? (
-                  <EmptyState compact title="Nenhuma Coleção acessível." hint="Sem Concessão, o Agente não consulta Documento algum." />
+                  // Terceira passada · P3-1 (U-138): a ajuda diz o que fazer; "Concessão" fica nos títulos e nos itens do ⋯.
+                  <EmptyState compact title="Nenhuma Coleção acessível." hint="Dê acesso a uma Coleção para o Agente consultar os Documentos dela." />
                 ) : (
                   <ul className="pilha-solta cascata">
                     {acessos.map((grant) => (
@@ -392,8 +391,8 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                             </span>
                             {!colecao ? <span className="app-meta block">Nenhuma Coleção ativa com este nome.</span> : null}
                           </span>
-                          <ConditionMarker tone="warning" title="A declaração do Construtor não dá acesso: só a Concessão na Coleção (RN-HAB-10)">
-                            declarada no Construtor, sem concessão
+                          <ConditionMarker tone="warning" title="Declarar a Coleção no Construtor não dá acesso: é preciso dar acesso a ela.">
+                            declarada no Construtor, sem acesso
                           </ConditionMarker>
                           <Button
                             size="sm"
@@ -402,7 +401,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                             disabled={recusaDarColecao !== undefined}
                             {...(recusaDarColecao ? { disabledReason: recusaDarColecao } : {})}
                           >
-                            Conceder
+                            Dar acesso
                           </Button>
                         </li>
                       );
@@ -416,27 +415,30 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
               <CabecalhoDePainel titulo="Execuções" contagem={execucoes.length} />
               <div className="p-3">
                 {execucoes.length === 0 ? (
-                  <EmptyState compact title="Nenhuma Execução ainda." hint="Um ensaio é a primeira: escritas simuladas, sem efeito (B82)." />
+                  <EmptyState compact title="Nenhuma Execução ainda." hint="Faça um Ensaio para testar sem produzir efeitos." />
                 ) : (
                   <ul className="pilha-solta cascata">
                     {execucoes.map((execution) => {
                       const href = `/ia/execucoes/${execution.id}`;
                       const terminal = ESTADOS_TERMINAIS.has(execution.state);
                       const delegante = execution.delegate?.kind === "member" && execution.delegate.id === memberId;
-                      const motivoCancelar = !delegante && recusaAdministrar ? "Cancelar exige administrar o Agente ou ser o delegante da Execução (RN-AGE-21)." : undefined;
+                      const motivoCancelar = !delegante && recusaAdministrar ? "Só quem administra o Agente ou quem pediu a Execução pode cancelar." : undefined;
                       return (
                         <li key={execution.id} className="item-solto" data-recente={execution.id === recente || undefined}>
-                          <Link href={href} onNavigate={() => marcarSeMuda(href)} className="min-w-0 flex-1">
-                            <span className="app-base block truncate underline-offset-2 hover:underline" style={{ color: "var(--texto)" }}>
+                          {/* WP6a (U-133): o pedido cortado vai inteiro no title; a data e a hora, que distinguem as linhas, numa coluna própria que nunca corta. */}
+                          <Link href={href} onNavigate={() => marcarSeMuda(href)} className="min-w-0 flex-1 underline-offset-2 hover:underline">
+                            <TextoTruncado className="app-base" style={{ color: "var(--texto)" }}>
                               {execution.input || "(sem pedido)"}
-                            </span>
-                            <span className="app-meta block truncate">
-                              {EXECUTION_STATE_LABEL[execution.state] ?? execution.state} · origem: {EXECUTION_ORIGIN_LABEL[execution.origin] ?? execution.origin} · v{execution.agentVersion} · {fmt.relative(execution.startedAt)}
-                            </span>
+                            </TextoTruncado>
+                            <TextoTruncado className="app-meta">
+                              {`${EXECUTION_STATE_LABEL[execution.state] ?? execution.state} · origem: ${EXECUTION_ORIGIN_LABEL[execution.origin] ?? execution.origin} · v${execution.agentVersion} · ${fmt.contagem(execution.steps.length, "Passo", "Passos")}`}
+                            </TextoTruncado>
                           </Link>
                           <span className="flex shrink-0 items-center gap-1.5">
                             {execution.rehearsal ? <Pilula tom="info">ensaio</Pilula> : null}
-                            <span className="app-meta app-numero">{execution.steps.length} passo(s)</span>
+                            <time className="app-meta app-numero whitespace-nowrap" dateTime={execution.startedAt} title={fmt.relative(execution.startedAt)}>
+                              {fmt.instant(execution.startedAt)}
+                            </time>
                           </span>
                           {!terminal ? (
                             <ActionMenu
@@ -463,7 +465,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
               <CabecalhoDePainel titulo="Memória do Agente" contagem={record.memory.length} />
               <div className="p-3">
                 {record.memory.length === 0 ? (
-                  <EmptyState compact title="Nenhum fato memorizado." hint="Um ensaio nunca grava Memória (B82)." />
+                  <EmptyState compact title="Nenhum Item de Memória." hint="Um Ensaio nunca grava Memória." />
                 ) : (
                   <ul className="pilha-solta cascata">
                     {record.memory.map((item) => (
@@ -478,7 +480,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                           </span>
                         </span>
                         <ActionMenu
-                          label="Ações do item de Memória"
+                          label="Ações do Item de Memória"
                           items={[{ label: "Apagar", destructive: true, onSelect: () => setDialogo({ tipo: "apagarMemoria", itemId: item.id }), ...(recusaConfig ? { disabledReason: recusaConfig } : {}) }]}
                         />
                       </li>
@@ -493,17 +495,21 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
           <div className="grid min-w-0 content-start gap-3">
             <RecordPanel title="Configuração">
               <dl>
-                <RecordRow label="Proprietário">{state.members.find((m) => m.id === record.ownerMemberId)?.displayName ?? "—"}</RecordRow>
-                <RecordRow label="Papel">{state.roles.find((r) => r.id === record.roleId)?.name ?? "—"}</RecordRow>
+                {/* Fechamento · Frente D3 (U-064): o vazio é palavra, como o do Modelo logo abaixo ("não definido"). O
+                    Proprietário é obrigatório: sem ele no estado, é o Membro que não se acha, e a frase é a única do id
+                    que não se resolve ("Membro não encontrado", Frente D, portão). */}
+                <RecordRow label="Proprietário">{state.members.find((m) => m.id === record.ownerMemberId)?.displayName ?? "Membro não encontrado"}</RecordRow>
+                <RecordRow label="Papel">{state.roles.find((r) => r.id === record.roleId)?.name ?? "não definido"}</RecordRow>
                 <RecordRow label="Estado">{LIFECYCLE_LABEL[record.lifecycle] ?? record.lifecycle}</RecordRow>
                 <RecordRow label="Versão corrente">{corrente?.number ?? 1}</RecordRow>
-                <RecordRow label="Nível de autonomia">{corrente ? (AUTONOMY_LABEL[corrente.autonomy] ?? corrente.autonomy) : "—"}</RecordRow>
+                <RecordRow label="Nível de autonomia">{corrente ? (AUTONOMY_LABEL[corrente.autonomy] ?? corrente.autonomy) : "não definido"}</RecordRow>
                 <RecordRow label="Modelo">
                   {(() => {
                     const modelId = corrente?.modelId;
                     if (!modelId) return "não definido";
                     if (modelId === "padraoDaPlataforma") return "o padrão da plataforma";
-                    return state.models.find((model) => model.id === modelId)?.name ?? modelId;
+                    // Fechamento · Frente D3 (U-064): o Modelo que saiu do catálogo não aparece pelo id cru; a frase é a do domínio.
+                    return state.models.find((model) => model.id === modelId)?.name ?? "não existe mais";
                   })()}
                 </RecordRow>
                 <RecordRow label="Política de aprovação">{corrente?.approvalPolicy.timeoutHours} h</RecordRow>
@@ -517,6 +523,13 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                   </dd>
                 </div>
               </dl>
+              {/* Terceira passada · P3-1 (U-138): a linha Papel dizia "Convidado" sem dizer o que isso faz com o Agente. A
+                  regra é a do domínio (B76): o Agente nasce com o Papel Convidado e nunca herda o do Proprietário. O molde
+                  é o das notas da Execução ("A Versão e o Modelo são fixados…"). Quem recebe acesso recebe acesso A algo:
+                  "aquilo a que receber acesso", não "o que receber acesso" (que faria da coisa quem recebe). */}
+              <p className="app-meta mt-2">
+                O Papel limita o que o Agente alcança. Todo Agente nasce Convidado: só vê aquilo a que receber acesso e nunca herda o acesso do Proprietário.
+              </p>
             </RecordPanel>
 
             <RecordPanel title="Versões" count={versoes.length} defaultOpen={false}>
@@ -536,7 +549,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
                   </li>
                 ))}
               </ol>
-              <p className="app-meta mt-2">Toda mudança de comportamento cria uma Versão imutável, válida a partir da próxima Execução (RN-AGE-06).</p>
+              <p className="app-meta mt-2">Toda mudança de comportamento cria uma Versão imutável, válida a partir da próxima Execução.</p>
             </RecordPanel>
 
             {corrente && (corrente.icebreakers?.length || corrente.knowledgeSources?.length || corrente.responseFormat || corrente.accessPoints?.length) ? (
@@ -650,7 +663,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "arquivar"}
         title={`Arquivar “${record.name}”?`}
-        description={`${liberacao}; a restauração não as devolve. Concessões, Memória e Execuções ficam. Desarquivar devolve pausado (B94).`}
+        description={`${liberacao}; a restauração não as devolve. Concessões, Memória e Execuções ficam. Desarquivar devolve pausado.`}
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
@@ -662,7 +675,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "lixeira"}
         title={`Enviar “${record.name}” à lixeira?`}
-        description={`${liberacao}; a restauração não as devolve. Restaurar devolve pausado no lugar de ativo (B94).`}
+        description={`${liberacao}; a restauração não as devolve. Restaurar devolve pausado no lugar de ativo.`}
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={() => {
@@ -686,7 +699,7 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
       <ConfirmDialog
         open={dialogo?.tipo === "revogar"}
         title={concessaoEmDialogo ? `Revogar “${state.skills.find((s) => s.id === concessaoEmDialogo.skillId)?.name ?? "Habilidade"}”?` : "Revogar a Concessão?"}
-        description="O Agente deixa de exercer esta Habilidade a partir da próxima Execução; exercícios em curso terminam com a Versão carregada (RN-HAB-14). Isto cria a Versão seguinte do Agente (RN-AGE-06)."
+        description="O Agente deixa de exercer esta Habilidade a partir da próxima Execução; exercícios em curso terminam com a Versão carregada. Isto cria a Versão seguinte do Agente."
         confirmLabel="Revogar"
         destructive
         onConfirm={() => {
@@ -699,8 +712,8 @@ export function AgenteCompleto({ agentId }: { readonly agentId: string }) {
       />
       <ConfirmDialog
         open={dialogo?.tipo === "apagarMemoria"}
-        title="Apagar este fato da Memória?"
-        description={`${memoriaEmDialogo ? `“${memoriaEmDialogo.content}” ` : ""}A Memória é do Agente, não do Membro que a originou (7.5); apagar não é desfeito e não cria Versão.`}
+        title="Apagar este Item de Memória?"
+        description={`${memoriaEmDialogo ? `“${memoriaEmDialogo.content}” ` : ""}A Memória é do Agente, não do Membro que a originou; apagar não é desfeito e não cria Versão.`}
         confirmLabel="Apagar"
         destructive
         onConfirm={() => {
@@ -752,21 +765,21 @@ function LinhaDeHabilidade({
         <ActionMenu
           label={`Ações da Concessão de ${skill?.name ?? "Habilidade"}`}
           items={[
-            { label: "Fixar versão…", onSelect: onFixar, ...(recusa ? { disabledReason: recusa } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar (RN-HAB-03)." } : {}) },
+            { label: "Fixar Versão…", onSelect: onFixar, ...(recusa ? { disabledReason: recusa } : publicadas.length === 0 ? { disabledReason: "Não há Versão publicada para fixar." } : {}) },
             { label: "Seguir a corrente", onSelect: onSeguir, ...(recusa ? { disabledReason: recusa } : grant.pinnedVersion === undefined ? { disabledReason: "Já segue a corrente." } : {}) },
             { label: "Revogar", destructive: true, onSelect: onRevogar, ...(recusa ? { disabledReason: recusa } : {}) },
           ]}
         />
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
+        <Pilula tom={grant.pinnedVersion !== undefined ? "info" : "neutro"}>{grant.pinnedVersion !== undefined ? `Versão fixada ${grant.pinnedVersion}` : "segue a corrente"}</Pilula>
         <Pilula tom={DISPONIBILIDADE_TOM[disponibilidade.disponivel ? "disponivel" : "indisponivel"]}>{disponibilidade.disponivel ? "disponível" : "indisponível"}</Pilula>
       </div>
       {!disponibilidade.disponivel ? (
         <ul className="mt-1 grid gap-0.5">
           {disponibilidade.motivos.map((motivo) => (
             <li key={motivo} className="app-meta">
-              · {motivo}
+              · {semCodigoDeRegra(motivo)}
             </li>
           ))}
         </ul>
@@ -801,7 +814,8 @@ function LinhaDeColecao({ grant, recente, onRevogar }: { readonly grant: Collect
           </Pilula>
         ))}
         {colecao && colecao.lifecycle !== "ativo" ? (
-          <ConditionMarker tone="warning">Coleção {LIFECYCLE_LABEL[colecao.lifecycle] ?? colecao.lifecycle}: não consultável</ConditionMarker>
+          // Fechamento · Frente B (U-272, revisão): a Coleção é feminina também fora do selo ("Coleção arquivada").
+          <ConditionMarker tone="warning">Coleção {estadoDaColecao(colecao.lifecycle)}: não consultável</ConditionMarker>
         ) : null}
       </span>
       <ActionMenu
@@ -834,9 +848,10 @@ function FixarVersaoDialog({
   const motivo = escolhida === undefined ? "Escolha a Versão a fixar." : escolhida === grant.pinnedVersion ? "A Concessão já está fixada nesta Versão." : undefined;
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={`Fixar a Versão de ${skill?.name ?? "Habilidade"}`}
-      description={`Fixada, a Concessão não acompanha publicações futuras: só uma Versão publicada é exercível (RN-HAB-03). Hoje ${grant.pinnedVersion !== undefined ? `está fixada na v${grant.pinnedVersion}` : `segue a corrente${corrente ? ` (v${corrente.number})` : ""}`}.`}
+      description={`Fixada, a Concessão não acompanha publicações futuras: só uma Versão publicada é exercível. Hoje ${grant.pinnedVersion !== undefined ? `está fixada na v${grant.pinnedVersion}` : `segue a corrente${corrente ? ` (v${corrente.number})` : ""}`}.`}
       confirmLabel="Fixar"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => {

@@ -238,9 +238,10 @@ describe("Campos — o preenchimento em Tarefas continua, o do CRM sai", () => {
       ],
     });
     render(<CamposPage />);
-    expect(screen.getByText("1 registro(s)")).toBeTruthy();
+    // O número sai no plural certo (U-199): "1 registro", não "1 registro(s)".
+    expect(screen.getByText("1 registro")).toBeTruthy();
     expect(screen.getAllByText(FRASE_DO_CRM)).toHaveLength(1);
-    expect(screen.queryByText("2 registro(s)")).toBeNull();
+    expect(screen.queryByText("2 registros")).toBeNull();
   });
 });
 

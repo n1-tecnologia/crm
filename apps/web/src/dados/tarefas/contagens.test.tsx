@@ -51,7 +51,7 @@ function resposta(status: number, corpo: unknown): Response {
 
 function contagens(abertas: Record<string, number>, revisao = REVISAO): Response {
   const porLista: Record<string, ContagemDaLista> = {};
-  for (const [id, n] of Object.entries(abertas)) porLista[id] = { total: n + 2, abertas: n, todas: n + 3 };
+  for (const [id, n] of Object.entries(abertas)) porLista[id] = { total: n + 2, abertas: n, todas: n + 3, ativas: n + 2, foraDaLixeira: n + 3 };
   return resposta(200, { ok: true, revisao, contagens: porLista });
 }
 
@@ -148,7 +148,7 @@ describe("useContagensDasListas (D-18-06)", () => {
       responder(contagens({ [PROSPECCAO]: 7 }));
     });
     await waitFor(() => expect(texto("uma")).toBe("7/9/10"));
-    expect(texto("todas")).toBe(JSON.stringify({ total: 9, abertas: 7, todas: 10 }));
+    expect(texto("todas")).toBe(JSON.stringify({ total: 9, abertas: 7, todas: 10, ativas: 9, foraDaLixeira: 10 }));
     // Lista que a resposta não traz (o servidor só conta as que o Membro alcança): sem dado, nunca um 0.
     expect(texto("outra")).toBe("sem-dado");
   });

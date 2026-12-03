@@ -362,6 +362,54 @@ describe("PainelAprovacao — acessibilidade (i)", () => {
   });
 });
 
+/*
+ * Fechamento · Frente D4 (U-064), revisão. O dado que falta se diz "não informado", em minúscula, como no resto da
+ * interface (o resumo da conta no popup, a fila /ia/aprovacoes que abre estes mesmos diálogos, as fichas do CRM): o
+ * cartão e os dois diálogos dizem o mesmo. E o aprovador que não está entre os Membros leva a contração: "do aprovador
+ * designado", nunca "de o aprovador designado".
+ */
+describe("PainelAprovacao — o dado que falta e o aprovador fora dos Membros (U-064)", () => {
+  /** O valor da linha (`RecordRow`) de um rótulo: o `dd` que segue o `dt`. */
+  const valorDaLinha = (dialogo: HTMLElement, rotulo: string) => within(dialogo).getByText(rotulo).nextElementSibling?.textContent;
+
+  it("sem Fornecedor, Valor nem Centro de Custo, o cartão e os dois diálogos dizem «não informado», em minúscula", async () => {
+    const { task } = montarCenario(state, "mem_julia");
+    // Sem nenhum Campo: o resumo devolve o texto vazio no Fornecedor, no Valor e no Centro de Custo.
+    task.fieldValues = [];
+    renderizar(state, ordens, transporte, "mem_julia", task);
+
+    expect(screen.getByText("Centro de Custo: não informado · Valor: não informado")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Aprovar solicitação" }));
+    const aprovar = screen.getByRole("alertdialog");
+    for (const rotulo of ["Fornecedor", "Valor", "Centro de Custo"]) expect(valorDaLinha(aprovar, rotulo)).toBe("não informado");
+    expect(aprovar.textContent ?? "").not.toContain("Não informado");
+    expect(aprovar.textContent ?? "").not.toContain("—");
+    fireEvent.click(within(aprovar).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Rejeitar solicitação" }));
+    const rejeitar = screen.getByRole("alertdialog");
+    for (const rotulo of ["Fornecedor", "Valor", "Centro de Custo"]) expect(valorDaLinha(rejeitar, rotulo)).toBe("não informado");
+    expect(rejeitar.textContent ?? "").not.toContain("Não informado");
+  });
+
+  it("o aprovador que não está entre os Membros: «Aguardando decisão do aprovador designado.»", () => {
+    const { task } = montarCenario(state, "mem_que_nao_existe");
+    renderizar(state, ordens, transporte, "mem_thiago", task);
+
+    expect(screen.getByText("Aguardando decisão do aprovador designado.")).toBeTruthy();
+    expect(document.body.textContent ?? "").not.toContain("de o aprovador");
+  });
+
+  it("o aprovador conhecido vem pelo nome: «Aguardando decisão de Júlia Prado.»", () => {
+    const { task } = montarCenario(state, "mem_julia");
+    renderizar(state, ordens, transporte, "mem_julia", task);
+
+    expect(screen.getByText("Aguardando decisão de Júlia Prado.")).toBeTruthy();
+  });
+});
+
 /* ── Conversão em Conta a pagar (D3-08, Plan 03-13) ────────────────────────
  * Ao contrário de `montarCenario` (que empresta a Lista de uma Tarefa
  * qualquer do seed só para testar `decideProcessApproval`), estes casos

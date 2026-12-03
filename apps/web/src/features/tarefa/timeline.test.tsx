@@ -340,7 +340,7 @@ describe("Timeline — Ctrl+Enter envia, Enter sozinho não (g)", () => {
     const task = montarTarefa(state);
     renderizar(state, ordens, transporte, "mem_maryane", task);
 
-    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém. Ctrl+Enter envia.");
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.");
     fireEvent.change(campo, { target: { value: "Olá" } });
 
     fireEvent.keyDown(campo, { key: "Enter" });
@@ -349,6 +349,18 @@ describe("Timeline — Ctrl+Enter envia, Enter sozinho não (g)", () => {
 
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviando…" })).toBeTruthy());
+  });
+
+  it("o atalho, fora do placeholder, fica no campo (aria-keyshortcuts) e na dica do envio, também com o campo vazio", () => {
+    const task = montarTarefa(state);
+    renderizar(state, ordens, transporte, "mem_maryane", task);
+
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.");
+    expect(campo.getAttribute("aria-keyshortcuts")).toBe("Control+Enter");
+    const comentar = screen.getByRole("button", { name: "Comentar" });
+    expect(comentar.getAttribute("title")).toBe("Escreva o comentário antes de enviar. Ctrl+Enter envia.");
+    fireEvent.change(campo, { target: { value: "Olá" } });
+    expect(comentar.getAttribute("title")).toBe("Comentar (Ctrl+Enter)");
   });
 });
 
@@ -360,7 +372,7 @@ describe("Timeline — rascunho preservado durante o envio e no erro (h)", () =>
     );
     renderizar(state, ordens, transporte, "mem_maryane", task);
 
-    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém. Ctrl+Enter envia.") as HTMLTextAreaElement;
+    const campo = screen.getByPlaceholderText("Escreva um comentário. @ menciona alguém.") as HTMLTextAreaElement;
     fireEvent.change(campo, { target: { value: "Rascunho importante" } });
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
 
@@ -415,6 +427,35 @@ describe("Timeline — vazio e carregando (j)", () => {
     expect(bloco).toBeTruthy();
     const status = screen.getByRole("status");
     expect(status.textContent).toBe("Carregando a timeline…");
+  });
+});
+
+describe("Terceira passada · P3-5 — a reserva do robô no fim da coluna (U-184)", () => {
+  it("com reservaDoRobo, a reserva fixa é o último filho da coluna encostada embaixo; sem, não há reserva", () => {
+    const task = montarTarefa(state);
+    state.activity.unshift(
+      atividade(state, { id: "act_reserva", actor: { kind: "member", id: "mem_maryane" }, action: "Status alterado", before: "para pagar", after: "pago", objectId: task.id, at: "2026-01-01T09:00:00Z" }),
+    );
+    const fmt = makeFormatters(state.workspace.locale);
+    const { container, unmount } = render(
+      <StoreProvider sessao={{ memberId: "mem_maryane" }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporte}>
+        <Timeline task={task} fmt={fmt} readOnly={false} reservaDoRobo />
+      </StoreProvider>,
+    );
+    const reserva = container.querySelector("[data-reserva-fixa]") as HTMLElement;
+    expect(reserva).not.toBeNull();
+    // Dentro do que rola (a coluna que encosta embaixo, como num chat), depois da última entrada.
+    const coluna = reserva.parentElement as HTMLElement;
+    expect(coluna.lastElementChild).toBe(reserva);
+    expect(coluna.className).toContain("justify-end");
+    expect(coluna.querySelector("ol")?.compareDocumentPosition(reserva)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Sem `ResizeObserver` (o jsdom) ela fica ligada, com a altura da reserva do robô.
+    expect(reserva.getAttribute("data-reserva-fixa")).toBe("ligada");
+    expect(reserva.style.height).toBe("var(--robo-flutuante-reserva)");
+    unmount();
+
+    const sem = renderizar(state, ordens, transporte, "mem_maryane", task);
+    expect(sem.container.querySelector("[data-reserva-fixa]")).toBeNull();
   });
 });
 

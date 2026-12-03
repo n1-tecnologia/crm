@@ -19,8 +19,10 @@ import { SWRConfig, useSWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
+import ProvedorNaoSuportado from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/canais/conectar/[provedor]/not-found";
 import ConectarProvedorPage from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/canais/conectar/[provedor]/page";
 import ConfiguracoesDaCaixaPage from "@/app/(shell)/crm/caixa-de-entrada/configuracoes/page";
+import { PROVEDORES, PROVEDORES_DE_CANAL } from "@n1/dominio/provedores-de-canal";
 
 const { obterSessao, router, revalidador } = vi.hoisted(() => ({
   obterSessao: vi.fn(),
@@ -156,11 +158,11 @@ describe("08-01 traçador — web", () => {
 
     expect(screen.queryByText(NOME)).toBeNull();
     expect(screen.getByRole("heading", { name: "Conectar WhatsApp não oficial" })).toBeTruthy();
-    expect(screen.getByText("O Canal nasce desconectado: a conexão com o provedor acontece depois.")).toBeTruthy();
+    expect(screen.getByText("Aqui você cria o Canal, que nasce desconectado. A conexão com o provedor vem depois, na ficha dele.")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: NOME } });
     fireEvent.change(screen.getByLabelText(/^Número/), { target: { value: "+55 11 97777-0001" } });
-    fireEvent.click(screen.getByRole("button", { name: "Conectar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar Canal" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
 
@@ -180,7 +182,9 @@ describe("08-01 traçador — web", () => {
 
     const itemNovo = (await screen.findByText(NOME)).closest("li")!;
     expect(within(itemNovo).getByText("não oficial")).toBeTruthy();
-    expect(within(itemNovo).getByText("cadastrado")).toBeTruthy();
+    // U-108: sem o selo "cadastrado" (todo Canal é cadastrado); o cartão diz a conta, no formato de exibição.
+    expect(within(itemNovo).queryByText("cadastrado")).toBeNull();
+    expect(within(itemNovo).getByText("+55 11 97777-0001")).toBeTruthy();
 
     // O Canal que já existia na api segue na lista, sem a marca de demonstração (todo Canal é da tabela).
     const itemAntigo = screen.getByText("Comercial SP").closest("li")!;
@@ -192,10 +196,32 @@ describe("08-01 traçador — web", () => {
     await expect(ConectarProvedorPage({ params: Promise.resolve({ provedor: "telegram" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
+  it("Terceira passada · P3-1 (U-142): o não encontrado do segmento diz que o provedor não existe, lista os quatro e volta aos provedores", () => {
+    render(<ProvedorNaoSuportado />);
+    expect(screen.getByRole("heading", { level: 1, name: "Provedor não suportado" })).toBeTruthy();
+    expect(screen.getByText("Não há como conectar um Canal por este provedor.")).toBeTruthy();
+    // Os quatro, na ordem dos cartões da conexão, pela tabela do domínio.
+    const rotulos = PROVEDORES_DE_CANAL.map((p) => PROVEDORES[p].rotulo);
+    expect(rotulos).toHaveLength(4);
+    expect(screen.getByText("Os provedores disponíveis são WhatsApp oficial, WhatsApp não oficial, Instagram e E-mail.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ver os provedores" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/configuracoes/canais/conectar");
+    // A trilha da página de conectar (`conectar-provedor.tsx`).
+    for (const [nome, href] of [
+      ["Caixa de Entrada", "/crm/caixa-de-entrada"],
+      ["Configurações", "/crm/caixa-de-entrada/configuracoes"],
+      ["Conectar Canal", "/crm/caixa-de-entrada/configuracoes/canais/conectar"],
+    ] as const) {
+      expect(screen.getByRole("link", { name: nome }).getAttribute("href")).toBe(href);
+    }
+    // Nada do não encontrado genérico da casca.
+    expect(screen.queryByText("Esta página não existe.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ir para o Início" })).toBeNull();
+  });
+
   it("o botão fica desabilitado com o motivo até o nome e o número estarem certos", async () => {
     const pagina = await ConectarProvedorPage({ params: Promise.resolve({ provedor: "email-imap-smtp" }) });
     render(provedores(pagina));
-    const botao = screen.getByRole("button", { name: "Conectar" }) as HTMLButtonElement;
+    const botao = screen.getByRole("button", { name: "Criar Canal" }) as HTMLButtonElement;
     expect(botao.getAttribute("aria-disabled") === "true" || botao.disabled).toBe(true);
     fireEvent.click(botao);
     expect(fetchMock).not.toHaveBeenCalled();

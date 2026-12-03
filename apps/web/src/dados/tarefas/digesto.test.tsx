@@ -221,7 +221,8 @@ describe("a barra global com o digesto do servidor (D-18-01)", () => {
     );
     const minhas = await screen.findByRole("link", { name: /Minhas Tarefas/ });
     await waitFor(() => expect(minhas.textContent).toContain("12"));
-    expect(minhas.textContent).toContain("21 atribuídas, 12 vencidas");
+    // Passada de UI: o detalhe do item é a dica dele ("12 das 21 Tarefas abertas estão vencidas."), com o número de vencidas à vista.
+    expect(minhas.getAttribute("title")).toContain("12 das 21 Tarefas abertas estão vencidas.");
     const sino = screen.getByRole("link", { name: /Notificações/ });
     await waitFor(() => expect(sino.textContent).toContain("22"));
   });
@@ -277,15 +278,17 @@ describe("a página de Notificações com o digesto do servidor (D-18-01)", () =
         total: 62,
       },
     };
+    // Passada de UI (U-052): as vencidas moram na aba "Vencidas" (`?aba=vencidas`), com o resumo e o caminho para todas.
+    parametrosDaUrl.atual = new URLSearchParams({ aba: "vencidas" });
     render(
       <Raiz>
         <NotificacoesPage />
       </Raiz>,
     );
-    await waitFor(() => expect(screen.getByText("Mostrando 3 de 60.")).toBeTruthy());
-    // A seção cortada traz o total (60), a inteira não repete o aviso.
+    // A lista do servidor veio cortada: o resumo diz o total exato (60) e que as à vista são só algumas delas.
+    await waitFor(() => expect(screen.getByText("Você tem 60 Tarefas vencidas. Aqui estão 3 delas.")).toBeTruthy());
     expect(screen.getByText("Tarefas vencidas").closest("section")?.textContent).toContain("60");
-    expect(screen.getAllByText(/^Mostrando \d+ de \d+\./)).toHaveLength(1);
+    expect(screen.getByText("Ver as 60 em Minhas Tarefas")).toBeTruthy();
     const primeira = screen.getByText(vencidas[0]!.title, { selector: "span" }).closest("a");
     expect(primeira?.getAttribute("href")).toBe(`/estrutura/tarefas/${vencidas[0]!.id}`);
   });
@@ -326,7 +329,7 @@ describe("o panorama do robô com o digesto (D-18-01)", () => {
     );
     expect(panorama.tarefas.abertas).toBe(21);
     expect(panorama.tarefas.vencidas).toBe(12);
-    expect(panorama.tarefas.urgentes).toEqual(vencidas.slice(0, 3).map((t) => t.title));
+    expect(panorama.tarefas.urgentes.map((u) => (typeof u === "string" ? u : u.titulo))).toEqual(vencidas.slice(0, 3).map((t) => t.title));
     expect(panorama.notificacoes).toEqual({ total: 22, mencoes: 2, aprovacoes: 0, conversas: 5, vencidas: 12 });
   });
 
@@ -446,6 +449,9 @@ describe("Minhas Tarefas paginada pelo servidor (D-18-01)", () => {
   const titulosNaTela = (prefixo: string): number => screen.queryAllByText(new RegExp(`^${prefixo} \\d+$`)).length;
 
   beforeEach(() => {
+    // Passada de UI: a aba inicial de Minhas Tarefas é "Abertas" (as fechadas de anos atrás não abrem mais a tela); estes
+    // casos medem a paginação da aba "Atribuídas a mim", que o endereço escolhe.
+    parametrosDaUrl.atual = new URLSearchParams({ recorte: "minhas" });
     doRecorte = {
       minhas: tarefasDeTeste("minha", 130),
       abertas: tarefasDeTeste("aberta", 120),
@@ -472,7 +478,8 @@ describe("Minhas Tarefas paginada pelo servidor (D-18-01)", () => {
     for (const [aba, total] of [["Atribuídas a mim", 130], ["Abertas", 120], ["Vencidas", 7], ["Hoje", 2], ["Esta semana", 9], ["Todas que eu vejo", 400]] as const) {
       expect(within(screen.getByRole("tab", { name: new RegExp(aba) })).getByText(String(total))).toBeTruthy();
     }
-    expect(screen.getByText("130 de 400 Tarefas ativas")).toBeTruthy();
+    // Passada de UI: o cabeçalho conta o recorte aberto ("130 Tarefas"); o total de cada recorte já está no contador da aba.
+    expect(screen.getByText("130 Tarefas")).toBeTruthy();
     expect(screen.getByText("Mostrando 50 de 130")).toBeTruthy();
   });
 
@@ -524,7 +531,7 @@ describe("Minhas Tarefas paginada pelo servidor (D-18-01)", () => {
     const ultimo = pedidosDasMinhas().at(-1);
     expect(ultimo?.searchParams.get("recorte")).toBe("vencidas");
     expect(ultimo?.searchParams.get("deslocamento")).toBe("0");
-    expect(screen.getByText("7 de 400 Tarefas ativas")).toBeTruthy();
+    expect(screen.getByText("7 Tarefas")).toBeTruthy();
   });
 
   it("?recorte= da URL continua escolhendo a aba inicial", async () => {

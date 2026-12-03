@@ -16,7 +16,7 @@ import { use } from "react";
 import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useNegocio } from "@/dados/crm/negocios";
 import { FichaDeNegocio } from "@/features/crm/ficha-de-negocio";
-import { CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
+import { BotaoLink, CorpoDeTela, EmptyState, EsqueletoDeLinhas, PageHeader } from "@/features/shell/ui";
 
 export default function NegocioPage({ params }: { params: Promise<{ negocio: string }> }) {
   const { negocio } = use(params);
@@ -26,9 +26,19 @@ export default function NegocioPage({ params }: { params: Promise<{ negocio: str
   if (error instanceof ErroDeApi && error.status === 404) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Negócio" />
+        {/* Terceira passada · P3-3 (U-019): o cabeçalho diz o mesmo que o corpo, não só o tipo. */}
+        <PageHeader title="Negócio não encontrado" />
         <CorpoDeTela>
-          <EmptyState title="Negócio não encontrado." hint="Ele pode ter sido excluído permanentemente." />
+          {/* Com saída (escritor-C-20): o não encontrado não deixa a pessoa num beco. */}
+          <EmptyState
+            title="Negócio não encontrado."
+            hint="Ele pode ter sido excluído permanentemente."
+            action={
+              <BotaoLink href="/crm/negocios" size="sm">
+                Voltar para Negócios
+              </BotaoLink>
+            }
+          />
         </CorpoDeTela>
       </div>
     );

@@ -17,13 +17,15 @@
  * isso.
  *
  * O rótulo de cada item é `item.titulo ?? item.readableId ?? "Conta sem
- * acesso"`; o `motivo` é exibido LITERALMENTE, sem prefixo, sem reescrita —
- * já vem em pt-BR do domínio nomeando Campo e Membro, nunca valor.
+ * acesso"`; o `motivo` é exibido sem prefixo e sem reescrita — já vem em pt-BR
+ * do domínio nomeando Campo e Membro, nunca valor. A única mudança é a do
+ * sanitizador da base (U-064): sai o código de regra e o plural de máquina.
  */
 
 import { useState } from "react";
 import { useLastResult } from "@/dados/store";
-import { Button, CabecalhoDePainel, Painel, Pilula } from "@/features/shell/ui";
+import { Button, CabecalhoDePainel, contagem, formatarNumero, limparMotivoDoDominio, Painel, Pilula } from "@/features/shell/ui";
+import { comoContinuacao } from "@/features/estrutura/como-continuacao";
 import type { ItemDeLote, RelatorioDeLote } from "@n1/dominio/operations/lote";
 
 /** Quando os dois faltam é porque o domínio decidiu não contar a quem não
@@ -52,60 +54,77 @@ export function RelatorioDeLotePainel({
   const [mostradoEm] = useState(() => Date.now());
   const lastResult = useLastResult();
   const erroDoServidor = lastResult && !lastResult.ok && lastResult.at > mostradoEm ? lastResult.error : undefined;
+  // Fechamento · Frente A (revisão): a gravação que ficou sem resposta (`doServidor` "incerta") não foi recusada: o
+  // servidor pode tê-la gravado, e a frase não pode dizer o contrário do que a releitura ainda vai provar.
+  const semConfirmacao = erroDoServidor !== undefined && lastResult?.doServidor === "incerta";
 
   const parciais = relatorio.itens.filter((item) => item.resultado === "parcial");
   const recusadas = relatorio.itens.filter((item) => item.resultado === "recusada");
 
   return (
     <Painel>
-      <CabecalhoDePainel titulo="Resultado do lote" contagem={`${relatorio.solicitadas} solicitada(s)`} />
+      <CabecalhoDePainel titulo="Resultado do lote" contagem={contagem(relatorio.solicitadas, "solicitada", "solicitadas")} />
       <div className="p-3 grid gap-3">
-        {erroDoServidor ? (
+        {erroDoServidor === undefined ? null : semConfirmacao ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
-            O servidor recusou depois: {erroDoServidor} — o relatório abaixo é o valor calculado localmente pelo
-            domínio no momento do clique.
+            {`Não deu para confirmar a última alteração do lote: ${comoContinuacao(erroDoServidor)}. Confira o estado das Tarefas antes de repetir.`}
           </p>
-        ) : null}
+        ) : (
+          <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>
+            O servidor recusou depois: {erroDoServidor}. O relatório abaixo é o valor calculado localmente no momento do
+            clique.
+          </p>
+        )}
 
+        {/* WP4 (escritor-A-23) — só os números que não são zero, com o plural certo. */}
         <div className="flex flex-wrap items-center gap-2">
-          <Pilula tom="sucesso" comPonto>
-            {relatorio.alteradas} alterada(s)
-          </Pilula>
-          <Pilula cor="var(--texto-4)" comPonto>
-            {relatorio.jaEstavam} já estava(m)
-          </Pilula>
-          <Pilula tom="erro" comPonto>
-            {relatorio.recusadas} recusada(s)
-          </Pilula>
-          <Pilula tom="aviso" comPonto>
-            {relatorio.parciais} parcial(is)
-          </Pilula>
+          {relatorio.alteradas > 0 ? (
+            <Pilula tom="sucesso" comPonto>
+              {contagem(relatorio.alteradas, "alterada", "alteradas")}
+            </Pilula>
+          ) : null}
+          {relatorio.jaEstavam > 0 ? (
+            <Pilula cor="var(--texto-4)" comPonto>
+              {relatorio.jaEstavam === 1 ? "1 já estava" : `${formatarNumero(relatorio.jaEstavam)} já estavam`}
+            </Pilula>
+          ) : null}
+          {relatorio.recusadas > 0 ? (
+            <Pilula tom="erro" comPonto>
+              {contagem(relatorio.recusadas, "recusada", "recusadas")}
+            </Pilula>
+          ) : null}
+          {relatorio.parciais > 0 ? (
+            <Pilula tom="aviso" comPonto>
+              {contagem(relatorio.parciais, "parcial", "parciais")}
+            </Pilula>
+          ) : null}
         </div>
 
-        {relatorio.alteradas > 0 ? (
+        {relatorio.alteradas > 0 && relatorio.ocorrenciasCriadas > 0 ? (
           <p className="app-base" style={{ color: "var(--texto-2)" }}>
-            {relatorio.ocorrenciasCriadas} ocorrência(s) do mês seguinte criada(s).
+            {relatorio.ocorrenciasCriadas === 1 ? "1 ocorrência do mês seguinte criada." : `${formatarNumero(relatorio.ocorrenciasCriadas)} ocorrências do mês seguinte criadas.`}
           </p>
         ) : null}
 
         {relatorio.jaEstavam > 0 ? (
           <p className="app-base" style={{ color: "var(--texto-3)" }}>
-            {relatorio.jaEstavam} já estava(m) em “{nomeDoStatus}” — nada foi alterado nelas: statusId, Registro e
-            Automações de entrada não foram regravados.
+            {relatorio.jaEstavam === 1 ? "1 já estava" : `${formatarNumero(relatorio.jaEstavam)} já estavam`} em “{nomeDoStatus}”: nada foi alterado nelas, e o
+            Registro e as Automações de entrada não foram regravados.
           </p>
         ) : null}
 
         {parciais.length > 0 ? (
           <div className="grid gap-2 rounded-[var(--r-controle)] p-3" style={{ background: "var(--aviso-lavado)" }}>
             <p className="app-base" style={{ color: "var(--aviso)" }}>
-              A conta mudou de Status; a ocorrência do mês seguinte não foi criada. Repetir o lote não a criaria — o
+              A conta mudou de Status; a ocorrência do mês seguinte não foi criada. Repetir o lote não a criaria: o
               conserto é abrir a conta e recriar a recorrência à mão.
             </p>
             <ul className="grid gap-1">
               {parciais.map((item) => (
                 <li key={item.taskId} className="app-base flex flex-wrap items-baseline gap-2" style={{ color: "var(--texto)" }}>
                   <span style={{ color: "var(--texto-2)" }}>{rotuloDoItem(item)}</span>
-                  <span>{item.motivo}</span>
+                  {/* O motivo é o `error` do domínio no `value` do lote (o centro só limpa o `error` do gesto): sai limpo aqui. */}
+                  <span>{limparMotivoDoDominio(item.motivo)}</span>
                   {onAbrirConta ? (
                     <Button size="sm" variant="ghost" onClick={() => onAbrirConta(item.taskId)}>
                       Abrir conta
@@ -126,7 +145,7 @@ export function RelatorioDeLotePainel({
               {recusadas.map((item) => (
                 <li key={item.taskId} className="app-base flex flex-wrap items-baseline gap-2" style={{ color: "var(--texto)" }}>
                   <span style={{ color: "var(--texto-2)" }}>{rotuloDoItem(item)}</span>
-                  <span>{item.motivo}</span>
+                  <span>{limparMotivoDoDominio(item.motivo)}</span>
                 </li>
               ))}
             </ul>

@@ -105,7 +105,7 @@ function Retorno() {
       hint={erro}
       action={
         <Link href={canalId ? `${CANAIS}/canais/${canalId}` : CANAIS} className="app-base underline">
-          {canalId ? "Voltar à ficha do Canal" : "Voltar às configurações"}
+          {canalId ? "Voltar à ficha do Canal" : "Voltar às Configurações"}
         </Link>
       }
     />

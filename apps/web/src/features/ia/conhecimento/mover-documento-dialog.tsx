@@ -10,7 +10,8 @@
 import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { moverDocumento, recusaNaColecao, recusaNoDocumento } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, limparMotivoDoDominio, Select } from "@/features/shell/ui";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function MoverDocumentoDialog({
   documentId,
@@ -37,7 +38,7 @@ export function MoverDocumentoDialog({
 
   // A recusa de cada destino é a do próprio destino: `criar` lá (RN-CNH-08).
   const recusaDoDestino = (c: (typeof destinos)[number]): string | undefined =>
-    c.lifecycle !== "ativo" ? "Restaure a Coleção de destino antes." : recusaNaColecao(state, memberId, c, "criar");
+    c.lifecycle !== "ativo" ? "Restaure a Coleção de destino antes." : limparMotivoDoDominio(recusaNaColecao(state, memberId, c, "criar"));
 
   const motivo = !documento
     ? "Documento não encontrado."
@@ -47,7 +48,7 @@ export function MoverDocumentoDialog({
         (documento.lifecycle === "naLixeira"
           ? "Restaure o Documento da lixeira antes de mover."
           : fonte?.kind !== "envioManual"
-            ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte (RN-CNH-08)."
+            ? "Só Documentos de envio manual são movidos; os sincronizados seriam recriados pela Fonte."
             : !destino
               ? "Escolha a Coleção de destino."
               : recusaDoDestino(destino)));
@@ -60,7 +61,7 @@ export function MoverDocumentoDialog({
   const confirmar = () => {
     const result = run((data, me) => moverDocumento(data, me, documentId, destinoId));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -69,9 +70,10 @@ export function MoverDocumentoDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Mover para outra Coleção"
-      description="Atômica e só para Documentos de envio manual (RN-CNH-08): identidade, Versões, Comentários e Proveniência acompanham, e a permissão passa a ser a da Coleção de destino no mesmo ato."
+      description="Só para Documentos de envio manual. Move tudo de uma vez: identidade, Versões, Comentários e Proveniência vão junto, e a permissão passa a ser a da Coleção de destino."
       confirmLabel="Mover"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -94,7 +96,7 @@ export function MoverDocumentoDialog({
                 return {
                   value: c.id,
                   label: c.name,
-                  detail: c.isPrivate ? "privada" : `${state.documents.filter((d) => d.collectionId === c.id && d.lifecycle !== "naLixeira").length} Documento(s)`,
+                  detail: c.isPrivate ? "privada" : contagem(state.documents.filter((d) => d.collectionId === c.id && d.lifecycle !== "naLixeira").length, "Documento", "Documentos"),
                   ...(recusa ? { disabledReason: recusa } : {}),
                 };
               })}

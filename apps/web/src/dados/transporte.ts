@@ -48,10 +48,33 @@ export type RespostaDeGravacao =
   | { readonly tipo: "estado"; readonly resultado: OperationResult<unknown>; readonly estado: EstadoDoServidor }
   // 409 — revisão defasada esgotou as tentativas da Unidade de Trabalho.
   | { readonly tipo: "conflito"; readonly erro: string }
-  // Rede, 401/403/404/500 — falha de transporte, não recusa de domínio. `incerta`:
-  // o prazo estourou depois de o pedido sair, então o servidor PODE ter gravado —
-  // quem recebe re-hidrata em vez de supor que nada mudou.
-  | { readonly tipo: "falha"; readonly erro: string; readonly sessaoExpirada?: boolean; readonly incerta?: boolean };
+  // Sem sessão, 401, 400, 403, 404, 500, nenhuma chamada, o navegador sem rede: o servidor disse não ao pedido (ou
+  // ele nem saiu), e nada foi gravado. Recusa de transporte, não de domínio (essa vem em `diferenca` com `ok: false`).
+  | { readonly tipo: "falha"; readonly erro: string; readonly sessaoExpirada?: boolean }
+  // Fechamento · Frente A (U-226): o pedido SAIU e não houve resposta (o prazo estourou, a rede caiu depois do
+  // envio, 502/503/504 do caminho, o corpo que não chegou inteiro). O servidor PODE ter gravado: quem recebe não
+  // supõe nem que gravou nem que não gravou, relê o estado e confere (`store.ts`).
+  | { readonly tipo: "incerta"; readonly erro: string };
+
+/**
+ * U-226 — os três desfechos de uma gravação. "confirmada": o servidor gravou (ou, em memória, a cópia virou o
+ * estado). "recusada": ele respondeu que não, por regra do domínio, validação, conflito ou sessão, e nada mudou
+ * lá (D-14: a tela desfaz). "incerta": o pedido saiu e a resposta não veio; só uma releitura diz o que houve.
+ */
+export type DesfechoDaGravacao = "confirmada" | "recusada" | "incerta";
+
+export function desfechoDaGravacao(resposta: RespostaDeGravacao): DesfechoDaGravacao {
+  switch (resposta.tipo) {
+    case "diferenca":
+    case "estado":
+      return resposta.resultado.ok ? "confirmada" : "recusada";
+    case "incerta":
+      return "incerta";
+    case "conflito":
+    case "falha":
+      return "recusada";
+  }
+}
 
 export interface PedidoDeGravacao {
   readonly chamadas: readonly ChamadaDeOperacao[];
@@ -79,6 +102,25 @@ export type RespostaDeFatiaDeTarefas =
   | { readonly tipo: "naoEncontrado" }
   | { readonly tipo: "falha"; readonly erro: string };
 
+/**
+ * Segunda passada (revisão do U-005) — a pergunta da revisão dizendo POR QUE não
+ * deu para saber: `semSessao` quando não há token (a sessão venceu, ou a pessoa
+ * saiu da conta, noutra aba inclusive) ou o servidor respondeu 401; `falha` na
+ * rede caída, no prazo, em outro erro HTTP e no corpo estranho. A sessão que
+ * acabou não é queda do servidor: "Tentar de novo" não a resolve, entrar de novo
+ * resolve.
+ */
+export type LeituraDaRevisao =
+  | { readonly tipo: "revisao"; readonly revisao: number }
+  | { readonly tipo: "semSessao" }
+  | { readonly tipo: "falha" }
+  // Fechamento · Frente A (resto do U-005): 403, o Membro suspenso, removido ou fora do Espaço. O servidor está de
+  // pé e respondeu; quem perdeu o acesso não volta a ler com "Tentar de novo". `motivo` é a frase da api.
+  | { readonly tipo: "semAcesso"; readonly motivo: string }
+  // O token não chegou dentro do prazo (o login renovando a sessão sem responder): o pedido nem saiu, então não diz
+  // nada do servidor. Não é a sessão que acabou (sem token, 401) nem a queda do servidor.
+  | { readonly tipo: "sessaoLenta" };
+
 export interface Transporte {
   /**
    * D-11: as duas implementações reais (`transporteHttp`, `transporteEmMemoria`)
@@ -88,7 +130,14 @@ export interface Transporte {
    * Open Question 2 da Fase 12); `store.ts` normaliza com `Array.isArray`.
    */
   gravar(pedido: PedidoDeGravacao): Promise<RespostaDeGravacao | readonly RespostaDeGravacao[]>;
-  hidratar(): Promise<EstadoDoServidor | { readonly tipo: "falha"; readonly erro: string }>;
+  /**
+   * `sessaoExpirada` (revisão do U-005): a falha é a sessão (sem token, ou 401), não o servidor. `semAcesso`
+   * (Fechamento · Frente A): 403, e o `erro` é a frase da api. `sessaoLenta`: o token não chegou a tempo.
+   */
+  hidratar(): Promise<
+    | EstadoDoServidor
+    | { readonly tipo: "falha"; readonly erro: string; readonly sessaoExpirada?: boolean; readonly semAcesso?: boolean; readonly sessaoLenta?: boolean }
+  >;
   /**
    * Checklist E2 — só a revisão do Espaço no servidor (`GET /estado/revisao`),
    * para a tela saber se alguém (a ponte, o `automation/`, outra pessoa)
@@ -96,6 +145,12 @@ export interface Transporte {
    * públicas não têm servidor.
    */
   revisaoAtual?(): Promise<number | undefined>;
+  /**
+   * Revisão do U-005 — a mesma pergunta de `revisaoAtual`, dizendo por que não
+   * deu para saber (`LeituraDaRevisao`). Opcional: sem ela, o store pergunta por
+   * `revisaoAtual` e conta o `undefined` como leitura que falhou.
+   */
+  lerRevisao?(): Promise<LeituraDaRevisao>;
   /**
    * Fase 18 (D-18-09): os arquivados e a lixeira que a carga normal deixou de levar, por `GET /estado/inativos`.
    * Opcional como `revisaoAtual`: as rotas públicas não têm servidor, e sem ele não há nada a acrescentar.
@@ -105,7 +160,7 @@ export interface Transporte {
    * Fase 18 (D-18-01): a estrutura do Espaço (`GET /estado/estrutura`): o `DataState` sem Tarefas além das compartilhadas
    * e sem Atividade de Tarefa. É a carga do modo `fatiado`, no lugar de `hidratar`. Opcional como `inativos`.
    */
-  estrutura?(): Promise<(EstadoDoServidor & { readonly fatiado: true }) | { readonly tipo: "falha"; readonly erro: string }>;
+  estrutura?(): Promise<(EstadoDoServidor & { readonly fatiado: true }) | FalhaDaLeituraDoEstado>;
   /** `GET /listas/:listId/tarefas`: as Tarefas ativas da Lista, as relacionadas e a Atividade "Status alterado". */
   fatiaDaLista?(listId: Id): Promise<RespostaDeFatiaDeTarefas>;
   /** `GET /tarefas/:taskId`: a Tarefa, as descendentes, os ancestrais, as relacionadas e a Atividade completa. */
@@ -143,13 +198,53 @@ async function corpoDeErro(resposta: Response): Promise<string | undefined> {
  * conexão meio-aberta (TCP sem RST, rede móvel) seguraria todas as gravações,
  * a re-hidratação e o poll, com o item em "Salvando…" para sempre.
  */
-const PRAZO_DO_PEDIDO_MS = 45_000;
+export const PRAZO_DO_PEDIDO_MS = 45_000;
 const FRASE_DO_PRAZO = "O servidor demorou demais para responder.";
 const FRASE_DA_SESSAO_LENTA = "A sessão demorou demais para responder. Tente de novo.";
 const SEM_TOKEN_A_TEMPO = Symbol("sem-token-a-tempo");
 
+/*
+  Fechamento · Frente A (U-226): as frases da gravação INCERTA. Cada uma diz por que a resposta não veio, nunca
+  que nada foi gravado: o pedido já tinha saído.
+*/
+const FRASE_DA_REDE = "A conexão com o servidor caiu antes da resposta.";
+const FRASE_DO_CAMINHO = "O servidor ficou indisponível antes de responder.";
+const FRASE_DO_CORPO = "A resposta do servidor chegou incompleta.";
+/**
+ * Revisão do fechamento (Frente A): o navegador que já se sabe sem rede não manda o pedido. É recusa, não incerta:
+ * nada saiu, e a tela pode dizer isso (a criação sai da Lista e pode ser feita de novo sem duplicar).
+ */
+export const FRASE_SEM_INTERNET = "Sem conexão com a internet: nada foi enviado.";
+/** A 403 sem frase no corpo (a api sempre manda uma; isto é só a reserva). */
+const FRASE_SEM_ACESSO = "Você não tem mais acesso a este Espaço de Trabalho.";
+
+/**
+ * 502, 503 e 504: quem responde é o caminho (o proxy, o balanceador), não a api. O pedido pode ter chegado a ela
+ * e ser gravado depois (o 504 é exatamente isso: a api não respondeu a tempo ao proxy). O 500 continua recusa:
+ * ele vem da api, que desfaz a transação na exceção.
+ */
+const DO_CAMINHO: ReadonlySet<number> = new Set([502, 503, 504]);
+
+/**
+ * U-226 — quanto tempo, depois de uma gravação ficar INCERTA, uma releitura sem o registro ainda não prova que
+ * ele não foi gravado. A api desiste muito antes disso (`query_timeout` de 30 s, `lock_timeout` de 10 s e
+ * `statement_timeout` de 24 s por instrução, mais a espera de 10 s por uma conexão), mas a gravação que estava a
+ * caminho pode confirmar DEPOIS de a resposta se perder: o proxy da auditoria abortou em 30 s e as Tarefas
+ * nasceram mesmo assim. O dobro do prazo do cliente, contado de quando a tela soube que ficou sem resposta.
+ */
+export const JANELA_DA_GRAVACAO_INCERTA_MS = 2 * PRAZO_DO_PEDIDO_MS;
+
 function estourouOPrazo(erro: unknown): boolean {
   return erro instanceof Error && (erro.name === "TimeoutError" || erro.name === "AbortError");
+}
+
+/**
+ * O navegador diz que está sem rede (`navigator.onLine === false`): um pedido agora nem sairia. Só vale ANTES do
+ * envio: depois dele, o Wi-Fi que caiu não diz se o pedido chegou à api (por isso o `catch` do `fetch` não pergunta
+ * isto). `true` não garante rede (o navegador só sabe da placa), e fora do navegador não há o que perguntar.
+ */
+function semRedeNoNavegador(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
 /** `obterToken()` com o mesmo prazo: ele também pode ir à rede (renovar a sessão). */
@@ -177,24 +272,33 @@ async function gravarUma(
   chamada: ChamadaDeOperacao,
   revisao: number,
 ): Promise<RespostaDeGravacao> {
+  // Antes de tudo (o token também pode ir à rede): sem rede no navegador, nada sai, e isso é recusa, não incerta.
+  if (semRedeNoNavegador()) return { tipo: "falha", erro: FRASE_SEM_INTERNET };
   const token = await tokenComPrazo(obterToken);
   if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
   if (!token) {
     return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true };
   }
 
+  // Montado antes do `fetch`: um argumento que não serializa nunca sai, e isso é recusa (nada foi gravado), não incerta.
+  let corpoDoPedido: string;
+  try {
+    corpoDoPedido = JSON.stringify({ args: serializarArgumentos(chamada.args), revisao });
+  } catch {
+    return { tipo: "falha", erro: "Não deu para montar o pedido desta alteração: nada foi enviado." };
+  }
   let resposta: Response;
   try {
     resposta = await fetch(`${apiUrl}/operacoes/${chamada.nome}`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ args: serializarArgumentos(chamada.args), revisao }),
+      body: corpoDoPedido,
       signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS),
     });
   } catch (erro) {
-    // O pedido já tinha saído: se o prazo estourou, o servidor pode ter gravado.
-    if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO, incerta: true };
-    return { tipo: "falha", erro: "Sem conexão com o servidor." };
+    // U-226: o `fetch` não diz se o pedido chegou à api antes de a rede cair (o proxy que aborta em 30 s, o Wi-Fi
+    // que some). Prazo estourado ou rede caída, o servidor PODE ter gravado: incerta, nunca "não gravou".
+    return { tipo: "incerta", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : FRASE_DA_REDE };
   }
 
   if (resposta.status === 409) {
@@ -203,6 +307,7 @@ async function gravarUma(
   if (resposta.status === 401) {
     return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true };
   }
+  if (DO_CAMINHO.has(resposta.status)) return { tipo: "incerta", erro: FRASE_DO_CAMINHO };
   if (!resposta.ok) {
     return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
   }
@@ -211,9 +316,8 @@ async function gravarUma(
   try {
     corpo = (await resposta.json()) as CorpoDeOperacao;
   } catch (erro) {
-    // O prazo cobre também a leitura do corpo; qualquer outro erro (corpo malformado) o store trata.
-    if (estourouOPrazo(erro)) return { tipo: "falha", erro: FRASE_DO_PRAZO, incerta: true };
-    throw erro;
+    // A api respondeu 200: ela rodou a operação, e só o corpo (que diria se gravou ou recusou) não chegou inteiro.
+    return { tipo: "incerta", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : FRASE_DO_CORPO };
   }
   const resultado: OperationResult<unknown> = corpo.ok
     ? { ok: true, value: corpo.value }
@@ -232,23 +336,42 @@ async function gravarUma(
 }
 
 /**
+ * A falha de uma leitura do estado (`GET /estado`, `GET /estado/estrutura`), com o porquê quando se sabe (U-005):
+ * `sessaoExpirada` (sem token, ou 401): a falha é a sessão, não o servidor. `semAcesso` (Fechamento · Frente A): 403,
+ * e o `erro` é a frase da api. `sessaoLenta`: o token não chegou a tempo, o pedido nem saiu.
+ */
+export type FalhaDaLeituraDoEstado = {
+  readonly tipo: "falha";
+  readonly erro: string;
+  readonly sessaoExpirada?: boolean;
+  readonly semAcesso?: boolean;
+  readonly sessaoLenta?: boolean;
+};
+
+/**
  * `GET <caminho>` com o Bearer e o prazo de sempre, devolvendo o estado do Espaço (`GET /estado` e `GET /estado/estrutura`
- * têm a mesma forma). Nunca lança por rede: a falha vira `{ tipo: "falha" }`.
+ * têm a mesma forma). Nunca lança por rede: a falha vira `{ tipo: "falha" }`, com o motivo da sessão quando é ela.
  */
 async function lerEstadoDaApi(
   apiUrl: string,
   obterToken: () => Promise<string | undefined>,
   caminho: string,
-): Promise<EstadoDoServidor | { readonly tipo: "falha"; readonly erro: string }> {
+): Promise<EstadoDoServidor | FalhaDaLeituraDoEstado> {
   const token = await tokenComPrazo(obterToken);
-  if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA };
-  if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo." };
+  if (token === SEM_TOKEN_A_TEMPO) return { tipo: "falha", erro: FRASE_DA_SESSAO_LENTA, sessaoLenta: true };
+  if (!token) return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true };
 
   let resposta: Response;
   try {
     resposta = await fetch(`${apiUrl}${caminho}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
   } catch (erro) {
     return { tipo: "falha", erro: estourouOPrazo(erro) ? FRASE_DO_PRAZO : "Sem conexão com o servidor." };
+  }
+  if (resposta.status === 401) {
+    return { tipo: "falha", erro: "Sua sessão expirou. Entre de novo.", sessaoExpirada: true };
+  }
+  if (resposta.status === 403) {
+    return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? FRASE_SEM_ACESSO, semAcesso: true };
   }
   if (!resposta.ok) {
     return { tipo: "falha", erro: (await corpoDeErro(resposta)) ?? "O servidor não respondeu." };
@@ -319,6 +442,25 @@ async function lerFatiaDaApi(
 export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obterToken: () => Promise<string | undefined> }): Transporte {
   const { apiUrl, obterToken } = opcoes;
 
+  /** `GET /estado/revisao`, com o porquê de não saber (revisão do U-005). Nunca lança. */
+  async function lerRevisao(): Promise<LeituraDaRevisao> {
+    const token = await tokenComPrazo(obterToken);
+    // Fechamento · Frente A: o token que não chega a tempo é da sessão (o pedido nem saiu), não queda do servidor.
+    if (token === SEM_TOKEN_A_TEMPO) return { tipo: "sessaoLenta" };
+    if (!token) return { tipo: "semSessao" };
+    try {
+      const resposta = await fetch(`${apiUrl}/estado/revisao`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
+      if (resposta.status === 401) return { tipo: "semSessao" };
+      // O 403 é a api de pé dizendo que este Membro não lê mais aqui (suspenso, removido): a frase é a dela.
+      if (resposta.status === 403) return { tipo: "semAcesso", motivo: (await corpoDeErro(resposta)) ?? FRASE_SEM_ACESSO };
+      if (!resposta.ok) return { tipo: "falha" };
+      const { revisao } = (await resposta.json()) as { revisao?: unknown };
+      return typeof revisao === "number" && Number.isFinite(revisao) ? { tipo: "revisao", revisao } : { tipo: "falha" };
+    } catch {
+      return { tipo: "falha" };
+    }
+  }
+
   return {
     async gravar(pedido) {
       if (pedido.chamadas.length === 0) {
@@ -341,7 +483,8 @@ export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obter
       for (const chamada of pedido.chamadas) {
         const resposta = await gravarUma(apiUrl, obterToken, chamada, pedido.revisao);
         respostas.push(resposta);
-        if (resposta.tipo !== "diferenca" || !resposta.resultado.ok) break;
+        // Só a confirmada deixa a próxima sair: depois de uma recusa ou de uma incerta, a seguinte não vai.
+        if (desfechoDaGravacao(resposta) !== "confirmada") break;
       }
       return respostas;
     },
@@ -371,18 +514,13 @@ export function transporteHttp(opcoes: { readonly apiUrl: string; readonly obter
     tarefasPorIds: (ids) =>
       lerFatiaDaApi(apiUrl, obterToken, "/tarefas/por-ids", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) }),
 
+    // Sem saber por quê: `undefined` em toda leitura que não trouxe a revisão (a sessão inclusive), como sempre foi.
     async revisaoAtual() {
-      const token = await tokenComPrazo(obterToken);
-      if (!token || token === SEM_TOKEN_A_TEMPO) return undefined;
-      try {
-        const resposta = await fetch(`${apiUrl}/estado/revisao`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(PRAZO_DO_PEDIDO_MS) });
-        if (!resposta.ok) return undefined;
-        const { revisao } = (await resposta.json()) as { revisao?: unknown };
-        return typeof revisao === "number" && Number.isFinite(revisao) ? revisao : undefined;
-      } catch {
-        return undefined;
-      }
+      const leitura = await lerRevisao();
+      return leitura.tipo === "revisao" ? leitura.revisao : undefined;
     },
+
+    lerRevisao,
   };
 }
 

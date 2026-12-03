@@ -21,7 +21,7 @@ import {
   validarPaginaDasMinhas,
 } from "./digesto-do-membro";
 import { CP } from "./operations/financeiro-base";
-import { diaDoVencimento, gruposDeTarefas, recortesDeTarefas } from "./recortes-de-tarefas";
+import { diaDoVencimento, gruposDeTarefas, porVencimento, recortesDeTarefas } from "./recortes-de-tarefas";
 import { buildSeed } from "./seed";
 import type { DataState } from "./state";
 import type { Id, Task } from "./types";
@@ -117,7 +117,8 @@ describe("digestoDoMembro (D-18-06)", () => {
           expect(ids(d.notificacoes.aprovacoes), m).toEqual(ids(ref.aprovacoes.slice(0, LIMITE_DO_DIGESTO)));
           expect(d.notificacoes.mencoes.map((x) => `${x.tipo}/${x.task.id}`), m).toEqual(ref.mencoes.slice(0, LIMITE_DO_DIGESTO).map((x) => `${x.tipo}/${x.task.id}`));
           expect(d.notificacoes.observadas.map((x) => x.comment.id), m).toEqual(ref.observadas.slice(0, LIMITE_DO_DIGESTO).map((x) => x.comment.id));
-          expect(ids(d.notificacoes.vencidas), m).toEqual(ids(ref.vencidas.slice(0, LIMITE_DO_DIGESTO)));
+          // As vencidas saem da mais atrasada para a mais recente ANTES do corte (as 10 mais atrasadas de uma lista de 104).
+          expect(ids(d.notificacoes.vencidas), m).toEqual(ids(porVencimento(ref.vencidas).slice(0, LIMITE_DO_DIGESTO)));
           expect(ids(d.notificacoes.bloqueadas), m).toEqual(ids(ref.bloqueadas.slice(0, LIMITE_DO_DIGESTO)));
           expect(ids(d.notificacoes.execucoesFalhas), m).toEqual(ids(ref.execucoesFalhas.slice(0, LIMITE_DO_DIGESTO)));
 
@@ -216,5 +217,33 @@ describe("menções e observadas sem find por Tarefa (D-18-11)", () => {
       return buscas;
     };
     expect(contar(1000)).toBe(contar(500));
+  });
+});
+
+describe("digestoDoMembro: as vencidas cortadas são as mais atrasadas (Notificações, aba Vencidas)", () => {
+  it("com mais vencidas que o limite, a lista traz as 50 mais atrasadas de todas, em ordem, e o total segue exato", () => {
+    const estado = estadoComMuitaTarefa(400);
+    const m = "mem_thiago";
+    // Todas as do Thiago abertas e vencidas, com o vencimento mais ANTIGO nas últimas do estado: cortar na ordem do estado
+    // traria as mais recentes, e só ordenar por vencimento antes do corte traz as mais atrasadas.
+    for (const t of estado.tasks) {
+      const indice = /^tsk_d(\d+)$/.exec(t.id)?.[1];
+      if (indice === undefined || !t.assignees.some((a) => a.kind === "member" && a.id === m)) continue;
+      t.statusId = CP.status.paraPagar;
+      t.dueDate = { form: "civilDay", value: new Date(Date.UTC(2025, 11, 31) - Number(indice) * DIA).toISOString().slice(0, 10) };
+    }
+    const visivel = visibilidadePara(estado, m).estado;
+    const d = digestoDoMembro(visivel, m, agoraDoSeed(estado));
+    expect(d.notificacoes.totais.vencidas).toBeGreaterThan(LIMITE_DO_DIGESTO);
+    const lista = d.notificacoes.vencidas;
+    expect(lista).toHaveLength(LIMITE_DO_DIGESTO);
+    const chave = (t: Task): string => String(t.dueDate?.value ?? "9999");
+    // Em ordem, da mais atrasada para a mais recente.
+    expect(lista.map(chave)).toEqual([...lista.map(chave)].sort((a, b) => a.localeCompare(b)));
+    // E nenhuma vencida que ficou de fora é mais atrasada que a última que entrou.
+    const doLimite = chave(lista[LIMITE_DO_DIGESTO - 1]!);
+    const todas = notificacoesDoMembro(visivel, m, agoraDoSeed(estado), { itens: [], total: 0 }).vencidas;
+    const dentro = new Set(lista.map((t) => t.id));
+    for (const t of todas) if (!dentro.has(t.id)) expect(chave(t).localeCompare(doLimite)).toBeGreaterThanOrEqual(0);
   });
 });

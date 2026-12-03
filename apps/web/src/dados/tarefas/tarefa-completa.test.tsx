@@ -174,7 +174,8 @@ describe("a ficha aberta por link carrega só a Tarefa, completa (D-18-08)", () 
       </servidor.Raiz>,
     );
     expect(await screen.findByText("Tarefa não encontrada.")).toBeTruthy();
-    expect(screen.getByText(/Ela pode ter sido eliminada, ou você não tem permissão para vê-la\./)).toBeTruthy();
+    // Passada de UI: a frase única do não encontrado da Estrutura (`fraseDeNaoEncontrado`), a mesma no popup e na página.
+    expect(screen.getByText(/Ela pode ter sido eliminada de vez, ou você não tem acesso\./)).toBeTruthy();
     unmount();
 
     render(
@@ -317,7 +318,9 @@ describe("a gaveta da Conta e o mover Tarefa garantem a Tarefa antes do gesto (T
         <ContaDrawer taskId="tsk_que_nao_existe" onClose={() => undefined} report={() => undefined} />
       </servidor.Raiz>,
     );
-    expect(await screen.findByText(/Conta não encontrada, ou você não tem permissão para vê-la\./)).toBeTruthy();
+    // Passada de UI: a recusa é a confirmação compacta que só informa (U-019), com a frase do não encontrado da Estrutura.
+    expect(await screen.findByText("Conta não encontrada")).toBeTruthy();
+    expect(screen.getByText(/Ela pode ter sido eliminada de vez, ou você não tem acesso\./)).toBeTruthy();
     expect(servidor.tarefa).toHaveBeenCalledWith("tsk_que_nao_existe");
   });
 
@@ -343,7 +346,8 @@ describe("a gaveta da Conta e o mover Tarefa garantem a Tarefa antes do gesto (T
     const ancestrais = servidor.servidor.tasks.find((t) => t.id === PAI)?.parentTaskId === undefined ? 0 : 1;
     const filhas = arvore.length - ancestrais;
     expect(filhas).toBeGreaterThan(0);
-    expect(await screen.findByText(new RegExp(`as suas ${filhas} Subtarefa`))).toBeTruthy();
+    // Passada de UI: "As 3 Subtarefas dela mudam de Lista juntas." (o plural vem da casca, sem "(s)").
+    expect(await screen.findByText(filhas === 1 ? /a Subtarefa dela mudam de Lista juntas/ : new RegExp(`as ${filhas} Subtarefas dela mudam de Lista juntas`))).toBeTruthy();
     expect(screen.queryAllByText("Conferindo a Tarefa…")).toHaveLength(0);
     // as Listas de destino vêm da estrutura: nada de Lista carregada para escolher o destino
     expect(servidor.fatiaDaLista).not.toHaveBeenCalled();

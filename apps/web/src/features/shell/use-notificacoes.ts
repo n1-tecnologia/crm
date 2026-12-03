@@ -19,6 +19,13 @@
  * `total` = `digesto.notificacoes.total` (sem Conversas) + o `total` das Conversas: o mesmo
  * número que `notificacoesDoMembro` dava com o estado inteiro.
  *
+ * "Hoje" é o relógio da tela (`useAgoraDaTela`, Terceira passada · P3-2): o mesmo instante da barra,
+ * do Início e do robô, renovado na virada do minuto, na volta à aba e no foco da janela. Antes ele era
+ * fixado na montagem, e o sino e o painel (casca, que nunca remonta) ficavam no dia anterior numa aba
+ * aberta de um dia para o outro, enquanto a página de Notificações, montada depois, já contava o novo.
+ * O relógio vai ao digesto (`useDigestoDoMembro(agora)`): em modo inteiro é com ele que o domínio conta;
+ * em modo fatiado a conta é do servidor.
+ *
  * Sem o digesto (carregando, ou recusa) o `total` é 0 e `carregando` é verdadeiro: o selo não
  * inventa número, nem somando só as Conversas. `digestoPronto` diz se as seções de Tarefas já
  * podem ser desenhadas. O SWR reaproveita as mesmas chaves entre o painel, a barra e a página.
@@ -29,6 +36,7 @@ import type { DigestoDoMembro } from "@n1/dominio/digesto-do-membro";
 import { useConversas } from "@/dados/crm/conversas";
 import { useSession } from "@/dados/store";
 import { useDigestoDoMembro } from "@/dados/tarefas/digesto";
+import { useAgoraDaTela } from "./agora-da-tela";
 
 /** Quantas Conversas a página de Notificações lista; o selo usa o `total` da api, não este número. */
 const CONVERSAS_NA_PAGINA = 20;
@@ -44,8 +52,9 @@ export function useNotificacoesDoMembro(): NotificacoesDoMembro & {
   /** O tamanho inteiro de cada lista (as listas vêm cortadas em 50). */
   readonly totais: TotaisDasNotificacoes;
 } {
-  const digesto = useDigestoDoMembro();
   const { memberId } = useSession();
+  const agora = useAgoraDaTela();
+  const digesto = useDigestoDoMembro(agora);
   const abertas = useConversas({ atribuidoId: memberId, situacao: "aberta", limite: CONVERSAS_NA_PAGINA });
   const pendentes = useConversas({ atribuidoId: memberId, situacao: "pendente", limite: CONVERSAS_NA_PAGINA });
 

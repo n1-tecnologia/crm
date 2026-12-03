@@ -34,7 +34,7 @@ import { CheckCircle2, Paperclip, Upload } from "lucide-react";
 import { transportePublico } from "@/dados/transporte-publico";
 import { enviarBytesAoBucket } from "@/dados/envio-ao-bucket";
 import type { ResultadoDeTicket } from "@/dados/transporte-publico";
-import { Button, Icone } from "@/features/shell/ui";
+import { Button, formatarNumero, Icone, idDoRotuloDoCampo } from "@/features/shell/ui";
 
 export type StatusDeArquivo = "aguardando" | "enviando" | "enviado" | "falhou";
 
@@ -63,7 +63,7 @@ const COPY_AGUARDANDO = "Aguardando envio";
 const COPY_ENVIADO = "Arquivo enviado";
 const COPY_REMOVER = "Remover arquivo";
 const COPY_CANCELAR = "Cancelar envio do arquivo";
-const COPY_TENTAR_NOVAMENTE = "Tentar novamente";
+const COPY_TENTAR_DE_NOVO = "Tentar de novo";
 const COPY_FALHA_SERVIDOR = "Não foi possível enviar este arquivo.";
 const COPY_TIPO_RECUSADO = "Este tipo de arquivo não é aceito.";
 const COPY_TAMANHO_RECUSADO = "Este arquivo é maior que 25 MB.";
@@ -71,10 +71,11 @@ const COPY_LIMITE_ATINGIDO = "Limite de 10 arquivos por envio atingido.";
 /** Copy do UI-SPEC para o motivo do CTA principal — definida aqui (não em `formulario.tsx`) para não duplicar a string. */
 export const COPY_AGUARDE_UPLOAD = "Aguarde o envio dos arquivos ou remova os que falharam.";
 
+/** "820 KB", "2,4 MB": o número em pt-BR (U-064; era "2.4 MB", com o ponto decimal do inglês). */
 function formatarTamanho(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return `${formatarNumero(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${formatarNumero(Math.round(bytes / 1024))} KB`;
+  return `${formatarNumero(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
 }
 
 function validarArquivo(file: File, aceitos: readonly string[]): string | undefined {
@@ -207,12 +208,16 @@ export function UploadDeArquivos({
       >
         <Icone de={Paperclip} tamanho="md" style={{ color: "var(--texto-3)" }} />
         {/* O input REAL fica associado ao <label> de `Field` por este `id` — arrastar e soltar é
-            atalho (o `onDrop` acima), nunca a única maneira: o rótulo e o botão abaixo bastam por teclado. */}
+            atalho (o `onDrop` acima), nunca a única maneira: o rótulo e o botão abaixo bastam por teclado.
+            Segunda passada · G5 (U-038): o input invisível sai do Tab (`tabIndex -1`): ele levava o foco a uma
+            caixa de 1 px sem anel antes de chegar ao "Adicionar arquivos". Quem recebe o foco é o botão, descrito
+            pelo rótulo do `Field` ("Anexo") e pela ajuda do formato; o clique no rótulo continua abrindo a escolha. */}
         <input
           ref={inputRef}
           id={id}
           type="file"
           multiple
+          tabIndex={-1}
           accept={aceitos.join(",")}
           className="sr-only"
           aria-describedby={idDaAjuda}
@@ -227,6 +232,7 @@ export function UploadDeArquivos({
           onClick={() => inputRef.current?.click()}
           disabled={limiteAtingido}
           disabledReason={COPY_LIMITE_ATINGIDO}
+          aria-describedby={`${idDoRotuloDoCampo(id)} ${idDaAjuda}`}
         >
           {COPY_ADICIONAR}
         </Button>
@@ -304,7 +310,7 @@ export function UploadDeArquivos({
                   </p>
                   <div className="flex items-center gap-2">
                     <Button variant="secondary" size="sm" onClick={() => void iniciarEnvio(item)}>
-                      {COPY_TENTAR_NOVAMENTE}
+                      {COPY_TENTAR_DE_NOVO}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => aoRemoverArquivo(item.clientId)}>
                       {COPY_REMOVER}

@@ -58,7 +58,7 @@ async function correr(ms = 0) {
 }
 
 function campo(): HTMLInputElement {
-  return screen.getByPlaceholderText("Nome, identificador legível, conteúdo") as HTMLInputElement;
+  return screen.getByPlaceholderText("Nome, identificador (N1-123) ou conteúdo") as HTMLInputElement;
 }
 
 /** Cada letra é somada ao valor que o campo mostra naquele momento. */

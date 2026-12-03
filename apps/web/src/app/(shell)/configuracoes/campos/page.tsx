@@ -10,6 +10,12 @@
  * B37 — a value whose definition stopped applying is archived inside the record,
  * never discarded. The count of archived values is shown because it is the only
  * evidence that data survived a move.
+ *
+ * Pente fino de 2026-11-24: o alcance ("vale ali e em tudo dentro") é dito uma
+ * vez, acima da tabela, e não em cada uma das 313 linhas (U-199); os números saem
+ * formatados e no plural certo; e a Família filtra a TELA (U-208): com uma
+ * família do CRM, a parte de Tarefa some e a tela diz onde o Campo de CRM nasce
+ * (ainda não aqui: o domínio só cria Campo de Tarefa); com Tarefa, some a do CRM.
  */
 
 import Link from "next/link";
@@ -19,6 +25,7 @@ import { useUsosDaConfiguracao } from "@/dados/tarefas/consultas-raras";
 import { restoreFieldDefinition } from "@n1/dominio/operations";
 import { containerAdminRefusal } from "@n1/dominio/derive";
 import { FIELD_TYPE_LABEL } from "@/features/shell/format";
+import { useFormat } from "@/features/shell/use-format";
 import {
   BarraDeFiltros,
   Button,
@@ -26,6 +33,7 @@ import {
   EmptyState,
   Esqueleto,
   Field,
+  limparMotivoDoDominio,
   PageHeader,
   Section,
   Select,
@@ -51,6 +59,7 @@ export default function CamposPage() {
   */
   const [contexto, setContexto] = useState("");
   const run = useRun();
+  const fmt = useFormat();
   const { memberId } = useSession();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +83,10 @@ export default function CamposPage() {
   );
   const taskDefinitions = definitions.filter((definition) => definition.target === "task");
   const crmDefinitions = definitions.filter((definition) => definition.target !== "task");
+  // A Família escolhida decide o que a tela mostra (U-208): Tarefa sem o CRM, CRM sem a parte de Tarefa.
+  const mostraTarefa = target === "todos" || target === "task";
+  const mostraCrm = target !== "task";
+  const campos = (n: number) => fmt.contagem(n, "Campo", "Campos");
 
   const containerName = (definition: FieldDefinition): string => {
     if (definition.definedAtType === "space") {
@@ -92,11 +105,14 @@ export default function CamposPage() {
     return `/estrutura/listas/${definition.definedAtId}/configuracoes`;
   };
 
-  /** Restaurar é ação de quem administra o contêiner que define o Campo. */
+  /**
+   * Restaurar é ação de quem administra o contêiner que define o Campo. A recusa do domínio chega sem o código da
+   * regra (U-064), e a frase da tela não fala em "contêiner" (WP4): diz o Espaço, a Pasta ou a Lista.
+   */
   const restauroRecusado = (definition: FieldDefinition): string | undefined =>
     definition.definedAtType && definition.definedAtId
-      ? containerAdminRefusal(state, memberId, definition.definedAtType, definition.definedAtId)
-      : "Este Campo não é definido em um contêiner.";
+      ? limparMotivoDoDominio(containerAdminRefusal(state, memberId, definition.definedAtType, definition.definedAtId))
+      : "Este Campo não é definido num Espaço, numa Pasta nem numa Lista.";
 
   /**
    * Quantos registros preencheram a Definição. Tarefa vem do servidor (`undefined` enquanto os usos não chegam: a
@@ -130,7 +146,7 @@ export default function CamposPage() {
           <th className="app-coluna">Campo</th>
           <th className="app-coluna">Tipo</th>
           {showContainer ? (
-            <th className="app-coluna">Ponto de definição</th>
+            <th className="app-coluna">Onde vale</th>
           ) : (
             <th className="app-coluna">Família</th>
           )}
@@ -152,7 +168,11 @@ export default function CamposPage() {
                   <span className="app-meta block">{definition.options.join(" · ")}</span>
                 ) : null}
               </td>
-              <td>{FIELD_TYPE_LABEL[definition.type] ?? definition.type}</td>
+              {/* Terceira passada · P3-6 (U-199): o Tipo e o número do Preenchido não quebram (o mesmo utilitário da coluna
+                  Quando da Auditoria): com a lista de opções pedindo a largura, "seleção única" e "3.802 registros"
+                  quebravam em duas linhas em toda linha, e CNPJ e CPF ficavam com altura dobrada. A largura que falta sai
+                  da coluna Campo, cuja lista de opções já quebra; a linha dos valores arquivados continua quebrando. */}
+              <td className="whitespace-nowrap">{FIELD_TYPE_LABEL[definition.type] ?? definition.type}</td>
               <td>
                 {showContainer ? (
                   <Link href={containerHref(definition)} className="hover:underline" style={{ color: "var(--texto)" }}>
@@ -161,9 +181,6 @@ export default function CamposPage() {
                 ) : (
                   TARGET_LABEL[definition.target] ?? definition.target
                 )}
-                {showContainer ? (
-                  <span className="app-meta block">alcança a subárvore abaixo deste contêiner</span>
-                ) : null}
               </td>
               <td>
                 {usage === undefined ? (
@@ -172,10 +189,10 @@ export default function CamposPage() {
                   <span className="app-meta">O uso no CRM não aparece aqui.</span>
                 ) : (
                   <>
-                    <span className="app-numero">{usage.filled} registro(s)</span>
+                    <span className="app-numero whitespace-nowrap">{fmt.contagem(usage.filled, "registro", "registros")}</span>
                     {usage.archived > 0 ? (
                       <span className="app-meta app-numero block" style={{ color: "var(--aviso)" }}>
-                        {usage.archived} valor(es) arquivado(s) fora do alcance
+                        {fmt.contagem(usage.archived, "valor arquivado", "valores arquivados")} fora do alcance
                       </span>
                     ) : null}
                   </>
@@ -183,10 +200,13 @@ export default function CamposPage() {
               </td>
               <td>
                 {definition.lifecycle === "ativo" ? (
-                  <span className="app-meta">ativo</span>
+                  // O estado comum, em texto legível: o cinza de meta não passava de contraste (U-199).
+                  <span className="app-base" style={{ color: "var(--texto-2)" }}>
+                    ativo
+                  </span>
                 ) : (
                   <span className="flex flex-wrap items-center gap-2">
-                    <StateSeal state={definition.lifecycle} />
+                    <StateSeal state={definition.lifecycle} genero="masculino" />
                     {showContainer ? (
                       <Button
                         size="sm"
@@ -218,8 +238,8 @@ export default function CamposPage() {
         title="Campos"
         meta={
           target === "todos"
-            ? `${state.fieldDefinitions.length} Definição(ões) de Campo`
-            : `${definitions.length} de ${state.fieldDefinitions.length} Definição(ões) de Campo`
+            ? campos(state.fieldDefinitions.length)
+            : `${fmt.number(definitions.length)} de ${campos(state.fieldDefinitions.length)}`
         }
       />
 
@@ -259,55 +279,66 @@ export default function CamposPage() {
           </Toast>
         ) : null}
 
-        <Section title="Campos de Tarefa por contêiner">
-          <div className="grid gap-3">
-            <Field label="Contêiner" hint="Escolha onde o Campo vale: ele alcança tudo abaixo. Os já definidos ali aparecem para editar ou arquivar.">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={contexto}
-                  onChange={setContexto}
-                  searchable
-                  placeholder="Escolher Espaço, Pasta ou Lista"
-                  options={[
-                    ...state.spaces.filter((c) => c.lifecycle === "ativo").map((c) => ({ value: `space:${c.id}`, label: c.name, detail: "Espaço" })),
-                    ...state.folders.filter((c) => c.lifecycle === "ativo").map((c) => ({ value: `folder:${c.id}`, label: c.name, detail: "Pasta" })),
-                    ...state.lists.filter((c) => c.lifecycle === "ativo").map((c) => ({ value: `list:${c.id}`, label: c.name, detail: "Lista" })),
-                  ]}
+        {mostraTarefa ? (
+          <Section title="Criar ou editar Campos de Tarefa">
+            <div className="grid gap-3">
+              <Field label="Onde o Campo vale" hint="Um Espaço, uma Pasta ou uma Lista: o Campo vale ali e em tudo dentro. Os que já existem ali aparecem para editar ou arquivar.">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={contexto}
+                    onChange={setContexto}
+                    searchable
+                    placeholder="Escolher Espaço, Pasta ou Lista"
+                    options={[
+                      ...state.spaces.filter((c) => c.lifecycle === "ativo").map((c) => ({ value: `space:${c.id}`, label: c.name, detail: "Espaço" })),
+                      ...state.folders.filter((c) => c.lifecycle === "ativo").map((c) => ({ value: `folder:${c.id}`, label: c.name, detail: "Pasta" })),
+                      ...state.lists.filter((c) => c.lifecycle === "ativo").map((c) => ({ value: `list:${c.id}`, label: c.name, detail: "Lista" })),
+                    ]}
+                  />
+                )}
+              </Field>
+              {contexto ? (
+                <FieldDefinitionsEditor
+                  containerType={contexto.split(":")[0] as "space" | "folder" | "list"}
+                  containerId={contexto.split(":")[1] ?? ""}
+                  report={report}
                 />
-              )}
-            </Field>
-            {contexto ? (
-              <FieldDefinitionsEditor
-                containerType={contexto.split(":")[0] as "space" | "folder" | "list"}
-                containerId={contexto.split(":")[1] ?? ""}
-                report={report}
+              ) : null}
+            </div>
+          </Section>
+        ) : null}
+
+        {mostraTarefa ? (
+          <Section title="Campos de Tarefa" count={taskDefinitions.length}>
+            {taskDefinitions.length === 0 ? (
+              <EmptyState
+                title="Nenhum Campo de Tarefa."
+                hint="Um Campo de Tarefa nasce num Espaço, Pasta ou Lista e vale ali e em tudo dentro."
               />
-            ) : null}
-          </div>
-        </Section>
+            ) : (
+              <>
+                {/* Dito uma vez, não em cada linha (U-199). */}
+                <p className="app-meta mb-2 px-1">Cada Campo vale no local onde foi criado e em tudo dentro dele.</p>
+                {renderTable(taskDefinitions, true)}
+              </>
+            )}
+          </Section>
+        ) : null}
 
-        <Section title="Definidos em contêineres (Tarefa)" count={taskDefinitions.length}>
-          {taskDefinitions.length === 0 ? (
-            <EmptyState
-              title="Nenhuma Definição de Campo de Tarefa."
-              hint="Uma Definição de Tarefa nasce em um Espaço, Pasta ou Lista e alcança tudo abaixo dele."
-            />
-          ) : (
-            renderTable(taskDefinitions, true)
-          )}
-        </Section>
-
-        <Section title="Definidos no Espaço de Trabalho (CRM)" count={crmDefinitions.length}>
-          {crmDefinitions.length === 0 ? (
-            <EmptyState
-              title="Nenhuma Definição de Campo de CRM."
-              hint="Uma Definição de CRM vale para toda a família no Espaço de Trabalho, sem contêiner."
-            />
-          ) : (
-            renderTable(crmDefinitions, false)
-          )}
-        </Section>
+        {mostraCrm ? (
+          <Section title="Campos de CRM" count={crmDefinitions.length}>
+            {/* Dito sempre que a seção aparece, com Campos ou sem: a família com Campos (Contato) também não tem como criar aqui. */}
+            <p className="app-meta mb-2 px-1">
+              Um Campo de CRM vale para todos os registros da família no Espaço de Trabalho, e ainda não se cria por aqui.
+            </p>
+            {crmDefinitions.length === 0 ? (
+              <EmptyState compact title={target === "todos" ? "Nenhum Campo de CRM." : `Nenhum Campo de ${TARGET_LABEL[target] ?? target}.`} />
+            ) : (
+              renderTable(crmDefinitions, false)
+            )}
+          </Section>
+        ) : null}
       </CorpoDeTela>
     </div>
   );

@@ -5,6 +5,10 @@
  * O dono escolheu o teto de 200 linhas por grupo com "Mostrar mais": só o
  * DESENHO corta; os totais, o agrupamento e a seleção em lote continuam sobre
  * todas as Tarefas filtradas (T-18-56).
+ *
+ * A tabela e os cartões das CONTAS (Contas a pagar, Contas a receber) desenham por página própria, de
+ * `PAGINA_DE_CONTAS` (50, passada de UI do WP6b, U-166): "Mostrar mais N em <Grupo>", e 50 cabe no teto de 200. A tabela de
+ * Tarefas comum segue com `useLinhasPorVez` (200).
  */
 
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
@@ -16,7 +20,7 @@ import type { DataState } from "@n1/dominio/state";
 import type { Task } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import type { Transporte } from "@/dados/transporte";
-import { PAGAR_PROFILE } from "@/features/estrutura/financeiro/lens";
+import { PAGAR_PROFILE, PAGINA_DE_CONTAS } from "@/features/estrutura/financeiro/lens";
 import { TabelaDeTarefas } from "@/features/estrutura/tabela-de-tarefas";
 import { FinanceCards, FinanceTable } from "@/features/estrutura/financeiro/contas-view";
 import { LINHAS_POR_VEZ, useLinhasPorVez } from "@/features/estrutura/linhas-por-vez";
@@ -72,6 +76,10 @@ const linhas = (): number => document.querySelectorAll("tbody tr:not([data-faixa
 /** Milhares de linhas no jsdom: com a suíte inteira em paralelo o teto padrão de 5 s não basta. */
 const TEMPO = 30_000;
 const botaoMais = () => screen.queryByRole("button", { name: /^Mostrar mais/ });
+/** O grupo de histórico grande (as contas clonadas caem num) nasce recolhido (U-166): abre os que estão fechados. */
+const abrirOHistorico = (): void => {
+  for (const botao of document.querySelectorAll<HTMLElement>('tbody [aria-expanded="false"]')) fireEvent.click(botao);
+};
 
 describe("useLinhasPorVez", () => {
   it("o teto é 200 e a primeira parte mostra no máximo 200", () => {
@@ -131,35 +139,36 @@ describe("FinanceTable — Contas a pagar desenha por partes", () => {
     return { ...r, de: (lista: readonly Task[]) => r.rerender(ui(lista)) };
   }
 
-  it("2.900 Contas num grupo: desenha 200 e 'Mostrar mais (2700 restantes)'; um clique desenha 400; o total do grupo soma as 2.900", () => {
+  it("2.900 Contas num grupo: desenha uma página e 'Mostrar mais N em <Grupo>'; um clique desenha outra; o total do grupo soma as 2.900", () => {
     const todas = clones(moldeDaLista(CP.listId), 2900);
     state = { ...state, tasks: [...state.tasks, ...todas] };
     montar(todas);
-    expect(linhas()).toBe(200);
-    expect(botaoMais()?.textContent).toBe("Mostrar mais (2700 restantes)");
-    // O contador da faixa do grupo conta as 2.900, não as 200 desenhadas.
-    expect(document.querySelector("tbody tr[data-faixa] .app-numero")?.textContent).toBe("2900");
+    // O histórico grande nasce recolhido, mas a faixa já conta as 2.900 (não as desenhadas).
+    expect(document.querySelector("tbody tr[data-faixa] .app-numero")?.textContent).toBe("2.900");
+    abrirOHistorico();
+    expect(linhas()).toBe(PAGINA_DE_CONTAS);
+    expect(botaoMais()?.textContent).toMatch(new RegExp(`^Mostrar mais ${PAGINA_DE_CONTAS} em `));
     fireEvent.click(botaoMais() as HTMLElement);
-    expect(linhas()).toBe(400);
-    expect(botaoMais()?.textContent).toBe("Mostrar mais (2500 restantes)");
+    expect(linhas()).toBe(2 * PAGINA_DE_CONTAS);
   }, TEMPO);
 
-  it("filtrar para 50 desenha 50 e nenhum botão", () => {
+  it("filtrar para menos que uma página desenha só elas e nenhum botão", () => {
     const todas = clones(moldeDaLista(CP.listId), 2900);
     state = { ...state, tasks: [...state.tasks, ...todas] };
     const { de } = montar(todas);
-    expect(linhas()).toBe(200);
-    de(todas.slice(0, 50));
-    expect(linhas()).toBe(50);
+    abrirOHistorico();
+    expect(linhas()).toBe(PAGINA_DE_CONTAS);
+    de(todas.slice(0, PAGINA_DE_CONTAS - 10));
+    expect(linhas()).toBe(PAGINA_DE_CONTAS - 10);
     expect(botaoMais()).toBeNull();
   }, TEMPO);
 
-  it("'todas do grupo' marca as 2.900, não só as 200 desenhadas", () => {
+  it("'todas do grupo' marca as 2.900, não só as desenhadas", () => {
     const todas = clones(moldeDaLista(CP.listId), 2900);
     state = { ...state, tasks: [...state.tasks, ...todas] };
     const marcar = vi.fn();
     montar(todas, { selecionando: true, onToggleMany: marcar });
-    fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/i }));
     expect(marcar).toHaveBeenCalledTimes(1);
     expect(marcar.mock.calls[0]?.[0]).toHaveLength(2900);
   }, TEMPO);
@@ -194,7 +203,7 @@ describe("TabelaDeTarefas — o mesmo teto", () => {
     montar(todas, marcar);
     expect(linhas()).toBe(200);
     expect(botaoMais()?.textContent).toBe("Mostrar mais (1500 restantes)");
-    fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /todas do grupo/i }));
     expect(marcar.mock.calls[0]?.[0]).toHaveLength(1700);
     fireEvent.click(botaoMais() as HTMLElement);
     expect(linhas()).toBe(400);
@@ -221,33 +230,32 @@ describe("FinanceCards — o mesmo teto na versão estreita", () => {
   }
   const cartoes = (): number => document.querySelectorAll("ul > li:not([data-faixa])").length;
 
-  it("2.900 Contas: desenha 200 cartões e 'Mostrar mais (2700 restantes)'; um clique desenha 400", () => {
+  it("2.900 Contas: desenha uma página de cartões e 'Mostrar mais N em <Grupo>'; um clique desenha outra", () => {
     const todas = clones(moldeDaLista(CP.listId), 2900);
     state = { ...state, tasks: [...state.tasks, ...todas] };
     montar(todas);
-    expect(cartoes()).toBe(200);
-    expect(botaoMais()?.textContent).toBe("Mostrar mais (2700 restantes)");
+    expect(cartoes()).toBe(PAGINA_DE_CONTAS);
+    expect(botaoMais()?.textContent).toMatch(new RegExp(`^Mostrar mais ${PAGINA_DE_CONTAS} (em|do) `));
     fireEvent.click(botaoMais() as HTMLElement);
-    expect(cartoes()).toBe(400);
-    expect(botaoMais()?.textContent).toBe("Mostrar mais (2500 restantes)");
+    expect(cartoes()).toBe(2 * PAGINA_DE_CONTAS);
   }, TEMPO);
 
-  it("até 200 Contas: tudo desenhado, sem botão", () => {
-    const todas = clones(moldeDaLista(CP.listId), 120);
+  it("até uma página de Contas: tudo desenhado, sem botão", () => {
+    const todas = clones(moldeDaLista(CP.listId), PAGINA_DE_CONTAS - 10);
     state = { ...state, tasks: [...state.tasks, ...todas] };
     montar(todas);
-    expect(cartoes()).toBe(120);
+    expect(cartoes()).toBe(PAGINA_DE_CONTAS - 10);
     expect(botaoMais()).toBeNull();
   });
 
-  it("filtrar para 50 volta a 50 cartões e tira o botão", () => {
+  it("filtrar para menos que uma página volta a só elas e tira o botão", () => {
     const todas = clones(moldeDaLista(CP.listId), 900);
     state = { ...state, tasks: [...state.tasks, ...todas] };
     const { de } = montar(todas);
     fireEvent.click(botaoMais() as HTMLElement);
-    expect(cartoes()).toBe(400);
-    de(todas.slice(0, 50));
-    expect(cartoes()).toBe(50);
+    expect(cartoes()).toBe(2 * PAGINA_DE_CONTAS);
+    de(todas.slice(0, 30));
+    expect(cartoes()).toBe(30);
     expect(botaoMais()).toBeNull();
   }, TEMPO);
 

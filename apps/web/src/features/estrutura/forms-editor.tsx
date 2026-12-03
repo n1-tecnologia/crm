@@ -13,15 +13,18 @@
  */
 
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { FORMULARIO_EM_LISTA_CONVERSACIONAL, archiveForm, createForm, formOutdatedReason, rotateFormSecret, unarchiveForm, updateForm } from "@n1/dominio/operations";
 import { effectiveListConfig } from "@n1/dominio/derive";
 import { listaConversacional } from "@n1/dominio/derive-conversacional";
 import { FIELD_TYPE_LABEL } from "@/features/shell/format";
 import { linkVisivel, SEM_LINK_PARA_QUEM_NAO_ADMINISTRA } from "./link-publico";
-import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Select, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, BotaoDeIcone, Button, ConfirmDialog, contagem, EmptyState, Field, formatarNumero, Icone, MultiSelect, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
 import type { Form, FormQuestion } from "@n1/dominio/types";
+
+/** Por que a chave "Obrigatória" da pergunta que preenche o título não se desliga. */
+const TITULO_SEMPRE_OBRIGATORIO = "O título da Tarefa é sempre obrigatório.";
 
 type Report = (result: { ok: boolean; error?: string }, message: string) => void;
 type Rascunho = {
@@ -55,10 +58,37 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
   const [nome, setNome] = useState("");
   const [descricao, setDescricao] = useState("");
   const [perguntas, setPerguntas] = useState<Rascunho[]>([]);
+  /*
+   * WP4 (escritor-B-06) — a pergunta que o "+ Pergunta" acabou de criar: ela nascia abaixo da área
+   * visível do diálogo com o foco parado no botão, e parecia que nada tinha acontecido. O efeito a rola
+   * à vista e põe o foco no rótulo dela.
+   */
+  const [perguntaNova, setPerguntaNova] = useState<string | null>(null);
+  useEffect(() => {
+    if (!perguntaNova) return;
+    const campo = document.querySelector<HTMLElement>(`[data-pergunta-nova="true"] input`);
+    if (typeof campo?.scrollIntoView === "function") campo.scrollIntoView({ block: "nearest" });
+    campo?.focus();
+  }, [perguntaNova]);
   const [renovando, setRenovando] = useState<string | null>(null);
   const [arquivando, setArquivando] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  /*
+    Terceira passada · P3-7 (r2-escritor-a-1-02): Arquivar tira o cartão da lista junto com o ⋯ que abriu o diálogo, e
+    Desarquivar tira a linha dos Arquivados com o botão: o foco caía no `<body>`. O pedido é atendido num efeito, que
+    roda depois de o diálogo devolver o dele: o ⋯ do Formulário vizinho (o seguinte, ou o anterior), "Novo Formulário"
+    quando não sobra nenhum, ou o ⋯ do Formulário que voltou à lista ativa. O aviso sai pelas Configurações, flutuando
+    no pé do que se vê (sem Desfazer: os Arquivados, com o Desarquivar, ficam logo abaixo).
+  */
+  const novoFormulario = useRef<HTMLButtonElement>(null);
+  const [pedidoDeFoco, setPedidoDeFoco] = useState<{ readonly formId: string | null } | null>(null);
+  useEffect(() => {
+    if (!pedidoDeFoco) return;
+    const { formId } = pedidoDeFoco;
+    const no = formId ? document.querySelector<HTMLElement>(`[data-formulario="${formId}"] button[aria-haspopup="menu"]`) : novoFormulario.current;
+    no?.focus();
+  }, [pedidoDeFoco]);
 
   const forms = state.forms.filter((f) => f.listId === listId && f.lifecycle === "ativo");
   // POSC-10 — os arquivados ficam à mão: desarquivar devolve o mesmo link, pausado.
@@ -145,6 +175,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
   return (
     <div className="grid gap-3">
       <ConfirmDialog
+        modo="formulario"
         open={editando !== null}
         title={editando === "novo" ? "Novo Formulário" : `Editar “${editando?.name ?? ""}”`}
         description="Quem responde não precisa entrar: o envio cria a Tarefa em seu nome, com origem no Formulário. Um Campo obrigatório da Lista precisa de uma pergunta obrigatória."
@@ -195,7 +226,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               return (
                 <div key={q.id} className="painel grid gap-2 p-3">
                   <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
-                    <Field label={`Pergunta ${i + 1}`}>{(id) => <TextInput id={id} value={q.label} onChange={(label) => mudar(i, { label })} />}</Field>
+                    <Field label={`Pergunta ${i + 1}`}>
+                      {(id) => (
+                        // A pergunta recém-acrescentada ganha a marca: o efeito a rola à vista e foca o rótulo dela.
+                        <span data-pergunta-nova={q.id === perguntaNova ? "true" : undefined} className="contents">
+                          <TextInput id={id} value={q.label} onChange={(label) => mudar(i, { label })} />
+                        </span>
+                      )}
+                    </Field>
                     <Field label="Preenche">
                       {(id) => (
                         <Select
@@ -208,19 +246,39 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                       )}
                     </Field>
                     <span className="app-sm flex items-center gap-2 pb-2" style={{ color: "var(--texto)" }}>
-                      <Toggle checked={q.required} onChange={(required) => mudar(i, { required })} labelledBy={`pergunta-obrig-${i}`} disabled={q.target === "title"} />
+                      {/* Segunda passada (varredura do G4): o desligado diz por quê, na dica e ao leitor de tela. */}
+                      <span title={q.target === "title" ? TITULO_SEMPRE_OBRIGATORIO : undefined} className="inline-flex">
+                        <Toggle
+                          checked={q.required}
+                          onChange={(required) => mudar(i, { required })}
+                          labelledBy={`pergunta-obrig-${i}`}
+                          {...(q.target === "title" ? { describedBy: `pergunta-obrig-motivo-${i}` } : {})}
+                          disabled={q.target === "title"}
+                        />
+                      </span>
                       <span id={`pergunta-obrig-${i}`}>Obrigatória</span>
+                      {q.target === "title" ? (
+                        <span id={`pergunta-obrig-motivo-${i}`} hidden>
+                          {TITULO_SEMPRE_OBRIGATORIO}
+                        </span>
+                      ) : null}
                     </span>
+                    {/* Segunda passada (varredura do G4): Subir e Descer desligados nas pontas dizem por quê (eram `disabled`
+                        mudos), e o Remover é o vermelho do sistema (`perigo`). */}
                     <span className="flex items-center gap-1 pb-1">
-                      <button type="button" onClick={() => mover(i, -1)} disabled={i === 0} aria-label={`Subir pergunta ${i + 1}`} className="btn-icone btn-icone-nu">
-                        <Icone de={ArrowUp} tamanho="sm" />
-                      </button>
-                      <button type="button" onClick={() => mover(i, 1)} disabled={i === perguntas.length - 1} aria-label={`Descer pergunta ${i + 1}`} className="btn-icone btn-icone-nu">
-                        <Icone de={ArrowDown} tamanho="sm" />
-                      </button>
-                      <button type="button" onClick={() => remover(i)} aria-label={`Remover pergunta ${i + 1}`} className="btn-icone btn-icone-nu" style={{ color: "var(--erro)" }}>
-                        <Icone de={Trash2} tamanho="sm" />
-                      </button>
+                      <BotaoDeIcone
+                        icone={ArrowUp}
+                        rotulo={`Subir pergunta ${i + 1}`}
+                        onClick={() => mover(i, -1)}
+                        {...(i === 0 ? { desligadoPor: "Já é a primeira pergunta." } : {})}
+                      />
+                      <BotaoDeIcone
+                        icone={ArrowDown}
+                        rotulo={`Descer pergunta ${i + 1}`}
+                        onClick={() => mover(i, 1)}
+                        {...(i === perguntas.length - 1 ? { desligadoPor: "Já é a última pergunta." } : {})}
+                      />
+                      <BotaoDeIcone icone={Trash2} rotulo={`Remover pergunta ${i + 1}`} onClick={() => remover(i)} perigo />
                     </span>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -231,7 +289,9 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                       {(id) => <TextInput id={id} value={q.help} onChange={(help) => mudar(i, { help })} />}
                     </Field>
                   </div>
-                  {q.target === "title" ? null : (
+                  {/* Segunda passada (U-251): sem pergunta anterior que decida (de escolha única ou sim/não), o "Mostrar"
+                      só teria "Sempre": some, e a pergunta aparece sempre. Uma condição já escolhida continua à vista. */}
+                  {q.target === "title" || (gatilhos.length === 0 && q.gatilho === SEMPRE) ? null : (
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Field label="Mostrar">
                         {(id) => (
@@ -261,7 +321,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               );
             })}
             <span>
-              <Button onClick={() => setPerguntas([...perguntas, vazia({ target: campos[0] ? `field:${campos[0].id}` : "description" })])} icon={<Icone de={Plus} tamanho="sm" />}>
+              <Button
+                onClick={() => {
+                  const nova = vazia({ target: campos[0] ? `field:${campos[0].id}` : "description" });
+                  setPerguntas([...perguntas, nova]);
+                  setPerguntaNova(nova.id);
+                }}
+                icon={<Icone de={Plus} tamanho="sm" />}
+              >
                 Pergunta
               </Button>
             </span>
@@ -288,7 +355,14 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
         confirmLabel="Arquivar"
         destructive
         onConfirm={() => {
-          if (arquivando) report(run((data, me) => archiveForm(data, me, arquivando)), "Formulário arquivado.");
+          if (arquivando) {
+            // O vizinho é calculado ANTES de gravar: o cartão seguinte, ou o anterior se era o último.
+            const indice = forms.findIndex((f) => f.id === arquivando);
+            const vizinho = forms[indice + 1] ?? forms[indice - 1];
+            const resultado = run((data, me) => archiveForm(data, me, arquivando));
+            report(resultado, "Formulário arquivado.");
+            if (resultado.ok) setPedidoDeFoco({ formId: vizinho?.id ?? null });
+          }
           setArquivando(null);
         }}
         onCancel={() => setArquivando(null)}
@@ -299,11 +373,11 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
         <ul className="pilha-solta">
           {forms.map((form) => (
             // Peça de bloco: nome e contadores, o aviso de desatualizado e o link empilhados. Não clica por inteiro.
-            <li key={form.id} className="item-solto app-base grid gap-1" data-bloco="true" data-estatico="true">
+            <li key={form.id} className="item-solto app-base grid gap-1" data-bloco="true" data-estatico="true" data-formulario={form.id}>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>{form.name}</span>
+                <TextoTruncado className="app-md min-w-0 flex-1" style={{ color: "var(--texto)" }}>{form.name}</TextoTruncado>
                 <span className="app-meta app-numero">
-                  {form.questions.length} pergunta(s) · {form.submissions} envio(s) · {form.enabled ? "ativo" : "pausado"}
+                  {contagem(form.questions.length, "pergunta", "perguntas")} · {contagem(form.submissions, "envio", "envios")}
                 </span>
                 <span title={bloqueioDeEdicao ?? (form.enabled ? "Pausar" : "Ativar")} className="inline-flex items-center gap-1">
                   {bloqueioDeEdicao ? (
@@ -318,7 +392,7 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
                     disabled={bloqueioDeEdicao !== undefined}
                     {...(bloqueioDeEdicao ? { describedBy: `form-motivo-${form.id}` } : {})}
                   />
-                  <span id={`form-ativo-${form.id}`} className="app-meta">ativo</span>
+                  <span id={`form-ativo-${form.id}`} className="app-meta">Ativo</span>
                 </span>
                 <ActionMenu
                   label={`Ações de ${form.name}`}
@@ -331,13 +405,15 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
               </div>
               {formOutdatedReason(state, form) ? (
                 <p role="alert" className="app-sm rounded-[var(--r-controle)] px-2 py-1" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-                  Desatualizado — o link recusa envios: {formOutdatedReason(state, form)} {conversacional ? "Arquive o Formulário." : "Edite o Formulário e acrescente a pergunta."}
+                  {/* U-274: sem o travessão. */}
+                  Desatualizado: o link recusa envios. {formOutdatedReason(state, form)} {conversacional ? "Arquive o Formulário." : "Edite o Formulário e acrescente a pergunta."}
                 </p>
               ) : null}
               {linkVisivel(form.secret) ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <a href={`/f/${form.secret}`} target="_blank" rel="noreferrer" className="identificador min-w-0 truncate underline" style={{ color: "var(--acento)" }}>
-                    {linkDe(form)}
+                  <a href={`/f/${form.secret}`} target="_blank" rel="noreferrer" className="identificador min-w-0 underline" style={{ color: "var(--acento)" }}>
+                    {/* Segunda passada (varredura do G4): o endereço cortado tem o inteiro na dica. */}
+                    <TextoTruncado>{linkDe(form)}</TextoTruncado>
                   </a>
                   <Button onClick={() => copiar(form)}>{copiado === form.id ? "Copiado" : "Copiar link"}</Button>
                 </div>
@@ -351,23 +427,34 @@ export function FormsEditor({ listId, bloqueio, report }: { readonly listId: str
         </ul>
       )}
       <span>
-        <Button onClick={() => abrir("novo")} icon={<Icone de={Plus} tamanho="sm" />} disabled={bloqueioDeEdicao !== undefined} disabledReason={bloqueioDeEdicao ?? ""}>
+        <Button
+          ref={novoFormulario}
+          onClick={() => abrir("novo")}
+          icon={<Icone de={Plus} tamanho="sm" />}
+          disabled={bloqueioDeEdicao !== undefined}
+          disabledReason={bloqueioDeEdicao ?? ""}
+        >
           Novo Formulário
         </Button>
       </span>
       {arquivados.length > 0 ? (
         <details>
-          <summary className="app-meta cursor-pointer">Arquivados ({arquivados.length})</summary>
+          <summary className="app-meta cursor-pointer">Arquivados ({formatarNumero(arquivados.length)})</summary>
           <ul className="pilha-solta mt-2">
             {arquivados.map((form) => (
               <li key={form.id} className="item-solto app-base" data-estatico="true" data-atenuado="true">
-                <span className="min-w-0 flex-1 truncate" style={{ color: "var(--texto-3)" }}>
+                <TextoTruncado className="min-w-0 flex-1" style={{ color: "var(--texto-3)" }}>
                   {form.name}
-                </span>
-                <span className="app-meta app-numero">{form.submissions} envio(s)</span>
+                </TextoTruncado>
+                <span className="app-meta app-numero">{contagem(form.submissions, "envio", "envios")}</span>
                 <Button
                   size="sm"
-                  onClick={() => report(run((data, me) => unarchiveForm(data, me, form.id)), "Formulário desarquivado: volta pausado, com o mesmo link.")}
+                  onClick={() => {
+                    const resultado = run((data, me) => unarchiveForm(data, me, form.id));
+                    report(resultado, "Formulário desarquivado: volta pausado, com o mesmo link.");
+                    // A linha sai dos Arquivados com o botão: o foco vai ao ⋯ do Formulário na lista ativa.
+                    if (resultado.ok) setPedidoDeFoco({ formId: form.id });
+                  }}
                   disabled={bloqueio !== undefined}
                   disabledReason={bloqueio ?? ""}
                 >

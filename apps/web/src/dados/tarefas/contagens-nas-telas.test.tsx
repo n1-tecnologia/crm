@@ -46,7 +46,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 function contagens(porLista: Record<string, Partial<ContagemDaLista>>): Response {
   const corpo: Record<string, ContagemDaLista> = {};
-  for (const [id, c] of Object.entries(porLista)) corpo[id] = { total: 0, abertas: 0, todas: 0, ...c };
+  for (const [id, c] of Object.entries(porLista)) corpo[id] = { total: 0, abertas: 0, todas: 0, ativas: 0, foraDaLixeira: 0, ...c };
   return { ok: true, status: 200, json: async () => ({ ok: true, revisao: 1, contagens: corpo }) } as Response;
 }
 
@@ -122,20 +122,20 @@ describe("a página da Pasta e o Painel de Sprint (D-18-06)", () => {
     expect(document.body.textContent).not.toMatch(/\d+ aberta\(s\)/);
 
     await soltar(contagens({ [LISTA]: { abertas: 5, total: 6, todas: 8 } }));
-    await waitFor(() => expect(linhaDaLista().textContent).toMatch(/5 abertas/));
-    // O Painel de Sprint conta pela mesma resposta.
-    expect(document.body.textContent).toMatch(/· 5 aberta\(s\)/);
+    // A sprint é uma linha da régua "Sprints" (só o nome é link): o "N abertas" mora na linha, no `li`.
+    await waitFor(() => expect(linhaDaLista().closest("li")?.textContent).toMatch(/5 abertas/));
   });
 
   it("fechar a sprint diz quantas Tarefas abertas vão para a próxima, e sem a contagem não inventa o número", async () => {
     const soltar = segurarContagens();
     await montarPasta();
-    // A sprint é a Lista da Pasta; o botão "Fechar" só existe com ela ativa.
-    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
-    expect(screen.getByText(/^As Tarefas abertas vão para a próxima sprint/)).toBeTruthy();
+    // A sprint é a Lista da Pasta; o "Fechar sprint…" mora no ⋯ da linha dela, e só existe com ela ativa.
+    fireEvent.click(screen.getByRole("button", { name: /^Ações da sprint / }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fechar sprint…" }));
+    expect(screen.getByText(/^As Tarefas abertas vão para/)).toBeTruthy();
 
     await soltar(contagens({ [LISTA]: { abertas: 4, total: 5, todas: 5 } }));
-    await waitFor(() => expect(screen.getByText(/^4 Tarefa\(s\) aberta\(s\) vão para a próxima sprint/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/^4 Tarefas abertas vão para/)).toBeTruthy());
   });
 });
 

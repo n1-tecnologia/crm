@@ -30,10 +30,11 @@ import {
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { criarEmpresa, type EntradaDeNovaEmpresa } from "@/dados/crm/empresas";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { useDescarteConfirmado } from "@/features/crm/descarte-confirmado";
 import { comoErroDeApi, montarNovoContato, VALORES_VAZIOS } from "@/features/crm/formulario-de-contato";
 import { SeletorDeProprietario } from "@/features/crm/seletor-de-proprietario";
 import { SeletorDeRegistro, type RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { ConfirmDialog, Field, ReguaDeSecao, Segmentos, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, ReguaDeSecao, Segmentos, TextArea, TextInput, limparTextoDoDominio } from "@/features/shell/ui";
 
 export const MOTIVO_SEM_NOME = "Informe o nome fantasia ou a razão social.";
 export const MOTIVO_SEM_ADMIN = "Escolha ou crie o Contato admin da Empresa.";
@@ -113,12 +114,13 @@ export function montarNovaEmpresa(empresa: ValoresDaEmpresa, admin: ValoresDoAdm
   const erros: Record<string, string> = {};
 
   const nome = validarEmpresa({ nomeFantasia: empresa.nomeFantasia, razaoSocial: empresa.razaoSocial });
-  if (!nome.ok) erros.nomeFantasia = nome.error;
+  if (!nome.ok) erros.nomeFantasia = limparTextoDoDominio(nome.error);
 
   const identificadores: NovoIdentificadorDeEmpresa[] = [];
   const identificador = (campo: "dominio" | "documento" | "telefone", entrada: NovoIdentificadorDeEmpresa) => {
     const validacao = validarIdentificadorDeEmpresa(entrada);
-    if (!validacao.ok) erros[campo] = validacao.error;
+    // U-064: a frase do domínio sem o código da regra ("(RN-EMP-05)").
+    if (!validacao.ok) erros[campo] = limparTextoDoDominio(validacao.error);
     else identificadores.push(entrada);
   };
   if (aparado(empresa.dominio) !== "") identificador("dominio", { tipo: "dominio", valor: aparado(empresa.dominio) });
@@ -295,6 +297,14 @@ export function DialogoNovaEmpresa({
     onClose();
   };
 
+  // U-088: com algo digitado, o Esc, o X, o clique fora e o Cancelar perguntam antes de descartar.
+  const descarte = useDescarteConfirmado({
+    ativo: open,
+    sujo: JSON.stringify(empresa) !== JSON.stringify(EMPRESA_VAZIA) || JSON.stringify(admin) !== JSON.stringify(ADMIN_VAZIO),
+    fechar: cancelar,
+    oQueSePerde: "A Empresa ainda não foi criada: o que você preencheu se perde ao fechar.",
+  });
+
   const enviar = async () => {
     const montado = montarNovaEmpresa(empresa, admin);
     if (!montado.ok) {
@@ -322,51 +332,56 @@ export function DialogoNovaEmpresa({
   );
 
   return (
-    <ConfirmDialog
-      open={open}
-      wide
-      title="Nova Empresa"
-      description="A Empresa nasce com um Contato admin: escolha um existente ou crie um novo aqui mesmo."
-      confirmLabel="Criar Empresa"
-      {...(motivo ? { confirmDisabledReason: motivo } : {})}
-      onConfirm={() => void enviar()}
-      onCancel={cancelar}
-    >
-      <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {campo("Nome fantasia", "nomeFantasia", erros.nomeFantasia)}
-        {campo("Razão social", "razaoSocial")}
-        {campo("Domínio", "dominio", erros.dominio)}
-        {campo("Documento fiscal", "documento", erros.documento)}
-        {campo("País do documento", "pais", erros.pais)}
-        {campo("Telefone", "telefone", erros.telefone)}
-        {campo("Origem", "origem")}
-        <Field label="Proprietário">
-          {(id) => (
-            <SeletorDeProprietario id={id} valor={empresa.proprietarioId} onChange={(proprietarioId) => setEmpresa({ ...empresa, proprietarioId })} />
-          )}
-        </Field>
-        <div className="sm:col-span-2">
-          <Field label="Empresa matriz">
+    <>
+      <ConfirmDialog
+        modo="formulario"
+        open={open}
+        wide
+        title="Nova Empresa"
+        description="A Empresa nasce com um Contato admin: escolha um existente ou crie um novo aqui mesmo."
+        confirmLabel="Criar Empresa"
+        {...(motivo ? { confirmDisabledReason: motivo } : {})}
+        onConfirm={() => void enviar()}
+        onCancel={descarte.pedirParaFechar}
+      >
+        <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          {campo("Nome fantasia", "nomeFantasia", erros.nomeFantasia)}
+          {campo("Razão social", "razaoSocial")}
+          {campo("Domínio", "dominio", erros.dominio)}
+          {campo("Documento fiscal", "documento", erros.documento)}
+          {campo("País do documento", "pais", erros.pais)}
+          {campo("Telefone", "telefone", erros.telefone)}
+          {campo("Origem", "origem")}
+          <Field label="Proprietário">
             {(id) => (
-              <SeletorDeRegistro
-                id={id}
-                recurso="empresas"
-                rotulo="Empresa matriz"
-                valor={empresa.matriz}
-                onChange={(matriz) => setEmpresa({ ...empresa, matriz })}
-              />
+              <SeletorDeProprietario id={id} valor={empresa.proprietarioId} onChange={(proprietarioId) => setEmpresa({ ...empresa, proprietarioId })} />
             )}
           </Field>
+          <div className="sm:col-span-2">
+            <Field label="Empresa matriz">
+              {(id) => (
+                <SeletorDeRegistro
+                  id={id}
+                  recurso="empresas"
+                  rotulo="Empresa matriz"
+                  valor={empresa.matriz}
+                  onChange={(matriz) => setEmpresa({ ...empresa, matriz })}
+                />
+              )}
+            </Field>
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="Descrição">
+              {(id) => <TextArea id={id} value={empresa.descricao} onChange={(descricao) => setEmpresa({ ...empresa, descricao })} />}
+            </Field>
+          </div>
         </div>
-        <div className="sm:col-span-2">
-          <Field label="Descrição">
-            {(id) => <TextArea id={id} value={empresa.descricao} onChange={(descricao) => setEmpresa({ ...empresa, descricao })} />}
-          </Field>
-        </div>
-      </div>
-      <ReguaDeSecao rotulo="Contato admin" />
-      <BlocoDoContatoAdmin valores={admin} onChange={setAdmin} erros={erros} />
-    </ConfirmDialog>
+        <ReguaDeSecao rotulo="Contato admin" />
+        <BlocoDoContatoAdmin valores={admin} onChange={setAdmin} erros={erros} />
+      </ConfirmDialog>
+      {/* A pergunta é irmã do diálogo, depois dele (nunca dentro: Lei 2), e é o último aria-modal: o Esc é dela. */}
+      {descarte.dialogo}
+    </>
   );
 }

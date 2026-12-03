@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { CarregadorDeIcones } from "./carregador";
+import { Carregador } from "./carregador";
 import { cn } from "./cn";
 
 /**
@@ -140,7 +140,7 @@ const FORMAS: Record<Forma, ReactNode> = {
       <Barra />
       <div className="corpo-de-tela flex gap-3 overflow-hidden">
         {[0, 1, 2, 3].map((coluna) => (
-          <div key={coluna} className="flex w-[17.5rem] shrink-0 flex-col gap-2">
+          <div key={coluna} className="flex w-[var(--coluna-quadro-w)] shrink-0 flex-col gap-2">
             <div className="flex items-center gap-2 px-1 pb-1">
               <Peca w="50%" h="0.75rem" i={6 + coluna} />
               <Peca w="1.5rem" h="0.75rem" i={6 + coluna} />
@@ -241,7 +241,7 @@ export function EsqueletoDeTela({ forma = "tabela" }: { readonly forma?: Forma }
       <div aria-hidden="true" className="flex h-full flex-col">
         {FORMAS[forma]}
       </div>
-      <CarregadorDeIcones rotulo="Carregando a tela…" />
+      <Carregador rotulo="Carregando a tela…" />
     </div>
   );
 }
@@ -310,7 +310,7 @@ export function EsqueletoDaCasca() {
           <div aria-hidden="true" className="flex h-full flex-col">
             {FORMAS.tabela}
           </div>
-          <CarregadorDeIcones rotulo="Carregando a tela…" />
+          <Carregador rotulo="Carregando a tela…" />
         </div>
       </div>
     </div>

@@ -22,15 +22,23 @@ export type PreviewTab = "configurar" | "construir" | "previsualizar";
 export function SegmentedControl({
   value,
   onChange,
+  semConfigurar = false,
 }: {
   readonly value: PreviewTab;
   readonly onChange: (tab: PreviewTab) => void;
+  /**
+   * WP6a (U-152): na tela larga a configuração já está à esquerda, e a aba
+   * "Configurar" do painel direito não mudava nada. Só a tela estreita, onde os
+   * painéis viram abas, a mostra.
+   */
+  readonly semConfigurar?: boolean;
 }) {
-  const opcoes: ReadonlyArray<{ readonly id: PreviewTab; readonly label: string; readonly Icone: typeof Settings }> = [
+  const todas: ReadonlyArray<{ readonly id: PreviewTab; readonly label: string; readonly Icone: typeof Settings }> = [
     { id: "configurar", label: "Configurar", Icone: Settings },
     { id: "construir", label: "Construir", Icone: Hammer },
     { id: "previsualizar", label: "Pré-visualizar", Icone: Play },
   ];
+  const opcoes = semConfigurar ? todas.filter((o) => o.id !== "configurar") : todas;
   return (
     <div role="tablist" aria-label="Modo" className="inline-flex gap-1 rounded-[10px] border border-[var(--ab-borda)] bg-[var(--ab-painel)] p-1">
       {opcoes.map(({ id, label, Icone }) => {
@@ -88,7 +96,7 @@ export function AgentPreview({
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[14px] border border-[var(--ab-borda)] bg-[#050506]">
       {showControl ? (
         <div className="absolute left-4 top-4 z-10 max-[899px]:hidden">
-          <SegmentedControl value={tab} onChange={onTab} />
+          <SegmentedControl value={tab === "configurar" ? "previsualizar" : tab} onChange={onTab} semConfigurar />
         </div>
       ) : null}
 
@@ -98,12 +106,12 @@ export function AgentPreview({
             {construindo ? <Hammer className="size-10" aria-hidden="true" /> : <Sparkles className="size-10" aria-hidden="true" />}
           </span>
           <h2 className="mt-5 text-[20px] font-semibold text-[var(--ab-texto)]">
-            {construindo ? "Construa com ajuda" : "Teste seu agente"}
+            {construindo ? "Construa com ajuda" : "Teste seu Agente"}
           </h2>
           <p className="mt-1.5 max-w-[34rem] text-[14px] text-[var(--ab-texto-2)]">
             {construindo
-              ? "Conte o que o seu agente precisa fazer. O assistente pergunta o que falta e preenche a configuração à esquerda com as suas respostas."
-              : "Envie uma mensagem para conversar com o seu agente e ver como ele se comporta."}
+              ? "Conte o que o seu Agente precisa fazer. O assistente pergunta o que falta e preenche a configuração à esquerda com as suas respostas."
+              : "Envie uma mensagem para conversar com o seu Agente e ver como ele se comporta."}
           </p>
         </div>
       ) : (
@@ -128,7 +136,7 @@ export function AgentPreview({
               </li>
             ))}
             {loading ? (
-              <li className="flex justify-start" aria-live="polite" aria-label="O agente está respondendo">
+              <li className="flex justify-start" aria-live="polite" aria-label="O Agente está respondendo">
                 <div className="digitando flex items-center gap-1.5 rounded-[14px] border border-[var(--ab-borda)] bg-[var(--ab-campo)] px-4 py-3">
                   {[0, 1, 2].map((i) => (
                     <span key={i} aria-hidden="true" className="size-2 rounded-full bg-[var(--ab-texto-2)]" />
@@ -146,7 +154,7 @@ export function AgentPreview({
         <ChatComposer
           onSend={onSend}
           disabled={loading}
-          placeholder={construindo ? "Diga o que o seu agente deve fazer" : undefined}
+          placeholder={construindo ? "Diga o que o seu Agente deve fazer" : undefined}
         />
       </div>
     </div>

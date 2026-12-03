@@ -64,6 +64,8 @@ export function DialogoLancamentoNoOmie({
     categoria.trim() === "" ? "a Categoria" : null,
     codigo.trim() === "" ? "o Código" : null,
   ].filter((x): x is string => x !== null);
+  // "a Conta de pagamento, a Categoria e o Código": a enumeração do português, com o "e" antes do último (U-064).
+  const oQueFalta = faltando.length > 1 ? `${faltando.slice(0, -1).join(", ")} e ${faltando.at(-1) ?? ""}` : (faltando[0] ?? "");
 
   const confirmar = () => {
     if (faltando.length > 0) return;
@@ -87,27 +89,29 @@ export function DialogoLancamentoNoOmie({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Registrar o lançamento que você fez no Omie"
-      description="O registro é o que permite medir o Ensaio do Agente antes de ele ganhar a caneta (D3-03) — fica na timeline da Tarefa."
+      // Segunda passada — sem o código da decisão (D3-03), sem travessão e sem a gíria: o que o registro faz, para quem usa.
+      description="Compara o que você lançou com o que o Agente, em Ensaio, lançaria. O registro fica na timeline da Tarefa."
       confirmLabel={enviando ? "Registrando…" : "Registrar lançamento"}
       cancelLabel="Voltar"
       {...(enviando
         ? { confirmDisabledReason: "Registrando…" }
         : faltando.length > 0
-          ? { confirmDisabledReason: `Preencha ${faltando.join(", ")}.` }
+          ? { confirmDisabledReason: `Preencha ${oQueFalta}.` }
           : {})}
       onConfirm={confirmar}
       onCancel={enviando ? () => {} : onClose}
     >
       <div className="grid gap-3">
-        <Field label="Conta de pagamento" required hint="Como aparece no Omie — ex.: TRIA">
+        <Field label="Conta de pagamento" required hint="Como aparece no Omie. Ex.: TRIA">
           {(id) => <TextInput id={id} value={conta} onChange={setConta} disabled={enviando} />}
         </Field>
         <Field label="Categoria" required hint="O nome da categoria escolhida no Omie">
           {(id) => <TextInput id={id} value={categoria} onChange={setCategoria} disabled={enviando} />}
         </Field>
-        <Field label="Código" required hint="O código do plano de contas — ex.: 2.06.01">
+        <Field label="Código" required hint="O código do plano de contas. Ex.: 2.06.01">
           {(id) => <TextInput id={id} value={codigo} onChange={setCodigo} disabled={enviando} />}
         </Field>
       </div>

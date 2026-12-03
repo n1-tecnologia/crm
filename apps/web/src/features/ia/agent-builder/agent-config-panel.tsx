@@ -16,9 +16,11 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useData } from "@/dados/store";
 import { Toggle } from "@/features/shell/ui";
+import { useFormat } from "@/features/shell/use-format";
+import { ENTRADA_DO_MODELO_LABEL } from "../rotulos";
 import { AgentIdentity } from "./agent-identity";
 import { AgentDashboard, AgentLogs } from "./agent-insights";
 import { AgentInstructions } from "./agent-instructions";
@@ -48,6 +50,7 @@ export function AgentConfigPanel({
   onPublish,
   onSaveDraft,
   modo,
+  agenteEmRascunho = false,
   proximaVersao,
   publishDisabledReason,
   error,
@@ -62,6 +65,8 @@ export function AgentConfigPanel({
   /** Modo novo: grava o Agente em rascunho, para ativar na ficha (D1). */
   readonly onSaveDraft: () => void;
   readonly modo: "novo" | "existente";
+  /** Terceira passada · P3-7 (r2-escritor-b-1-03): o Agente existe e continua em rascunho (o rodapé fala do rascunho). */
+  readonly agenteEmRascunho?: boolean;
   readonly proximaVersao: number;
   readonly publishDisabledReason?: string;
   readonly error: string | null;
@@ -71,6 +76,8 @@ export function AgentConfigPanel({
     publishedAgentId ? data.agentExecutions.filter((e) => e.agentId === publishedAgentId).length : 0,
   );
   const state = useData((data) => data);
+  // WP6a — o plural certo, nunca "sugestão(ões)"; Frente D3 (U-064): pela contagem da Base, com o número em pt-BR.
+  const fmt = useFormat();
   const [open, setOpen] = useState<Section | null>(null);
   const [novoConhecimento, setNovoConhecimento] = useState<{ kind: KnowledgeKind; label: string } | null>(null);
   const toggle = (section: Section) => setOpen((atual) => (atual === section ? null : section));
@@ -116,17 +123,40 @@ export function AgentConfigPanel({
     });
 
   const nomeDoModelo = draft.modelId
-    ? (modelos.find((m) => m.id === draft.modelId)?.name ?? "—")
+    ? (modelos.find((m) => m.id === draft.modelId)?.name ?? "Modelo indisponível")
     : "Padrão da plataforma";
+
+  // WP6a (U-136) — as seções abaixo da dobra ficavam atrás da barra fixa, sem
+  // pista. A barra ganha sombra enquanto há conteúdo por baixo dela, e o
+  // `scroll-padding-bottom` faz o foco (Tab) parar ACIMA da barra, não sob ela.
+  // Quem muda de altura é o CONTEÚDO (abrir um acordeão, somar um conhecimento ou
+  // um quebra-gelo), não a caixa que rola, de altura fixa: o observador olha cada
+  // filho dela, e a medida se refaz também quando o acordeão aberto muda.
+  const rolagem = useRef<HTMLDivElement>(null);
+  const [maisAbaixo, setMaisAbaixo] = useState(false);
+  useEffect(() => {
+    const el = rolagem.current;
+    if (!el) return;
+    const medir = () => setMaisAbaixo(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    medir();
+    el.addEventListener("scroll", medir, { passive: true });
+    const observador = typeof ResizeObserver === "function" ? new ResizeObserver(medir) : null;
+    observador?.observe(el);
+    for (const filho of Array.from(el.children)) observador?.observe(filho);
+    return () => {
+      el.removeEventListener("scroll", medir);
+      observador?.disconnect();
+    };
+  }, [open]);
 
   return (
     <div className="flex h-full min-h-0 flex-col rounded-[14px] border border-[var(--ab-borda)] bg-[var(--ab-painel)]">
       {/* A área que rola; a barra de publicar é `sticky` no fim dela. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5">
+      <div ref={rolagem} className="min-h-0 flex-1 scroll-pb-40 overflow-y-auto px-5 pt-5">
         <header className="mb-5">
-          <h1 className="text-[24px] font-semibold leading-tight text-[var(--ab-texto)]">Configurar agente</h1>
+          <h1 className="text-[24px] font-semibold leading-tight text-[var(--ab-texto)]">Configurar Agente</h1>
           <p className="mt-1 text-[14px] text-[var(--ab-texto-2)]">
-            Defina as informações e capacidades do seu agente.
+            Defina as informações e capacidades do seu Agente.
           </p>
         </header>
 
@@ -151,7 +181,7 @@ export function AgentConfigPanel({
             onToggle={() => toggle("quebraGelos")}
             onAdd={adicionarQuebraGelo}
             addLabel="Adicionar quebra-gelo"
-            summary={draft.icebreakers.length > 0 ? `${draft.icebreakers.length} sugestão(ões)` : "Sugestões iniciais de conversa"}
+            summary={draft.icebreakers.length > 0 ? fmt.contagem(draft.icebreakers.length, "sugestão", "sugestões") : "Sugestões iniciais de conversa"}
           >
             {draft.icebreakers.length === 0 ? (
               <p className="text-[13px] text-[var(--ab-texto-3)]">
@@ -184,8 +214,8 @@ export function AgentConfigPanel({
             open={open === "conhecimento"}
             onToggle={() => toggle("conhecimento")}
             onAdd={() => setNovoConhecimento({ kind: "url", label: "" })}
-            addLabel="Adicionar conhecimento"
-            summary={draft.knowledge.length > 0 ? `${draft.knowledge.length} fonte(s)` : "Arquivos, documentos, URLs ou bases"}
+            addLabel="Adicionar Conhecimento"
+            summary={draft.knowledge.length > 0 ? fmt.contagem(draft.knowledge.length, "fonte", "fontes") : "Arquivos, documentos, URLs ou Coleções"}
           >
             <div className="grid gap-2">
               {draft.knowledge.map((entry) => (
@@ -244,7 +274,7 @@ export function AgentConfigPanel({
                   ) : (
                     <div className="grid gap-1.5">
                       {bases.length === 0 ? (
-                        <p className="text-[13px] text-[var(--ab-texto-3)]">Nenhuma base de conhecimento ativa.</p>
+                        <p className="text-[13px] text-[var(--ab-texto-3)]">Nenhuma Coleção ativa.</p>
                       ) : (
                         bases.map((base) => (
                           <ChoiceRow
@@ -273,8 +303,8 @@ export function AgentConfigPanel({
                                 : novoConhecimento.kind === "url"
                                   ? "Informe a URL."
                                   : bases.length === 0
-                                    ? "Não há base de conhecimento ativa para escolher."
-                                    : "Escolha a base.",
+                                    ? "Não há Coleção ativa para escolher."
+                                    : "Escolha a Coleção.",
                           }
                         : {})}
                     >
@@ -284,7 +314,7 @@ export function AgentConfigPanel({
                 </div>
               ) : draft.knowledge.length === 0 ? (
                 <p className="text-[13px] text-[var(--ab-texto-3)]">
-                  Nenhuma fonte ainda. Use o “+” para adicionar um arquivo, uma URL ou uma base.
+                  Nenhuma fonte ainda. Use o “+” para adicionar um arquivo, uma URL ou uma Coleção.
                 </p>
               ) : null}
             </div>
@@ -315,7 +345,7 @@ export function AgentConfigPanel({
                   checked={draft.modelId === model.id}
                   onChange={() => onChange({ modelId: model.id })}
                   label={model.name}
-                  hint={`Entradas: ${model.capabilities.inputs.join(", ")}`}
+                  hint={`Entradas: ${model.capabilities.inputs.map((entrada) => ENTRADA_DO_MODELO_LABEL[entrada]).join(", ")}`}
                 />
               ))}
             </div>
@@ -327,7 +357,7 @@ export function AgentConfigPanel({
             icon={<Wrench className="size-4" aria-hidden="true" />}
             open={open === "ferramentas"}
             onToggle={() => toggle("ferramentas")}
-            summary={draft.toolIds.length > 0 ? `${draft.toolIds.length} ativa(s)` : "Nenhuma ativa"}
+            summary={draft.toolIds.length > 0 ? fmt.contagem(draft.toolIds.length, "ativa", "ativas") : "Nenhuma ativa"}
           >
             {ferramentas.length === 0 ? (
               <p className="text-[13px] text-[var(--ab-texto-3)]">
@@ -401,18 +431,18 @@ export function AgentConfigPanel({
           {/* Leitura do Agente publicado: histórico e números vêm das Execuções. */}
           <ConfigAccordion
             id={`${ids}-logs`}
-            title="Logs"
+            title="Execuções"
             icon={<ScrollText className="size-4" aria-hidden="true" />}
             open={open === "logs"}
             onToggle={() => toggle("logs")}
-            summary={publishedAgentId ? `${execucoesDoAgente} Execução(ões)` : "Disponível depois de publicar"}
+            summary={publishedAgentId ? fmt.contagem(execucoesDoAgente, "Execução", "Execuções") : "Disponível depois de publicar"}
           >
             <AgentLogs agentId={publishedAgentId} />
           </ConfigAccordion>
 
           <ConfigAccordion
             id={`${ids}-dashboard`}
-            title="Dashboard"
+            title="Resumo das Execuções"
             icon={<LayoutDashboard className="size-4" aria-hidden="true" />}
             open={open === "dashboard"}
             onToggle={() => toggle("dashboard")}
@@ -431,8 +461,10 @@ export function AgentConfigPanel({
           onPublish={onPublish}
           onSaveDraft={onSaveDraft}
           modo={modo}
+          agenteEmRascunho={agenteEmRascunho}
           proximaVersao={proximaVersao}
           error={error}
+          sombra={maisAbaixo}
           {...(publishDisabledReason ? { disabledReason: publishDisabledReason } : {})}
         />
       </div>

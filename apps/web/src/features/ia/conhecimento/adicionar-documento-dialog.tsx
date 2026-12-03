@@ -12,8 +12,12 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { adicionarDocumento, recusaNaColecao, type EntradaDeConteudo } from "@n1/dominio/operations";
 import type { Attachment } from "@n1/dominio/types";
-import { Abas, ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { Abas, ConfirmDialog, contagem, Field, limparMotivoDoDominio, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { MEDIA_TYPE_LABEL, mediaTypeDoArquivo, tamanhoDoArquivo } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
+import { CampoDeArquivo } from "../campos";
+
+const contarDocumentos = (n: number): string => contagem(n, "Documento", "Documentos");
 
 type Entrada = "texto" | "url" | "arquivo";
 
@@ -57,7 +61,7 @@ export function AdicionarDocumentoDialog({
 
   // A recusa por Coleção vale por opção (cada uma diz por que não) e pelo botão.
   const recusaDaColecao = (c: (typeof colecoes)[number]): string | undefined =>
-    recusaNaColecao(state, memberId, c, "criar") ?? (c.lifecycle !== "ativo" ? "Restaure a Coleção antes." : undefined);
+    limparMotivoDoDominio(recusaNaColecao(state, memberId, c, "criar")) ?? (c.lifecycle !== "ativo" ? "Restaure a Coleção antes." : undefined);
 
   const conteudo = (): EntradaDeConteudo | undefined => {
     if (entrada === "texto") return texto.trim() ? { kind: "texto", text: texto } : undefined;
@@ -95,20 +99,21 @@ export function AdicionarDocumentoDialog({
     const labels = rotulos.split(",").map((r) => r.trim()).filter((r) => r.length > 0);
     const result = run((data, me) => adicionarDocumento(data, me, colecaoId, { title: titulo, labels, ...c }));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     const fragmentos = result.value.versions[0]?.fragments.length ?? 0;
     reset();
-    onDone(`Documento “${result.value.title}” adicionado com ${fragmentos} Fragmento(s).`, result.value.id);
+    onDone(`Documento “${result.value.title}” adicionado com ${contagem(fragmentos, "Fragmento", "Fragmentos")}.`, result.value.id);
   };
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       wide
       title="Adicionar Documento"
-      description="Entra pela Fonte Envio manual da Coleção, com Proveniência preenchida no ato (RN-CNH-09) e a Versão 1 criada no mesmo ato (RN-CNH-10)."
+      description="O Documento entra na Coleção como envio manual, já com a Versão 1."
       confirmLabel="Adicionar"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -134,7 +139,7 @@ export function AdicionarDocumentoDialog({
                   return {
                     value: c.id,
                     label: c.name,
-                    detail: c.isPrivate ? "privada" : `${state.documents.filter((d) => d.collectionId === c.id && d.lifecycle !== "naLixeira").length} Documento(s)`,
+                    detail: c.isPrivate ? "privada" : contarDocumentos(state.documents.filter((d) => d.collectionId === c.id && d.lifecycle !== "naLixeira").length),
                     ...(recusa ? { disabledReason: recusa } : {}),
                   };
                 })}
@@ -145,40 +150,30 @@ export function AdicionarDocumentoDialog({
             {(id) => <TextInput id={id} value={titulo} onChange={setTitulo} placeholder="Por exemplo: Tabela de preços 2026" />}
           </Field>
         </div>
-        <Field label="Rótulos" hint="Separados por vírgula. Rótulos são Metadado: mudam sem criar Versão (RN-CNH-12).">
+        <Field label="Rótulos" hint="Separados por vírgula. Dá para mudar depois, sem criar Versão nova.">
           {(id) => <TextInput id={id} value={rotulos} onChange={setRotulos} placeholder="comercial, preços" />}
         </Field>
 
         <div className="painel">
           <Abas rotulo="Origem do conteúdo" abas={ENTRADAS} ativa={entrada} aoTrocar={(chave) => setEntrada(chave as Entrada)} />
-          <div key={entrada} className="aparecer p-4">
+          {/* WP6a (U-165): o corpo das abas tem a altura da maior (o texto), e o diálogo não pula ao trocar de aba. */}
+          <div key={entrada} className="aparecer min-h-80 p-4">
             {entrada === "texto" ? (
               <Field label="Texto" required hint="Cada parágrafo vira um Fragmento.">
                 {(id) => <TextArea id={id} value={texto} onChange={setTexto} rows={10} placeholder="Cole ou escreva o conteúdo do Documento" />}
               </Field>
             ) : entrada === "url" ? (
-              <Field label="Endereço" required hint="A captura é simulada neste protótipo: rende um Fragmento com a página inteira.">
+              <Field label="Endereço" required hint="Por enquanto, a página entra inteira, como um Fragmento só.">
                 {(id) => <TextInput id={id} value={url} onChange={setUrl} placeholder="https://…" />}
               </Field>
             ) : (
-              <Field label="Arquivo" required hint="Só nome, tamanho e tipo saem do navegador; até 25 MB (RN-CNH-28). Áudio e vídeo ficam pendentes de transcrição.">
+              <Field label="Arquivo" required hint="Até 25 MB. Por enquanto só o nome, o tamanho e o tipo do arquivo são guardados; áudio e vídeo esperam transcrição.">
                 {(id) => (
-                  <span className="grid gap-1">
-                    <input
-                      id={id}
-                      type="file"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        setArquivo(file ? { fileName: file.name, sizeBytes: file.size, mediaType: mediaTypeDoArquivo(file) } : null);
-                        event.target.value = "";
-                      }}
-                      className="app-sm w-full min-w-0 file:mr-2 file:rounded-[var(--r-controle)] file:border file:border-[var(--linha-forte)] file:bg-[var(--superficie-2)] file:px-2 file:py-1 file:text-[var(--texto)]"
-                      style={{ color: "var(--texto)" }}
-                    />
-                    <span className="app-meta">
-                      {arquivo ? `${arquivo.fileName} · ${tamanhoDoArquivo(arquivo.sizeBytes)} · ${MEDIA_TYPE_LABEL[arquivo.mediaType]}` : "nenhum arquivo"}
-                    </span>
-                  </span>
+                  <CampoDeArquivo
+                    id={id}
+                    escolhido={arquivo ? `${arquivo.fileName} · ${tamanhoDoArquivo(arquivo.sizeBytes)} · ${MEDIA_TYPE_LABEL[arquivo.mediaType]}` : undefined}
+                    aoEscolher={(file) => setArquivo(file ? { fileName: file.name, sizeBytes: file.size, mediaType: mediaTypeDoArquivo(file) } : null)}
+                  />
                 )}
               </Field>
             )}

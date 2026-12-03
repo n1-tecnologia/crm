@@ -17,6 +17,9 @@
  *   contagem         → `GET /listas/contagens`; busca → `GET /tarefas?q=`; digesto → `GET /tarefas/digesto|minhas|estatisticas`.
  *   sob-demanda      → tela rara que pede ao servidor (`useInativos`, usos, Atividade, sucessão) com esqueleto.
  *   estrutura        → só o que a estrutura já carrega (as Tarefas compartilhadas, D-18-07) ou nada do store.
+ *   rotulo           → só DÁ NOME a uma Tarefa que já está no store, ou a LOCALIZA (a Lista dela, para a árvore acender;
+ *                      o título da aba, a frase de uma Concessão, o texto de um diálogo); sem ela, cai num texto de reserva
+ *                      ou em nada acender. Nunca conta nem lista Tarefa: a falta não vira número errado nem tela vazia.
  *   modo-inteiro     → o próprio store e o transporte do estado: guardam o que o modo deles tem.
  *
  * Para os escopos que dependem de um hook ou de uma rota, o teste confere que o texto do hook ou da rota está no arquivo
@@ -38,6 +41,7 @@ export type EscopoDoLeitor =
   | "digesto"
   | "sob-demanda"
   | "estrutura"
+  | "rotulo"
   | "modo-inteiro";
 
 interface Leitor {
@@ -64,6 +68,14 @@ export const LEITORES_DE_TAREFAS: Readonly<Record<string, Leitor>> = {
   },
 
   // ── contagem, digesto e busca: o servidor conta, os hooks ficam em `dados/tarefas/` ──
+  "features/estrutura/ciclo-de-vida-do-conteiner.tsx": {
+    escopo: "contagem",
+    motivo: "no estado fatiado, as Tarefas que o arquivar e a lixeira levam vêm de `useContagensDasListas` (`ativas`, `foraDaLixeira`) com a confirmação aberta, e `state.tasks` só conta no modo inteiro",
+  },
+  "features/estrutura/configuration-editors.tsx": {
+    escopo: "modo-inteiro",
+    motivo: "`tarefasComTempoQueSomem` conta o tempo lançado só no modo inteiro; no fatiado o aviso de \"Rastrear tempo\" é pedido sem número (nenhuma rota de usos traz o tempo)",
+  },
   "dados/tarefas/contagens.ts": {
     escopo: "contagem",
     motivo: "`GET /listas/contagens` no modo fatiado; `contagensPorLista(data)` só no ramo do modo inteiro",
@@ -114,6 +126,10 @@ export const LEITORES_DE_TAREFAS: Readonly<Record<string, Leitor>> = {
     escopo: "tarefa-por-id",
     motivo: "a Conta aberta é garantida por `useGarantirTarefa` antes de ser procurada no store",
   },
+  "features/estrutura/task-panel.tsx": {
+    escopo: "tarefa-por-id",
+    motivo: "o popup pede a Tarefa por `useTarefaCompleta` e só diz \"não encontrada\" depois da resposta do servidor; o título e o Tipo saem do store quando ela chega",
+  },
   "features/estrutura/tarefa-completa.tsx": {
     escopo: "tarefa-por-id",
     motivo: "`useTarefaCompleta` traz a Tarefa, as filhas, a Atividade completa e as relacionadas; só então a ficha lê o store",
@@ -127,6 +143,30 @@ export const LEITORES_DE_TAREFAS: Readonly<Record<string, Leitor>> = {
   "features/estrutura/tarefa-conversacional-de-teste.ts": {
     escopo: "estrutura",
     motivo: "helper que monta uma Tarefa para os testes da ficha (só testes o importam); não lê o store de uma tela",
+  },
+
+  // ── só dá nome (passada de UI do colaborador): o texto de reserva cobre a Tarefa que não está no store ──
+  "features/shell/titulo-da-aba.ts": {
+    escopo: "rotulo",
+    motivo: "o título da aba procura o nome da Tarefa só entre as que já estão no store (a página dela a traz por `useTarefaCompleta`); sem ela, o nome genérico `Tarefa`",
+  },
+  "features/shell/app-shell.tsx": {
+    escopo: "rotulo",
+    motivo: "a árvore acende a Lista da Tarefa da página cheia só se a Tarefa já está no store (a página dela a traz por `useTarefaCompleta`); sem ela, nenhuma Lista acende e nada é pedido",
+  },
+  "features/estrutura/template-dialogs.tsx": {
+    escopo: "rotulo",
+    motivo: "`SaveTemplateDialog` olha a Lista da Tarefa de origem (a da ficha aberta) para escolher a frase; sem ela, a frase do modelo de Tarefa",
+  },
+  "features/membros/concessao.ts": {
+    escopo: "rotulo",
+    motivo: "`recursoDaConcessao` nomeia a Tarefa de uma Concessão só se ela está no store; sem ela, a frase diz `uma Tarefa`, sem nome",
+  },
+
+  // ── recebe as Tarefas da Lista de quem já as tirou do estado ──
+  "features/estrutura/financeiro/pagina-de-contas.ts": {
+    escopo: "lista-por-prop",
+    motivo: "`naOrdemDoEstado` confere a ordem das contas que o chamador já tirou do estado (a página da Lista) contra `state.tasks`; não conta nem varre por conta própria",
   },
 
   // ── o store e o transporte ──
@@ -144,7 +184,7 @@ export const LEITORES_DE_TAREFAS: Readonly<Record<string, Leitor>> = {
 const EVIDENCIA_DO_ESCOPO: Partial<Record<EscopoDoLeitor, RegExp>> = {
   lista: /useEstadoDaLista/,
   "tarefa-por-id": /useGarantirTarefas?|useTarefaCompleta|garantirTarefa/,
-  contagem: /\/listas\/contagens/,
+  contagem: /\/listas\/contagens|useContagensDasListas|useContagemDaLista/,
   busca: /useBuscaDeTarefas|\/tarefas\?/,
   digesto: /\/tarefas\/digesto/,
   "sob-demanda": /useInativos|\/tarefas\/(usos|atividade|sucessao)/,

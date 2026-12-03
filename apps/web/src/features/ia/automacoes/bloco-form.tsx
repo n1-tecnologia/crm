@@ -17,7 +17,7 @@ import { effectiveContainerConfig } from "@n1/dominio/derive";
 import type { AutomationScopeType, FieldDefinition, Id } from "@n1/dominio/types";
 import { Field, MultiSelect, Pilula, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 import { LEGADO_LABEL } from "../rotulos";
-import type { BlocoSpec, CampoSpec, ContextoDaSpec, OpcaoDaSpec, ValorDoBloco } from "./automacao-spec";
+import { ROTULO_DO_VAZIO, type BlocoSpec, type CampoSpec, type ContextoDaSpec, type OpcaoDaSpec, type ValorDoBloco } from "./automacao-spec";
 
 export function BlocoForm({
   spec,
@@ -77,6 +77,15 @@ const ALVO_DO_ESCOPO: Record<AutomationScopeType, FieldDefinition["target"]> = {
   flow: "contact",
 };
 
+/**
+ * A opção vazia de um campo de escolha opcional, com o que o vazio quer dizer naquele campo (segunda passada): "Sem
+ * teto" na Autonomia máxima, "Automático" no Canal, "Ninguém" no Mencionar. O "Nenhum" de todos os campos dizia o
+ * oposto do que vale na Autonomia máxima (lá o vazio é a autonomia toda) e nem concordava com ela.
+ */
+function opcaoVazia(campo: CampoSpec): OpcaoDaSpec {
+  return { value: "", label: campo.rotuloDoVazio ?? ROTULO_DO_VAZIO, ...(campo.detalheDoVazio ? { detail: campo.detalheDoVazio } : {}) };
+}
+
 /** Os Status que o escopo alcança: a Lista, ou o que uma Lista criada na Pasta/Espaço consumiria (B25). */
 function statusDoEscopo(ctx: ContextoDaSpec): OpcaoDaSpec[] | undefined {
   if (ctx.scopeType !== "list" && ctx.scopeType !== "folder" && ctx.scopeType !== "space") return undefined;
@@ -132,7 +141,7 @@ function CampoDoBloco({ campo, ctx, valor, onChange }: { readonly campo: CampoSp
       const lista = opcoes();
       return (
         <Field {...comum} {...(lista.length === 0 ? { hint: "Nenhuma opção disponível." } : {})}>
-          {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder={campo.placeholder ?? "Escolher"} searchable={lista.length > 8} options={[...(campo.obrigatorio ? [] : [{ value: "", label: "—" }]), ...lista]} />}
+          {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder={campo.placeholder ?? "Escolher"} searchable={lista.length > 8} options={[...(campo.obrigatorio ? [] : [opcaoVazia(campo)]), ...lista]} />}
         </Field>
       );
     }
@@ -165,7 +174,7 @@ function CampoDoBloco({ campo, ctx, valor, onChange }: { readonly campo: CampoSp
         .map((d) => ({ value: d.id, label: d.name, detail: d.type }));
       return (
         <Field {...comum} {...(definicoes.length === 0 ? { hint: "Nenhuma Definição de Campo para este alvo." } : {})}>
-          {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder="Escolher o Campo" searchable options={[...(campo.obrigatorio ? [] : [{ value: "", label: "—" }]), ...definicoes]} />}
+          {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder="Escolher o Campo" searchable options={[...(campo.obrigatorio ? [] : [opcaoVazia(campo)]), ...definicoes]} />}
         </Field>
       );
     }
@@ -173,7 +182,7 @@ function CampoDoBloco({ campo, ctx, valor, onChange }: { readonly campo: CampoSp
       const membros = state.members.filter((m) => m.state === "ativo").map((m) => ({ value: m.id, label: m.displayName }));
       return (
         <Field {...comum}>
-          {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder="Escolher o Membro" searchable options={[...(campo.obrigatorio ? [] : [{ value: "", label: "—" }]), ...membros]} />}
+          {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder="Escolher o Membro" searchable options={[...(campo.obrigatorio ? [] : [opcaoVazia(campo)]), ...membros]} />}
         </Field>
       );
     }
@@ -189,7 +198,7 @@ function CampoDoBloco({ campo, ctx, valor, onChange }: { readonly campo: CampoSp
       // Todos os Agentes aparecem; os que não estão ativos dizem por quê (§11) — a validação recusaria na publicação.
       const agentes = state.agents
         .filter((a) => a.lifecycle !== "naLixeira")
-        .map((a) => ({ value: a.id, label: a.name, ...(a.lifecycle === "ativo" ? {} : { disabledReason: `Agente ${a.lifecycle === "rascunho" ? "em rascunho" : a.lifecycle}: só um Agente ativo é invocado (RN-AUT-06).` }) }));
+        .map((a) => ({ value: a.id, label: a.name, ...(a.lifecycle === "ativo" ? {} : { disabledReason: `Agente ${a.lifecycle === "rascunho" ? "em rascunho" : a.lifecycle}: só um Agente ativo é invocado.` }) }));
       return (
         <Field {...comum}>
           {(id) => <Select id={id} value={textoAtual} onChange={(v) => onChange(v || undefined)} placeholder="Escolher o Agente" searchable options={agentes} />}

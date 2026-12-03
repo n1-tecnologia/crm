@@ -156,7 +156,7 @@ describe("UploadDeArquivos — estados por arquivo", () => {
     expect(screen.getByLabelText("O que deve ser pago?", { exact: false })).toHaveProperty("value", "Não perder isto");
   });
 
-  it("(c) Tentar novamente reenvia com a MESMA submissionId da sessão já aberta", async () => {
+  it("(c) Tentar de novo reenvia com a MESMA submissionId da sessão já aberta", async () => {
     pedirTicketMock.mockResolvedValueOnce(ticketOk({ submissionId: "sess_aberta" }));
     renderizar();
 
@@ -166,10 +166,10 @@ describe("UploadDeArquivos — estados por arquivo", () => {
     await waitFor(() => expect(XhrFalso.instancias.length).toBe(1));
     const primeiroXhr = XhrFalso.instancias[0]!;
     act(() => primeiroXhr.onerror?.());
-    await waitFor(() => expect(screen.getByText("Tentar novamente")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Tentar de novo")).toBeTruthy());
 
     pedirTicketMock.mockResolvedValueOnce(ticketOk({ submissionId: "sess_aberta" }));
-    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
 
     await waitFor(() => expect(pedirTicketMock).toHaveBeenCalledTimes(2));
     expect(pedirTicketMock.mock.calls[0]![0].submissionId).toBeUndefined();
@@ -248,6 +248,18 @@ describe("UploadDeArquivos — estados por arquivo", () => {
     expect(input.hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("button", { name: "Adicionar arquivos" }).getAttribute("aria-disabled")).toBe("false");
   });
+
+  it("(l) segunda passada (U-038): o input invisível sai do Tab, e o botão que recebe o foco diz de qual pergunta é", () => {
+    renderizar();
+    expect(inputDeAnexo().tabIndex).toBe(-1);
+    const botao = screen.getByRole("button", { name: "Adicionar arquivos" });
+    const descricao = (botao.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(descricao).toContain("Anexo");
+    expect(descricao).toContain("PDF, XML, JPG, PNG ou WebP.");
+  });
 });
 
 describe("Confirmacao — recibo público", () => {
@@ -294,5 +306,29 @@ describe("Confirmacao — recibo público", () => {
     const heading = await screen.findByRole("heading", { level: 1, name: "Solicitação de pagamento" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(screen.getByLabelText("O que deve ser pago?", { exact: false })).toHaveProperty("value", "");
+  });
+});
+
+describe("UploadDeArquivos — o tamanho do arquivo em pt-BR (U-064)", () => {
+  it("escreve o tamanho com a vírgula decimal e o ponto de milhar do português, nunca o ponto decimal do inglês", () => {
+    pedirTicketMock.mockReturnValue(new Promise(() => {}));
+    renderizar();
+
+    act(() => {
+      fireEvent.change(inputDeAnexo(), {
+        target: {
+          files: [
+            arquivoFalso("nota.pdf", "application/pdf", Math.round(2.5 * 1024 * 1024)),
+            arquivoFalso("recibo.pdf", "application/pdf", 1000 * 1024),
+            arquivoFalso("xml.pdf", "application/pdf", 512),
+          ],
+        },
+      });
+    });
+
+    expect(screen.getByText("2,5 MB")).toBeTruthy();
+    expect(screen.getByText("1.000 KB")).toBeTruthy();
+    expect(screen.getByText("512 B")).toBeTruthy();
+    expect(screen.queryByText("2.5 MB")).toBeNull();
   });
 });

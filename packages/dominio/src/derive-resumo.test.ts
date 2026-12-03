@@ -22,6 +22,7 @@ import {
   mensagensNovasDasConversas,
   qualificacoesDeLead,
 } from "./derive-resumo";
+import { effectiveListConfig } from "./derive";
 import { diaCivilNoFuso, recortesDeTarefas } from "./recortes-de-tarefas";
 import { isoNoFuso } from "./relogio";
 import type { DataState } from "./state";
@@ -504,6 +505,64 @@ describe("recortesDeTarefas — os números das abas de Minhas Tarefas", () => {
     // Vencimento mais próximo primeiro; sem data ao fim.
     const chaves = tarde.minhas.map((t) => String(t.dueDate?.value ?? "9999"));
     expect(chaves).toEqual([...chaves].sort());
+  });
+});
+
+describe("recortesDeTarefas — o recorte «hoje» é tudo o que vence hoje, com ou sem hora", () => {
+  it("a aberta que vence hoje sem hora entra, depois das de hora; a de outro dia e a concluída não", () => {
+    const state = buildSeed();
+    const agora = agoraDoSeed(state);
+    const hoje = diaCivilNoFuso(agora, FUSO);
+    const amanha = diaCivilNoFuso(new Date(agora.getTime() + 24 * HORA), FUSO);
+    const reunioesDeHoje = ["tsk_reuniao_1", "tsk_call_ref", "tsk_reuniao_2", "tsk_reuniao_3"];
+
+    // Uma Tarefa do Thiago, aberta, sem hora, que vence hoje; outra que vence amanhã; e uma de hoje já concluída.
+    const doDia = exigir(state.tasks.find((t) => t.id === "tsk_seed_3"), "tsk_seed_3");
+    doDia.dueDate = { form: "civilDay", value: hoje };
+    const deAmanha = exigir(state.tasks.find((t) => t.id === "tsk_seed_1"), "tsk_seed_1");
+    deAmanha.dueDate = { form: "civilDay", value: amanha };
+
+    const recortes = recortesDeTarefas(state, THIAGO, agora);
+    expect(recortes.hoje.map((t) => t.id)).toEqual([...reunioesDeHoje, "tsk_seed_3"]);
+    // As de hora vêm primeiro, na ordem do relógio; a do dia inteiro, por último.
+    const formas = recortes.hoje.map((t) => t.dueDate?.form);
+    expect(formas).toEqual(["instant", "instant", "instant", "instant", "civilDay"]);
+    // O número da aba é o do recorte, e uma vencida sem hora de OUTRO dia não entra.
+    expect(recortes.hoje.every((t) => recortes.abertas.includes(t))).toBe(true);
+    expect(recortes.hoje.some((t) => t.id === "tsk_seed_1")).toBe(false);
+  });
+});
+
+describe("recortesDeTarefas — «minhas» abre pelas abertas (U-017)", () => {
+  it("as abertas vêm primeiro, por vencimento; as fechadas depois, da que venceu por último para a mais antiga; as sem vencimento no fim", () => {
+    const state = buildSeed();
+    const agora = agoraDoSeed(state);
+    const minhas = recortesDeTarefas(state, THIAGO, agora).minhas;
+    expect(minhas.length).toBeGreaterThanOrEqual(4);
+
+    // Fecha três das Tarefas do Thiago (o Status de categoria "concluido" da Lista de cada uma) e tira o vencimento de uma.
+    const a = exigir(minhas[0], "minhas[0]");
+    const b = exigir(minhas[1], "minhas[1]");
+    const c = exigir(minhas[2], "minhas[2]");
+    for (const t of [a, b, c]) {
+      const pronto = effectiveListConfig(state, t.listId)?.statusSet.definitions.find((d) => d.category === "concluido");
+      t.statusId = exigir(pronto, `um Status concluído na Lista ${t.listId}`).id;
+    }
+    c.dueDate = undefined;
+
+    const depois = recortesDeTarefas(state, THIAGO, agora);
+    const ids = depois.minhas.map((t) => t.id);
+    const abertas = depois.abertas.map((t) => t.id);
+    // As abertas ocupam o começo, na ordem de `abertas`.
+    expect(ids.slice(0, abertas.length)).toEqual(abertas);
+    // As fechadas vêm depois: as com vencimento da mais recente para a mais antiga, e a sem vencimento no fim.
+    const fechadas = depois.minhas.slice(abertas.length);
+    expect(fechadas.map((t) => t.id).sort()).toEqual([a.id, b.id, c.id].sort());
+    expect(fechadas.at(-1)?.id).toBe(c.id);
+    const comData = fechadas.filter((t) => t.dueDate).map((t) => String(t.dueDate?.value));
+    expect(comData).toEqual([...comData].sort().reverse());
+    // O recorte diz as mesmas Tarefas, só em outra ordem.
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 

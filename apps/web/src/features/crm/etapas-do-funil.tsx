@@ -3,16 +3,28 @@
 /**
  * O editor de Etapas da ficha de Funil (D-04): uma linha por Etapa na `ordem`,
  * com nome e probabilidade editáveis no lugar, as contagens de Negócios por
- * situação, subir/descer e Remover, mais "Adicionar Etapa" no fim.
+ * situação, subir/descer e um ⋯ com Remover, mais "Adicionar Etapa" no fim.
  *
  * Doutrina:
  *   - reordenar manda a permutação COMPLETA das Etapas (a api recusa uma parcial
  *     e grava tudo num comando só);
- *   - Remover uma Etapa com Negócios não chama o DELETE: abre o remapeamento
- *     (`?remapear-etapa=`, D-07). Se a api recusar mesmo assim (corrida), a
- *     recusa traz o botão "Remapear Negócios";
+ *   - Remover mora no ⋯ da linha, em vermelho (crm-45: um Remover vermelho em
+ *     toda Etapa) e passa SEMPRE pelo diálogo (`?remapear-etapa=`, D-07): com
+ *     Negócios ele pede o destino, sem Negócios ele confirma. Se a api recusar
+ *     mesmo assim (corrida), a recusa aparece no próprio diálogo, aberto;
+ *   - nome e probabilidade gravam ao sair do campo (ou no Enter), e a linha diz
+ *     "Salvo" quando gravou (escritor-C-03: gravava calada), por `--dur-aviso`
+ *     (depois some: um "Salvo" em toda linha editada era status velho). A linha
+ *     não é remontada pela gravação (a chave é o id): o Tab segue para o
+ *     próximo campo em vez de o foco cair no `<body>`;
  *   - as frases de nome e probabilidade são as do domínio, as mesmas que a api
- *     aplica, e caem no campo antes de qualquer ida ao servidor;
+ *     aplica, e caem no campo CERTO antes de qualquer ida ao servidor: cada
+ *     campo tem o seu erro (o da probabilidade deixava vermelho o nome), ligado
+ *     a ele por `aria-describedby`, começando pela Etapa ("Etapa “Novo”: …");
+ *   - a recusa da api sobe para o aviso da ficha (`onRecusa`), que flutua e não
+ *     empurra as linhas;
+ *   - "Adicionar Etapa" abre o formulário com o foco no nome, e não o fecha
+ *     mais (`aria-expanded`): quem fecha é o Cancelar, que devolve o foco;
  *   - Requisitos de Etapa e Transições permitidas não aparecem (D-02): a 007
  *     não os guarda.
  *
@@ -20,7 +32,8 @@
  * os botões ficam desabilitados com o motivo — quem barra de verdade é a api.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { ArrowDown, ArrowUp, Check } from "lucide-react";
 import {
   LIMITE_DE_ETAPAS_POR_FUNIL,
   validarNomeDeEtapa,
@@ -30,19 +43,22 @@ import {
   type FunilDetalhado,
 } from "@n1/dominio/crm/funis";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
-import { adicionarEtapa, editarEtapa, removerEtapa, reordenarEtapas } from "@/dados/crm/funis";
-import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { adicionarEtapa, editarEtapa, reordenarEtapas } from "@/dados/crm/funis";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { Button, CabecalhoDePainel, Field, Painel, SetaDeOrdem, TextInput } from "@/features/shell/ui";
+import { FORMULARIO_JA_ABERTO } from "@/features/crm/formulario-embutido";
+import { ActionMenu, BotaoDeIcone, Button, CabecalhoDePainel, Field, Icone, lerDuracao, Painel, TextInput, contagem, formatarNumero, limparTextoDoDominio } from "@/features/shell/ui";
 
 type Agir = (acao: () => Promise<unknown>, sucesso?: string) => Promise<boolean>;
 
-/** `{abertos} abertos · {ganhos} ganhos · {perdidos} perdidos`, e os extras só quando passam de zero. */
+/**
+ * `{abertos} abertos · {ganhos} ganhos · {perdidos} perdidos`, e os extras só quando passam de zero. U-064: a contagem
+ * pt-BR ("1 ganho", "1 arquivado", "1.234 abertos"; era "1 ganhos" e o número sem o milhar).
+ */
 function contagens(etapa: EtapaDetalhada): string {
   const { abertos, ganhos, perdidos, arquivados, naLixeira } = etapa.negocios;
-  const partes = [`${abertos} abertos`, `${ganhos} ganhos`, `${perdidos} perdidos`];
-  if (arquivados > 0) partes.push(`${arquivados} arquivados`);
-  if (naLixeira > 0) partes.push(`${naLixeira} na Lixeira`);
+  const partes = [contagem(abertos, "aberto", "abertos"), contagem(ganhos, "ganho", "ganhos"), contagem(perdidos, "perdido", "perdidos")];
+  if (arquivados > 0) partes.push(contagem(arquivados, "arquivado", "arquivados"));
+  if (naLixeira > 0) partes.push(`${formatarNumero(naLixeira)} na Lixeira`);
   return partes.join(" · ");
 }
 
@@ -69,41 +85,71 @@ function LinhaDeEtapa({
 }) {
   const idDoNome = useId();
   const idDaProbabilidade = useId();
+  const idDoErroDoNome = useId();
+  const idDoErroDaProbabilidade = useId();
   const [nome, setNome] = useState(etapa.nome);
   const [probabilidade, setProbabilidade] = useState(String(etapa.probabilidadePadrao));
-  const [erro, setErro] = useState<string | undefined>(undefined);
+  // Um erro por campo: o da probabilidade não deixa vermelho o nome, e cada um fala do campo dele.
+  const [erroDoNome, setErroDoNome] = useState<string | undefined>(undefined);
+  const [erroDaProbabilidade, setErroDaProbabilidade] = useState<string | undefined>(undefined);
+  const [salvo, setSalvo] = useState(false);
+  // O valor do servidor mudou (a gravação voltou, outra aba editou): o campo acompanha, SEM remontar a linha.
+  const [doServidor, setDoServidor] = useState({ nome: etapa.nome, probabilidade: etapa.probabilidadePadrao });
+  if (doServidor.nome !== etapa.nome || doServidor.probabilidade !== etapa.probabilidadePadrao) {
+    setDoServidor({ nome: etapa.nome, probabilidade: etapa.probabilidadePadrao });
+    if (doServidor.nome !== etapa.nome) setNome(etapa.nome);
+    if (doServidor.probabilidade !== etapa.probabilidadePadrao) setProbabilidade(String(etapa.probabilidadePadrao));
+  }
+
+  // O "Salvo" é o retorno da gravação, não um estado da linha: some depois do prazo de leitura de um aviso.
+  // Sem o token resolvido (o servidor, o jsdom), o prazo é 0 e o status fica: melhor que sumir antes de ser lido.
+  useEffect(() => {
+    if (!salvo) return;
+    const prazo = lerDuracao("--dur-aviso", { medidor: true });
+    if (prazo <= 0) return;
+    const relogio = setTimeout(() => setSalvo(false), prazo);
+    return () => clearTimeout(relogio);
+  }, [salvo]);
+
+  /** A frase começa pela Etapa: o leitor de tela a ouve sem ver a linha. */
+  const daEtapa = (frase: string) => `Etapa “${etapa.nome}”: ${frase}`;
+
+  const gravar = async (acao: () => Promise<unknown>) => {
+    setSalvo(false);
+    if (await agir(acao)) setSalvo(true);
+  };
 
   const salvarNome = async () => {
     const novo = nome.trim();
     if (novo === etapa.nome) {
       setNome(etapa.nome);
-      setErro(undefined);
+      setErroDoNome(undefined);
       return;
     }
     const validacao = validarNomeDeEtapa(novo, irmas);
     if (!validacao.ok) {
-      setErro(validacao.error);
+      setErroDoNome(daEtapa(limparTextoDoDominio(validacao.error)));
       return;
     }
-    setErro(undefined);
-    await agir(() => editarEtapa(etapa.id, { nome: novo }));
+    setErroDoNome(undefined);
+    await gravar(() => editarEtapa(etapa.id, { nome: novo }));
   };
 
   const salvarProbabilidade = async () => {
     const texto = probabilidade.trim();
     if (texto === "" || Number(texto) === etapa.probabilidadePadrao) {
       setProbabilidade(String(etapa.probabilidadePadrao));
-      setErro(undefined);
+      setErroDaProbabilidade(undefined);
       return;
     }
     const valor = Number(texto);
     const validacao = validarProbabilidadeDeEtapa(valor);
     if (!validacao.ok) {
-      setErro(validacao.error);
+      setErroDaProbabilidade(daEtapa(limparTextoDoDominio(validacao.error)));
       return;
     }
-    setErro(undefined);
-    await agir(() => editarEtapa(etapa.id, { probabilidadePadrao: valor }));
+    setErroDaProbabilidade(undefined);
+    await gravar(() => editarEtapa(etapa.id, { probabilidadePadrao: valor }));
   };
 
   const confirmarComEnter = (acao: () => Promise<void>) => (evento: React.KeyboardEvent<HTMLElement>) => {
@@ -114,6 +160,8 @@ function LinhaDeEtapa({
   };
 
   const motivoDeRemover = motivo ?? (validarRemocaoDeEtapa(total).ok ? undefined : "Um Funil precisa de ao menos uma Etapa.");
+  const motivoDeSubir = motivo ?? (indice === 0 ? "Já é a primeira Etapa." : undefined);
+  const motivoDeDescer = motivo ?? (indice === total - 1 ? "Já é a última Etapa." : undefined);
 
   return (
     <li className="item-solto" data-bloco="true" data-estatico="true">
@@ -124,7 +172,19 @@ function LinhaDeEtapa({
               {`Nome da Etapa ${etapa.nome}`}
             </label>
             <span onBlur={() => void salvarNome()} onKeyDown={confirmarComEnter(salvarNome)}>
-              <TextInput id={idDoNome} value={nome} onChange={setNome} invalid={erro !== undefined} size="sm" />
+              <TextInput
+                id={idDoNome}
+                value={nome}
+                onChange={(texto) => {
+                  setNome(texto);
+                  setSalvo(false);
+                  // O erro some assim que o campo muda (escritor-C-02); a frase volta, se for o caso, ao sair dele.
+                  setErroDoNome(undefined);
+                }}
+                invalid={erroDoNome !== undefined}
+                {...(erroDoNome ? { "aria-describedby": idDoErroDoNome } : {})}
+                size="sm"
+              />
             </span>
           </span>
         ) : (
@@ -140,51 +200,75 @@ function LinhaDeEtapa({
                 {`Probabilidade padrão da Etapa ${etapa.nome} (%)`}
               </label>
               <span onBlur={() => void salvarProbabilidade()} onKeyDown={confirmarComEnter(salvarProbabilidade)} className="w-20">
-                <TextInput id={idDaProbabilidade} type="number" value={probabilidade} onChange={setProbabilidade} size="sm" />
+                <TextInput
+                  id={idDaProbabilidade}
+                  type="number"
+                  value={probabilidade}
+                  onChange={(texto) => {
+                    setProbabilidade(texto);
+                    setSalvo(false);
+                    setErroDaProbabilidade(undefined);
+                  }}
+                  invalid={erroDaProbabilidade !== undefined}
+                  {...(erroDaProbabilidade ? { "aria-describedby": idDoErroDaProbabilidade } : {})}
+                  size="sm"
+                />
               </span>
               %
             </span>
           ) : (
             <span className="app-meta app-numero">Probabilidade padrão {etapa.probabilidadePadrao}%</span>
           )}
-          <SetaDeOrdem
-            direcao="subir"
-            motivo={motivo ?? (indice === 0 ? "Já é a primeira Etapa." : undefined)}
+          {/* U-185: as setas dizem de qual Etapa são (eram dez "Subir" e "Descer" iguais pela lista de botões). */}
+          <BotaoDeIcone
+            rotulo={`Subir a Etapa ${etapa.nome}`}
+            icone={ArrowUp}
             onClick={() => onMover(-1)}
+            {...(motivoDeSubir ? { desligadoPor: motivoDeSubir } : {})}
           />
-          <SetaDeOrdem
-            direcao="descer"
-            motivo={motivo ?? (indice === total - 1 ? "Já é a última Etapa." : undefined)}
+          <BotaoDeIcone
+            rotulo={`Descer a Etapa ${etapa.nome}`}
+            icone={ArrowDown}
             onClick={() => onMover(1)}
+            {...(motivoDeDescer ? { desligadoPor: motivoDeDescer } : {})}
           />
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={onRemover}
-            {...(motivoDeRemover ? { disabled: true, disabledReason: motivoDeRemover } : {})}
-          >
-            Remover
-          </Button>
+          <ActionMenu
+            label={`Ações da Etapa ${etapa.nome}`}
+            items={[{ label: "Remover", destructive: true, onSelect: onRemover, ...(motivoDeRemover ? { disabledReason: motivoDeRemover } : {}) }]}
+          />
         </span>
       </div>
-      {erro ? (
-        <p role="alert" className="ajuda" data-erro="true">
-          {erro}
+      {erroDoNome ? (
+        <p id={idDoErroDoNome} role="alert" className="ajuda" data-erro="true">
+          {erroDoNome}
         </p>
       ) : null}
-      <p className="app-sm app-numero mt-2" style={{ color: "var(--texto-3)" }}>
-        {contagens(etapa)}
+      {erroDaProbabilidade ? (
+        <p id={idDoErroDaProbabilidade} role="alert" className="ajuda" data-erro="true">
+          {erroDaProbabilidade}
+        </p>
+      ) : null}
+      <p className="app-sm app-numero mt-2 flex flex-wrap items-center gap-2" style={{ color: "var(--texto-3)" }}>
+        <span>{contagens(etapa)}</span>
+        {salvo ? (
+          <span role="status" className="etapa-salva app-meta">
+            <Icone de={Check} tamanho="xs" />
+            Salvo
+          </span>
+        ) : null}
       </p>
     </li>
   );
 }
 
 function FormularioDeNovaEtapa({
+  id,
   funilId,
   existentes,
   agir,
   onFechar,
 }: {
+  readonly id: string;
   readonly funilId: string;
   readonly existentes: readonly string[];
   readonly agir: Agir;
@@ -194,15 +278,21 @@ function FormularioDeNovaEtapa({
   const [probabilidade, setProbabilidade] = useState("");
   const [posicao, setPosicao] = useState("");
   const [erros, setErros] = useState<{ nome?: string; probabilidade?: string; posicao?: string }>({});
+  const campoDoNome = useRef<HTMLSpanElement>(null);
+
+  // O formulário abre com o foco no nome (o foco ficava no botão de origem).
+  useEffect(() => {
+    campoDoNome.current?.querySelector("input")?.focus();
+  }, []);
 
   const adicionar = async () => {
     const proximos: { nome?: string; probabilidade?: string; posicao?: string } = {};
     const validacaoDoNome = validarNomeDeEtapa(nome, existentes);
-    if (!validacaoDoNome.ok) proximos.nome = validacaoDoNome.error;
+    if (!validacaoDoNome.ok) proximos.nome = limparTextoDoDominio(validacaoDoNome.error);
     const textoDaProbabilidade = probabilidade.trim();
     const valorDaProbabilidade = textoDaProbabilidade === "" ? undefined : Number(textoDaProbabilidade);
     const validacaoDaProbabilidade = validarProbabilidadeDeEtapa(valorDaProbabilidade);
-    if (!validacaoDaProbabilidade.ok) proximos.probabilidade = validacaoDaProbabilidade.error;
+    if (!validacaoDaProbabilidade.ok) proximos.probabilidade = limparTextoDoDominio(validacaoDaProbabilidade.error);
     const textoDaPosicao = posicao.trim();
     const valorDaPosicao = textoDaPosicao === "" ? undefined : Number(textoDaPosicao);
     if (valorDaPosicao !== undefined && (!Number.isInteger(valorDaPosicao) || valorDaPosicao < 1 || valorDaPosicao > existentes.length + 1)) {
@@ -224,22 +314,28 @@ function FormularioDeNovaEtapa({
   };
 
   return (
-    <div className="mt-3 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_9rem_auto]">
+    <div id={id} className="mt-3 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_9rem_auto]">
       <Field label="Nome da nova Etapa" {...(erros.nome ? { error: erros.nome } : {})}>
-        {(id) => <TextInput id={id} value={nome} onChange={setNome} invalid={erros.nome !== undefined} />}
+        {(idDoCampo) => (
+          <span ref={campoDoNome} className="contents">
+            <TextInput id={idDoCampo} value={nome} onChange={setNome} invalid={erros.nome !== undefined} />
+          </span>
+        )}
       </Field>
       <Field label="Probabilidade padrão (%)" {...(erros.probabilidade ? { error: erros.probabilidade } : {})}>
-        {(id) => <TextInput id={id} type="number" value={probabilidade} onChange={setProbabilidade} invalid={erros.probabilidade !== undefined} />}
+        {(idDoCampo) => (
+          <TextInput id={idDoCampo} type="number" value={probabilidade} onChange={setProbabilidade} invalid={erros.probabilidade !== undefined} />
+        )}
       </Field>
       <Field label="Posição (opcional)" {...(erros.posicao ? { error: erros.posicao } : {})}>
-        {(id) => <TextInput id={id} type="number" value={posicao} onChange={setPosicao} invalid={erros.posicao !== undefined} />}
+        {(idDoCampo) => <TextInput id={idDoCampo} type="number" value={posicao} onChange={setPosicao} invalid={erros.posicao !== undefined} />}
       </Field>
       <span className="flex items-center gap-2 pb-1">
-        <Button variant="primary" onClick={() => void adicionar()}>
-          Adicionar
-        </Button>
         <Button variant="ghost" onClick={onFechar}>
           Cancelar
+        </Button>
+        <Button variant="primary" onClick={() => void adicionar()}>
+          Adicionar
         </Button>
       </span>
     </div>
@@ -250,31 +346,38 @@ export function EtapasDoFunil({
   detalhado,
   podeEditar,
   motivo,
-  onRemoverComNegocios,
+  onRemover,
   onAviso,
+  onRecusa,
+  adicionarRef,
 }: {
   readonly detalhado: FunilDetalhado;
   readonly podeEditar: boolean;
   /** Por que não dá para editar (a frase de `podeNoCrm` ou a do estado); `undefined` quando `podeEditar`. */
   readonly motivo: string | undefined;
-  /** Remover uma Etapa que tem Negócios: abre o remapeamento (D-07). */
-  readonly onRemoverComNegocios: (etapaId: string) => void;
+  /** Remover uma Etapa: abre o diálogo (`?remapear-etapa=`), que remapeia os Negócios quando há (D-07). */
+  readonly onRemover: (etapaId: string) => void;
   readonly onAviso?: (texto: string) => void;
+  /** A recusa da api vai para o aviso da ficha (que flutua; no topo do painel ela empurrava as linhas); `null` a tira. */
+  readonly onRecusa: (erro: ErroDeApi | null) => void;
+  /** O "Adicionar Etapa", para a ficha levar o foco a ele quando uma Etapa sai (a linha some com o ⋯ que tinha o foco). */
+  readonly adicionarRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { funil } = detalhado;
   const etapas = [...detalhado.etapas].sort((a, b) => a.ordem - b.ordem);
   const [adicionando, setAdicionando] = useState(false);
-  const [recusa, setRecusa] = useState<ErroDeApi | null>(null);
-  const [etapaDaRecusa, setEtapaDaRecusa] = useState<string | null>(null);
+  const proprio = useRef<HTMLButtonElement>(null);
+  const abrir = adicionarRef ?? proprio;
+  const idDoFormulario = useId();
 
   const agir: Agir = async (acao, sucesso) => {
-    setRecusa(null);
+    onRecusa(null);
     try {
       await acao();
       if (sucesso) onAviso?.(sucesso);
       return true;
     } catch (falha) {
-      setRecusa(comoErroDeApi(falha, "Não foi possível concluir a ação. Tente de novo."));
+      onRecusa(comoErroDeApi(falha, "Não foi possível concluir a ação. Tente de novo."));
       return false;
     }
   };
@@ -287,39 +390,24 @@ export function EtapasDoFunil({
     void agir(() => reordenarEtapas(funil.id, ids));
   };
 
-  const remover = (etapa: EtapaDetalhada) => {
-    if (etapa.negocios.total > 0) {
-      onRemoverComNegocios(etapa.id);
-      return;
-    }
-    setEtapaDaRecusa(etapa.id);
-    void agir(() => removerEtapa(etapa.id), `Etapa ${etapa.nome} removida.`);
+  /** Cancelar (ou depois de adicionar) fecha o formulário e devolve o foco ao "Adicionar Etapa". */
+  const fecharFormulario = () => {
+    setAdicionando(false);
+    abrir.current?.focus();
   };
 
   const cheio = etapas.length >= LIMITE_DE_ETAPAS_POR_FUNIL;
-  const motivoDeAdicionar = motivo ?? (cheio ? `Um Funil tem no máximo ${LIMITE_DE_ETAPAS_POR_FUNIL} Etapas.` : undefined);
+  const motivoDeAdicionar =
+    motivo ?? (cheio ? `Um Funil tem no máximo ${LIMITE_DE_ETAPAS_POR_FUNIL} Etapas.` : adicionando ? FORMULARIO_JA_ABERTO : undefined);
 
   return (
     <Painel className="min-w-0">
       <CabecalhoDePainel titulo="Etapas" contagem={etapas.length} />
       <div className="p-3">
-        <MensagemDeRecusa
-          erro={recusa}
-          onFechar={() => setRecusa(null)}
-          {...(recusa?.codigo === "ETAPA_COM_NEGOCIOS" && etapaDaRecusa
-            ? {
-                acao: (
-                  <Button size="sm" onClick={() => onRemoverComNegocios(etapaDaRecusa)}>
-                    Remapear Negócios
-                  </Button>
-                ),
-              }
-            : {})}
-        />
         <ol className="pilha-solta" aria-label="Etapas do Funil">
           {etapas.map((etapa, indice) => (
             <LinhaDeEtapa
-              key={`${etapa.id}:${etapa.nome}:${etapa.probabilidadePadrao}`}
+              key={etapa.id}
               etapa={etapa}
               irmas={etapas.filter((outra) => outra.id !== etapa.id).map((outra) => outra.nome)}
               indice={indice}
@@ -328,13 +416,16 @@ export function EtapasDoFunil({
               motivo={motivo}
               agir={agir}
               onMover={(passo) => mover(indice, passo)}
-              onRemover={() => remover(etapa)}
+              onRemover={() => onRemover(etapa.id)}
             />
           ))}
         </ol>
         <div className="mt-3">
           <Button
-            onClick={() => setAdicionando((aberto) => !aberto)}
+            ref={abrir}
+            onClick={() => setAdicionando(true)}
+            aria-expanded={adicionando}
+            {...(adicionando ? { "aria-controls": idDoFormulario } : {})}
             {...(motivoDeAdicionar ? { disabled: true, disabledReason: motivoDeAdicionar } : {})}
           >
             Adicionar Etapa
@@ -342,10 +433,11 @@ export function EtapasDoFunil({
         </div>
         {adicionando && podeEditar ? (
           <FormularioDeNovaEtapa
+            id={idDoFormulario}
             funilId={funil.id}
             existentes={etapas.map((etapa) => etapa.nome)}
             agir={agir}
-            onFechar={() => setAdicionando(false)}
+            onFechar={fecharFormulario}
           />
         ) : null}
       </div>

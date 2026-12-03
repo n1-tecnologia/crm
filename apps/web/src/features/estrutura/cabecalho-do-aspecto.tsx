@@ -24,6 +24,7 @@ import { useData, useRunConfirmado, useSession } from "@/dados/store";
 import {
   bloqueioAcima,
   containerAdminRefusal,
+  containerPath,
   contagemAcumulada,
   effectiveLifecycleOfContainer,
   origemDoAspecto,
@@ -31,12 +32,16 @@ import {
 } from "@n1/dominio/derive";
 import { setContainerBlock } from "@n1/dominio/operations";
 import { ASPECTOS_QUE_SUBSTITUEM, blockedAbove } from "@n1/dominio/operations/configuration";
-import { ReadOnlyNote } from "@/features/estrutura/configuration-editors";
-import { Icone, Pilula, Toast, Toggle } from "@/features/shell/ui";
+import { CHAVES_DAS_FUNCIONALIDADES, ReadOnlyNote, nesteNivel } from "@/features/estrutura/configuration-editors";
+import { Icone, Pilula, TextoTruncado, Toast, Toggle } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
+import { useFormat } from "@/features/shell/use-format";
 import type { ConfigurableAspect, Id } from "@n1/dominio/types";
 
 type TipoDeConteiner = "space" | "folder" | "list";
+
+/** Quantos nomes de "Já definido em" aparecem antes do "Ver mais". */
+const PRIMEIROS_ABAIXO = 5;
 
 /** "Subpasta" é a Pasta que mora dentro de outra Pasta: o dado é o mesmo, a palavra muda. */
 function palavraDoTipo(state: DataState, tipo: "space" | "folder", id: Id): "Espaço" | "Pasta" | "Subpasta" {
@@ -100,12 +105,17 @@ export function InterruptorDeBloqueio({
 }) {
   const state = useData((data) => data);
   const { memberId } = useSession();
+  const fmt = useFormat();
   const runConfirmado = useRunConfirmado();
   const rotuloId = useId();
   const motivoId = useId();
   const listaId = useId();
   const dicaId = useId();
+  const impedimentoId = useId();
   const [gravando, setGravando] = useState(false);
+  // "Já definido em": os primeiros e um "Ver mais", que abre na própria página (WP4, trabalho-34). A caixa
+  // de rolagem própria escondia metade dos nomes sem barra à vista.
+  const [todosAbaixo, setTodosAbaixo] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -151,21 +161,36 @@ export function InterruptorDeBloqueio({
   };
 
   const desligado = gravando || motivoDePermissao !== undefined || bloqueadoAcima || impedidoPorDescendentes;
-  const descricaoId = impedidoPorDescendentes ? listaId : mostraDicaDoAcumulado ? dicaId : motivoDePermissao ? motivoId : undefined;
+  /*
+   * Terceira passada · P3-6 (U-020): o porquê do interruptor desligado mora JUNTO dele, embaixo do rótulo, e não no fim
+   * da lista "Já definido em", que ocupa a largura toda embaixo (a frase ficava uns 230 px abaixo e 700 px ao lado do
+   * interruptor, ligada só pelo `aria-describedby`). O número é o dos níveis listados, em pt-BR, e um só diz "no nível
+   * abaixo". O interruptor é descrito pelas duas peças: a frase e a lista.
+   */
+  const fraseDoImpedimento = `Volte a herdar ${abaixo.length === 1 ? "no nível abaixo" : `nos ${fmt.contagem(abaixo.length, "nível", "níveis")} abaixo`} para poder bloquear.`;
+  const descricaoId = impedidoPorDescendentes ? `${impedimentoId} ${listaId}` : mostraDicaDoAcumulado ? dicaId : motivoDePermissao ? motivoId : undefined;
 
   return (
     <>
-      <div className="ml-auto flex items-center gap-2">
-        <span id={rotuloId} className="app-base" style={{ color: "var(--texto-2)" }}>
-          Bloquear para os níveis abaixo
-        </span>
-        <Toggle
-          checked={ligado}
-          onChange={alternar}
-          labelledBy={rotuloId}
-          {...(descricaoId ? { describedBy: descricaoId } : {})}
-          disabled={desligado}
-        />
+      <div className="ml-auto flex flex-col items-end gap-1">
+        <div className="flex items-center gap-2">
+          <span id={rotuloId} className="app-base" style={{ color: "var(--texto-2)" }}>
+            Bloquear para os níveis abaixo
+          </span>
+          <Toggle
+            checked={ligado}
+            onChange={alternar}
+            labelledBy={rotuloId}
+            {...(descricaoId ? { describedBy: descricaoId } : {})}
+            disabled={desligado}
+          />
+        </div>
+        {impedidoPorDescendentes ? (
+          // `data-impedimento`: a linha de origem alinha pelo topo enquanto a frase existe (`CabecalhoDoAspecto`).
+          <p id={impedimentoId} data-impedimento="" className="app-meta text-right">
+            {fraseDoImpedimento}
+          </p>
+        ) : null}
       </div>
       {mostraDicaDoAcumulado ? (
         <p id={dicaId} className="app-meta basis-full">
@@ -175,8 +200,8 @@ export function InterruptorDeBloqueio({
       {impedidoPorDescendentes ? (
         <div id={listaId} className="basis-full grid gap-1">
           <p className="app-meta">Já definido em:</p>
-          <ul className="pilha-solta max-h-48 overflow-y-auto">
-            {abaixo.map((item) => {
+          <ul className="pilha-solta">
+            {(todosAbaixo ? abaixo : abaixo.slice(0, PRIMEIROS_ABAIXO)).map((item) => {
               const rotulo = rotuloDoDescendente(state, item);
               return (
                 <li key={`${item.tipo}:${item.id}`} className="min-w-0">
@@ -193,7 +218,14 @@ export function InterruptorDeBloqueio({
               );
             })}
           </ul>
-          <p className="app-meta">Volte a herdar neles para poder bloquear.</p>
+          {abaixo.length > PRIMEIROS_ABAIXO ? (
+            <span>
+              {/* Botão cru: o `Button` do sistema não repassa `aria-expanded`, e o "Ver mais" é um disclosure. */}
+              <button type="button" className="btn alvo-toque btn-sutil btn-sm" onClick={() => setTodosAbaixo((v) => !v)} aria-expanded={todosAbaixo}>
+                {todosAbaixo ? "Mostrar menos" : `Ver mais ${fmt.number(abaixo.length - PRIMEIROS_ABAIXO)}`}
+              </button>
+            </span>
+          ) : null}
         </div>
       ) : null}
       {motivoDePermissao ? (
@@ -219,6 +251,52 @@ export function InterruptorDeBloqueio({
   );
 }
 
+/**
+ * A contagem dos Tipos de Tarefa como a aba os mostra: o padrão da plataforma ("Tarefa", que nasce
+ * no Espaço) conta onde ele nasce. `contagemAcumulada` o deixa de fora, e a aba dizia "0 herdados"
+ * logo acima de um Tipo herdado (WP4, escritor-A-13 e trabalho-35).
+ */
+function contagemDosTipos(state: DataState, tipo: TipoDeConteiner, id: Id): { readonly aqui: number; readonly herdados: number } {
+  const caminho = new Set(containerPath(state, tipo, id).map((n) => n.id));
+  const valem = state.taskTypes.filter((t) => caminho.has(t.definedAtId));
+  const aqui = valem.filter((t) => t.definedAtId === id).length;
+  return { aqui, herdados: valem.length - aqui };
+}
+
+/* ── Segunda passada · G4: a origem dita do mesmo jeito em toda aba (U-048) ── */
+
+/** As Funcionalidades que o nó define e de onde vêm as outras (U-265: "1 de 12 definida nesta Pasta"). */
+export function origemDasFuncionalidades(
+  state: DataState,
+  tipo: TipoDeConteiner,
+  id: Id,
+): { readonly aqui: number; readonly total: number; readonly de: readonly { readonly tipo: "space" | "folder"; readonly id: Id; readonly nome: string }[]; readonly daPlataforma: number } {
+  const caminho = containerPath(state, tipo, id);
+  const proprias = (no: { readonly type: TipoDeConteiner; readonly id: Id }) =>
+    (no.type === "space" ? state.spaces.find((s) => s.id === no.id) : no.type === "folder" ? state.folders.find((f) => f.id === no.id) : state.lists.find((l) => l.id === no.id))
+      ?.features ?? {};
+  let aqui = 0;
+  let daPlataforma = 0;
+  const origens = new Map<Id, { readonly tipo: "space" | "folder"; readonly id: Id; readonly nome: string }>();
+  for (const chave of CHAVES_DAS_FUNCIONALIDADES) {
+    if (proprias({ type: tipo, id })[chave] !== undefined) {
+      aqui += 1;
+      continue;
+    }
+    const acima = [...caminho.slice(0, -1)].reverse().find((no) => no.type !== "list" && proprias(no)[chave] !== undefined);
+    if (acima && acima.type !== "list") origens.set(acima.id, { tipo: acima.type, id: acima.id, nome: acima.name });
+    else daPlataforma += 1;
+  }
+  return { aqui, total: CHAVES_DAS_FUNCIONALIDADES.length, de: [...origens.values()], daPlataforma };
+}
+
+/** "Espaço Operações" e "Pasta Contratos": as origens numa frase ("de Espaço X e de Pasta Y"), com o padrão no fim. */
+function deOnde(state: DataState, de: readonly { readonly tipo: "space" | "folder"; readonly id: Id; readonly nome: string }[], daPlataforma: number): string {
+  const partes = [...de.map((no) => `de ${palavraDoTipo(state, no.tipo, no.id)} ${no.nome}`), ...(daPlataforma > 0 ? ["do padrão da plataforma"] : [])];
+  if (partes.length <= 1) return partes.join("");
+  return `${partes.slice(0, -1).join(", ")} e ${partes.at(-1)}`;
+}
+
 export function CabecalhoDoAspecto({
   tipo,
   id,
@@ -231,32 +309,62 @@ export function CabecalhoDoAspecto({
   readonly direita?: ReactNode;
 }) {
   const state = useData((data) => data);
+  const fmt = useFormat();
   const bloqueio = bloqueioAcima(state, tipo, id, aspecto);
   const frase = bloqueio ? blockedAbove(state, tipo, id, aspecto) : undefined;
 
+  /*
+    Segunda passada (U-048): a mesma linha em toda aba, no mesmo selo. O que substitui diz de onde vem
+    ("Definido nesta Pasta", "Herdado de Espaço X", "Padrão da plataforma"); as Funcionalidades, chave a
+    chave, contam as definidas aqui ("1 de 12 definida nesta Pasta", U-265) e dizem de onde vêm as outras,
+    uma vez (cada linha repetia "herdada"); o que acumula conta só o que existe ("21 definidos nesta Pasta ·
+    3 herdados", sem "0 definidos"). Antes eram cinco jeitos na mesma tela.
+  */
+  const nivel = nesteNivel(state, tipo, id);
+  // O texto cortado (a origem com vários níveis, o nome longo) tem o inteiro na dica, só quando corta.
+  const selo = (texto: string, tom: "info" | "neutro") => (
+    <Pilula tom={tom} className="max-w-full">
+      <TextoTruncado className="min-w-0">{texto}</TextoTruncado>
+    </Pilula>
+  );
   let origem: ReactNode = null;
   let defineAqui = false;
-  if (aspecto === "statusSet" || aspecto === "features" || aspecto === "defaultViews") {
+  if (aspecto === "features") {
+    const lida = origemDasFuncionalidades(state, tipo, id);
+    defineAqui = lida.aqui > 0;
+    const outras = deOnde(state, lida.de, lida.daPlataforma);
+    if (lida.aqui === lida.total) origem = selo(`Definidas ${nivel}`, "info");
+    else if (lida.aqui === 0) origem = lida.de.length === 0 ? selo("Padrão da plataforma", "neutro") : selo(`Herdadas ${outras}`, "neutro");
+    else {
+      const frase = `${fmt.number(lida.aqui)} de ${fmt.number(lida.total)} ${lida.aqui === 1 ? "definida" : "definidas"} ${nivel}`;
+      // Terceira passada · P3-6 (U-020): o selo e a frase ao lado num grupo só, centrados entre si, também quando a
+      // linha alinha pelo topo (com a frase do impedimento embaixo do interruptor).
+      origem = (
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          {selo(frase, "info")}
+          <span className="app-meta">{`as outras, ${lida.de.length === 0 ? "do padrão da plataforma" : `herdadas ${outras}`}`}</span>
+        </span>
+      );
+    }
+  } else if (aspecto === "statusSet" || aspecto === "defaultViews") {
     const lida = origemDoAspecto(state, tipo, id, aspecto);
     defineAqui = lida.origem === "aqui";
+    const feminino = aspecto === "defaultViews";
     if (lida.origem === "aqui") {
-      origem = <Pilula tom="info"><span className="min-w-0 truncate">Definido aqui</span></Pilula>;
+      origem = selo(`${feminino ? "Definidas" : "Definido"} ${nivel}`, "info");
     } else if (lida.origem === "herdado") {
-      origem = (
-        <Pilula tom="neutro" className="max-w-full">
-          <span className="min-w-0 truncate">{`Herdado de ${palavraDoTipo(state, lida.de.tipo, lida.de.id)} ${lida.de.nome}`}</span>
-        </Pilula>
-      );
+      const texto = `${feminino ? "Herdadas" : "Herdado"} de ${palavraDoTipo(state, lida.de.tipo, lida.de.id)} ${lida.de.nome}`;
+      origem = selo(texto, "neutro");
     } else {
-      origem = <Pilula tom="neutro"><span className="min-w-0 truncate">Padrão da plataforma</span></Pilula>;
+      origem = selo("Padrão da plataforma", "neutro");
     }
   } else if (aspecto === "fieldDefinitions" || aspecto === "taskTypes") {
-    const { aqui, herdados } = contagemAcumulada(state, tipo, id, aspecto);
-    origem = (
-      <span className="app-base" style={{ color: "var(--texto-2)" }}>
-        {`${aqui} ${aqui === 1 ? "definido" : "definidos"} aqui · ${herdados} ${herdados === 1 ? "herdado" : "herdados"}`}
-      </span>
-    );
+    const { aqui, herdados } = aspecto === "taskTypes" ? contagemDosTipos(state, tipo, id) : contagemAcumulada(state, tipo, id, aspecto);
+    const partes = [
+      aqui > 0 ? `${fmt.contagem(aqui, "definido", "definidos")} ${nivel}` : "",
+      herdados > 0 ? fmt.contagem(herdados, "herdado", "herdados") : "",
+    ].filter(Boolean);
+    origem = partes.length > 0 ? selo(partes.join(" · "), aqui > 0 ? "info" : "neutro") : null;
     defineAqui = true; // a contagem é informação própria, não uma "origem" que o bloqueio substitui
   }
 
@@ -264,11 +372,13 @@ export function CabecalhoDoAspecto({
   const mostraOrigem = bloqueio === undefined || defineAqui;
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
+    // Terceira passada · P3-6 (U-020): com a frase do impedimento embaixo do interruptor, a coluna da direita tem duas
+    // linhas e a linha alinha pelo topo, para o selo ficar na altura do interruptor (e não no meio das duas linhas).
+    <div className="mb-3 flex flex-wrap items-center gap-2 has-[[data-impedimento]]:items-start">
       {bloqueio ? (
         <Pilula tom="aviso" className="max-w-full">
           <Icone de={Lock} tamanho="xs" />
-          <span className="min-w-0 truncate">{`Bloqueado por ${palavraDoTipo(state, bloqueio.tipo, bloqueio.id)} ${bloqueio.nome}`}</span>
+          <TextoTruncado className="min-w-0">{`Bloqueado por ${palavraDoTipo(state, bloqueio.tipo, bloqueio.id)} ${bloqueio.nome}`}</TextoTruncado>
         </Pilula>
       ) : null}
       {mostraOrigem ? origem : null}

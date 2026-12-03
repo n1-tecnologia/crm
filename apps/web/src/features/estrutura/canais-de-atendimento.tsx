@@ -48,9 +48,10 @@ import {
 } from "@n1/dominio/operations/canais";
 import type { DataState } from "@n1/dominio/state";
 import type { Id } from "@n1/dominio/types";
-import { Button, ConditionMarker, Icone, Toggle } from "@/features/shell/ui";
+import { Button, ConditionMarker, contagem, Icone, Toggle } from "@/features/shell/ui";
 
-const DESCONECTADO = "Desconectado — reconecte nas configurações da Caixa de Entrada.";
+// Segunda passada (varredura do G4): sem travessão no texto da tela.
+const DESCONECTADO = "Desconectado: reconecte nas Configurações da Caixa de Entrada.";
 
 /**
  * 5.1.2 (A): por que a conta não se marca nesta Lista — ela já atende em outra Lista conversacional ativa —, ou
@@ -62,7 +63,7 @@ export function motivoDeCanalEmOutraLista(state: DataState, canal: Pick<Canal, "
   return outra ? canalJaAtendidoEmOutraLista(canal.nome, outra.name) : undefined;
 }
 
-const ULTIMO_CANAL = "A Lista precisa de ao menos um canal de atendimento.";
+const ULTIMO_CANAL = "A Lista precisa de ao menos um Canal de atendimento.";
 
 export function CanaisDeAtendimento({
   valor,
@@ -188,8 +189,8 @@ function LinhaDeTipo({
   const dica = ligada
     ? quantas === 0
       ? `Marque as contas de ${rotulo} por onde esta Lista atende.`
-      : `${quantas} ${quantas === 1 ? "conta marcada" : "contas marcadas"}.`
-    : `Atender por ${rotulo}.`;
+      : `${contagem(quantas, "conta marcada", "contas marcadas")}.`
+    : "Ligue para escolher as contas.";
   // A linha não desliga se levaria embora o último canal da Lista.
   const motivoDeDesligar = ligada && ultimoNaoSai && quantas === 1 ? ULTIMO_CANAL : undefined;
   const travada = motivo ?? motivoDeDesligar;

@@ -123,26 +123,26 @@ afterEach(() => {
 describe("CriarDocumentoDialog — o traçador do diálogo", () => {
   it("sem `?criar=documento:...` não desenha nada", () => {
     montar(vi.fn());
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("`?criar=lista:...` não abre o Novo Documento, e `?criar=documento:...` não abre o Criar Lista", async () => {
     montar(vi.fn());
     await abrirComEndereco("criar=lista:space:spc_com");
-    await screen.findByRole("alertdialog", { name: "Criar Lista" });
-    expect(screen.queryByRole("alertdialog", { name: "Novo Documento" })).toBeNull();
+    await screen.findByRole("dialog", { name: "Criar Lista" });
+    expect(screen.queryByRole("dialog", { name: "Novo Documento" })).toBeNull();
     cleanup();
 
     await abrirComEndereco("criar=documento:space:spc_com");
     montar(vi.fn());
-    await screen.findByRole("alertdialog", { name: "Novo Documento" });
-    expect(screen.queryByRole("alertdialog", { name: "Criar Lista" })).toBeNull();
+    await screen.findByRole("dialog", { name: "Novo Documento" });
+    expect(screen.queryByRole("dialog", { name: "Criar Lista" })).toBeNull();
   });
 
   it("o diálogo tem um único campo, o Título, de no máximo 120 caracteres", async () => {
     montar(vi.fn());
     await abrirComEndereco("criar=documento:space:spc_com");
-    await screen.findByRole("alertdialog", { name: "Novo Documento" });
+    await screen.findByRole("dialog", { name: "Novo Documento" });
     const campos = screen.getAllByRole("textbox");
     expect(campos).toHaveLength(1);
     expect(screen.getByLabelText(/^Título/)).toBe(campos[0]);
@@ -174,7 +174,7 @@ describe("CriarDocumentoDialog — o traçador do diálogo", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Dê um título ao Documento.");
     expect(gravar).not.toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog", { name: "Novo Documento" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Novo Documento" })).toBeTruthy();
   });
 
   it("a recusa do servidor fica dentro do diálogo e não navega", async () => {
@@ -205,9 +205,9 @@ describe("CriarDocumentoDialog — o traçador do diálogo", () => {
   it("um tipo de pai inválido no endereço não abre o diálogo (T-19-27)", async () => {
     montar(vi.fn());
     await abrirComEndereco("criar=documento:list:lst_x");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     await abrirComEndereco("criar=documento:space");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("o Convidado não cria: a recusa de `mayBuild` aparece e nada é gravado (T-19-25)", async () => {
@@ -266,9 +266,9 @@ describe("RenomearDocumentoDialog (19-07, D-19-12)", () => {
   it("sem o parâmetro, ou com um id que não existe, não desenha nada (T-19-30)", async () => {
     documento("Ata", "spc_com");
     montarDialogosDoDocumento(vi.fn(), vi.fn());
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     await abrirComEndereco("renomear-documento=dcm_inexistente");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("abre com o título atual; confirmar chama `updateDoc` com `[docId, { title }]` e `onDone` diz o título novo", async () => {
@@ -330,7 +330,7 @@ describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
     const id = documento("Ata", "spc_com");
     montarDialogosDoDocumento(vi.fn(), vi.fn());
     await abrirComEndereco(`mover-documento=${id}`);
-    await screen.findByRole("alertdialog", { name: "Mover “Ata”" });
+    await screen.findByRole("dialog", { name: "Mover “Ata”" });
 
     abrirDestinos();
     const lidos = rotulos();
@@ -346,7 +346,7 @@ describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
     documento("Ata", "spc_ops");
     montarDialogosDoDocumento(vi.fn(), vi.fn());
     await abrirComEndereco(`mover-documento=${id}`);
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog");
 
     abrirDestinos();
     expect(rotulos()).not.toContain("Entrega");
@@ -357,7 +357,7 @@ describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
     const onDone = vi.fn();
     montarDialogosDoDocumento(vi.fn(), onDone);
     await abrirComEndereco(`mover-documento=${id}`);
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog");
 
     abrirDestinos();
     fireEvent.click(screen.getAllByRole("option").find((o) => o.querySelector("span.truncate")?.textContent === "Comercial / Clientes")!);
@@ -374,7 +374,7 @@ describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
     const id = documento("Ata", "spc_com");
     montarDialogosDoDocumento(vi.fn(), vi.fn());
     await abrirComEndereco(`mover-documento=${id}`);
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog");
     const botao = screen.getByRole("button", { name: "Mover" });
     expect(botao.getAttribute("aria-disabled")).toBe("true");
     expect(botao.getAttribute("title")).toBe("Escolha o destino.");
@@ -387,7 +387,7 @@ describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
     recusa = "O destino mudou enquanto você escolhia.";
     montarDialogosDoDocumento(vi.fn(), vi.fn());
     await abrirComEndereco(`mover-documento=${id}`);
-    await screen.findByRole("alertdialog");
+    await screen.findByRole("dialog");
 
     abrirDestinos();
     fireEvent.click(screen.getAllByRole("option").find((o) => o.querySelector("span.truncate")?.textContent === "Entrega")!);
@@ -403,7 +403,7 @@ describe("MoverDocumentoDialog (19-07, D-19-12)", () => {
     montarDialogosDoDocumento(vi.fn(), vi.fn());
     await abrirComEndereco(`mover-documento=${id}`);
 
-    const dialogo = await screen.findByRole("alertdialog");
+    const dialogo = await screen.findByRole("dialog");
     expect(within(dialogo).getByText("Este Documento está arquivado ou na lixeira: restaure-o antes de editar.")).toBeTruthy();
   });
 });

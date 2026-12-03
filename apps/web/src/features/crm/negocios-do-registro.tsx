@@ -22,7 +22,7 @@
  */
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { SituacaoNegocio } from "@n1/dominio/crm/comum";
 import type { NegocioResumo } from "@n1/dominio/crm/negocios";
 import { useFunil } from "@/dados/crm/funis";
@@ -31,7 +31,7 @@ import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
 import { DialogoNovoNegocio } from "@/features/crm/formulario-de-negocio";
 import type { RegistroEscolhido } from "@/features/crm/seletor-de-registro";
-import { Button, EmptyState, EsqueletoDeLinhas, Painel, Pilula, Section, Toast } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Painel, Pilula, Section, formatarNumero } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A seção carrega até 50 Negócios do registro; acima disso diz "Mostrando 50 de N". */
@@ -44,11 +44,19 @@ const PILULA_DA_SITUACAO: Record<SituacaoNegocio, { readonly rotulo: string; rea
   perdido: { rotulo: "Perdido", cor: "var(--cor-neg-perdido)" },
 };
 
-/** O nome da Etapa pelo Funil (`GET /funis/:id`, uma vez por Funil); "—" até chegar. */
-function NomeDaEtapa({ funilId, etapaId }: { readonly funilId: string; readonly etapaId: string }) {
+/**
+ * A Etapa do Negócio pelo Funil (`GET /funis/:id`, uma vez por Funil), com o rótulo montado junto com o nome e só
+ * quando ele chegou: "Etapa: Proposta" ou "Última Etapa: Fechamento". Enquanto o Funil carrega, um texto que não parece
+ * dado ("carregando a Etapa"); se a leitura falhou, "Etapa indisponível"; se o Funil não tem a Etapa, "Etapa não
+ * encontrada", como o quadro do Funil diz. Antes o rótulo vinha pronto e o nome que faltava virava a palavra "Etapa":
+ * "Etapa: Etapa" parecia o nome de uma Etapa de verdade.
+ */
+function EtapaDoNegocio({ funilId, etapaId, rotulo }: { readonly funilId: string; readonly etapaId: string; readonly rotulo: string }) {
   const funil = useFunil(funilId);
-  const etapa = funil.data?.funil.id === funilId ? funil.data.etapas.find((item) => item.id === etapaId) : undefined;
-  return <>{etapa?.nome ?? "—"}</>;
+  const doFunil = funil.data?.funil.id === funilId ? funil.data : undefined;
+  if (doFunil === undefined) return <>{funil.error ? "Etapa indisponível" : "carregando a Etapa"}</>;
+  const etapa = doFunil.etapas.find((item) => item.id === etapaId);
+  return <>{etapa ? `${rotulo}: ${etapa.nome}` : "Etapa não encontrada"}</>;
 }
 
 function LinhaDeNegocio({ negocio }: { readonly negocio: NegocioResumo }) {
@@ -62,8 +70,7 @@ function LinhaDeNegocio({ negocio }: { readonly negocio: NegocioResumo }) {
       </Link>
       <Pilula cor={pilula.cor}>{pilula.rotulo}</Pilula>
       <span className="app-meta">
-        {negocio.situacao === "aberto" ? "Etapa: " : "Última Etapa: "}
-        <NomeDaEtapa funilId={negocio.funilId} etapaId={negocio.etapaId} />
+        <EtapaDoNegocio funilId={negocio.funilId} etapaId={negocio.etapaId} rotulo={negocio.situacao === "aberto" ? "Etapa" : "Última Etapa"} />
       </span>
       <span className="app-base app-numero shrink-0" style={valor === null ? { color: "var(--texto-4)" } : undefined}>
         {valor ?? "sem valor declarado"}
@@ -75,11 +82,18 @@ function LinhaDeNegocio({ negocio }: { readonly negocio: NegocioResumo }) {
 export function NegociosDoRegistro({
   empresa,
   contato,
+  avisar,
 }: {
   /** A Empresa da ficha; exclusivo com `contato`. */
   readonly empresa?: RegistroEscolhido;
   /** O Contato da ficha; exclusivo com `empresa`. */
   readonly contato?: RegistroEscolhido;
+  /**
+   * O aviso "Negócio criado." (com "Abrir Negócio") vai para a camada da FICHA
+   * (`AvisosFlutuantes`, filha do corpo): dentro da seção o bloco de contenção do
+   * sticky seria ela, e o aviso pararia no fim dela, por cima da lista.
+   */
+  readonly avisar: (texto: string, acao?: ReactNode) => void;
 }) {
   const dono = empresa ? { tipo: "empresa" as const, registro: empresa } : contato ? { tipo: "contato" as const, registro: contato } : null;
   const filtro: FiltroDeNegocios = {
@@ -90,7 +104,6 @@ export function NegociosDoRegistro({
   const lista = useNegocios(filtro, { pausado: dono === null });
   const semCriar = usePodeNoCrm("criar", "negocio");
   const [criando, setCriando] = useState(false);
-  const [criado, setCriado] = useState<{ readonly id: string } | null>(null);
 
   // Sem dono não há o que listar: a ficha passa sempre um dos dois.
   if (dono === null) return null;
@@ -117,7 +130,7 @@ export function NegociosDoRegistro({
             <LinhaDeNegocio key={negocio.id} negocio={negocio} />
           ))}
         </ul>
-        {total > itens.length ? <p className="app-meta py-2">{`Mostrando ${itens.length} de ${total}.`}</p> : null}
+        {total > itens.length ? <p className="app-meta py-2">{`Mostrando ${formatarNumero(itens.length)} de ${formatarNumero(total)}.`}</p> : null}
       </Painel>
     );
   };
@@ -134,26 +147,19 @@ export function NegociosDoRegistro({
         ) : undefined
       }
     >
-      {criado ? (
-        <Toast
-          tone="success"
-          onDismiss={() => setCriado(null)}
-          acao={
-            <Link href={`/crm/negocios/${criado.id}`} className="btn btn-contorno btn-sm shrink-0">
-              Abrir Negócio
-            </Link>
-          }
-        >
-          Negócio criado.
-        </Toast>
-      ) : null}
       {corpo()}
       <DialogoNovoNegocio
         open={criando}
         onClose={() => setCriando(false)}
         onCriado={(detalhado) => {
           setCriando(false);
-          setCriado({ id: detalhado.negocio.id });
+          // O aviso flutua na camada da ficha e não empurra a lista (escritor-C-16).
+          avisar(
+            "Negócio criado.",
+            <Link href={`/crm/negocios/${detalhado.negocio.id}`} className="btn btn-contorno btn-sm shrink-0">
+              Abrir Negócio
+            </Link>,
+          );
           // A mutação já invalida `/negocios`; revalidar a chave desta lista é o cinto além do suspensório.
           void lista.mutate();
         }}

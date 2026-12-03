@@ -5,11 +5,13 @@
  */
 
 import type { TempoRegistrado } from "@n1/dominio/derive";
+import { contagem, formatarNumero } from "@/features/shell/contagem";
 
 export function minutos(total: number): string {
   const h = Math.floor(total / 60);
   const m = total % 60;
-  return h > 0 ? `${h} h ${m.toString().padStart(2, "0")} min` : `${m} min`;
+  // U-064: as horas em pt-BR ("1.234 h 05 min").
+  return h > 0 ? `${formatarNumero(h)} h ${m.toString().padStart(2, "0")} min` : `${m} min`;
 }
 
 export interface TextoDoTempo {
@@ -20,16 +22,23 @@ export interface TextoDoTempo {
 }
 
 /**
- * O valor da linha "Rastrear tempo" da Tarefa aberta (11-07). "Iniciar" quando
- * não há nada a mostrar; senão as partes não vazias separadas por " · ", e a
+ * O valor da linha "Rastrear tempo" sem nada lançado (U-177): diz o fato, apagado como um vazio. Era
+ * "Iniciar", que parecia a ação de começar a contar (e numa Tarefa arquivada convidava ao que não se pode
+ * fazer); quem começa a contar é o botão de play da linha (`BotaoDoCronometro`), só onde se escreve.
+ */
+export const SEM_TEMPO_LANCADO = "Nenhum tempo lançado";
+
+/**
+ * O valor da linha "Rastrear tempo" da Tarefa aberta (11-07). `SEM_TEMPO_LANCADO`
+ * quando não há nada a mostrar; senão as partes não vazias separadas por " · ", e a
  * primeira é sempre o mesmo `textoDoTempo(tempo).total` do editor.
  */
 export function valorDaLinhaDeTempo(tempo: TempoRegistrado): string {
   const texto = textoDoTempo(tempo);
-  if (tempo.lancamentos === 0 && texto.comSubtarefas === undefined) return "Iniciar";
+  if (tempo.lancamentos === 0 && texto.comSubtarefas === undefined) return SEM_TEMPO_LANCADO;
   const partes = [
     texto.total,
-    tempo.lancamentos > 0 ? `${tempo.lancamentos} ${tempo.lancamentos === 1 ? "registro" : "registros"}` : "",
+    tempo.lancamentos > 0 ? contagem(tempo.lancamentos, "registro", "registros") : "",
     texto.emAndamento ? "em andamento" : "",
     texto.comSubtarefas ?? "",
   ];

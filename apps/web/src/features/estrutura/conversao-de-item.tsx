@@ -31,16 +31,28 @@ import { ConfirmDialog } from "@/features/shell/ui";
 
 export function BotaoDeConversao({
   task,
+  item,
   onConverter,
 }: {
   readonly task: Task;
+  /**
+   * O texto do Item (segunda passada, U-247): o nome do botão diz QUAL Item converte ("Converter em Subtarefa:
+   * Ligar para o cliente"), porque cada Item da lista tem o seu. O rótulo à vista continua "Converter em
+   * Subtarefa", e o nome começa por ele (o que se vê é o que se diz).
+   */
+  readonly item?: string;
   readonly onConverter: () => void;
 }) {
   const state = useData((data) => data);
   const { memberId } = useSession();
   if (conversaoDeItemRecusada(state, memberId, task.id) !== undefined) return null;
   return (
-    <button type="button" className="btn btn-sutil btn-sm ml-auto shrink-0" onClick={onConverter}>
+    <button
+      type="button"
+      className="btn btn-sutil btn-sm ml-auto shrink-0"
+      onClick={onConverter}
+      {...(item !== undefined ? { "aria-label": `Converter em Subtarefa: ${item}` } : {})}
+    >
       Converter em Subtarefa
     </button>
   );

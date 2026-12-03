@@ -7,18 +7,25 @@
  * Abre no popup por `?comunidade=`.
  */
 
+import type { ReactNode } from "react";
 import { useData } from "@/dados/store";
 import { grupoDeAvisos, gruposDaComunidade, marcadoresDaComunidade, membrosDaComunidade } from "@n1/dominio/derive-ferramentas";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
+import { ChaveDeFiltro } from "./chave-de-filtro";
 import { ComunidadePopup } from "./comunidade-popup";
 import { CriarComunidadeDialog } from "./criar-comunidade-dialog";
-import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANAL_LABEL, PAPEL_DO_CANAL_TOM, SINCRONIZACAO_LABEL, SINCRONIZACAO_TOM } from "./rotulos";
+import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANAL_LABEL, PAPEL_DO_CANAL_TOM, SINCRONIZACAO_DA_COMUNIDADE_LABEL, SINCRONIZACAO_TOM } from "./rotulos";
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros } from "./url";
 
-export function AbaComunidades() {
+export function AbaComunidades({
+  avisos,
+}: {
+  /** Os avisos da tela (`TelaDeFerramentas`): flutuam no pé do corpo (`AvisosFlutuantes`), sem empurrar a barra e a lista. */
+  readonly avisos?: ReactNode;
+}) {
   const state = useData((data) => data);
   const fmt = useFormat();
   const { get, set, hrefCom } = useParametros();
@@ -26,6 +33,7 @@ export function AbaComunidades() {
   const canais = canaisDoCrm.canaisDeWhatsApp;
   const canalFiltro = canais.some((c) => c.id === get("canal")) ? (get("canal") ?? "") : "";
   const arquivados = get("arquivados") === "1";
+  const totalArquivadas = state.comunidades.filter((c) => c.lifecycle === "arquivado").length;
   const aberta = get("comunidade");
   const criar = get("criar");
 
@@ -38,17 +46,20 @@ export function AbaComunidades() {
   return (
     <>
       <BarraDeFiltros>
-        <div className="w-44">
-          <Select size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
-        </div>
-        <label className="app-sm flex items-center gap-2" style={{ color: "var(--texto-3)" }}>
-          <input type="checkbox" className="accent-[var(--acento)]" checked={arquivados} onChange={(e) => set({ arquivados: e.target.checked ? "1" : null })} />
-          Mostrar arquivadas
+        <label htmlFor="comunidades-filtro-canal" className="sr-only">
+          Canal
         </label>
-        <span className="app-meta ml-auto app-numero">{itens.length} de {state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length}</span>
+        <div className="w-44">
+          <Select id="comunidades-filtro-canal" size="sm" value={canalFiltro} onChange={(v) => set({ canal: v || null })} placeholder="Todos os Canais" options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]} />
+        </div>
+        {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
+        {totalArquivadas > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivadas (${fmt.number(totalArquivadas)})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
+        <span className="app-meta ml-auto app-numero">{fmt.number(itens.length)} de {fmt.number(state.comunidades.filter((c) => c.lifecycle !== "naLixeira").length)}</span>
       </BarraDeFiltros>
 
       <CorpoDeTela semRespiro>
+        {/* A camada dos avisos é filha DIRETA do corpo (o bloco de contenção do sticky é o pai). */}
+        <AvisosFlutuantes>{avisos}</AvisosFlutuantes>
         <div className="@container">
           <RecordList
             items={itens}
@@ -65,7 +76,7 @@ export function AbaComunidades() {
                     <span className="min-w-0 truncate" title={c.nome}>
                       {c.nome}
                     </span>
-                    <StateSeal state={c.lifecycle} />
+                    <StateSeal state={c.lifecycle} genero="feminino" />
                     {marcadoresDaComunidade(state, c).map((m) => (
                       <ConditionMarker key={m} tone={MARCADOR_DA_COMUNIDADE_TOM[m]}>
                         {MARCADOR_DA_COMUNIDADE_LABEL[m]}
@@ -81,7 +92,7 @@ export function AbaComunidades() {
                 render: (c) => (
                   <span className="flex items-center gap-1.5">
                     <span className="max-w-[14ch] truncate" title={canaisDoCrm.nomeDoCanal(c.canalId)}>
-                      {canaisDoCrm.nomeDoCanal(c.canalId) ?? "—"}
+                      {canaisDoCrm.nomeDoCanal(c.canalId) ?? "sem Canal"}
                     </span>
                     <Pilula tom={PAPEL_DO_CANAL_TOM[c.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[c.sincronizacao.papelDoCanal]}</Pilula>
                   </span>
@@ -97,7 +108,7 @@ export function AbaComunidades() {
                 key: "membros",
                 label: "Membros",
                 render: (c) => (
-                  <span className="app-numero" title="União das Participações vigentes dos Grupos comuns; um Contato conta uma vez (RN-COM-06).">
+                  <span className="app-numero" title="União das Participações vigentes dos Grupos comuns; um Contato conta uma vez.">
                     {fmt.number(membrosDaComunidade(state, c.id).length)}
                   </span>
                 ),
@@ -122,8 +133,8 @@ export function AbaComunidades() {
                 label: "Sincronização",
                 className: "hidden whitespace-nowrap @4xl:table-cell",
                 render: (c) => (
-                  <Pilula tom={SINCRONIZACAO_TOM[c.sincronizacao.estado]} title={c.sincronizacao.conferidoEm ? `Conferido ${fmt.relative(c.sincronizacao.conferidoEm)}` : "Nunca conferida"}>
-                    {SINCRONIZACAO_LABEL[c.sincronizacao.estado]}
+                  <Pilula tom={SINCRONIZACAO_TOM[c.sincronizacao.estado]} title={c.sincronizacao.conferidoEm ? `Conferida ${fmt.relative(c.sincronizacao.conferidoEm)}` : "Nunca conferida"}>
+                    {SINCRONIZACAO_DA_COMUNIDADE_LABEL[c.sincronizacao.estado]}
                   </Pilula>
                 ),
               },

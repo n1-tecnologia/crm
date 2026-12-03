@@ -155,7 +155,7 @@ describe("Aprovações da IA: as Tarefas de origem num pedido só (D-18-07)", ()
         <AprovacoesPage />
       </servidor.Raiz>,
     );
-    expect(await screen.findByText("Nenhuma solicitação aguarda sua decisão.")).toBeTruthy();
+    expect(await screen.findByText("Nenhuma Solicitação aguarda sua decisão.")).toBeTruthy();
     expect(servidor.transporte.tarefasPorIds).not.toHaveBeenCalled();
     expect(servidor.tarefa).not.toHaveBeenCalled();
   });

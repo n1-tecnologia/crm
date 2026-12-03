@@ -15,11 +15,34 @@
  * Canal arquivado é a api, e a recusa dela aparece no fio. Nada daqui lê as
  * Conversas, os Contatos nem os Canais do estado antigo (`DataState`).
  *
- * As abas são por Canal (D-14): uma por Canal ativo do Espaço, e a de um Canal
- * que o Contato não alcança fica desligada dizendo o que falta. O compositor
- * escolhe por qual Canal responder (D-15) e o separador "via …" marca a troca
- * de Canal numa sequência de Mensagens (D-13). Toda a conta mora no domínio
- * (`crm/canais-de-resposta`); aqui só se desenha.
+ * As abas são por Canal (D-14), e desde o WP3 do pente fino só dos Canais em
+ * que o Contato TEM Conversa, mais o da aba atual: as outras dez abas desligadas
+ * ("Este Contato não tem WhatsApp") quebravam a fileira em quatro linhas e
+ * empurravam o fio para baixo (crm-15). São `Abas` compactas, com o "Mais" para o
+ * que não cabe e ativação manual (trocar de Canal é trocar de Conversa); a fileira é
+ * um ponto de Tab só, e as setas pulam a aba desligada (Fechamento · Frente C). Os
+ * outros Canais continuam no "Responder por", que escolhe por qual Canal
+ * responder (D-15) e some quando não há o que escolher. O separador "via …"
+ * marca a troca de Canal numa sequência de Mensagens (D-13). Toda a conta das
+ * abas mora no domínio (`crm/canais-de-resposta`); o recorte por Conversa é só
+ * desta tela.
+ *
+ * A NOTA INTERNA é um modo do compositor ("Mensagem" | "Nota interna"), não uma
+ * aba: grava uma Mensagem `interna` na Conversa (`POST /mensagens`, `direcao:
+ * "interna"`), que aparece no fio para a equipe e nunca entra na fila de envio
+ * (a api só enfileira a `enviada`). A Reunião e a Tarefa são botões ao lado das
+ * abas, porque não são Canais.
+ *
+ * Abrir o fio marca a Conversa como lida até a última recebida que ele mostra
+ * (`marcarComoLida`), e o contador da lista zera sem reler a lista.
+ *
+ * O que se escreveu e ainda não saiu (a resposta de cada Canal, a nota, o Assunto
+ * e as cópias do e-mail) mora FORA do componente (`rascunhos-do-fio.ts`): na Caixa
+ * trocar de Canal ou de Conversa navega e remonta o fio, e o texto volta quando a
+ * pessoa volta. O foco também atravessa a troca: a aba ativada pelo teclado, ou o
+ * campo de escrever depois do "Responder por", o recebem no fio que monta. E
+ * Alt+Shift+C leva o foco ao campo de escrever de qualquer lugar da tela
+ * (`TECLAS_DO_COMPOSITOR`, Fechamento · Frente C).
  *
  * O modelo novo não tem Rascunho de IA (D-15-11, adiado para a Sessão 16). A
  * Mensagem de modelo (Sessão 7, 7.3) existe: no WhatsApp oficial, fora da janela
@@ -29,15 +52,12 @@
  */
 
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import {
   AudioLines,
   FileText,
-  Globe,
   Image,
-  Mail,
-  ListTodo,
-  MessageCircle,
+  ListPlus,
   Paperclip,
   Plus,
   Send,
@@ -51,17 +71,23 @@ import { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { useCanais } from "@/dados/crm/canais";
 import { useModelosEnviaveis } from "@/dados/crm/modelos";
 import { useContato } from "@/dados/crm/contatos";
-import { abrirConversa, useConversa, useConversas } from "@/dados/crm/conversas";
+import { abrirConversa, useConversa, useConversas, useGuardarConversaNoCache, useMarcarComoLida } from "@/dados/crm/conversas";
 import { enviarMensagem, pedirTicketDeAnexo, useMensagens } from "@/dados/crm/mensagens";
 import { enviarBytesAoBucket, recusaDoAnexoDaMensagem } from "@/dados/envio-ao-bucket";
 import { useNegocios } from "@/dados/crm/negocios";
 import { useConsentimentosDoContato } from "@/dados/crm/consentimentos";
-import { adicionarNotaAoContato } from "@/dados/crm/notas";
 import { criarTarefaConversacional } from "@/dados/crm/tarefas-conversacionais";
 import { createTask } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
-import { FRASE_SO_RESPONDE, fraseDaJanelaBloqueada, maxAnexosDoCanal, validarTamanhoDoEmail } from "@n1/dominio/crm/mensagens";
+import {
+  FRASE_SO_RESPONDE,
+  fraseDaJanelaBloqueada,
+  maxAnexosDoCanal,
+  validarNovaMensagem,
+  validarTamanhoDoEmail,
+} from "@n1/dominio/crm/mensagens";
 import { assuntoDaResposta } from "@n1/dominio/crm/fio-de-email";
+import type { Canal } from "@n1/dominio/crm/canais";
 import { statusCategory } from "@n1/dominio/derive";
 import {
   canaisDaListaNasTabelas,
@@ -81,45 +107,58 @@ import type { ReferenciaDeAnexoEnviado } from "@n1/dominio/crm/mensagens";
 import type { ModeloNaLista } from "@n1/dominio/crm/modelos";
 import { nomeDeExibicaoDoContato, ROTULO_DO_TIPO_DE_IDENTIFICADOR } from "@n1/dominio/crm/contatos";
 import { consentimentoVigente } from "@n1/dominio/crm/consentimentos";
-import { recusaDeNotaNoContato, validarNovaNota } from "@n1/dominio/crm/notas";
 import { TIPO_DE_IDENTIFICADOR_DO_CANAL, type ConversaNaLista } from "@n1/dominio/crm/conversas";
 import { LISTA_SEM_CANAIS } from "@n1/dominio/operations/canais";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { AnexoDaMensagemNoFio } from "@/features/crm/anexo-da-mensagem";
 import { CamposDoEmail, enderecosDosCampos, type ErrosDosCamposDoEmail } from "@/features/crm/campos-do-email";
+import { conversaDoCanal } from "@/features/crm/conversa-do-canal";
 import { CabecalhoDoEmailNoFio, CorpoDoEmail } from "@/features/crm/corpo-do-email";
 import { EstadoDaEntrega } from "@/features/crm/estado-da-entrega";
+import { IconeDoCanal } from "@/features/crm/icone-do-canal";
 import { CitacaoNaBolha, marcaDeEditada, MensagemApagada, ReacoesDaMensagem, resumoDaMensagem } from "@/features/crm/mensagem-alterada-no-fio";
+import {
+  chaveDaNota,
+  chaveDaResposta,
+  chaveDoAssunto,
+  chaveDoEndereco,
+  guardarTexto,
+  lerTexto,
+  pedirFocoNoFio,
+  tomarFocoNoFio,
+} from "@/features/crm/rascunhos-do-fio";
 import { SeletorDeCanalDeResposta } from "@/features/crm/seletor-de-canal";
 import { SeletorDeModelo, SEM_ESCOLHA, type EscolhaDeModelo, type ErroDoSeletor } from "@/features/crm/seletor-de-modelo";
 import { SeparadorDeCanal } from "@/features/crm/separador-de-canal";
-import { MarcaDeConexaoSimulada, SeloDoProvedor } from "@/features/crm/selo-do-provedor";
-import { InstagramIcon, LinkedinIcon } from "@/features/crm/brand-icons";
+import { MarcaDeConexaoSimulada } from "@/features/crm/selo-do-provedor";
 import { useFormat } from "@/features/shell/use-format";
 import {
+  Abas,
   ActorAvatar,
+  BotaoDeIcone,
   Button,
   ConfirmDialog,
-  Divisor,
+  Dica,
   EmptyState,
   Icone,
   Pilula,
+  Segmentos,
   Select,
   cn,
+  dentroDaModalDoTopo,
+  limparTextoDoDominio,
+  type Aba,
 } from "@/features/shell/ui";
-import type { ChannelType, Id, Task } from "@n1/dominio/types";
+import type { Id, Task } from "@n1/dominio/types";
 
-export const CHANNEL_ICON: Record<
-  ChannelType,
-  (props: { readonly className?: string }) => ReactNode
-> = {
-  whatsapp: MessageCircle,
-  instagram: InstagramIcon,
-  linkedin: LinkedinIcon,
-  email: Mail,
-  chatDoSite: Globe,
-};
+/**
+ * O mapa dos ícones de Canal por tipo, com a medida na classe. Mora em
+ * `icone-do-canal.tsx` (um desenho por tipo, no traço 1,5) e continua exportado
+ * daqui: as telas de antes o importam deste módulo, e o teste da página da
+ * Conversa o simula junto com o fio.
+ */
+export { CHANNEL_ICON } from "@/features/crm/icone-do-canal";
 
 /**
  * As categorias de arquivo que o compositor oferece (D-16-10): as que a Mensagem
@@ -133,6 +172,14 @@ const CATEGORIAS_DE_ARQUIVO = [
   { categoria: "document", rotulo: "Documento", icone: FileText },
 ] as const satisfies readonly { readonly categoria: CategoriaDeMidia; readonly rotulo: string; readonly icone: LucideIcon }[];
 
+/** O que o compositor escreve: a Mensagem ao Contato ou a nota da equipe (WP3). */
+type ModoDoCompositor = "mensagem" | "nota";
+
+const MODOS_DO_COMPOSITOR = [
+  { valor: "mensagem", rotulo: "Mensagem" },
+  { valor: "nota", rotulo: "Nota interna" },
+] as const satisfies readonly { readonly valor: ModoDoCompositor; readonly rotulo: string }[];
+
 /** O alternador de anexo: aceso em acento lavado, apagado em cinza. */
 function classeDoAlternador(ligado: boolean): string {
   return cn(
@@ -144,7 +191,7 @@ function classeDoAlternador(ligado: boolean): string {
 }
 
 /*
-  A região que rola (o fio de Mensagens, ou a aba de Nota/Tarefa/Meet) na FICHA
+  A região que rola (o fio de Mensagens, ou o painel de Tarefa/Reunião) na FICHA
   EMPILHADA: dentro de um `@container/ficha` mais estreito que @4xl o fio não é
   `flex-1` de uma fatia disputada — tem altura própria, `--conversa-empilhada-min`,
   e é a ficha em cima que reparte o resto. A altura é DEFINIDA (não mínima) de
@@ -162,7 +209,79 @@ const MEDIDA_DO_BOTAO_DO_COMPOSITOR = {
 } as const;
 
 /** A Conversa como o fio a enxerga: a da lista do Contato, ou só o que `GET /conversas/:id` diz dela. */
-type ConversaDaAba = Pick<ConversaNaLista, "id" | "canalId" | "situacao" | "ultimaRecebidaEm">;
+type ConversaDaAba = Pick<ConversaNaLista, "id" | "canalId" | "situacao" | "ultimaRecebidaEm"> & {
+  /** As não lidas do Membro da sessão, quando a Conversa veio da lista; ausente na que só veio por id. */
+  readonly naoLidas?: number;
+};
+
+/** A aba do navegador está à vista? Uma aba escondida não marca nada como lido: ninguém leu. */
+function assinarVisibilidade(aoMudar: () => void): () => void {
+  document.addEventListener("visibilitychange", aoMudar);
+  return () => document.removeEventListener("visibilitychange", aoMudar);
+}
+
+function useAbaVisivel(): boolean {
+  return useSyncExternalStore(
+    assinarVisibilidade,
+    () => document.visibilityState !== "hidden",
+    () => false,
+  );
+}
+
+/** O `criadoEm` mais recente entre as recebidas do fio, ou `undefined` sem nenhuma. */
+function ultimaRecebidaDoFio(mensagens: readonly { readonly direcao: string; readonly criadoEm: string }[]): string | undefined {
+  let maior: string | undefined;
+  for (const mensagem of mensagens) {
+    if (mensagem.direcao !== "recebida") continue;
+    if (maior === undefined || Date.parse(mensagem.criadoEm) > Date.parse(maior)) maior = mensagem.criadoEm;
+  }
+  return maior;
+}
+
+/**
+ * O campo de escrever do fio, para o foco pedido: o texto (se ligado), o seletor
+ * de Mensagem de modelo (o WhatsApp oficial fora da janela) ou, sem nenhum dos
+ * dois (o Canal em que só o Contato começa), o "Responder por". Fechamento ·
+ * Frente C: no modo "Nota interna", o campo da nota (os pedidos de antes voltam a
+ * "Mensagem" antes de focar, e nunca o encontram).
+ */
+function campoDeEscrever(raiz: HTMLElement | null): HTMLElement | null {
+  return (
+    raiz?.querySelector<HTMLElement>("#nota-da-conversa") ??
+    raiz?.querySelector<HTMLElement>("#compositor-ficha:not([disabled])") ??
+    raiz?.querySelector<HTMLElement>('[data-seletor-de-modelo] [role="combobox"]') ??
+    raiz?.querySelector<HTMLElement>('[data-responder-por] [role="combobox"]') ??
+    null
+  );
+}
+
+function focarCampoDeEscrever(raiz: HTMLElement | null): void {
+  campoDeEscrever(raiz)?.focus();
+}
+
+/**
+ * Fechamento · Frente C (U-004), a TECLA DO COMPOSITOR: de qualquer lugar da tela, leva o foco ao campo de escrever
+ * do fio (na Conversa da Caixa eram 98 Tabs até ele). Alt+Shift+C (no Mac, Option+Shift+C): nenhum atalho do app usa
+ * a combinação ("/" é a busca, Enter envia a Mensagem, Ctrl+Enter envia o comentário, as setas andam nas listas); é a
+ * mesma do "ir ao campo de escrever" do Teams, e os leitores de tela comuns (NVDA, JAWS, VoiceOver) não a tomam. No
+ * Firefox, Alt+Shift+letra é o `accesskey` das páginas, que o app não usa. Com Ctrl (o AltGr do teclado ABNT2) não vale.
+ * `TECLAS_DO_COMPOSITOR` é a sintaxe do `aria-keyshortcuts`, no próprio campo (quem a tecla foca é quem a anuncia);
+ * `ATALHO_DO_COMPOSITOR`, como a Dica do campo a mostra.
+ */
+export const TECLAS_DO_COMPOSITOR = "Alt+Shift+C";
+export const ATALHO_DO_COMPOSITOR = "Alt Shift C";
+
+/** É a tecla do compositor? Pela tecla física (`code`): no Mac, Option+Shift+C escreve "Ç", e o `key` diz "Ç". */
+export function ehATeclaDoCompositor(evento: Pick<KeyboardEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey" | "code">): boolean {
+  return evento.altKey && evento.shiftKey && !evento.ctrlKey && !evento.metaKey && evento.code === "KeyC";
+}
+
+/** Um campo em que a tecla escreve (a mesma conta do "/" da barra global). */
+function alvoEditavel(alvo: EventTarget | null): boolean {
+  if (!(alvo instanceof HTMLElement)) return false;
+  if (alvo.isContentEditable) return true;
+  return alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT";
+}
 
 export function ConversationThread({
   conversaId,
@@ -174,6 +293,10 @@ export function ConversationThread({
   conversaFixaId,
   canaisDaListaIds,
   aoTrocarCanalDaTarefa,
+  aoCriarTarefa,
+  motivoSemTarefa,
+  pedidoDeFoco = 0,
+  avisoAoAbrir,
   flush = false,
 }: {
   /** A Conversa que o fio segue; sem ela o fio escolhe a do Canal da aba. */
@@ -183,15 +306,18 @@ export function ConversationThread({
   readonly canalPreferidoId?: string;
   /**
    * A Tarefa conversacional a que este fio pertence (ficha da Tarefa). Ainda não é
-   * lida aqui: a Nota é do Contato (`POST /contatos/:id/notas`) e o "Criar Tarefa"
-   * nasce da Lista que se escolhe, então nenhum dos dois precisa dela.
+   * lida aqui: a nota é uma Mensagem `interna` da Conversa e o "Criar Tarefa" nasce
+   * da Lista que se escolhe, então nenhum dos dois precisa dela.
    */
   readonly tarefaId?: string;
   /** O id do Canal da aba; controlado quando a tela tem atalho de Canal fora da aba. */
   readonly canalSelecionado?: Id | null;
   readonly onCanalChange?: (channelId: Id) => void;
-  /** Avisa a tela de que o fio abriu uma Conversa nova (a primeira Mensagem acabou de sair). */
-  readonly onConversaAberta?: (conversaId: string) => void;
+  /**
+   * Avisa a tela de que o fio abriu uma Conversa nova (a primeira Mensagem acabou de sair), com o id dessa Mensagem. A
+   * Conversa já está no cache quando a chamada chega: a tela que navega até ela não passa pelo "Carregando".
+   */
+  readonly onConversaAberta?: (conversaId: string, primeiraMensagemId: string) => void;
   /**
    * 5.2.1 — a Conversa da Tarefa (o Vínculo "conversa da Tarefa"), quando o fio é o da ficha da Tarefa. Com ela o fio fica
    * PRESO àquela Conversa: a aba é a do Canal dela (as dos outros Canais saem da fileira), o envio vai por ela, e o
@@ -207,6 +333,26 @@ export function ConversationThread({
    * Vínculo). Sem este callback o seletor só oferece o Canal que a Tarefa já usa.
    */
   readonly aoTrocarCanalDaTarefa?: (canalId: Id) => void;
+  /**
+   * WP3 (crm-55) — a tela tem o diálogo completo de Nova Tarefa conversacional (a Caixa de Entrada): o botão "Nova
+   * Tarefa" do fio o abre, em vez do formulário curto, e a Conversa passa a ter UM jeito de criar Tarefa.
+   */
+  readonly aoCriarTarefa?: () => void;
+  /**
+   * §10 — a Tarefa não pode nascer desta Conversa agora (ela está na lixeira): o botão da Tarefa fica desligado com este
+   * motivo, o mesmo que a tela dá aos outros gatilhos do mesmo diálogo.
+   */
+  readonly motivoSemTarefa?: string;
+  /**
+   * WP3 — a tela pede o foco no campo de escrever (a ação rápida do Canal em que o fio já está): cada número novo fecha o
+   * painel por cima do fio, volta o compositor a "Mensagem" e põe o foco no campo (ou no seletor de modelo).
+   */
+  readonly pedidoDeFoco?: number;
+  /**
+   * WP3 — o aviso que a tela traz da navegação: a primeira Mensagem abriu esta Conversa noutra página e o fio remontou. O
+   * fio nasce com o aviso e com o realce da Mensagem, como se não tivesse remontado.
+   */
+  readonly avisoAoAbrir?: { readonly texto: string; readonly mensagemId: string };
   /** Sem moldura: o thread É o painel, como na Caixa de Entrada. */
   readonly flush?: boolean;
 }) {
@@ -215,6 +361,9 @@ export function ConversationThread({
   const run = useRun();
   const rehidratar = useRehidratar();
   const fmt = useFormat();
+  // A leitura no cache desta tela: zera o contador nas listas dele.
+  const marcarComoLida = useMarcarComoLida();
+  const abaVisivel = useAbaVisivel();
   /*
     A FICHA EMPILHADA. Quando o fio vive num contêiner chamado `ficha` mais
     estreito que @4xl (a Tarefa conversacional com a Conversa embaixo da
@@ -224,34 +373,49 @@ export function ConversationThread({
     colunas — as classes `@max-4xl/ficha:` não casam com nada e nada muda.
   */
   const [canalAtivo, setCanalAtivo] = useState<Id | null>(null);
-  const [draft, setDraft] = useState("");
+  /*
+    WP3 (crm-13, crm-14): cada texto tem o seu lugar. A resposta tem um rascunho
+    por Canal (do par Contato × Canal), a nota tem o dela (da Conversa) e o título
+    da Tarefa o dele: trocar de modo nunca leva um texto ao outro. Os rascunhos
+    moram também FORA do componente (`rascunhos-do-fio.ts`): na Caixa, trocar de
+    aba navega e remonta o fio, e voltar à aba traz o texto de volta. O estado
+    daqui é só o desta montagem (o que mudou desde que ela começou).
+  */
+  const [rascunhos, setRascunhos] = useState<Readonly<Record<string, string>>>({});
+  const [modo, setModo] = useState<ModoDoCompositor>("mensagem");
+  const [notas, setNotas] = useState<Readonly<Record<string, string>>>({});
   /*
     17-15 (D-17-19) — os campos do e-mail. O assunto que a pessoa EDITOU fica preso à Conversa em que ela editou; sem edição o
     campo mostra a sugestão (`Re: ` + o assunto da última recebida da página), que vem das Mensagens e por isso não é estado.
-    Para, Cópia e Cópia oculta limpam depois de cada envio; os `erros` são os de `enderecosDosCampos` ao tentar enviar.
+    Para, Cópia e Cópia oculta também são da Conversa (`enderecos`) e limpam depois de cada envio e ao trocar de Canal; os
+    `erros` são os de `enderecosDosCampos` ao tentar enviar. Os três e o Assunto editado ficam guardados fora do fio, como a
+    resposta.
   */
   const [assuntoEditado, setAssuntoEditado] = useState<{ readonly conversaId: string | undefined; readonly texto: string } | null>(null);
-  const [para, setPara] = useState("");
-  const [copia, setCopia] = useState("");
-  const [copiaOculta, setCopiaOculta] = useState("");
+  const [enderecos, setEnderecos] = useState<{
+    readonly conversaId: string | undefined;
+    readonly para: string;
+    readonly copia: string;
+    readonly copiaOculta: string;
+  } | null>(null);
   const [errosDoEmail, setErrosDoEmail] = useState<ErrosDosCamposDoEmail>({});
   // Os arquivos escolhidos para a próxima Mensagem (um só, fora do e-mail); o progresso é o do envio de cada um ao bucket (0 a 100).
   const [anexos, setAnexos] = useState<readonly { readonly arquivo: File; readonly progresso: number }[]>([]);
   const [anexando, setAnexando] = useState(false);
   const seletoresDeArquivo = useRef<Partial<Record<CategoriaDeMidia, HTMLInputElement | null>>>({});
-  const [registro, setRegistro] = useState<"nota" | "tarefa" | "meet" | null>(
-    null,
-  );
-  const [textoDoRegistro, setTextoDoRegistro] = useState("");
+  /** O painel que toma o lugar do fio: o formulário curto de Tarefa ou a agenda de Reuniões. */
+  const [registro, setRegistro] = useState<"tarefa" | "reuniao" | null>(null);
+  const [tituloDaTarefa, setTituloDaTarefa] = useState("");
   const [listaDaTarefa, setListaDaTarefa] = useState("");
   /** O Tipo da Tarefa que nasce daqui; vazio até o seletor pôr o padrão da Lista. */
   const [tipoDaTarefa, setTipoDaTarefa] = useState<string | undefined>(undefined);
   const [confirmandoEnvio, setConfirmandoEnvio] = useState(false);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // Com `avisoAoAbrir`, o fio nasce dizendo o que acabou de acontecer na página de antes.
+  const [aviso, setAviso] = useState<string | null>(avisoAoAbrir?.texto ?? null);
   const [erro, setErro] = useState<string | null>(null);
   // A Tarefa conversacional é uma chamada à api: o botão espera a resposta, sem criar duas.
   const [criandoTarefa, setCriandoTarefa] = useState(false);
-  // A Nota também é uma chamada à api (`POST /contatos/:id/notas`): o `ref` fecha o intervalo do duplo clique (UCR-05).
+  // A nota também é uma chamada à api (`POST /mensagens`): o `ref` fecha o intervalo do duplo clique (UCR-05).
   const [salvandoNota, setSalvandoNota] = useState(false);
   const salvandoNotaRef = useRef(false);
   /*
@@ -261,8 +425,8 @@ export function ConversationThread({
   */
   const [enviando, setEnviando] = useState(false);
   const enviandoRef = useRef(false);
-  // A Mensagem que acabou de sair, para o fio acender só ela.
-  const [recemEnviada, setRecemEnviada] = useState<string | null>(null);
+  // A Mensagem que acabou de sair, para o fio acender só ela (também a primeira, quando a tela navegou até a Conversa nova).
+  const [recemEnviada, setRecemEnviada] = useState<string | null>(avisoAoAbrir?.mensagemId ?? null);
   // 4.4.4: a Mensagem a que a próxima resposta cita (o "Responder" da bolha); só vale se ela está no fio da Conversa aberta.
   const [respondendoA, setRespondendoA] = useState<string | null>(null);
   // A Conversa que o próprio fio acabou de abrir: dali em diante é ela que ele segue.
@@ -277,6 +441,15 @@ export function ConversationThread({
   const [erroDoModelo, setErroDoModelo] = useState<ErroDoSeletor | null>(null);
   const [modelosDaRecusa, setModelosDaRecusa] = useState<{ readonly canalId: string; readonly itens: readonly ModeloNaLista[] } | undefined>(undefined);
   const [agora] = useState(() => Date.now());
+  /** Até onde este fio já marcou a Conversa como lida (`<id>:<lidaAte>`): uma marcação por recebida nova. */
+  const marcadaAte = useRef<string | null>(null);
+  /** A raiz do fio desenhado: é nela que o foco pedido procura a aba ativa e o campo de escrever. */
+  const raiz = useRef<HTMLDivElement>(null);
+  /** Cada pedido de foco da tela (`pedidoDeFoco`) vira um número novo aqui, que o efeito do foco consome. */
+  const [focoVisto, setFocoVisto] = useState(pedidoDeFoco);
+  const [focarCompositor, setFocarCompositor] = useState(0);
+  const idDoAvisoDoCompositor = useId();
+  const guardarConversaNoCache = useGuardarConversaNoCache();
 
   /*
     O que o fio lê da api. Cada leitura é uma chave de SWR do CRM; `useConversa`
@@ -307,14 +480,22 @@ export function ConversationThread({
   if (canalSelecionado !== canalVisto) {
     setCanalVisto(canalSelecionado);
     setRegistro(null);
+    // Outro Canal é outra Conversa: o compositor volta a escrever Mensagem (a nota é de cada Conversa).
+    setModo("mensagem");
     setAnexos([]);
-    setPara("");
-    setCopia("");
-    setCopiaOculta("");
+    // As cópias desta montagem eram da Conversa de antes; as da outra, se guardadas, voltam com ela.
+    setEnderecos(null);
     setErrosDoEmail({});
     setEscolhaDeModelo(SEM_ESCOLHA);
     setGeracaoDoModelo((g) => g + 1);
     setErroDoModelo(null);
+  }
+  // O pedido de foco da tela (a ação rápida do Canal atual): fecha o que está por cima do fio e volta a "Mensagem".
+  if (pedidoDeFoco !== focoVisto) {
+    setFocoVisto(pedidoDeFoco);
+    setRegistro(null);
+    setModo("mensagem");
+    setFocarCompositor((n) => n + 1);
   }
 
   const principal = identificadores?.find((i) => i.principal) ?? identificadores?.[0];
@@ -415,10 +596,31 @@ export function ConversationThread({
       ? { id: pedida.id, canalId: pedida.canalId, situacao: pedida.situacao, ultimaRecebidaEm: null }
       : undefined;
   const conversa: ConversaDaAba | undefined =
-    doCanal.find((c) => c.id === seguida) ??
-    pedidaDestaAba ??
-    doCanal.find((c) => c.situacao !== "resolvida") ??
-    doCanal[0];
+    doCanal.find((c) => c.id === seguida) ?? pedidaDestaAba ?? (canal ? conversaDoCanal(doCanal, canal.id) : undefined);
+  // A nota é da Conversa: sem Conversa no Canal da aba, o compositor só escreve a primeira Mensagem.
+  const modoEfetivo: ModoDoCompositor = conversa ? modo : "mensagem";
+
+  /*
+    O rascunho da resposta no Canal da aba (do par Contato × Canal) e o da nota (da
+    Conversa da aba): o desta montagem, se mudou nela; senão, o guardado fora do
+    fio, que sobrevive à navegação. Escrever grava nos dois; enviar apaga.
+  */
+  const chaveDoRascunho = canal ? chaveDaResposta(contatoId, canal.id) : undefined;
+  const draft = chaveDoRascunho ? (rascunhos[chaveDoRascunho] ?? lerTexto(chaveDoRascunho) ?? "") : "";
+  const setDraft = (texto: string) => {
+    if (!chaveDoRascunho) return;
+    const chave = chaveDoRascunho;
+    guardarTexto(chave, texto);
+    setRascunhos((atual) => ({ ...atual, [chave]: texto }));
+  };
+  const chaveDaNotaDaAba = conversa ? chaveDaNota(conversa.id) : undefined;
+  const textoDaNota = chaveDaNotaDaAba ? (notas[chaveDaNotaDaAba] ?? lerTexto(chaveDaNotaDaAba) ?? "") : "";
+  const setTextoDaNota = (texto: string) => {
+    if (!chaveDaNotaDaAba) return;
+    const chave = chaveDaNotaDaAba;
+    guardarTexto(chave, texto);
+    setNotas((atual) => ({ ...atual, [chave]: texto }));
+  };
 
   /*
     As Mensagens vêm em páginas de até 200 na ordem do fio (a mais antiga
@@ -433,15 +635,97 @@ export function ConversationThread({
   const mensagensQ = useMensagens(conversa?.id, { limite: LIMITES_CRM.paginaMaxima, deslocamento });
   // `keepPreviousData` mostra a página da Conversa anterior enquanto a nova chega: só vale a desta.
   const daConversa = (mensagensQ.data?.itens ?? []).filter((m) => m.conversaId === conversa?.id);
+  const ultimaPagina = mensagensQ.data ? Math.max(0, mensagensQ.data.total - LIMITES_CRM.paginaMaxima) : 0;
   if (conversa && mensagensQ.data && daConversa.length > 0) {
-    const ultimaPagina = Math.max(0, mensagensQ.data.total - LIMITES_CRM.paginaMaxima);
     if (ultimaPagina !== deslocamento) setPosicao({ conversaId: conversa.id, deslocamento: ultimaPagina });
   }
   const mensagens = daConversa;
   // A citação só vale com a Mensagem ainda no fio (a Conversa pode ter trocado) e que o Canal sabe citar (hoje, o WhatsApp não oficial).
   const citando = respondendoA === null ? undefined : mensagens.find((m) => m.id === respondendoA && m.marcacaoExclusao === null);
 
-  const IconeDaAba = canal ? CHANNEL_ICON[canal.tipo] : undefined;
+  /*
+    WP3 — ler é abrir: com o fio À VISTA (a aba do navegador visível, nenhum painel
+    por cima) e a última página carregada, a Conversa fica lida até a recebida mais
+    recente que o fio mostra (`marcarComoLida`, `PUT /conversas/:id/marcacao`). Uma
+    vez por recebida nova; a que já está sem não lidas para o Membro não grava nada.
+    A recusa é silenciosa: ler é efeito de abrir, não um gesto de quem atende, e a
+    próxima abertura tenta de novo. Enquanto a página nova carrega (`isLoading`), o
+    `keepPreviousData` ainda mostra a de antes: marcar por ela levaria o `lidaAte`
+    para trás (a api grava o valor que recebe), então só a página certa conta.
+  */
+  const lidaAte =
+    conversa && mensagensQ.data && !mensagensQ.isLoading && ultimaPagina === deslocamento ? ultimaRecebidaDoFio(mensagens) : undefined;
+  const idDaConversa = conversa?.id;
+  const naoLidasDaConversa = conversa?.naoLidas;
+  const deveMarcarLida =
+    idDaConversa !== undefined &&
+    lidaAte !== undefined &&
+    registro === null &&
+    abaVisivel &&
+    (naoLidasDaConversa === undefined || naoLidasDaConversa > 0);
+  useEffect(() => {
+    if (!deveMarcarLida || idDaConversa === undefined || lidaAte === undefined) return;
+    const chave = `${idDaConversa}:${lidaAte}`;
+    if (marcadaAte.current === chave) return;
+    marcadaAte.current = chave;
+    marcarComoLida(idDaConversa, lidaAte).catch(() => {
+      if (marcadaAte.current === chave) marcadaAte.current = null;
+    });
+  }, [deveMarcarLida, idDaConversa, lidaAte, marcarComoLida]);
+
+  /*
+    WP3 (revisão) — o foco que atravessa a troca de Canal: a aba ativada pelo
+    teclado, ou o campo de escrever depois do "Responder por" e da ação rápida do
+    painel. O fio PRONTO no Canal pedido o põe lá (`tomarFocoNoFio`): o fio que
+    acabou de montar depois de a tela navegar, ou este mesmo, quando a troca não
+    navegou (um Canal sem Conversa, a ficha da Tarefa). Sem isto, o foco caía no
+    <body> e quem usa teclado percorria a tela inteira para voltar ao fio.
+  */
+  const abasProntas = fio !== undefined && conversasDoContato !== undefined;
+  const canalDaAbaId = canal?.id;
+  useEffect(() => {
+    if (!abasProntas || canalDaAbaId === undefined) return;
+    const alvo = tomarFocoNoFio(contatoId, canalDaAbaId);
+    if (alvo === "aba") raiz.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    else if (alvo === "compositor") focarCampoDeEscrever(raiz.current);
+  }, [abasProntas, contatoId, canalDaAbaId]);
+
+  // O pedido da tela (`pedidoDeFoco`): o render já fechou o painel e voltou a "Mensagem"; aqui só o foco.
+  useEffect(() => {
+    if (focarCompositor > 0) focarCampoDeEscrever(raiz.current);
+  }, [focarCompositor]);
+
+  /*
+    Fechamento · Frente C (U-004): a tecla do compositor (`TECLAS_DO_COMPOSITOR`). Ouvida no documento: o foco pode
+    estar na lista da Caixa, nas abas, no cabeçalho. Não age com um diálogo por cima do fio (a confirmação do envio, um
+    formulário), nem num campo em que a combinação escreve uma letra (no Mac, "Ç"; no Windows ela não escreve nada e
+    vale também de dentro de um campo). Com a Tarefa ou a Reunião por cima do fio, fecha o painel e foca o campo no
+    desenho seguinte, como o pedido da tela. O modo do compositor (Mensagem ou Nota interna) fica como está.
+  */
+  const painelPorCima = useRef(false);
+  useEffect(() => {
+    painelPorCima.current = registro !== null;
+  });
+  useEffect(() => {
+    const aoTeclar = (evento: KeyboardEvent) => {
+      if (evento.defaultPrevented || !ehATeclaDoCompositor(evento)) return;
+      if (alvoEditavel(evento.target) && evento.key.toLowerCase() !== "c") return;
+      const fio = raiz.current;
+      if (!fio || !dentroDaModalDoTopo(fio)) return;
+      const campo = campoDeEscrever(fio);
+      if (campo) {
+        evento.preventDefault();
+        if (campo !== document.activeElement) campo.focus();
+        return;
+      }
+      if (!painelPorCima.current) return;
+      evento.preventDefault();
+      setRegistro(null);
+      setFocarCompositor((n) => n + 1);
+    };
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, []);
 
   /*
     3.4.2 — o aviso de consentimento de marketing é a regra do CRM novo: o
@@ -452,19 +736,23 @@ export function ConversationThread({
     que o fio antigo fazia e que `recusaPorFaltaDeConsentimento` aplica, no
     envio da api, ao modelo de marketing. É AVISO: o texto livre dentro da
     janela não é marketing e continua saindo. Sem a leitura (carregando ou falha)
-    o fio não afirma nada.
+    o fio não afirma nada. WP3: só no Canal que TEM Mensagem de modelo (o WhatsApp
+    oficial, `foraDaJanela: "soModelo"`): a regra é do modelo de marketing, e no
+    Canal sem modelo o aviso falava de algo que não existe ali.
   */
   const finalidadeDeMarketingId = state.catalog.find(
     (item) => item.kind === "finalidadeConsentimento" && item.name.toLowerCase() === "marketing",
   )?.id;
-  const semConsentimentoDeMarketing =
-    canal !== undefined &&
-    consentimentosQ.data !== undefined &&
-    (finalidadeDeMarketingId === undefined ||
-      consentimentoVigente(consentimentosQ.data.itens, finalidadeDeMarketingId, canal.tipo)?.decisao !== "concedido");
 
   // A Capacidade é do Canal da aba (D-02): o provedor muda a janela.
   const capacidades = canal ? capacidadesDoCanal({ channelType: canal.tipo, provider: canal.provedor }) : undefined;
+  const temModelo = capacidades?.foraDaJanela === "soModelo";
+  const semConsentimentoDeMarketing =
+    canal !== undefined &&
+    temModelo &&
+    consentimentosQ.data !== undefined &&
+    (finalidadeDeMarketingId === undefined ||
+      consentimentoVigente(consentimentosQ.data.itens, finalidadeDeMarketingId, canal.tipo)?.decisao !== "concedido");
   // D-16-10: só as categorias de arquivo e os tipos que o Canal da aba envia (`sendableMediaTypes`).
   const tiposDoCanal = capacidades ? tiposAceitosParaOCanal(capacidades.sendableMediaTypes) : [];
   // D-17-18: quantos arquivos a Mensagem deste Canal leva (10 no e-mail, 1 nos outros).
@@ -482,7 +770,29 @@ export function ConversationThread({
   const comEmail = capacidades?.hasSubjectAndCopies === true && conversa !== undefined;
   const ultimaRecebida = [...mensagens].reverse().find((m) => m.direcao === "recebida");
   const assuntoSugerido = assuntoDaResposta(ultimaRecebida?.assunto);
-  const assunto = assuntoEditado !== null && assuntoEditado.conversaId === conversa?.id ? assuntoEditado.texto : assuntoSugerido;
+  // O Assunto editado nesta montagem; senão o editado antes (guardado fora do fio); senão a sugestão.
+  const assunto =
+    assuntoEditado !== null && assuntoEditado.conversaId === conversa?.id
+      ? assuntoEditado.texto
+      : ((conversa ? lerTexto(chaveDoAssunto(conversa.id)) : undefined) ?? assuntoSugerido);
+  // Para, Cópia e Cópia oculta da Conversa da aba: os desta montagem, ou os guardados fora do fio.
+  const { para, copia, copiaOculta } =
+    enderecos !== null && enderecos.conversaId === conversa?.id
+      ? enderecos
+      : {
+          para: (conversa ? lerTexto(chaveDoEndereco(conversa.id, "para")) : undefined) ?? "",
+          copia: (conversa ? lerTexto(chaveDoEndereco(conversa.id, "copia")) : undefined) ?? "",
+          copiaOculta: (conversa ? lerTexto(chaveDoEndereco(conversa.id, "copiaOculta")) : undefined) ?? "",
+        };
+  /** Escreve os três endereços da Conversa da aba, aqui e no guardado. */
+  const mudarEnderecos = (proximo: { readonly para: string; readonly copia: string; readonly copiaOculta: string }) => {
+    const id = conversa?.id;
+    setEnderecos({ conversaId: id, ...proximo });
+    if (id === undefined) return;
+    guardarTexto(chaveDoEndereco(id, "para"), proximo.para);
+    guardarTexto(chaveDoEndereco(id, "copia"), proximo.copia);
+    guardarTexto(chaveDoEndereco(id, "copiaOculta"), proximo.copiaOculta);
+  };
   // D-17-15: o "De:" só aparece quando quem escreveu NÃO é o Contato da Conversa (um colega dele que respondeu no fio).
   const emailsDoContato = new Set((identificadores ?? []).filter((i) => i.tipo === "email").map((i) => i.valor.trim().toLowerCase()));
   const horasDaJanela = capacidades?.responseWindowHours;
@@ -525,6 +835,44 @@ export function ConversationThread({
       : canal?.conexao === "desconectada"
         ? "O Canal está desconectado. Reconecte-o para enviar."
         : undefined;
+  const fraseSemModelo = `${
+    janelaFechada
+      ? "A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada: não dá para enviar agora."
+      : "O Contato ainda não mandou Mensagem por este Canal e ele não tem Mensagem de modelo aprovada: não dá para começar a Conversa."
+  } Sincronize os modelos na ficha do Canal ou aprove um na Meta.`;
+  /*
+    WP3 (crm-16, escritor-C-19) — o que o CANAL impede, dito antes de digitar: a
+    janela fechada sem saída por modelo e a regra do Instagram aparecem acima do
+    campo, com a mesma frase que o Enviar desligado diz, em vez de só no `title`
+    do botão depois de a pessoa escrever a resposta inteira.
+  */
+  const avisoDoCompositor = semModeloParaEnviar
+    ? fraseSemModelo
+    : soOContatoReabre ?? (janelaFechada && !exigeModelo ? "A janela de resposta expirou." : undefined);
+  /*
+    WP3 (revisão, crm-16) — o Canal sem Conversa em que a empresa NÃO pode começar
+    (o Instagram, que só responde a quem escreveu; o WhatsApp oficial sem modelo
+    aprovado): o vazio não promete "a sua primeira Mensagem" e o campo fica
+    desligado, descrito pelo aviso logo acima dele. Uma instrução só na tela.
+  */
+  const semComoComecar = conversa === undefined && (soOContatoReabre !== undefined || semModeloParaEnviar);
+  const dicaDoVazio = semComoComecar
+    ? "A Conversa nasce quando o Contato escrever por este Canal."
+    : comSeletorDeModelo
+      ? "A Conversa nasce quando a Mensagem do Contato chega, ou agora, com uma Mensagem de modelo escolhida abaixo."
+      : "A Conversa nasce quando a Mensagem do Contato chega, ou agora, com a sua primeira Mensagem, escrita abaixo.";
+  /**
+   * O que impede o "+" de anexar (§10, dito no próprio botão): sem Conversa não há
+   * onde o arquivo entrar; com o envio impedido pelo Canal, o arquivo não sairia.
+   */
+  const motivoSemAnexo = !conversa ? "Abra a Conversa com uma Mensagem antes de anexar um arquivo." : avisoDoCompositor;
+  /*
+    WP3 (revisão, crm-16, crm-26) — UMA mensagem por regra. Quando o compositor já
+    diz o que o Canal permite (o aviso acima do campo, ou o seletor de modelo), a
+    linha de regra fica só com o horário da janela, sem tom de alerta e sem repetir
+    o "só Mensagem de modelo". O alerta da faixa fica para o Canal fora do ar.
+  */
+  const compositorDizARegra = avisoDoCompositor !== undefined || comSeletorDeModelo;
   const bloqueio = enviando
     ? "Enviando a Mensagem…"
     : !canal
@@ -532,24 +880,22 @@ export function ConversationThread({
       : exigeModelo && modelos.carregando && modelosParaEscolher.length === 0
         ? "Carregando as Mensagens de modelo…"
         : semModeloParaEnviar
-          ? `${
-              janelaFechada
-                ? "A janela de resposta expirou e este Canal não tem Mensagem de modelo aprovada: não dá para enviar agora."
-                : "O Contato ainda não mandou mensagem por este Canal e ele não tem Mensagem de modelo aprovada: não dá para começar a conversa."
-            } Sincronize os modelos na ficha do Canal ou aprove um na Meta.`
-          : comSeletorDeModelo
-            ? (escolhaDeModelo.pedido === undefined ? escolhaDeModelo.motivo : motivoDeConexao)
-            : anexos.length > 0 && !conversa
-              ? "Abra a Conversa com uma Mensagem antes de anexar um arquivo."
-              : draft.trim() === "" && anexos.length === 0
-                ? conversa
-                  ? "Escreva a mensagem antes de enviar."
-                  : "Escreva a primeira Mensagem antes de enviar."
-                : soOContatoReabre
-                  ? soOContatoReabre
-                  : janelaFechada
-                    ? "A janela de resposta expirou."
-                    : motivoDeConexao;
+          ? fraseSemModelo
+          : soOContatoReabre
+            ? soOContatoReabre
+            : comSeletorDeModelo
+              ? (escolhaDeModelo.pedido === undefined ? escolhaDeModelo.motivo : motivoDeConexao)
+              : motivoDeConexao
+                ? motivoDeConexao
+                : janelaFechada
+                  ? "A janela de resposta expirou."
+                  : anexos.length > 0 && !conversa
+                    ? "Abra a Conversa com uma Mensagem antes de anexar um arquivo."
+                    : draft.trim() === "" && anexos.length === 0
+                      ? conversa
+                        ? "Escreva a Mensagem antes de enviar."
+                        : "Escreva a primeira Mensagem antes de enviar."
+                      : undefined;
 
   /*
     D-15 — "Responder por": muda a aba. O Canal de nenhuma Conversa existente
@@ -563,12 +909,28 @@ export function ConversationThread({
     setErroDoModelo(null);
   };
 
-  /** Para, Cópia e Cópia oculta valem para UMA Mensagem: saem do campo ao enviar e ao trocar de Canal (o assunto fica). */
+  /** Para, Cópia e Cópia oculta valem para UMA Mensagem da Conversa: saem do campo, e do guardado, ao enviar (o assunto fica). */
   const limparEnderecosDoEmail = () => {
-    setPara("");
-    setCopia("");
-    setCopiaOculta("");
+    mudarEnderecos({ para: "", copia: "", copiaOculta: "" });
     setErrosDoEmail({});
+  };
+
+  /**
+   * A troca de Canal pela aba ou pelo "Responder por": o que vale para UMA Mensagem (o arquivo, a citação, o modelo
+   * escolhido) fica para trás; o rascunho e as cópias ficam guardados com o Canal e a Conversa deles, e voltam com eles.
+   */
+  const irParaOCanal = (canalId: Id) => {
+    setCanalAtivo(canalId);
+    setRegistro(null);
+    setModo("mensagem");
+    onCanalChange?.(canalId);
+    setAnexos([]);
+    setAnexando(false);
+    setRespondendoA(null);
+    setEnderecos(null);
+    setErrosDoEmail({});
+    reiniciarModelo();
+    setErro(null);
   };
 
   const trocarCanalDeResposta = (canalId: Id) => {
@@ -579,14 +941,30 @@ export function ConversationThread({
       return;
     }
     const escolhido = canais?.find((ch) => ch.id === canalId);
-    setCanalAtivo(canalId);
-    onCanalChange?.(canalId);
-    setDraft("");
-    setAnexos([]);
-    limparEnderecosDoEmail();
-    reiniciarModelo();
-    setErro(null);
+    // Escolher por onde responder é ir escrever: o foco vai ao campo, aqui ou no fio da Conversa para onde a tela navegar.
+    pedirFocoNoFio(contatoId, canalId, "compositor");
+    irParaOCanal(canalId);
     setAviso(`Respondendo por ${escolhido ? rotuloDoCanalNasTabelas(escolhido) : "outro Canal"}.`);
+  };
+
+  /** A aba: a do Canal atual fecha o painel por cima do fio; a de outro Canal troca de Canal (e, na Caixa, de Conversa). */
+  const trocarAba = (canalId: Id) => {
+    if (canalId === canal?.id || fixa) {
+      setRegistro(null);
+      return;
+    }
+    setAviso(null);
+    // Ativada pelo teclado, a aba continua com o foco depois da troca, mesmo quando a tela navega e o fio remonta.
+    pedirFocoNoFio(contatoId, canalId, "aba");
+    irParaOCanal(canalId);
+  };
+
+  const trocarModo = (proximo: ModoDoCompositor) => {
+    setModo(proximo);
+    // O aviso do envio ("Mensagem enviada.") e a recusa eram do outro modo.
+    setAviso(null);
+    setErro(null);
+    setAnexando(false);
   };
 
   /*
@@ -624,7 +1002,7 @@ export function ConversationThread({
       }
       const soma = capacidades?.hasSubjectAndCopies ? validarTamanhoDoEmail([...lista.map((a) => a.arquivo.size), arquivo.size]) : undefined;
       if (soma && !soma.ok) {
-        recusa ??= soma.error;
+        recusa ??= limparTextoDoDominio(soma.error);
         continue;
       }
       lista = [...lista, { arquivo, progresso: 0 }];
@@ -683,7 +1061,7 @@ export function ConversationThread({
           const soma = capacidades?.hasSubjectAndCopies ? validarTamanhoDoEmail(anexos.map((a) => a.arquivo.size)) : undefined;
           if (soma && !soma.ok) {
             setAviso(null);
-            setErro(soma.error);
+            setErro(limparTextoDoDominio(soma.error));
             return;
           }
           // Em sequência, um ticket e um envio ao bucket por arquivo; falhou um, nada é gravado e a lista toda segue escolhida.
@@ -730,10 +1108,12 @@ export function ConversationThread({
           contatoId,
           mensagem: pedidoDeModelo ? { conteudo: "", modeloId: pedidoDeModelo.modeloId, variaveis: pedidoDeModelo.variaveis } : { conteudo: draft },
         });
+        // A Conversa nova vai ao cache ANTES de a tela saber dela: a página que navega até ela já a tem, sem o "Carregando".
+        guardarConversaNoCache({ conversa: nova.conversa, canal: nova.canal });
         setAberta(nova.conversa.id);
         setRecemEnviada(nova.primeiraMensagem.id);
         setAviso("Conversa aberta e Mensagem enviada.");
-        onConversaAberta?.(nova.conversa.id);
+        onConversaAberta?.(nova.conversa.id, nova.primeiraMensagem.id);
       }
       setDraft("");
       setErro(null);
@@ -764,33 +1144,37 @@ export function ConversationThread({
   };
 
   /*
-    A Nota é do Contato (3.2.7): o texto vai para `POST /contatos/:id/notas` e o
-    autor é o Membro da sessão. A regra de forma é a do domínio (`validarNovaNota`,
-    a mesma que o endpoint aplica), conferida ANTES de ir à api; o Contato que não
-    aceita Nota (mesclado, na lixeira) é recusado pela mesma `recusaDeNotaNoContato`.
-    A recusa da api aparece aqui com a frase dela e o texto fica no campo.
+    WP3 — a nota interna é uma Mensagem `interna` da Conversa (DO-CXE-08: a
+    Conversa não recebe Comentário; a manifestação interna é Mensagem): grava por
+    `POST /mensagens` com `direcao: "interna"`, que a api nunca põe na fila de
+    envio, e aparece no fio para a equipe. Não sai da plataforma, então não pede
+    confirmação (§12 é para o que sai). A regra de forma é a do domínio
+    (`validarNovaMensagem`, a mesma do endpoint), conferida ANTES de ir à api; um
+    `ref` e o botão desligado em voo seguram o duplo clique, e a recusa da api
+    aparece aqui com o texto no campo.
   */
   const registrarNota = async () => {
-    if (salvandoNotaRef.current) return;
-    const valida = validarNovaNota({ conteudo: textoDoRegistro });
-    if (!valida.ok) {
+    if (salvandoNotaRef.current || !conversa) return;
+    const conteudo = textoDaNota.trim();
+    if (conteudo === "") {
       setAviso(null);
-      setErro(valida.error);
+      setErro("Escreva a nota antes de registrar.");
       return;
     }
-    const recusa = contato ? recusaDeNotaNoContato(contato) : undefined;
-    if (recusa) {
+    const valida = validarNovaMensagem({ conversaId: conversa.id, direcao: "interna", conteudo });
+    if (!valida.ok) {
       setAviso(null);
-      setErro(recusa);
+      setErro(limparTextoDoDominio(valida.error));
       return;
     }
     salvandoNotaRef.current = true;
     setSalvandoNota(true);
     try {
-      await adicionarNotaAoContato(contatoId, valida.value.conteudo);
+      const nota = await enviarMensagem({ conversaId: conversa.id, direcao: "interna", conteudo });
+      setRecemEnviada(nota.id);
+      setTextoDaNota("");
       setErro(null);
-      setAviso("Nota registrada no Contato.");
-      setTextoDoRegistro("");
+      setAviso("Nota interna registrada no fio: só a equipe a vê.");
     } catch (falha) {
       setAviso(null);
       setErro(falha instanceof ErroDeApi ? falha.message : "Não foi possível registrar a nota. Tente de novo.");
@@ -804,8 +1188,24 @@ export function ConversationThread({
     const naoAchou = contatoQ.error instanceof ErroDeApi && contatoQ.error.status === 404;
     return (
       <EmptyState
-        title={naoAchou ? "Contato não encontrado." : "Não foi possível carregar a conversa."}
-        hint={naoAchou ? "Ele pode estar em outro Espaço de Trabalho ou ter sido removido." : "Tente de novo em instantes."}
+        title={naoAchou ? "Contato não encontrado." : "Não foi possível carregar a Conversa."}
+        hint={naoAchou ? "Ele pode estar em outro Espaço de Trabalho ou ter sido removido." : "Pode ser o servidor ou a conexão."}
+        {...(naoAchou
+          ? {}
+          : {
+              action: (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    void contatoQ.mutate();
+                    void canaisQ.mutate();
+                    void conversasQ.mutate();
+                  }}
+                >
+                  Tentar de novo
+                </Button>
+              ),
+            })}
       />
     );
   }
@@ -813,7 +1213,7 @@ export function ConversationThread({
   if (!fio || !conversasDoContato || (fixa && !pedida)) {
     return (
       <p role="status" className="app-sm p-3" style={{ color: "var(--texto-3)" }}>
-        Carregando a conversa…
+        Carregando a Conversa…
       </p>
     );
   }
@@ -827,20 +1227,122 @@ export function ConversationThread({
     );
   }
 
+  /*
+    As abas (WP3): os Canais em que o Contato tem Conversa, mais o da aba atual (o
+    Canal novo escolhido no "Responder por"), na ordem estável da plataforma. O de
+    uma Conversa que o Contato não alcança mais (o Identificador saiu) fica,
+    desligado, dizendo o que falta. 5.2.1: presa à Conversa da Tarefa, só a dela.
+  */
+  const abasDoFio: Aba[] = fio
+    .filter(({ canal: daFileira }) =>
+      fixa ? daFileira.id === canal?.id : daFileira.id === canal?.id || conversasDoContato.some((c) => c.canalId === daFileira.id),
+    )
+    .map(({ canal: daFileira, alcancavel }) => {
+      const quantas = conversasDoContato.filter((c) => c.canalId === daFileira.id).length;
+      return {
+        chave: daFileira.id,
+        rotulo: rotuloDoCanalNasTabelas(daFileira),
+        marca: <IconeDoCanal tipo={daFileira.tipo} tamanho="xs" />,
+        // Uma Conversa por Canal é o normal: o número só aparece quando há o histórico de outras.
+        ...(quantas > 1 ? { contador: quantas } : {}),
+        ...(alcancavel
+          ? {}
+          : { desligadoPor: `Este Contato não tem ${ROTULO_DO_TIPO_DE_IDENTIFICADOR[TIPO_DE_IDENTIFICADOR_DO_CANAL[daFileira.tipo]]}.` }),
+      };
+    });
+
+  /*
+    A regra do Canal da aba (D-13), dita onde ela morde e só quando morde: a janela
+    de resposta (o Canal que a tem), o Canal fora do ar e a conexão simulada. O nome
+    e o provedor do Canal já estão na aba; aqui vai só a regra. Não vale para a nota.
+  */
+  const regraVisivel =
+    canal !== undefined &&
+    capacidades !== undefined &&
+    registro !== "reuniao" &&
+    modoEfetivo === "mensagem" &&
+    (capacidades.responseWindowHours !== undefined || canal.conexao !== "conectada" || canal.conexaoSimulada);
+  // A janela fechada só pede alerta quando nada abaixo diz a regra; o Canal fora do ar, sempre.
+  const regraEmAlerta = (janelaFechada && !compositorDizARegra) || canal?.conexao === "com_erro" || canal?.conexao === "desconectada";
+  const textoDaJanela =
+    capacidades?.responseWindowHours === undefined
+      ? undefined
+      : janelaFechada && abertaAte
+        ? `Janela expirada em ${fmt.instant(abertaAte.toISOString())}${temModelo && !compositorDizARegra ? ": só Mensagem de modelo aprovada" : ""}`
+        : abertaAte
+          ? `Janela de resposta até ${fmt.instant(abertaAte.toISOString())}`
+          : `Janela de ${capacidades.responseWindowHours} h depois da Mensagem do Contato`;
+  /*
+    O aviso de consentimento é do modelo de MARKETING: só aparece quando há
+    Mensagem de modelo para escolher neste Canal. Sem modelo, falava de algo que
+    não existe ali (e somava uma terceira faixa à regra da janela).
+  */
+  const avisoDeConsentimento =
+    semConsentimentoDeMarketing && modelosParaEscolher.length > 0 && registro !== "reuniao" && modoEfetivo === "mensagem";
+  const rotuloDaReuniao = agenda.length > 1 ? `Reuniões (${fmt.number(agenda.length)})` : "Reunião";
+  /*
+    No "Responder por", o Canal em que só o Contato começa a conversa (o Instagram)
+    e em que ele nunca escreveu fica desligado, com a frase do domínio, em vez de
+    levar a pessoa a um compositor que não envia.
+  */
+  const motivoDoCanalDeResposta = (opcao: Canal): string | undefined =>
+    capacidadesDoCanal({ channelType: opcao.tipo, provider: opcao.provedor }).foraDaJanela === "bloqueado" &&
+    !conversasDoContato.some((c) => c.canalId === opcao.id)
+      ? FRASE_SO_RESPONDE
+      : undefined;
+  // O nome do campo de escrever: o rótulo dele e o texto da Dica que mostra a tecla do compositor.
+  const rotuloDoCampo = conversa ? `Escrever para ${nomeDoContato}` : "Primeira Mensagem";
+  /*
+    Onde a empresa não pode começar a Conversa (sem Canal, ou só o Contato começa), o campo fica desligado, e a tecla do
+    compositor não o alcança (`campoDeEscrever` pula o desligado): ele não a anuncia nem a mostra (Fechamento · Frente C).
+
+    Terceira passada · P3-3 (U-083): numa Conversa que JÁ existe, o campo também se desliga quando o Canal impede o envio
+    (o aviso acima do campo, `avisoDoCompositor`): a janela fechada do Instagram, que só o Contato reabre, e o WhatsApp
+    oficial sem Mensagem de modelo aprovada. Antes o aviso aparecia, o Enviar ficava bloqueado e o campo seguia aceitando
+    uma resposta inteira que não ia sair. Sem Conversa é a mesma conta de antes (`semComoComecar`). O rascunho guardado
+    do par Contato × Canal fica no campo desligado e volta a valer quando o Contato escrever. Onde só sai Mensagem de modelo
+    (`exigeModelo`), o texto livre nunca sai: enquanto os modelos carregam o campo também fica desligado, e depois vira o
+    seletor ou continua desligado (assim ele não se desliga com o foco dentro quando a lista chega vazia).
+  */
+  const campoLigado = Boolean(canal) && avisoDoCompositor === undefined && !exigeModelo;
+  /*
+    O que o campo diz por dentro: com o Canal impedindo, o porquê em poucas palavras (o aviso acima diz a frase inteira).
+    Na Conversa que já existe e que só o Contato destrava (o Instagram), o campo diz o que falta, sem o verbo "reabrir":
+    o "Reabrir" do cabeçalho da Conversa resolvida (U-107) reabre o ATENDIMENTO e fica ligado, e um "só o Contato pode
+    reabrir" logo abaixo dele contradizia o botão. A frase do aviso vem do domínio (`fraseDaJanelaBloqueada`) e continua
+    com o verbo: trocá-lo é do dono do domínio.
+  */
+  const placeholderDoCampo =
+    canal && avisoDoCompositor !== undefined
+      ? conversa === undefined
+        ? "Só o Contato pode começar esta Conversa"
+        : soOContatoReabre !== undefined
+          ? "Aguardando o Contato escrever"
+          : semModeloParaEnviar
+            ? "Sem Mensagem de modelo aprovada para enviar"
+            : "A janela de resposta expirou"
+      : canal && exigeModelo
+        ? "Carregando as Mensagens de modelo…"
+        : conversa
+          ? "Digite uma Mensagem"
+          : "Escreva a primeira Mensagem";
+
   return (
-    <div className={cn("flex h-full min-h-0 flex-col", !flush && "painel")}>
+    <div ref={raiz} className={cn("flex h-full min-h-0 flex-col", !flush && "painel")}>
       <ConfirmDialog
         open={confirmandoEnvio}
         title={`Enviar a ${nomeDoContato} por ${canal ? rotuloDoCanalNasTabelas(canal) : ""}?`}
         description={`${conversa ? "Esta Mensagem sai da plataforma." : "Esta é a primeira Mensagem: ela abre a Conversa neste Canal e sai da plataforma."} Depois de enviada, nada aqui a apaga do lado de quem recebeu.`}
         confirmLabel="Enviar"
+        // §12 continua: a confirmação fica, com o foco no Enviar, então Enter e Enter envia.
+        focoInicial="confirmar"
         {...(enviando ? { confirmDisabledReason: "Enviando a Mensagem…" } : {})}
         confirmCarregando={enviando}
         onConfirm={() => void enviar()}
         onCancel={() => setConfirmandoEnvio(false)}
       >
         <p
-          className="app-base rounded-[var(--r-controle)] px-3 py-2"
+          className="app-base rounded-[var(--r-controle)] px-3 py-2 [overflow-wrap:anywhere]"
           style={{ background: "var(--superficie-2)", color: "var(--texto)" }}
         >
           {comSeletorDeModelo ? escolhaDeModelo.texto : draft.trim() !== "" ? draft : anexos.length > 0 ? `${anexos.length > 1 ? "Arquivos" : "Arquivo"}: ${nomesDosArquivos}` : ""}
@@ -852,181 +1354,91 @@ export function ConversationThread({
         ) : null}
       </ConfirmDialog>
 
-      {/* ── abas de Canal ── */}
-      <div
-        role="tablist"
-        aria-label="Canais de comunicação"
-        className="flex shrink-0 flex-wrap items-center gap-1 px-2"
-        style={{ borderBottom: "1px solid var(--linha)" }}
-      >
-        {/*
-          D-14 — a fileira mostra uma aba por Canal ativo do Espaço, sempre na
-          mesma ordem. Os que este Contato não alcança vêm desligados dizendo
-          por quê, em vez de sumirem: uma barra que muda de tamanho a cada
-          Contato faz procurar a aba, e some justamente com a informação de que
-          falta um Identificador.
-        */}
-        {/* 5.2.1: preso à Conversa da Tarefa, a fileira só mostra a aba do Canal dela. */}
-        {fio.filter(({ canal: canalDaFileira }) => !fixa || canalDaFileira.id === canal?.id).map(({ canal: canalDaFileira, alcancavel }) => {
-          const IconeDoCanal = CHANNEL_ICON[canalDaFileira.tipo];
-          const quantas = conversasDoContato.filter(
-            (c) => c.canalId === canalDaFileira.id,
-          ).length;
-          const ativa = canal?.id === canalDaFileira.id;
-          const motivo = alcancavel
-            ? undefined
-            : `Este Contato não tem ${ROTULO_DO_TIPO_DE_IDENTIFICADOR[TIPO_DE_IDENTIFICADOR_DO_CANAL[canalDaFileira.tipo]]}.`;
-          return (
-            <button
-              key={canalDaFileira.id}
-              type="button"
-              role="tab"
-              aria-selected={ativa}
-              aria-disabled={!alcancavel}
-              title={motivo}
-              onClick={
-                alcancavel
-                  ? () => {
-                      setCanalAtivo(canalDaFileira.id);
-                      setRegistro(null);
-                      onCanalChange?.(canalDaFileira.id);
-                      setDraft("");
-                    }
-                  : undefined
-              }
-              data-ativo={ativa && registro === null}
-              className={cn(
-                "app-base flex items-center gap-2 whitespace-nowrap px-3 py-2 transition-colors",
-                ativa && registro === null
-                  ? "sublinhado font-medium text-[var(--texto)]"
-                  : alcancavel
-                    ? "sublinhado text-[var(--texto-3)] hover:text-[var(--texto)]"
-                    : "cursor-not-allowed text-[var(--texto-3)] opacity-40",
-              )}
-            >
-              {/* Ícone de marca não é Lucide: recebe a medida do sistema pela classe. */}
-              <IconeDoCanal className="size-[var(--icone-sm)] shrink-0" aria-hidden="true" />
-              {rotuloDoCanalNasTabelas(canalDaFileira)}
-              {quantas > 0 ? <Contador valor={quantas} /> : null}
-              {motivo ? <span className="sr-only">{motivo}</span> : null}
-            </button>
-          );
-        })}
-
-        {/*
-          A Reunião fecha os Canais: ela também é falar com a pessoa, só que ao
-          vivo. Não é Canal na ontologia (é Tarefa de Tipo Reunião), mas separá-la
-          daqui faria o Closer procurar a call em outro lugar no meio do
-          atendimento.
-        */}
-        {agenda.length > 0 ? (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={registro === "meet"}
-            onClick={() => setRegistro(registro === "meet" ? null : "meet")}
-            data-ativo={registro === "meet"}
-            className={cn(
-              "sublinhado app-base flex items-center gap-2 whitespace-nowrap px-3 py-2 transition-colors",
-              registro === "meet"
-                ? "font-medium text-[var(--texto)]"
-                : reuniaoAoVivo
-                  ? "font-medium text-[var(--sucesso)]"
-                  : "text-[var(--texto-3)] hover:text-[var(--texto)]",
-            )}
-          >
-            <Icone de={Video} />
-            Meet
-            {agenda.length > 1 ? <Contador valor={agenda.length} /> : null}
-            {reuniaoAoVivo ? (
-              <span
-                aria-label="Reunião em andamento"
-                className="pilula-ponto"
-                style={{ background: "var(--sucesso)" }}
-              />
+      {/* ── as abas dos Canais e, ao lado, Reunião e Tarefa ── */}
+      <Abas
+        rotulo="Canais de comunicação"
+        abas={abasDoFio}
+        ativa={canal?.id ?? ""}
+        aoTrocar={trocarAba}
+        densidade="compacta"
+        transbordo
+        ativacao="manual"
+        // Fechamento · Frente C (U-004): um ponto de Tab, e as setas não param na aba desligada (o Canal que o Contato
+        // não alcança mais só informa; o motivo segue na Dica e na descrição dela).
+        setasPulamDesligadas
+        acao={
+          /*
+            A Reunião e a Tarefa NÃO são Canais e nada sai da plataforma por elas:
+            são botões, à direita das abas. A Reunião só existe quando o Contato
+            tem uma (a call do Closer, no meio do atendimento).
+          */
+          <span className="acoes-do-fio flex shrink-0 items-center gap-1">
+            {agenda.length > 0 ? (
+              /*
+                O ponto "ao vivo" mora DENTRO do botão, no canto do ícone (posição,
+                nunca transform), e o estado vai ao leitor de tela pela descrição da
+                Dica: solto à esquerda, ele parecia outro controle.
+              */
+              <Dica texto={rotuloDaReuniao} textoEhONome lado="baixo" {...(reuniaoAoVivo ? { detalhe: "Em andamento" } : {})}>
+                <button
+                  type="button"
+                  aria-label={rotuloDaReuniao}
+                  aria-expanded={registro === "reuniao"}
+                  data-ao-vivo={reuniaoAoVivo || undefined}
+                  onClick={() => setRegistro((atual) => (atual === "reuniao" ? null : "reuniao"))}
+                  className="btn-icone btn-icone-nu alvo-toque relative"
+                >
+                  <Icone de={Video} tamanho="sm" />
+                  {reuniaoAoVivo ? <span aria-hidden="true" className="ponto-ao-vivo pilula-ponto" /> : null}
+                </button>
+              </Dica>
             ) : null}
-          </button>
-        ) : (
-          <span
-            title="Este Contato não tem Reunião marcada."
-            className="app-base flex cursor-not-allowed items-center gap-2 whitespace-nowrap px-3 py-2 text-[var(--texto-3)] opacity-40"
-          >
-            <Icone de={Video} />
-            Meet
-            <span className="sr-only">
-              Este Contato não tem Reunião marcada.
-            </span>
-          </span>
-        )}
-
-        {/*
-          Nota e Tarefa fecham a fileira, separadas por uma linha: as duas NÃO
-          são Canais e nada sai da plataforma por elas. Estão aqui porque o
-          gesto é o mesmo, registrar algo sobre esta pessoa, e separá-las em
-          outro canto obrigaria a procurar em dois lugares.
-        */}
-        <Divisor vertical className="mx-1" />
-        {[
-          { aba: "nota" as const, rotulo: "Nota interna", icone: StickyNote },
-          { aba: "tarefa" as const, rotulo: "Tarefa", icone: ListTodo },
-        ].map(({ aba, rotulo, icone }) => (
-          <button
-            key={aba}
-            type="button"
-            role="tab"
-            aria-selected={registro === aba}
-            onClick={() => setRegistro(registro === aba ? null : aba)}
-            data-ativo={registro === aba}
-            className={cn(
-              "sublinhado app-base flex items-center gap-2 whitespace-nowrap px-3 py-2 transition-colors",
-              registro === aba
-                ? "font-medium text-[var(--texto)]"
-                : "text-[var(--texto-3)] hover:text-[var(--texto)]",
+            {/*
+              O desenho diz a ação (criar, não ver Tarefas). Na Caixa o nome é o dos
+              outros dois gatilhos do mesmo diálogo, "Criar Tarefa"; nas fichas o
+              botão abre o formulário curto, cujo envio já se chama "Criar Tarefa".
+            */}
+            {aoCriarTarefa ? (
+              <BotaoDeIcone
+                rotulo="Criar Tarefa"
+                icone={ListPlus}
+                ladoDaDica="baixo"
+                onClick={aoCriarTarefa}
+                {...(motivoSemTarefa ? { desligadoPor: motivoSemTarefa } : {})}
+              />
+            ) : (
+              <BotaoDeIcone
+                rotulo="Nova Tarefa"
+                icone={ListPlus}
+                ladoDaDica="baixo"
+                expandido={registro === "tarefa"}
+                onClick={() => setRegistro((atual) => (atual === "tarefa" ? null : "tarefa"))}
+                {...(motivoSemTarefa ? { desligadoPor: motivoSemTarefa } : {})}
+              />
             )}
-          >
-            <Icone de={icone} />
-            {rotulo}
-          </button>
-        ))}
-      </div>
+          </span>
+        }
+      />
 
-      {/* ── o Canal da aba e a regra dele, ditos onde ela morde (D-13) ── */}
-      {canal && IconeDaAba && capacidades && registro !== "meet" ? (
+      {/* ── a regra do Canal da aba, dita onde ela morde (D-13) ── */}
+      {regraVisivel && canal ? (
         <div
           data-regra-do-canal="true"
-          className="app-sm flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2"
+          data-em-alerta={regraEmAlerta || undefined}
+          className="app-sm flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5"
           style={
-            janelaFechada || canal?.conexao === "com_erro" || canal?.conexao === "desconectada"
-              ? {
-                  background: "var(--aviso-lavado)",
-                  color: "var(--aviso)",
-                  borderBottom: "1px solid var(--linha)",
-                }
-              : { color: "var(--texto-3)" }
+            regraEmAlerta
+              ? { background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }
+              : { color: "var(--texto-3)", borderBottom: "1px solid var(--linha-sutil)" }
           }
         >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <IconeDaAba className="size-[var(--icone-xs)] shrink-0" aria-hidden="true" />
-            <span className="truncate font-medium">{canal.nome}</span>
-          </span>
-          <SeloDoProvedor canal={canal} />
+          {textoDaJanela ? <span>{textoDaJanela}</span> : null}
           <MarcaDeConexaoSimulada canal={canal} />
-          <span>
-            {capacidades.responseWindowHours === undefined
-              ? "sem janela de resposta"
-              : janelaFechada && abertaAte
-                ? `janela expirada em ${fmt.instant(abertaAte.toISOString())} — só Mensagem de modelo aprovada`
-                : abertaAte
-                  ? `janela de resposta até ${fmt.instant(abertaAte.toISOString())}`
-                  : `janela de ${capacidades.responseWindowHours}h após a Mensagem recebida`}
-            {canal.conexao === "com_erro"
-              ? " · Canal com erro de conexão"
-              : ""}
-          </span>
+          {canal.conexao === "com_erro" ? <span className="font-medium">Canal com erro de conexão</span> : null}
           {/* Sessão 4: o WhatsApp desconectado (pelo celular ou pelo painel da Evolution) aparece aqui sem recarregar a tela. */}
           {canal.conexao === "desconectada" ? (
             <span data-canal-desconectado="true" className="font-medium">
-              · {canal.provedor === "whatsapp-nao-oficial" ? "WhatsApp desconectado" : "Canal desconectado"}: as Mensagens não saem até reconectar
+              {canal.provedor === "whatsapp-nao-oficial" ? "WhatsApp desconectado" : "Canal desconectado"}: as Mensagens não saem até reconectar
             </span>
           ) : null}
           {canal.conexao !== "conectada" ? (
@@ -1041,10 +1453,10 @@ export function ConversationThread({
         </div>
       ) : null}
 
-      {semConsentimentoDeMarketing && registro !== "meet" ? (
+      {avisoDeConsentimento ? (
         <p
           data-aviso="consentimento-de-marketing"
-          className="app-sm shrink-0 px-3 py-2"
+          className="app-sm shrink-0 px-3 py-1.5"
           style={{ background: "var(--aviso-lavado)", color: "var(--aviso)", borderBottom: "1px solid var(--linha)" }}
         >
           {primeiroNome || "Este Contato"} não tem consentimento vigente para marketing neste Canal. Mensagem de modelo
@@ -1054,9 +1466,9 @@ export function ConversationThread({
 
       {registro !== null ? (
         <div className={cn("relative min-h-0 flex-1 overflow-y-auto p-3", CLASSE_DO_FIO_EMPILHADO)}>
-          {registro === "meet" ? (
+          {registro === "reuniao" ? (
             /*
-              A aba não pula direto para a call: uma reunião custa a hora do
+              O painel não pula direto para a call: uma reunião custa a hora do
               Closer e a do lead, e entrar sem saber o objetivo, quem estará na
               sala e quanto está em jogo é entrar despreparado. A lista diz isso
               antes, e a call fica a um clique.
@@ -1087,7 +1499,7 @@ export function ConversationThread({
                     >
                       <summary className="flex cursor-pointer flex-wrap items-center gap-2">
                         <Icone de={Video} style={{ color: "var(--texto-3)" }} />
-                        <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }}>
+                        <span className="app-md min-w-0 flex-1 truncate" style={{ color: "var(--texto)" }} title={reuniaoDaLista.title}>
                           {reuniaoDaLista.title}
                         </span>
                         <Pilula tom={aoVivo ? "sucesso" : "neutro"} comPonto={aoVivo}>
@@ -1112,7 +1524,7 @@ export function ConversationThread({
                         </p>
 
                         <p className="app-coluna">
-                          Participantes ({participantes.length})
+                          Participantes ({fmt.number(participantes.length)})
                         </p>
                         <ul className="flex flex-wrap gap-1.5">
                           {participantes.map(({ id, nome }) => (
@@ -1138,8 +1550,8 @@ export function ConversationThread({
                             {aoVivo
                               ? "Participar agora"
                               : concluida
-                                ? "Ver a call"
-                                : "Abrir a call"}
+                                ? "Ver a Reunião"
+                                : "Abrir a Reunião"}
                           </Link>
                         </span>
                       </div>
@@ -1148,39 +1560,6 @@ export function ConversationThread({
                 );
               })}
             </ul>
-          ) : registro === "nota" ? (
-            <form
-              className="grid gap-2"
-              onSubmit={(evento) => {
-                evento.preventDefault();
-                void registrarNota();
-              }}
-            >
-              <p className="app-sm" style={{ color: "var(--texto-3)" }}>
-                A Nota fica na ficha do Contato: ela não sai da plataforma e o
-                Contato nunca a vê.
-              </p>
-              <label className="sr-only" htmlFor="nota-da-conversa">
-                Nota interna
-              </label>
-              <textarea
-                id="nota-da-conversa"
-                rows={4}
-                value={textoDoRegistro}
-                onChange={(evento) => setTextoDoRegistro(evento.target.value)}
-                placeholder="O que ficou combinado, o que reparar na próxima conversa…"
-                className="campo"
-              />
-              <span>
-                <Button
-                  type="submit"
-                  disabled={textoDoRegistro.trim() === "" || salvandoNota}
-                  disabledReason={salvandoNota ? "Registrando a nota…" : "Escreva a nota antes de salvar."}
-                >
-                  Registrar nota
-                </Button>
-              </span>
-            </form>
           ) : (
             <form
               className="grid gap-2"
@@ -1222,7 +1601,7 @@ export function ConversationThread({
                     listId: listaDaTarefa,
                     contatoId,
                     canalId: channelId,
-                    title: textoDoRegistro,
+                    title: tituloDaTarefa,
                     ...(tipoDaTarefa ? { taskTypeId: tipoDaTarefa } : {}),
                   })
                     // Se o `GET /estado` falhar a Tarefa já existe: o aviso vale e a revisão do Espaço alcança o store depois.
@@ -1230,7 +1609,7 @@ export function ConversationThread({
                     .then(() => {
                       setErro(null);
                       setAviso("Tarefa criada com o Contato e atribuída a você.");
-                      setTextoDoRegistro("");
+                      setTituloDaTarefa("");
                     })
                     .catch((falha: unknown) => {
                       setAviso(null);
@@ -1242,7 +1621,7 @@ export function ConversationThread({
                 const resultado = run((data, memberId) =>
                   createTask(data, memberId, {
                     listId: listaDaTarefa,
-                    title: textoDoRegistro,
+                    title: tituloDaTarefa,
                     assignees: [{ kind: "member", id: memberId }],
                     ...(tipoDaTarefa ? { taskTypeId: tipoDaTarefa } : {}),
                   }),
@@ -1250,7 +1629,7 @@ export function ConversationThread({
                 if (resultado.ok) {
                   setErro(null);
                   setAviso("Tarefa criada e atribuída a você.");
-                  setTextoDoRegistro("");
+                  setTituloDaTarefa("");
                 } else {
                   setAviso(null);
                   setErro(resultado.error);
@@ -1261,7 +1640,7 @@ export function ConversationThread({
                 A Tarefa nasce dentro de uma Lista, e é ela que define o Status
                 inicial.
                 {listaDaTarefa && listaConversacional(state, listaDaTarefa)
-                  ? ` Nesta Lista ela nasce com ${primeiroNome} e a conversa do Canal “${canal?.nome ?? "este Canal"}”.`
+                  ? ` Nesta Lista ela nasce com ${primeiroNome} e a Conversa do Canal “${canal?.nome ?? "este Canal"}”.`
                   : ""}
               </p>
               <label className="sr-only" htmlFor="titulo-da-tarefa">
@@ -1269,8 +1648,8 @@ export function ConversationThread({
               </label>
               <input
                 id="titulo-da-tarefa"
-                value={textoDoRegistro}
-                onChange={(evento) => setTextoDoRegistro(evento.target.value)}
+                value={tituloDaTarefa}
+                onChange={(evento) => setTituloDaTarefa(evento.target.value)}
                 placeholder={`Retomar com ${primeiroNome}…`}
                 className="campo"
               />
@@ -1319,7 +1698,7 @@ export function ConversationThread({
                 <Button
                   type="submit"
                   disabled={
-                    textoDoRegistro.trim() === "" || listaDaTarefa === "" || criandoTarefa
+                    tituloDaTarefa.trim() === "" || listaDaTarefa === "" || criandoTarefa
                   }
                   disabledReason={
                     criandoTarefa
@@ -1356,7 +1735,8 @@ export function ConversationThread({
             {!conversa ? (
               <EmptyState
                 title={`Nenhuma Conversa em ${canal ? rotuloDoCanalNasTabelas(canal) : "nenhum Canal"}.`}
-                hint="A Conversa nasce quando a Mensagem do Contato chega — ou agora, com a sua primeira Mensagem, escrita abaixo."
+                // A mesma regra do compositor logo abaixo: onde a empresa não pode começar, o vazio não promete o envio.
+                hint={dicaDoVazio}
               />
             ) : (
               marcadoresDeCanal(
@@ -1378,6 +1758,8 @@ export function ConversationThread({
                   const { mensagem } = marcador.item;
                   const saiu = mensagem.direcao === "enviada";
                   const interna = mensagem.direcao === "interna";
+                  // A nota é da equipe, como a resposta: fica do lado de quem atende, no desenho de nota (B67).
+                  const nossa = saiu || interna;
                   // 4.4.5: a Mensagem apagada no provedor deixa de mostrar o conteúdo e os anexos (ontologia 7.6).
                   const exclusao = mensagem.marcacaoExclusao;
                   const podeResponder = !interna && exclusao === null && mensagem.idExterno !== null && canal?.provedor === "whatsapp-nao-oficial";
@@ -1416,12 +1798,18 @@ export function ConversationThread({
                   return (
                     <div
                       key={mensagem.id}
-                      className={`flex items-end gap-2 ${saiu ? "justify-end" : "justify-start"}${mensagem.id === recemEnviada ? " surgir" : ""}`}
+                      className={`flex items-end gap-2 ${nossa ? "justify-end" : "justify-start"}${mensagem.id === recemEnviada ? " surgir" : ""}`}
                     >
-                      {!saiu ? avatar : null}
+                      {!nossa ? avatar : null}
+                      {/*
+                        crm-28: `min-w-0` deixa a bolha encolher no flex, e o
+                        overflow-wrap:anywhere quebra a URL longa do e-mail em vez de
+                        atravessar a bolha e a borda da tela.
+                      */}
                       <div
+                        data-interna={interna ? "true" : undefined}
                         className={cn(
-                          "app-base max-w-[80%] rounded-[var(--r-painel)] px-3 py-2",
+                          "app-base min-w-0 max-w-[80%] rounded-[var(--r-painel)] px-3 py-2 [overflow-wrap:anywhere]",
                           interna
                             ? "border border-[var(--cor-atencao-traco)] bg-[var(--cor-atencao-fraco)] text-[var(--cor-atencao-texto)]"
                             : saiu
@@ -1430,8 +1818,9 @@ export function ConversationThread({
                         )}
                       >
                         {interna ? (
-                          <p className="app-sm mb-1 font-medium">
-                            Nota interna — não foi enviada
+                          <p className="app-sm mb-1 flex items-center gap-1.5 font-medium">
+                            <Icone de={StickyNote} tamanho="xs" />
+                            Nota interna: só a equipe vê
                           </p>
                         ) : null}
                         {exclusao !== null ? (
@@ -1446,7 +1835,7 @@ export function ConversationThread({
                               />
                             ) : null}
                             {/* 17-15: no e-mail, quem escreveu (se não é o Contato), o assunto e as cópias vêm acima do texto. */}
-                            {capacidades?.hasSubjectAndCopies ? (
+                            {capacidades?.hasSubjectAndCopies && !interna ? (
                               <CabecalhoDoEmailNoFio
                                 mensagem={mensagem}
                                 de={
@@ -1479,7 +1868,7 @@ export function ConversationThread({
                         <p
                           className={cn(
                             "app-sm mt-1",
-                            saiu && !interna ? "opacity-80" : "text-[var(--texto-3)]",
+                            saiu ? "opacity-80" : "text-[var(--texto-3)]",
                           )}
                         >
                           {quemFalou?.displayName ?? agente?.name ?? ""}
@@ -1513,7 +1902,7 @@ export function ConversationThread({
                         </p>
                         {exclusao === null ? <ReacoesDaMensagem reacoes={mensagem.reacoes} /> : null}
                       </div>
-                      {saiu ? avatar : null}
+                      {nossa ? avatar : null}
                     </div>
                   );
                 })
@@ -1522,16 +1911,37 @@ export function ConversationThread({
 
           {/* ── compositor ── */}
           <div className="shrink-0" style={{ borderTop: "1px solid var(--linha)" }}>
-            <div className="px-3 pt-3 empty:hidden">
-              <div className="mb-2">
+            <div className="px-3 pt-2 empty:hidden">
+              {/*
+                Uma linha só para escolher o que se escreve e por onde: o modo
+                (Mensagem | Nota interna, só com Conversa: a nota é dela) e o
+                "Responder por" compacto, que some quando não há escolha.
+              */}
+              {conversa ? (
+                <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <Segmentos rotulo="Escrever como" opcoes={MODOS_DO_COMPOSITOR} valor={modoEfetivo} aoTrocar={trocarModo} />
+                  {modoEfetivo === "mensagem" ? (
+                    <SeletorDeCanalDeResposta
+                      canais={canais ?? []}
+                      identificadores={identificadores ?? []}
+                      canalId={canal?.id ?? null}
+                      onTrocar={trocarCanalDeResposta}
+                      motivoDoCanal={motivoDoCanalDeResposta}
+                      {...(fixa ? { apenas: aoTrocarCanalDaTarefa && canaisDaListaIds ? canaisDaListaIds : canal ? [canal.id] : [] } : {})}
+                    />
+                  ) : null}
+                </div>
+              ) : (
                 <SeletorDeCanalDeResposta
+                  className="mb-2"
                   canais={canais ?? []}
                   identificadores={identificadores ?? []}
                   canalId={canal?.id ?? null}
                   onTrocar={trocarCanalDeResposta}
+                  motivoDoCanal={motivoDoCanalDeResposta}
                   {...(fixa ? { apenas: aoTrocarCanalDaTarefa && canaisDaListaIds ? canaisDaListaIds : canal ? [canal.id] : [] } : {})}
                 />
-              </div>
+              )}
               {aviso ? (
                 <p role="status" className="app-sm mb-2" style={{ color: "var(--sucesso)" }}>
                   {aviso}
@@ -1542,134 +1952,149 @@ export function ConversationThread({
                   {erro}
                 </p>
               ) : null}
-              {/* 7.3.5: no WhatsApp oficial, fora da janela ou antes da primeira mensagem do Contato, a Mensagem sai como modelo aprovado. */}
-              {comSeletorDeModelo ? (
-                <div className="mb-2">
-                  <SeletorDeModelo
-                    key={`${canal?.id ?? ""}:${geracaoDoModelo}`}
-                    modelos={modelosParaEscolher}
-                    primeiroNome={primeiroNome}
-                    disabled={enviando}
-                    erro={erroDoModelo}
-                    onChange={(escolha) => {
-                      setEscolhaDeModelo(escolha);
-                      setErroDoModelo(null);
-                    }}
-                  />
-                </div>
-              ) : null}
-              {/*
-          O e-mail é o único Canal com assunto e cópias (`hasSubjectAndCopies`).
-          Mostrar esses campos nos outros seria prometer um envio que o Canal
-          não tem como fazer.
-        */}
-              {comEmail ? (
-                <CamposDoEmail
-                  valor={{ assunto, para, copia, copiaOculta }}
-                  desabilitado={enviando}
-                  erros={errosDoEmail}
-                  onMudar={(proximo) => {
-                    // O assunto só vira "editado" quando a pessoa o muda: até lá ele acompanha o da última recebida.
-                    if (proximo.assunto !== assunto) setAssuntoEditado({ conversaId: conversa?.id, texto: proximo.assunto });
-                    setPara(proximo.para);
-                    setCopia(proximo.copia);
-                    setCopiaOculta(proximo.copiaOculta);
-                    // Editar o campo tira o aviso dele: a pessoa já está corrigindo.
-                    setErrosDoEmail({});
-                  }}
-                />
-              ) : null}
+              {modoEfetivo === "nota" ? (
+                <p className="app-sm mb-2" data-ajuda-da-nota="" style={{ color: "var(--texto-3)" }}>
+                  A nota fica no fio, para a equipe: ela não sai da plataforma e o Contato nunca a vê.
+                </p>
+              ) : (
+                <>
+                  {avisoDoCompositor ? (
+                    <p id={idDoAvisoDoCompositor} data-aviso-do-compositor="" className="app-sm mb-2" style={{ color: "var(--aviso)" }}>
+                      {avisoDoCompositor}
+                    </p>
+                  ) : null}
+                  {/* 7.3.5: no WhatsApp oficial, fora da janela ou antes da primeira mensagem do Contato, a Mensagem sai como modelo aprovado. */}
+                  {comSeletorDeModelo ? (
+                    <div className="mb-2">
+                      <SeletorDeModelo
+                        key={`${canal?.id ?? ""}:${geracaoDoModelo}`}
+                        modelos={modelosParaEscolher}
+                        primeiroNome={primeiroNome}
+                        disabled={enviando}
+                        erro={erroDoModelo}
+                        onChange={(escolha) => {
+                          setEscolhaDeModelo(escolha);
+                          setErroDoModelo(null);
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                  {/*
+                    O e-mail é o único Canal com assunto e cópias (`hasSubjectAndCopies`).
+                    Mostrar esses campos nos outros seria prometer um envio que o Canal
+                    não tem como fazer.
+                  */}
+                  {comEmail ? (
+                    <CamposDoEmail
+                      valor={{ assunto, para, copia, copiaOculta }}
+                      desabilitado={enviando}
+                      erros={errosDoEmail}
+                      onMudar={(proximo) => {
+                        // O assunto só vira "editado" quando a pessoa o muda: até lá ele acompanha o da última recebida.
+                        if (proximo.assunto !== assunto) {
+                          setAssuntoEditado({ conversaId: conversa?.id, texto: proximo.assunto });
+                          if (conversa) guardarTexto(chaveDoAssunto(conversa.id), proximo.assunto);
+                        }
+                        mudarEnderecos({ para: proximo.para, copia: proximo.copia, copiaOculta: proximo.copiaOculta });
+                        // Editar o campo tira o aviso dele: a pessoa já está corrigindo.
+                        setErrosDoEmail({});
+                      }}
+                    />
+                  ) : null}
 
-              {/*
-          A barra de anexos é a do CANAL: cada categoria aceita os tipos que ele
-          envia (`tiposAceitosParaOCanal`), não um menu fixo, e cada uma abre o
-          seletor de arquivo com o `accept` desses tipos. Só arquivo de verdade:
-          nada de tipo sem conteúdo, nem "ver uma vez", que a api não envia.
-        */}
-              {categoriasDoCanal.map(({ categoria, rotulo, tipos }) => (
-                <input
-                  key={categoria}
-                  ref={(elemento) => {
-                    seletoresDeArquivo.current[categoria] = elemento;
-                  }}
-                  type="file"
-                  hidden
-                  // D-17-18: só o Canal que leva vários arquivos numa Mensagem deixa escolher mais de um de uma vez.
-                  multiple={limiteDeArquivos > 1}
-                  aria-label={`Escolher ${rotulo.toLowerCase()}`}
-                  accept={tipos.join(",")}
-                  onChange={(evento) => {
-                    const escolhidos = Array.from(evento.target.files ?? []);
-                    evento.target.value = "";
-                    escolherArquivos(escolhidos);
-                  }}
-                />
-              ))}
-              {anexando ? (
-                <div className="mb-2 flex flex-wrap items-center gap-1">
-                  {categoriasDoCanal.map(({ categoria, rotulo, icone }) => (
-                    <button
+                  {/*
+                    A barra de anexos é a do CANAL: cada categoria aceita os tipos que ele
+                    envia (`tiposAceitosParaOCanal`), não um menu fixo, e cada uma abre o
+                    seletor de arquivo com o `accept` desses tipos. Só arquivo de verdade:
+                    nada de tipo sem conteúdo, nem "ver uma vez", que a api não envia.
+                  */}
+                  {categoriasDoCanal.map(({ categoria, rotulo, tipos }) => (
+                    <input
                       key={categoria}
-                      type="button"
-                      title={`Anexar ${rotulo.toLowerCase()}`}
-                      onClick={() => seletoresDeArquivo.current[categoria]?.click()}
-                      className={classeDoAlternador(false)}
-                    >
-                      <Icone de={icone} />
-                      {rotulo}
-                    </button>
+                      ref={(elemento) => {
+                        seletoresDeArquivo.current[categoria] = elemento;
+                      }}
+                      type="file"
+                      hidden
+                      // D-17-18: só o Canal que leva vários arquivos numa Mensagem deixa escolher mais de um de uma vez.
+                      multiple={limiteDeArquivos > 1}
+                      aria-label={`Escolher ${rotulo.toLowerCase()}`}
+                      accept={tipos.join(",")}
+                      onChange={(evento) => {
+                        const escolhidos = Array.from(evento.target.files ?? []);
+                        evento.target.value = "";
+                        escolherArquivos(escolhidos);
+                      }}
+                    />
                   ))}
-                </div>
-              ) : null}
+                  {anexando && motivoSemAnexo === undefined ? (
+                    <div className="mb-2 flex flex-wrap items-center gap-1">
+                      {categoriasDoCanal.map(({ categoria, rotulo, icone }) => (
+                        <button
+                          key={categoria}
+                          type="button"
+                          title={`Anexar ${rotulo.toLowerCase()}`}
+                          onClick={() => seletoresDeArquivo.current[categoria]?.click()}
+                          className={classeDoAlternador(false)}
+                        >
+                          <Icone de={icone} />
+                          {rotulo}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
 
-              {citando ? (
-                <div
-                  className="app-sm mb-2 flex items-start gap-2 rounded-[var(--r-painel)] px-3 py-1.5"
-                  data-respondendo-a={citando.id}
-                  style={{ background: "var(--superficie-3)", color: "var(--texto-3)" }}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="font-medium">Respondendo a </span>
-                    <span className="line-clamp-2 whitespace-pre-wrap">{resumoDaMensagem(citando)}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setRespondendoA(null)}
-                    aria-label="Cancelar a citação"
-                    className="shrink-0 hover:text-[var(--texto)] hover:underline"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              ) : null}
-
-              {anexos.length > 0 ? (
-                <ul aria-label="Arquivos para enviar" className="mb-2 flex flex-col gap-1">
-                  {anexos.map(({ arquivo, progresso }, indice) => (
-                    <li
-                      key={`${arquivo.name}:${indice}`}
-                      className="item-solto app-sm"
-                      data-estatico="true"
-                      style={{ color: "var(--texto-3)" }}
+                  {citando ? (
+                    <div
+                      className="app-sm mb-2 flex items-start gap-2 rounded-[var(--r-painel)] px-3 py-1.5"
+                      data-respondendo-a={citando.id}
+                      style={{ background: "var(--superficie-3)", color: "var(--texto-3)" }}
                     >
-                      <Icone de={Paperclip} tamanho="xs" />
-                      <span className="min-w-0 flex-1 truncate">{arquivo.name}</span>
-                      {enviando && progresso > 0 ? <span className="shrink-0">{progresso}%</span> : null}
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium">Respondendo a </span>
+                        <span className="line-clamp-2 whitespace-pre-wrap">{resumoDaMensagem(citando)}</span>
+                      </span>
                       <button
                         type="button"
-                        disabled={enviando}
-                        // Com vários arquivos o botão diz de qual arquivo é; com um só segue “Remover”, como sempre foi.
-                        {...(anexos.length > 1 ? { "aria-label": `Remover ${arquivo.name}` } : {})}
-                        onClick={() => setAnexos((atual) => atual.filter((_, i) => i !== indice))}
-                        className="shrink-0 hover:text-[var(--texto)] hover:underline disabled:opacity-60"
+                        onClick={() => setRespondendoA(null)}
+                        aria-label="Cancelar a citação"
+                        className="shrink-0 hover:text-[var(--texto)] hover:underline"
                       >
-                        Remover
+                        Cancelar
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+                    </div>
+                  ) : null}
 
+                  {anexos.length > 0 ? (
+                    <ul aria-label="Arquivos para enviar" className="mb-2 flex flex-col gap-1">
+                      {anexos.map(({ arquivo, progresso }, indice) => (
+                        <li
+                          key={`${arquivo.name}:${indice}`}
+                          className="item-solto app-sm"
+                          data-estatico="true"
+                          style={{ color: "var(--texto-3)" }}
+                        >
+                          <Icone de={Paperclip} tamanho="xs" />
+                          <span className="min-w-0 flex-1 truncate" title={arquivo.name}>
+                            {arquivo.name}
+                          </span>
+                          {enviando && progresso > 0 ? <span className="shrink-0">{progresso}%</span> : null}
+                          <button
+                            type="button"
+                            disabled={enviando}
+                            // Com vários arquivos o botão diz de qual arquivo é; com um só segue “Remover”, como sempre foi.
+                            {...(anexos.length > 1 ? { "aria-label": `Remover ${arquivo.name}` } : {})}
+                            onClick={() => setAnexos((atual) => atual.filter((_, i) => i !== indice))}
+                            className="shrink-0 hover:text-[var(--texto)] hover:underline disabled:opacity-60"
+                          >
+                            Remover
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              )}
             </div>
 
             {/*
@@ -1677,86 +2102,141 @@ export function ConversationThread({
               acima da barra; o campo é uma pílula que cresce até seis linhas;
               à direita fica o enviar. Não há botão de gravar: o áudio sai como
               arquivo de áudio anexado (D-16-10). Enter envia, Shift+Enter quebra.
+              Na nota, a barra ganha o fundo da nota: o modo se vê antes de escrever.
             */}
             {/* A doca do robô flutuante: o fundo fica no invólucro, que vai
                 até o canto; a linha encolhe dentro dele quando o robô está
                 ali (features/shell/robo-flutuante.tsx). */}
-            <div className="doca-do-robo" style={{ background: "var(--superficie-2)" }}>
-              <div className="flex items-end gap-2 px-3 py-2">
-                {categoriasDoCanal.length > 0 && !comSeletorDeModelo ? (
-                  <button
-                    type="button"
-                    onClick={() => setAnexando((aberto) => !aberto)}
-                    aria-expanded={anexando}
-                    aria-label={anexando ? "Fechar anexos" : "Anexar"}
-                    title={anexando ? "Fechar anexos" : "Anexar"}
-                    disabled={!conversa}
-                    className="btn-icone btn-icone-nu shrink-0 rounded-full"
-                    style={MEDIDA_DO_BOTAO_DO_COMPOSITOR}
-                  >
-                    {/* A rotação fica no SVG folha: transform num elemento com descendente prenderia um `fixed`. */}
-                    <Icone
-                      de={Plus}
-                      tamanho="md"
-                      className={cn("rotacao", anexando && "rotate-45")}
-                    />
-                  </button>
-                ) : null}
-
-                {comSeletorDeModelo ? (
-                  <p data-compositor-de-modelo="true" className="app-sm min-w-0 flex-1 px-2 py-2" style={{ color: "var(--texto-3)" }}>
-                    Esta Mensagem sai como modelo aprovado pela Meta: escolha e preencha acima.
-                  </p>
-                ) : (
-                  <>
-                    <label className="sr-only" htmlFor="compositor-ficha">
-                      {conversa ? `Escrever para ${nomeDoContato}` : "Primeira Mensagem"}
-                    </label>
+            <div
+              className="doca-do-robo"
+              data-modo-do-compositor={modoEfetivo}
+              style={{ background: modoEfetivo === "nota" ? "var(--cor-atencao-fraco)" : "var(--superficie-2)" }}
+            >
+              {modoEfetivo === "nota" ? (
+                <form
+                  className="flex items-end gap-2 px-3 py-2"
+                  onSubmit={(evento) => {
+                    evento.preventDefault();
+                    void registrarNota();
+                  }}
+                >
+                  <label className="sr-only" htmlFor="nota-da-conversa">
+                    Nota interna
+                  </label>
+                  {/*
+                    Fechamento · Frente C: a tecla do compositor leva o foco aqui também, no modo da nota. A Dica só abre
+                    no foco que vem do teclado (`soPeloTeclado`), como a do campo da Mensagem.
+                  */}
+                  <Dica texto="Nota interna" textoEhONome soPeloTeclado atalho={ATALHO_DO_COMPOSITOR}>
                     <textarea
-                      id="compositor-ficha"
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.shiftKey && bloqueio === undefined) {
-                          event.preventDefault();
-                          pedirEnvio();
+                      id="nota-da-conversa"
+                      value={textoDaNota}
+                      onChange={(evento) => setTextoDaNota(evento.target.value)}
+                      onKeyDown={(evento) => {
+                        if (evento.key === "Enter" && !evento.shiftKey) {
+                          evento.preventDefault();
+                          void registrarNota();
                         }
                       }}
                       rows={1}
-                      disabled={!canal}
-                      placeholder={conversa ? "Digite uma mensagem" : "Escreva a primeira Mensagem"}
-                      className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)] disabled:opacity-50"
+                      aria-keyshortcuts={TECLAS_DO_COMPOSITOR}
+                      placeholder="O que ficou combinado, o que reparar na próxima Conversa…"
+                      className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)]"
                       style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
                     />
-                  </>
-                )}
+                  </Dica>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={textoDaNota.trim() === "" || salvandoNota}
+                    disabledReason={salvandoNota ? "Registrando a nota…" : "Escreva a nota antes de registrar."}
+                    icon={<Icone de={StickyNote} />}
+                  >
+                    Registrar nota
+                  </Button>
+                </form>
+              ) : (
+                <div className="flex items-end gap-2 px-3 py-2">
+                  {categoriasDoCanal.length > 0 && !comSeletorDeModelo ? (
+                    /*
+                      §10 — desligado DIZENDO por quê (sem Conversa não há onde o
+                      arquivo entrar; com o envio impedido pelo Canal, ele não
+                      sairia): `aria-disabled`, focável, com o motivo na Dica e na
+                      descrição, nunca o `disabled` mudo com "Anexar" no balão.
+                    */
+                    <Dica texto={anexando ? "Fechar anexos" : "Anexar"} textoEhONome {...(motivoSemAnexo ? { detalhe: motivoSemAnexo } : {})}>
+                      <button
+                        type="button"
+                        onClick={motivoSemAnexo ? undefined : () => setAnexando((aberto) => !aberto)}
+                        aria-expanded={anexando && motivoSemAnexo === undefined}
+                        aria-label={anexando ? "Fechar anexos" : "Anexar"}
+                        aria-disabled={motivoSemAnexo !== undefined || undefined}
+                        className="btn-icone btn-icone-nu shrink-0 rounded-full"
+                        style={MEDIDA_DO_BOTAO_DO_COMPOSITOR}
+                      >
+                        {/* A rotação fica no SVG folha: transform num elemento com descendente prenderia um `fixed`. */}
+                        <Icone
+                          de={Plus}
+                          tamanho="md"
+                          className={cn("rotacao", anexando && motivoSemAnexo === undefined && "rotate-45")}
+                        />
+                      </button>
+                    </Dica>
+                  ) : null}
 
-                <Button
-                  variant="primary"
-                  onClick={pedirEnvio}
-                  disabled={bloqueio !== undefined}
-                  disabledReason={bloqueio ?? ""}
-                  icon={<Icone de={Send} />}
-                >
-                  <span className="sr-only">Enviar</span>
-                </Button>
-              </div>
+                  {comSeletorDeModelo ? (
+                    // O seletor acima já diz que a Mensagem sai como modelo: aqui só o espaço que empurra o Enviar para a direita.
+                    <span aria-hidden="true" className="min-w-0 flex-1" />
+                  ) : (
+                    <>
+                      <label className="sr-only" htmlFor="compositor-ficha">
+                        {rotuloDoCampo}
+                      </label>
+                      {/*
+                        Fechamento · Frente C (U-004): a tecla do compositor foca este campo de qualquer lugar da tela. Ele a
+                        anuncia (`aria-keyshortcuts`) e a Dica dele a mostra; a Dica fecha quando a pessoa digita. Ela só
+                        abre no foco que vem do teclado (o Tab, a própria tecla): no foco que a confirmação do envio devolve,
+                        no hover e no toque, cobriria a Mensagem que acabou de sair. Desligado, o campo não a anuncia.
+                      */}
+                      <Dica texto={rotuloDoCampo} textoEhONome soPeloTeclado desligada={!campoLigado} atalho={ATALHO_DO_COMPOSITOR}>
+                        <textarea
+                          id="compositor-ficha"
+                          value={draft}
+                          onChange={(event) => setDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !event.shiftKey && bloqueio === undefined) {
+                              event.preventDefault();
+                              pedirEnvio();
+                            }
+                          }}
+                          rows={1}
+                          // Onde o Canal impede o envio (começar ou responder), o campo fica desligado, descrito pelo aviso logo acima.
+                          disabled={!campoLigado}
+                          aria-describedby={avisoDoCompositor ? idDoAvisoDoCompositor : undefined}
+                          aria-keyshortcuts={campoLigado ? TECLAS_DO_COMPOSITOR : undefined}
+                          placeholder={placeholderDoCampo}
+                          className="app-base max-h-40 min-h-10 min-w-0 flex-1 resize-none border-0 bg-[var(--page)] px-4 py-2.5 outline-none [field-sizing:content] placeholder:text-[var(--texto-3)] disabled:opacity-50"
+                          style={{ borderRadius: "calc(var(--controle-h) / 2)" }}
+                        />
+                      </Dica>
+                    </>
+                  )}
+
+                  <Button
+                    variant="primary"
+                    onClick={pedirEnvio}
+                    disabled={bloqueio !== undefined}
+                    disabledReason={bloqueio ?? ""}
+                    icon={<Icone de={Send} />}
+                  >
+                    <span className="sr-only">Enviar</span>
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </>
       )}
     </div>
-  );
-}
-
-/** O contador de uma aba, no mesmo desenho do das Abas do sistema. */
-function Contador({ valor }: { readonly valor: number }) {
-  return (
-    <span
-      className="app-xs app-numero rounded-full px-1.5"
-      style={{ background: "var(--superficie-3)", color: "var(--texto-3)" }}
-    >
-      {valor}
-    </span>
   );
 }

@@ -15,6 +15,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { SWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import { StoreProvider } from "@/dados/store";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 import type { Transporte } from "@/dados/transporte";
 import { DialogoDeEncerramento, type PropsDoDialogoDeEncerramento } from "./dialogo-de-encerramento";
 
@@ -197,7 +198,8 @@ describe("DialogoDeEncerramento — reabrir", () => {
   it("(d) reabrir um ganho para Membro de base membro fica desligado com a frase de RN-NEG-10 e não vai à api", () => {
     montar({ modo: "reabrir", negocio: GANHO }, "mem_julia");
     expect(botao("Reabrir Negócio").getAttribute("aria-disabled")).toBe("true");
-    expect(botao("Reabrir Negócio").getAttribute("title")).toBe(FRASE_RN_NEG_10);
+    // A frase do Papel aparece sem o código da regra (segunda passada).
+    expect(botao("Reabrir Negócio").getAttribute("title")).toBe(semCodigoDeRegra(FRASE_RN_NEG_10));
     fireEvent.click(botao("Reabrir Negócio"));
     expect(gravacoes()).toEqual([]);
   });
@@ -208,7 +210,7 @@ describe("DialogoDeEncerramento — reabrir", () => {
 
     rotas["POST /negocios/n1/reabrir"] = () => resposta(403, { ok: false, error: FRASE_RN_NEG_10, codigo: "SEM_PERMISSAO" });
     fireEvent.click(botao("Reabrir Negócio"));
-    await waitFor(() => expect(screen.getByText(FRASE_RN_NEG_10)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(semCodigoDeRegra(FRASE_RN_NEG_10))).toBeTruthy());
     expect(onConcluido).not.toHaveBeenCalled();
 
     rotas["POST /negocios/n1/reabrir"] = () => resposta(200, { ok: true, dados: {} });
@@ -239,7 +241,7 @@ describe("DialogoDeEncerramento — reabrir", () => {
       funil: { ...FUNIL_ATIVO, estado: "arquivado" },
     });
     expect(botao("Reabrir Negócio").getAttribute("aria-disabled")).toBe("true");
-    expect(botao("Reabrir Negócio").getAttribute("title")).toBe(FRASE_FUNIL_ARQUIVADO);
+    expect(botao("Reabrir Negócio").getAttribute("title")).toBe(semCodigoDeRegra(FRASE_FUNIL_ARQUIVADO));
 
     fireEvent.click(screen.getByRole("combobox", { name: /Funil de destino/ }));
     fireEvent.click(await screen.findByRole("option", { name: "Pós-venda" }));

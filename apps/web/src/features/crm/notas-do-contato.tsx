@@ -26,7 +26,7 @@ import { useNomeDoMembro } from "@/dados/crm/sessao";
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { Button, EmptyState, EsqueletoDeLinhas, Field, Painel, Section, TextArea, Toast } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Field, Painel, Section, TextArea, Toast, formatarNumero, limparTextoDoDominio } from "@/features/shell/ui";
 import { useFormat } from "@/features/shell/use-format";
 
 /** A nota mais recente primeiro. A api já devolve nessa ordem; reordenar aqui não custa nada e não depende dela. */
@@ -71,7 +71,7 @@ export function NotasDoContato({
   const salvar = async () => {
     const validacao = validarNovaNota({ conteudo: texto });
     if (!validacao.ok) {
-      setErroDoCampo(validacao.error);
+      setErroDoCampo(limparTextoDoDominio(validacao.error));
       return;
     }
     setErroDoCampo(undefined);
@@ -106,7 +106,7 @@ export function NotasDoContato({
             <LinhaDeNota key={nota.id} nota={nota} />
           ))}
         </ul>
-        {total > itens.length ? <p className="app-meta py-2">{`Mostrando ${itens.length} de ${total}.`}</p> : null}
+        {total > itens.length ? <p className="app-meta py-2">{`Mostrando ${formatarNumero(itens.length)} de ${formatarNumero(total)}.`}</p> : null}
       </Painel>
     );
   };

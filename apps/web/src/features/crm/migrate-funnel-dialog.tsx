@@ -23,8 +23,9 @@ import { chaveDeNome, etapaInicial, validarMigracao, type MapeamentoDeEtapas } f
 import type { ErroDeApi } from "@/dados/crm/cliente-crm";
 import { migrarNegociosDoFunil, useFunil, useFunis } from "@/dados/crm/funis";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
+import { caminhoAgora } from "@/features/crm/create-record-dialog";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { CabecalhoDePainel, ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
+import { CabecalhoDePainel, ConfirmDialog, Field, Painel, Select, contagem, formatarNumero, limparTextoDoDominio } from "@/features/shell/ui";
 
 export const MIGRATE_DEALS_PARAM = "migrar-negocios";
 
@@ -35,24 +36,24 @@ export function useMigrateFunnelDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
+  // O caminho da hora do gesto (N-crm-01): lido no render, na ficha do Funil aberta pela lista, era o da lista, e o
+  // "Migrar Negócios" levava a `/crm/funis?migrar-negocios=`, sem diálogo.
   return {
     migrating: query.has(MIGRATE_DEALS_PARAM),
     openMigrate: () => {
       const next = new URLSearchParams(query.toString());
       next.set(MIGRATE_DEALS_PARAM, "");
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeMigrate: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(MIGRATE_DEALS_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
 }
-
-const plural = (n: number, singular: string, plurais: string): string => `${n} ${n === 1 ? singular : plurais}`;
 
 /** A Etapa de mesmo nome (sem caixa) no destino, ou a inicial dele (RN-FUN-06). */
 function sugerirMapeamento(
@@ -125,7 +126,7 @@ export function MigrateFunnelDialog({
       : destinoId === "" || !destino
         ? "Escolha o Funil de destino."
         : validacao && !validacao.ok
-          ? validacao.error
+          ? limparTextoDoDominio(validacao.error)
           : undefined;
 
   const limpar = () => {
@@ -142,7 +143,7 @@ export function MigrateFunnelDialog({
       // Só as Etapas de origem com Negócios entram no corpo.
       const corpo = Object.fromEntries(comNegocios.map((etapa) => [etapa.id, mapeamento[etapa.id]] as const)) as Record<string, string>;
       const { migrados } = await migrarNegociosDoFunil(funilId, { paraFunilId: destino.funil.id, mapeamento: corpo });
-      onDone(`${plural(migrados, "Negócio migrado", "Negócios migrados")} para “${destino.funil.nome}”.`);
+      onDone(`${contagem(migrados, "Negócio migrado", "Negócios migrados")} para “${destino.funil.nome}”.`);
       limpar();
       onClose();
     } catch (falha) {
@@ -154,6 +155,7 @@ export function MigrateFunnelDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Migrar Negócios de “${origem.funil.nome}”`}
       description="Cada Etapa de origem precisa de uma Etapa de destino. Sugerimos a de mesmo nome."
@@ -169,14 +171,13 @@ export function MigrateFunnelDialog({
         <MensagemDeRecusa erro={recusa} onFechar={() => setRecusa(null)} />
 
         <Painel>
-          <CabecalhoDePainel titulo={`${plural(totais.total, "Negócio", "Negócios")} no Funil`} />
+          <CabecalhoDePainel titulo={`${contagem(totais.total, "Negócio", "Negócios")} no Funil`} />
           <ul className="app-base app-numero space-y-0.5 px-4 py-3" style={{ color: "var(--texto-3)" }}>
             <li>
-              {totais.abertos} {totais.abertos === 1 ? "aberto" : "abertos"} · {totais.ganhos} {totais.ganhos === 1 ? "ganho" : "ganhos"} ·{" "}
-              {totais.perdidos} {totais.perdidos === 1 ? "perdido" : "perdidos"}
+              {`${contagem(totais.abertos, "aberto", "abertos")} · ${contagem(totais.ganhos, "ganho", "ganhos")} · ${contagem(totais.perdidos, "perdido", "perdidos")}`}
             </li>
-            {totais.arquivados > 0 ? <li>{totais.arquivados} {totais.arquivados === 1 ? "arquivado" : "arquivados"}</li> : null}
-            {totais.naLixeira > 0 ? <li>{totais.naLixeira} na Lixeira</li> : null}
+            {totais.arquivados > 0 ? <li>{contagem(totais.arquivados, "arquivado", "arquivados")}</li> : null}
+            {totais.naLixeira > 0 ? <li>{`${formatarNumero(totais.naLixeira)} na Lixeira`}</li> : null}
           </ul>
         </Painel>
 
@@ -194,7 +195,7 @@ export function MigrateFunnelDialog({
               options={destinos.map((item) => ({
                 value: item.funil.id,
                 label: item.funil.nome,
-                detail: `${item.totalEtapas} ${item.totalEtapas === 1 ? "Etapa" : "Etapas"}`,
+                detail: contagem(item.totalEtapas, "Etapa", "Etapas"),
               }))}
             />
           )}
@@ -203,7 +204,7 @@ export function MigrateFunnelDialog({
         {destino ? (
           <div className="grid gap-2">
             {comNegocios.map((etapa) => (
-              <Field key={etapa.id} label={`${etapa.nome} · ${plural(etapa.negocios.total, "Negócio", "Negócios")} → destino`}>
+              <Field key={etapa.id} label={`${etapa.nome} · ${contagem(etapa.negocios.total, "Negócio", "Negócios")} → destino`}>
                 {(id) => (
                   <Select
                     id={id}

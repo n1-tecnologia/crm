@@ -37,7 +37,7 @@ export function LinhaDeDocumento({ estado, doc }: { readonly estado: DataState; 
           </span>
           <span className="app-meta app-numero block">Atualizado em {fmt.instant(doc.updatedAt)}</span>
         </span>
-        {efetivo !== "ativo" ? <StateSeal state={efetivo} /> : null}
+        {efetivo !== "ativo" ? <StateSeal state={efetivo} genero="masculino" /> : null}
       </Link>
     </li>
   );

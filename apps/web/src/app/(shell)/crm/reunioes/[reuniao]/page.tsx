@@ -24,18 +24,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { use, useState, useSyncExternalStore } from "react";
-import {
-  Clock,
-  Mic,
-  MonitorUp,
-  MoreHorizontal,
-  PhoneOff,
-  ScrollText,
-  Share2,
-  User,
-  Users,
-  Video,
-} from "lucide-react";
+import { Clock, PhoneOff, ScrollText, Share2, User, Video } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { actorLabel, statusCategory } from "@n1/dominio/derive";
 import { ehAlteracaoDeDescricao } from "@n1/dominio/descricao-da-tarefa";
@@ -53,11 +42,13 @@ import { useBuscaDeTarefas } from "@/dados/tarefas/busca";
 import { useTarefaCompleta } from "@/dados/tarefas/fatias";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
 import { InstagramIcon } from "@/features/crm/brand-icons";
-import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
+import { comoErroDeApi, nomeDaQualificacao } from "@/features/crm/formulario-de-contato";
+import { MINHAS_TAREFAS_HREF } from "@/features/shell/barra-global";
 import { useFormat } from "@/features/shell/use-format";
 import {
   ActivityTimeline,
   ActorAvatar,
+  AvisosFlutuantes,
   Button,
   ConfirmDialog,
   CorpoDeTela,
@@ -71,6 +62,8 @@ import {
   RecordRow,
   StateSeal,
   Toast,
+  atividadesSemCodigo,
+  limparTextoDoDominio,
 } from "@/features/shell/ui";
 
 /**
@@ -246,10 +239,13 @@ export default function ReuniaoPage({
    * começou: sem esta lista ele teria que sair da call para saber o que foi
    * dito antes dela.
    */
-  const atividadesDoLead = juntarAtividades(
-    state.activity.filter((registro) => registro.objectId === task.id),
-    atividadesDoNegocio.atividades,
-    atividadesDoContato.atividades,
+  // U-064: a ação e o detalhe do Registro saem sem o código da regra e sem o plural de máquina, como na ficha do Negócio.
+  const atividadesDoLead = atividadesSemCodigo(
+    juntarAtividades(
+      state.activity.filter((registro) => registro.objectId === task.id),
+      atividadesDoNegocio.atividades,
+      atividadesDoContato.atividades,
+    ),
   );
   const historicoIncompleto = Boolean(atividadesDoNegocio.erro ?? atividadesDoContato.erro);
 
@@ -315,20 +311,22 @@ export default function ReuniaoPage({
     const validacao = validarNovaNota({ conteudo: nota });
     if (!validacao.ok) {
       setAviso(null);
-      setErro(validacao.error);
+      setErro(limparTextoDoDominio(validacao.error));
       return;
     }
     setGravandoNota(true);
     try {
       await adicionarNotaAoContato(contato.contato.id, validacao.value.conteudo);
       setErro(null);
-      setAviso("Anotação registrada no Contato.");
+      // U-064: é a nota do Contato, com as frases da seção Notas da ficha dele e a da Atividade que a api grava
+      // ("Nota registrada no Contato"); "anotação" não é o termo do glossário.
+      setAviso("Nota registrada no Contato.");
       setNota("");
       // A api gravou "Nota registrada no Contato" na linha do tempo: revalida para ela aparecer.
       await invalidarCrm("/atividades");
     } catch (falha) {
       setAviso(null);
-      setErro(comoErroDeApi(falha, "Não foi possível salvar a anotação. Tente de novo.").message);
+      setErro(comoErroDeApi(falha, "Não foi possível salvar a nota. Tente de novo.").message);
     } finally {
       setGravandoNota(false);
     }
@@ -338,34 +336,19 @@ export default function ReuniaoPage({
     <div className="flex h-full flex-col">
       <PageHeader
         title={task.title}
-        seal={<StateSeal state={task.lifecycle} />}
+        seal={<StateSeal state={task.lifecycle} genero="feminino" />}
       />
-
-      {aviso ? (
-        <div className="px-4 pt-3">
-          <Toast tone="success" onDismiss={() => setAviso(null)}>
-            {aviso}
-          </Toast>
-        </div>
-      ) : null}
-      {erro ? (
-        <div className="px-4 pt-3">
-          <Toast tone="error" onDismiss={() => setErro(null)}>
-            {erro}
-          </Toast>
-        </div>
-      ) : null}
 
       <ConfirmDialog
         open={encerrando}
-        title="Encerrar a reunião?"
-        description="A Tarefa da Reunião é concluída e o tempo é gravado como Apontamento. É esse evento que move o Negócio da Call para a Proposta."
-        confirmLabel="Encerrar reunião"
+        title="Encerrar a Reunião?"
+        description="A Tarefa da Reunião é concluída e o tempo fica registrado nela. É esse evento que move o Negócio da Call para a Proposta."
+        confirmLabel="Encerrar Reunião"
         destructive
         onConfirm={() => {
           reportar(
             run((data, id) => endMeeting(data, id, task.id)),
-            "Reunião encerrada e tempo apontado.",
+            "Reunião encerrada e tempo registrado.",
           );
           setEncerrando(false);
         }}
@@ -373,6 +356,19 @@ export default function ReuniaoPage({
       />
 
       <CorpoDeTela>
+        {/* Os avisos flutuam no pé do corpo (WP5): entre o cabeçalho e o corpo eles empurravam o palco e o dossiê. */}
+        <AvisosFlutuantes>
+          {aviso ? (
+            <Toast tone="success" onDismiss={() => setAviso(null)}>
+              {aviso}
+            </Toast>
+          ) : null}
+          {erro ? (
+            <Toast tone="error" onDismiss={() => setErro(null)}>
+              {erro}
+            </Toast>
+          ) : null}
+        </AvisosFlutuantes>
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
           {/*
             ── o palco ──
@@ -403,7 +399,7 @@ export default function ReuniaoPage({
             ) : !lead ? (
               <EmptyState
                 title="Esta Reunião não tem Negócio."
-                hint="Sem Negócio vinculado não há lead para mostrar. Ele pode estar na lixeira, ou você não tem permissão para vê-lo."
+                hint="Sem Negócio vinculado não há cliente para mostrar. Ele pode estar na lixeira, ou você não tem permissão para vê-lo."
               />
             ) : (
               <EmptyState
@@ -431,45 +427,26 @@ export default function ReuniaoPage({
                   <span className="grid h-full place-items-center">
                     <ActorAvatar
                       kind="member"
-                      name={eu?.displayName ?? "—"}
+                      name={eu?.displayName ?? "Você"}
                       size="grande"
                     />
                   </span>
                 )}
               </span>
               <span className="app-xs flex items-center gap-1.5 px-2 py-1" style={{ color: "var(--texto)" }}>
-                <Icone de={Mic} tamanho="xs" />
                 <span className="truncate">
-                  {eu?.displayName ?? "—"} (você)
+                  {eu ? `${eu.displayName} (você)` : "Você"}
                 </span>
               </span>
             </span>
 
-            {/* ── controles, sobre o vídeo ── */}
+            {/*
+              ── o controle da call, sobre o vídeo ──
+              Só Abrir e Finalizar (WP5): Microfone, Câmera, Compartilhar e um
+              "Mais" com o ícone do ⋯ tinham cara de botão e não faziam nada (a
+              chamada de vídeo não existe), e prometiam o que o produto não faz.
+            */}
             <ul className="absolute inset-x-0 bottom-0 flex flex-wrap items-start justify-center gap-4 bg-gradient-to-t from-[var(--veu-cor)] to-transparent px-4 pb-4 pt-10">
-              {[
-                { rotulo: "Microfone", icone: Mic },
-                { rotulo: "Câmera", icone: Video },
-                { rotulo: "Compartilhar", icone: MonitorUp },
-                { rotulo: "Mais", icone: MoreHorizontal },
-              ].map(({ rotulo, icone }) => (
-                <li key={rotulo} className="grid justify-items-center gap-1">
-                  {/* Não é botão: subir no hover prometeria um clique que não existe. */}
-                  <span
-                    title="A chamada de vídeo ainda não existe neste protótipo."
-                    className="grid place-items-center rounded-full border"
-                    style={{
-                      width: "var(--controle-h-lg)",
-                      height: "var(--controle-h-lg)",
-                      borderColor: "var(--texto-4)",
-                      color: "var(--texto-2)",
-                    }}
-                  >
-                    <Icone de={icone} tamanho="md" />
-                  </span>
-                  <span className="app-xs" style={{ color: "var(--texto-2)" }}>{rotulo}</span>
-                </li>
-              ))}
               {/*
               Abrir e encerrar são o mesmo lugar porque são o mesmo botão da
               chamada: um cabeçalho separado só para isso fazia a pessoa
@@ -499,7 +476,7 @@ export default function ReuniaoPage({
                     <button
                       type="button"
                       onClick={() => setEncerrando(true)}
-                      title="Encerrar a reunião"
+                      title="Encerrar a Reunião"
                       className="btn-icone"
                       style={{
                         width: "var(--controle-h-lg)",
@@ -525,7 +502,7 @@ export default function ReuniaoPage({
                           "Reunião aberta.",
                         )
                       }
-                      title="Abrir a reunião"
+                      title="Abrir a Reunião"
                       className="btn-icone"
                       style={{
                         width: "var(--controle-h-lg)",
@@ -554,7 +531,8 @@ export default function ReuniaoPage({
                 icon={<Icone de={User} tamanho="sm" />}
                 action={
                   contato.contato.qualificacao ? (
-                    <Pilula tom="neutro">{contato.contato.qualificacao}</Pilula>
+                    // A Qualificação é o id do item do Catálogo (a Caixa de Entrada e o formulário gravam o id): o nome dele.
+                    <Pilula tom="neutro">{nomeDaQualificacao(state.catalog, contato.contato.qualificacao)}</Pilula>
                   ) : undefined
                 }
               >
@@ -600,7 +578,7 @@ export default function ReuniaoPage({
             {lead && negocio ? (
               <>
                 <RecordPanel
-                  title="Detalhes da call"
+                  title="Detalhes da Reunião"
                   icon={<Icone de={ScrollText} tamanho="sm" />}
                 >
                   {/*
@@ -631,11 +609,7 @@ export default function ReuniaoPage({
                     <RecordRow label="Quando">
                       {task.dueDate ? fmt.taskDate(task.dueDate) : "sem horário"}
                     </RecordRow>
-                    <RecordRow label="Participantes">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Icone de={Users} tamanho="xs" />2
-                      </span>
-                    </RecordRow>
+                    {/* Sem "Participantes": era o número 2 escrito no código, e a Reunião não guarda quem participa. */}
                   </dl>
                 </RecordPanel>
 
@@ -654,7 +628,7 @@ export default function ReuniaoPage({
                 >
                   <dl className="grid gap-2">
                     <RecordRow label="Negócio">{negocio.titulo}</RecordRow>
-                    <RecordRow label="Objeto">{negocio.objeto || "—"}</RecordRow>
+                    <RecordRow label="Objeto">{negocio.objeto || "não informado"}</RecordRow>
                     <RecordRow label="Valor">
                       {negocio.valor
                         ? fmt.money({ amount: Number(negocio.valor), currency: negocio.moeda })
@@ -679,7 +653,7 @@ export default function ReuniaoPage({
                     <RecordRow label="Fechamento previsto">
                       {negocio.dataPrevistaFechamento
                         ? fmt.civilDate(negocio.dataPrevistaFechamento)
-                        : "—"}
+                        : "não informado"}
                     </RecordRow>
                   </dl>
                 </RecordPanel>
@@ -719,7 +693,7 @@ export default function ReuniaoPage({
                   </ul>
                 )}
                 <p className="app-meta mt-3">
-                  Abrem em outra aba: a call continua aqui.
+                  Abrem em outra aba: a Reunião continua aqui.
                 </p>
               </RecordPanel>
             ) : null}
@@ -757,8 +731,9 @@ export default function ReuniaoPage({
                   </ul>
                   {totalDeProximas > proximasVisiveis.length ? (
                     <p className="app-meta mt-2">
-                      As {proximasVisiveis.length} mais próximas de {totalDeProximas}.{" "}
-                      <Link href="/estrutura/tarefas" className="underline">
+                      As {fmt.number(proximasVisiveis.length)} mais próximas de {fmt.number(totalDeProximas)}.{" "}
+                      {/* O destino do painel e da barra global: Minhas Tarefas em "Abertas", com o item aceso. */}
+                      <Link href={MINHAS_TAREFAS_HREF} className="underline">
                         Ver todas
                       </Link>
                       .
@@ -770,7 +745,7 @@ export default function ReuniaoPage({
 
             {lead ? (
               <RecordPanel
-                title="Anotações e atividades"
+                title="Notas e Atividades"
                 icon={<Icone de={ScrollText} tamanho="sm" />}
                 count={atividadesDoLead.length}
               >
@@ -783,14 +758,14 @@ export default function ReuniaoPage({
                     }}
                   >
                     <label className="sr-only" htmlFor="nota-da-call">
-                      Anotação da call
+                      Nota da Reunião
                     </label>
                     <textarea
                       id="nota-da-call"
                       rows={3}
                       value={nota}
                       onChange={(evento) => setNota(evento.target.value)}
-                      placeholder="O que apareceu nesta call…"
+                      placeholder="O que apareceu nesta Reunião…"
                       className="campo"
                     />
                     <span>
@@ -800,11 +775,11 @@ export default function ReuniaoPage({
                         disabled={nota.trim() === "" || gravandoNota}
                         disabledReason={
                           gravandoNota
-                            ? "Gravando a anotação…"
-                            : "Escreva a anotação antes de salvar."
+                            ? "Gravando a nota…"
+                            : "Escreva a nota antes de salvar."
                         }
                       >
-                        Registrar anotação
+                        Registrar nota
                       </Button>
                     </span>
                   </form>
@@ -813,7 +788,7 @@ export default function ReuniaoPage({
                 <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--linha)" }}>
                   {historicoIncompleto ? (
                     <p className="app-meta mb-2" role="status">
-                      Não foi possível carregar todo o histórico do lead agora.
+                      Não foi possível carregar todo o histórico agora.
                     </p>
                   ) : null}
                   <ActivityTimeline
@@ -844,8 +819,7 @@ export default function ReuniaoPage({
                           )
                         }
                       >
-                        Mostrar mais (
-                        {atividadesDoLead.length - atividadesVisiveis})
+                        Mostrar mais ({fmt.number(atividadesDoLead.length - atividadesVisiveis)})
                       </Button>
                     </div>
                   ) : null}

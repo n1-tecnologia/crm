@@ -35,7 +35,8 @@ describe("TreeRow — o nome completo ao passar o mouse", () => {
     expect(link.className).toContain("min-w-0");
     const nome = within(link).getByText(NOME);
     expect(nome.tagName).toBe("SPAN");
-    expect(nome.className).toContain("truncate");
+    // O corte do nome é do `TextoTruncado` da casca (a classe `texto-truncado`), que a dica mostra inteiro ao passar o mouse.
+    expect(nome.className).toMatch(/texto-truncado|truncate/);
   });
 
   it("«+» e «⋯» continuam no fluxo da linha: o span que os embrulha é shrink-0 e não é absolute", () => {
@@ -50,7 +51,8 @@ describe("TreeRow — o nome completo ao passar o mouse", () => {
         menu={[{ label: "Renomear", onSelect: () => undefined }]}
       />,
     );
-    for (const nome of [`Criar dentro de ${NOME}`, `Ações de ${NOME}`]) {
+    // Com um tipo só para criar (aqui, "Tarefa"), o «+» é o botão direto "Criar Tarefa em …", não um menu de uma linha.
+    for (const nome of [`Criar Tarefa em ${NOME}`, `Ações de ${NOME}`]) {
       const gatilho = screen.getByRole("button", { name: nome });
       const embrulho = gatilho.closest("span.shrink-0");
       expect(embrulho, nome).not.toBeNull();
@@ -69,7 +71,7 @@ describe("TreeRow — o nome completo ao passar o mouse", () => {
   it("o nome inerte (sem href): title com o nome e a frase de navegação", () => {
     const { container } = render(<TreeRow depth={0} label="Comercial" icon={null} hasChildren={false} />);
     const inerte = container.querySelector<HTMLElement>("[aria-disabled='true']");
-    expect(inerte?.getAttribute("title")).toBe("Comercial — nome exibido apenas para navegação.");
+    expect(inerte?.getAttribute("title")).toBe("Comercial · nome exibido apenas para navegação.");
   });
 
   it("a linha salvando fica intacta: title exatamente «Salvando…»", () => {

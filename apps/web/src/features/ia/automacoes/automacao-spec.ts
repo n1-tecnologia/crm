@@ -15,7 +15,7 @@ import type { Canal } from "@n1/dominio/crm/canais";
 import type { DataState } from "@n1/dominio/state";
 import { CONTROLES, FERRAMENTAS_QUE_EXECUTAM, escopoExecutaNoPrototipo, eventoDoCatalogo, eventosDoEscopo, type ControleDeAcao } from "@n1/dominio/operations";
 import type { AutomationAction, AutomationCondition, AutomationScopeType, AutomationTrigger, AutonomyLevel, FieldDefinition, Id, TriggerKind } from "@n1/dominio/types";
-import { AUTONOMY_LABEL, EFFECT_CLASS_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
+import { AUTONOMY_LABEL, contagem, EFFECT_CLASS_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
 import { EXECUTA_LABEL, NAO_EXECUTA_LABEL } from "../rotulos";
 
 /** O valor plano que o formulário edita; a spec diz como ele vira o tipo real. */
@@ -70,12 +70,23 @@ export interface CampoSpec {
   /** O campo só aparece quando a função diz — o subtipo do Evento, o valor do operador. */
   readonly visivelSe?: (valor: ValorDoBloco) => boolean;
   /**
+   * A opção vazia de um campo de escolha opcional diz o que o vazio QUER DIZER (segunda passada): "Sem teto" na
+   * Autonomia máxima, "Automático" no Canal, "Ninguém" no Mencionar. Um "Nenhum" geral mentia onde o vazio não é
+   * nenhum: na Autonomia máxima ele é a autonomia toda. Sem ele, vale `ROTULO_DO_VAZIO`.
+   */
+  readonly rotuloDoVazio?: string;
+  /** O que a opção vazia faz, quando cabe numa linha ("o Canal do Grupo ou o primeiro WhatsApp conectado"). */
+  readonly detalheDoVazio?: string;
+  /**
    * Para onde o valor vai: `raiz` é um atributo do próprio tipo (`agentId`,
    * `timeoutHours`, `params` cru); `json` é uma chave do JSON de
    * `params`/`expression`. O Gatilho tem os seus próprios destinos.
    */
   readonly destino?: "raiz" | "json";
 }
+
+/** A opção vazia de um campo de escolha opcional que não declara `rotuloDoVazio`: diz que nada foi escolhido, sem afirmar o efeito. */
+export const ROTULO_DO_VAZIO = "Não definido";
 
 export interface BlocoSpec {
   readonly rotulo: string;
@@ -112,6 +123,9 @@ type Frequencia = NonNullable<AutomationTrigger["schedule"]>["frequency"];
 
 const FREQUENCIAS: readonly Frequencia[] = ["minutos", "horas", "dias", "semanas", "meses"];
 
+/** Fechamento · Frente D3 (U-064): a unidade no singular, para "a cada 1 dia" (era "a cada 1 dias"). */
+const FREQUENCIA_NO_SINGULAR: Record<Frequencia, string> = { minutos: "minuto", horas: "hora", dias: "dia", semanas: "semana", meses: "mês" };
+
 const NIVEIS_DE_AUTONOMIA: readonly AutonomyLevel[] = ["assistido", "supervisionado", "autonomo"];
 
 /** Os dias da semana no formato que `schedule.weekDays` guarda (0 = domingo). */
@@ -128,7 +142,7 @@ const DIAS_DA_SEMANA: readonly OpcaoDaSpec[] = [
 export const SPEC_DO_GATILHO: Record<TriggerKind, BlocoSpec> = {
   evento: {
     rotulo: TRIGGER_KIND_LABEL.evento ?? "por Evento",
-    descricao: "Dispara quando o Evento acontece num objeto que o escopo alcança (B41).",
+    descricao: "Dispara quando o Evento acontece num objeto que o escopo alcança.",
     campos: [
       {
         chave: "eventType",
@@ -136,7 +150,7 @@ export const SPEC_DO_GATILHO: Record<TriggerKind, BlocoSpec> = {
         controle: "escolha",
         obrigatorio: true,
         opcoes: ({ scopeType }) => eventosDoEscopo(scopeType).map((e) => ({ value: e.id, label: e.rotulo, detail: rotuloDoEvento(e.executa) })),
-        ajuda: "Só os Eventos que ocorrem no escopo desta Automação (RN-AUT-07).",
+        ajuda: "Só os Eventos que ocorrem no escopo desta Automação.",
       },
       {
         chave: "eventSubtype",
@@ -266,7 +280,8 @@ export function resumoDoGatilho(trigger: AutomationTrigger | undefined): string 
     case "agendamento": {
       if (!trigger.schedule) return "agendamento a definir";
       const dias = trigger.schedule.weekDays?.length ? ` · ${trigger.schedule.weekDays.map((d) => DIAS_DA_SEMANA.find((o) => o.value === String(d))?.label ?? d).join(", ")}` : "";
-      return `a cada ${trigger.schedule.interval} ${trigger.schedule.frequency}${trigger.schedule.time ? ` às ${trigger.schedule.time}` : ""}${dias}`;
+      const { interval, frequency } = trigger.schedule;
+      return `a cada ${contagem(interval, FREQUENCIA_NO_SINGULAR[frequency] ?? frequency, frequency)}${trigger.schedule.time ? ` às ${trigger.schedule.time}` : ""}${dias}`;
     }
     case "manual":
       return "acionado à mão por um Membro";
@@ -274,7 +289,7 @@ export function resumoDoGatilho(trigger: AutomationTrigger | undefined): string 
       const dias = numero(jsonOuNada(trigger.temporalPredicate)?.dueDateOffsetDays);
       if (dias === undefined) return "condição de tempo a definir";
       if (dias === 0) return "no dia do vencimento";
-      return dias < 0 ? `${-dias} dia${dias === -1 ? "" : "s"} antes do vencimento` : `${dias} dia${dias === 1 ? "" : "s"} depois do vencimento`;
+      return dias < 0 ? `${contagem(-dias, "dia", "dias")} antes do vencimento` : `${contagem(dias, "dia", "dias")} depois do vencimento`;
     }
   }
 }
@@ -300,33 +315,33 @@ const OPERADORES_DE_CAMPO: readonly OpcaoDaSpec[] = [
 export const SPEC_DA_CONDICAO: Record<TipoDeCondicao, BlocoSpec> = {
   atributo: {
     rotulo: TIPO_DE_CONDICAO_LABEL.atributo,
-    descricao: "Um atributo do objeto no momento do Gatilho — neste protótipo, o Status da Tarefa.",
+    descricao: "Um atributo do objeto no momento do Gatilho: hoje, o Status da Tarefa.",
     campos: [{ chave: "status", rotulo: "Status", controle: "status", obrigatorio: true, ajuda: "A Tarefa precisa estar neste Status para as Ações rodarem." }],
   },
   valorDeCampo: {
     rotulo: TIPO_DE_CONDICAO_LABEL.valorDeCampo,
     descricao: "O Valor de um Campo do objeto: vazio, preenchido ou igual a um texto.",
     campos: [
-      { chave: "definitionId", rotulo: "Campo", controle: "campo", obrigatorio: true, ajuda: "Uma Definição de Campo que exista (RN-AUT-21)." },
+      { chave: "definitionId", rotulo: "Campo", controle: "campo", obrigatorio: true, ajuda: "Uma Definição de Campo que exista." },
       { chave: "operador", rotulo: "Operador", controle: "escolha", obrigatorio: true, opcoes: OPERADORES_DE_CAMPO },
       { chave: "equals", rotulo: "Valor", controle: "texto", obrigatorio: true, visivelSe: (valor) => valor.operador === "igual" },
     ],
   },
   pertencimento: {
     rotulo: TIPO_DE_CONDICAO_LABEL.pertencimento,
-    descricao: "O objeto pertence a um conjunto: uma Equipe, uma Tag, uma Etapa. Registrada; o motor deste protótipo não a avalia.",
+    descricao: "O objeto pertence a um conjunto: uma Equipe, uma Tag, uma Etapa. Fica guardada, mas ainda não é conferida quando a Automação roda.",
     campos: [{ chave: "expression", rotulo: "Expressão", controle: "texto", obrigatorio: true, destino: "raiz", placeholder: "tag = cliente-vip" }],
   },
   temporal: {
     rotulo: TIPO_DE_CONDICAO_LABEL.temporal,
-    descricao: "Uma janela de tempo: dia da semana, horário, distância de uma data. Registrada; o motor deste protótipo não a avalia.",
+    descricao: "Uma janela de tempo: dia da semana, horário, distância de uma data. Fica guardada, mas ainda não é conferida quando a Automação roda.",
     campos: [{ chave: "expression", rotulo: "Expressão", controle: "texto", obrigatorio: true, destino: "raiz", placeholder: "dia útil, entre 9h e 18h" }],
   },
   hibrida: {
     rotulo: TIPO_DE_CONDICAO_LABEL.hibrida,
-    descricao: "Um Agente classifica o objeto e responde sim ou não (B90). Gera uma Execução filha; o motor deste protótipo a considera satisfeita.",
+    descricao: "Um Agente classifica o objeto e responde sim ou não. Hoje a resposta ainda não é consultada: a Condição conta como atendida.",
     campos: [
-      { chave: "agentId", rotulo: "Agente", controle: "agente", obrigatorio: true, destino: "raiz", ajuda: "Precisa estar ativo na publicação (RN-AUT-06)." },
+      { chave: "agentId", rotulo: "Agente", controle: "agente", obrigatorio: true, destino: "raiz", ajuda: "Precisa estar ativo na publicação." },
       { chave: "skillId", rotulo: "Habilidade", controle: "habilidade", destino: "raiz", ajuda: "Uma Habilidade concedida ao Agente; vazio = o Agente decide." },
       { chave: "expression", rotulo: "O que classificar", controle: "textoLongo", obrigatorio: true, destino: "raiz", placeholder: "A mensagem demonstra intenção de compra?" },
       { chave: "defaultOnFailure", rotulo: "Resposta se o Agente falhar", controle: "texto", destino: "raiz", placeholder: "não" },
@@ -412,9 +427,24 @@ const AUTONOMIAS: readonly OpcaoDaSpec[] = NIVEIS_DE_AUTONOMIA.map((a) => ({ val
 
 const TEMPLATE_DA_TAREFA = "Marcadores: {{titulo}}, {{vencimento}}, {{cliente}}, {{donoDoCliente}}, {{campo:<id da Definição>}}.";
 
+/*
+  WP6a (U-233) — a Ferramenta que ainda não roda numa Automação não tem
+  formulário próprio: os parâmetros ficam num campo avançado, opcional, que diz
+  em linguagem comum que nada vai acontecer com eles por enquanto.
+
+  Terceira passada · P3-9 (U-233): o campo "Em qual registro (opcional)" saiu. Ele pedia o id interno do registro (o
+  exemplo era "lst_funil_sdr") e nada o lê: o domínio só o copia (automacoes-editor.ts) e nenhum motor o usa. O valor
+  que uma Ação já guarda continua indo e voltando sem o campo, porque `valorDaAcao` e `acaoDoValor` o tratam fora da
+  spec (e o `BlocoForm` muda só a chave do campo que mudou).
+*/
 const PARAMS_LIVRES: readonly CampoSpec[] = [
-  { chave: "params", rotulo: "Parâmetros (JSON)", controle: "json", destino: "raiz", ajuda: "O motor deste protótipo não executa esta Ferramenta: os parâmetros ficam registrados." },
-  { chave: "targetExpression", rotulo: "Alvo", controle: "texto", destino: "raiz", placeholder: "lst_funil_sdr", ajuda: "Expressão que aponta o objeto sobre o qual a Ferramenta age." },
+  {
+    chave: "params",
+    rotulo: "Parâmetros avançados (opcional)",
+    controle: "json",
+    destino: "raiz",
+    ajuda: "Esta Ferramenta ainda não roda numa Automação: o que você escrever aqui fica guardado, sem efeito. É texto no formato JSON.",
+  },
 ];
 
 /** A spec de cada Ferramenta que um motor executa; as demais recebem parâmetros livres. */
@@ -423,14 +453,14 @@ const SPEC_DA_FERRAMENTA: Record<string, readonly CampoSpec[]> = {
   "tarefa.removerResponsavel": [{ chave: "memberId", rotulo: "Membro", controle: "membro", obrigatorio: true }],
   "tarefa.adicionarObservadores": [
     { chave: "memberIds", rotulo: "Observadores", controle: "membros" },
-    { chave: "fromFieldDefinitionId", rotulo: "Também quem estiver no Campo", controle: "campo", alvo: "task", ajuda: "Um Campo de pessoa da Tarefa." },
+    { chave: "fromFieldDefinitionId", rotulo: "Também quem estiver no Campo", controle: "campo", alvo: "task", ajuda: "Um Campo de pessoa da Tarefa.", rotuloDoVazio: "Nenhum Campo" },
   ],
   "tarefa.alterarStatus": [{ chave: "statusName", rotulo: "Status de destino", controle: "status", obrigatorio: true }],
   "tarefa.comentar": [
     { chave: "template", rotulo: "Texto do Comentário", controle: "textoLongo", obrigatorio: true, ajuda: TEMPLATE_DA_TAREFA, placeholder: "Bem-vindo, {{titulo}}" },
-    { chave: "mentionMemberId", rotulo: "Mencionar", controle: "membro" },
-    { chave: "mentionFieldDefinitionId", rotulo: "Mencionar quem estiver no Campo", controle: "campo", alvo: "task" },
-    { chave: "mentionClientOwner", rotulo: "Mencionar o dono do cliente no CRM", controle: "booleano" },
+    { chave: "mentionMemberId", rotulo: "Mencionar", controle: "membro", rotuloDoVazio: "Ninguém" },
+    { chave: "mentionFieldDefinitionId", rotulo: "Mencionar quem estiver no Campo", controle: "campo", alvo: "task", rotuloDoVazio: "Nenhum Campo" },
+    { chave: "mentionClientOwner", rotulo: "Mencionar o Proprietário do cliente no CRM", controle: "booleano" },
   ],
   "tarefa.definirCampo": [
     { chave: "definitionId", rotulo: "Campo", controle: "campo", alvo: "task", obrigatorio: true },
@@ -460,6 +490,9 @@ const SPEC_DA_FERRAMENTA: Record<string, readonly CampoSpec[]> = {
       usaCanais: true,
       opcoes: ({ canais }) => (canais ?? []).filter((c) => c.estado === "ativo").map((c) => ({ value: c.id, label: c.nome, detail: c.conexao })),
       ajuda: "Vazio = o Canal do Grupo, ou o primeiro WhatsApp conectado.",
+      // O vazio não é "nenhum Canal": a Mensagem sai pelo Canal do Grupo (ou pelo primeiro WhatsApp conectado).
+      rotuloDoVazio: "Automático",
+      detalheDoVazio: "o Canal do Grupo ou o primeiro WhatsApp conectado",
     },
   ],
 };
@@ -469,8 +502,18 @@ const SPEC_DO_CONTROLE: Record<ControleDeAcao, readonly CampoSpec[]> = {
     { chave: "agentId", rotulo: "Agente", controle: "agente", obrigatorio: true, destino: "raiz" },
     { chave: "skillId", rotulo: "Habilidade", controle: "habilidade", destino: "raiz", ajuda: "Concedida ao Agente; vazio = o Agente decide." },
     { chave: "params", rotulo: "Instrução", controle: "textoLongo", destino: "raiz", placeholder: "Resumir o Negócio e propor o próximo passo." },
-    { chave: "maxAutonomy", rotulo: "Autonomia máxima", controle: "escolha", destino: "raiz", opcoes: AUTONOMIAS, ajuda: "Teto sobre a autonomia do Agente (B77)." },
-    { chave: "approverMemberId", rotulo: "Aprovador", controle: "membro", destino: "raiz" },
+    // O vazio da Autonomia máxima é a autonomia toda do Agente (sem teto), o oposto de "nenhuma autonomia".
+    {
+      chave: "maxAutonomy",
+      rotulo: "Autonomia máxima",
+      controle: "escolha",
+      destino: "raiz",
+      opcoes: AUTONOMIAS,
+      ajuda: "Teto sobre a autonomia do Agente.",
+      rotuloDoVazio: "Sem teto",
+      detalheDoVazio: "vale a autonomia do Agente",
+    },
+    { chave: "approverMemberId", rotulo: "Aprovador", controle: "membro", destino: "raiz", rotuloDoVazio: ROTULO_DO_VAZIO },
     { chave: "timeoutHours", rotulo: "Prazo da aprovação (horas)", controle: "numero", destino: "raiz", placeholder: "72" },
   ],
   solicitarAprovacao: [
@@ -498,7 +541,7 @@ export function tipoDaAcao(action: Pick<AutomationAction, "kind" | "toolId" | "c
 export function specDaAcao(state: DataState, tipo: TipoDeAcao): BlocoSpec {
   if (tipo.kind === "controle") {
     const controle = CONTROLES.find((c) => c.id === tipo.controlKind);
-    return { rotulo: controle?.rotulo ?? tipo.controlKind, descricao: "Ação de controle: nunca é uma Ferramenta (B91).", campos: SPEC_DO_CONTROLE[tipo.controlKind] };
+    return { rotulo: controle?.rotulo ?? tipo.controlKind, descricao: "Ação de controle: nunca é uma Ferramenta.", campos: SPEC_DO_CONTROLE[tipo.controlKind] };
   }
   const tool = state.tools.find((t) => t.id === tipo.toolId);
   const campos = SPEC_DA_FERRAMENTA[tipo.toolId] ?? PARAMS_LIVRES;
@@ -507,9 +550,9 @@ export function specDaAcao(state: DataState, tipo: TipoDeAcao): BlocoSpec {
   return {
     rotulo: tool?.name ?? tipo.toolId,
     descricao: !tool
-      ? "Ferramenta fora do Catálogo (RN-AUT-21)."
+      ? "Ferramenta fora do Catálogo."
       : nomeDaEquivalente
-        ? `Ferramenta legada: não roda no protótipo — a equivalente que o motor executa é “${nomeDaEquivalente}”. A Ação segue válida; para executar de verdade, troque a Ferramenta.`
+        ? `Ferramenta antiga: ela não roda numa Automação. A que roda é “${nomeDaEquivalente}”; troque para a Ação acontecer de verdade.`
         : `${tool.description} · ${EFFECT_CLASS_LABEL[tool.effectClass] ?? tool.effectClass}`,
     campos,
     ...(nomeDaEquivalente ? { legadoDe: nomeDaEquivalente } : {}),
@@ -572,8 +615,8 @@ export function nomeDaAcao(state: DataState, action: Pick<AutomationAction, "kin
 
 /** Uma linha que diz a Ação: quem, o quê, com que texto. */
 export function resumoDaAcao(state: DataState, action: AutomationAction): string {
-  const nomeDoMembro = (id: unknown): string => state.members.find((m) => m.id === id)?.displayName ?? String(id ?? "—");
-  const nomeDoCampo = (id: unknown): string => state.fieldDefinitions.find((d) => d.id === id)?.name ?? String(id ?? "—");
+  const nomeDoMembro = (id: unknown): string => state.members.find((m) => m.id === id)?.displayName ?? String(id ?? "nenhum Membro");
+  const nomeDoCampo = (id: unknown): string => state.fieldDefinitions.find((d) => d.id === id)?.name ?? String(id ?? "Campo não escolhido");
   const spec = jsonOuNada(action.params) ?? {};
   if (action.kind === "controle") {
     if (action.controlKind === "invocarAgente") {
@@ -601,13 +644,18 @@ export function resumoDaAcao(state: DataState, action: AutomationAction): string
     case "mensagem.enviarAoContato":
       return typeof spec.template === "string" ? `“${spec.template}”` : action.params;
     case "tarefa.definirCampo":
-      return `${nomeDoCampo(spec.definitionId)} = ${spec.today ? "hoje" : String(spec.value ?? "—")}${spec.onlyIfEmpty ? " (se vazio)" : ""}`;
+      return `${nomeDoCampo(spec.definitionId)} = ${spec.today ? "hoje" : String(spec.value ?? "vazio")}${spec.onlyIfEmpty ? " (se vazio)" : ""}`;
     case "contato.adicionarTag":
       return state.tags.find((t) => t.id === spec.tagId)?.name ?? "Tag a escolher";
     case "contato.definirCampo":
-      return `${nomeDoCampo(spec.definitionId)} = ${String(spec.value ?? "—")}`;
-    default:
-      return `${action.params}${action.targetExpression ? ` → ${action.targetExpression}` : ""}`;
+      return `${nomeDoCampo(spec.definitionId)} = ${String(spec.value ?? "vazio")}`;
+    default: {
+      // WP6a (U-233): o cartão não mostra o JSON cru; o texto inteiro fica no formulário da Ação. Terceira passada · P3-9
+      // (U-233): nem o id interno do registro (o "· em lst_funil_sdr" das Ações do seed), que nada lê e o formulário
+      // deixou de pedir.
+      const comParametros = action.params.trim() !== "" && action.params.trim() !== "{}";
+      return comParametros ? "Com parâmetros avançados" : "Sem parâmetros";
+    }
   }
 }
 

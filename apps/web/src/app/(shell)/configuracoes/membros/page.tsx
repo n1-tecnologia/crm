@@ -10,6 +10,7 @@
  */
 
 import Link from "next/link";
+import { UserMinus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { invalidarCrmDaSucessao, useSucessaoNoCrm } from "@/dados/crm/sucessao";
@@ -19,8 +20,11 @@ import { AVAILABILITY_LABEL } from "@/features/shell/format";
 import { inviteMember, removeMember } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
 import {
+  AcoesDoCabecalho,
+  ActionMenu,
   Button,
   CabecalhoDePainel,
+  concordar,
   ConfirmDialog,
   CorpoDeTela,
   EmptyState,
@@ -34,6 +38,7 @@ import {
   TextInput,
   Toast,
 } from "@/features/shell/ui";
+import { tetoDoPapel } from "@/features/configuracoes/nome-da-base";
 import {
   TransferOwnershipDialog,
   useTransferOwnershipDialog,
@@ -62,6 +67,15 @@ const ROTULO_DO_FILTRO: Readonly<Record<FiltroDeEstado, string>> = {
   ativo: "Ativos",
   suspenso: "Suspensos",
   removido: "Encerrados",
+};
+
+/** O estado no singular, para o vazio concordar (U-201), e o termo como o glossário o escreve: "Nenhum Membro pendente.". */
+const VAZIO_DO_FILTRO: Readonly<Record<FiltroDeEstado, string>> = {
+  todos: "Nenhum Membro.",
+  pendente: "Nenhum Membro pendente.",
+  ativo: "Nenhum Membro ativo.",
+  suspenso: "Nenhum Membro suspenso.",
+  removido: "Nenhuma participação encerrada.",
 };
 
 /** As Conversas não são liberadas: passam ao Sucessor e vêm das tabelas. Aqui, só o que o estado em memória ainda libera. */
@@ -115,7 +129,7 @@ export default function MembrosPage() {
   const active = state.members.filter((m) => m.state !== "removido");
   const removed = state.members.filter((m) => m.state === "removido");
   const naTabela = filtro === "todos" ? active : active.filter((m) => m.state === filtro);
-  const contagem = (valor: FiltroDeEstado) =>
+  const quantosNoFiltro = (valor: FiltroDeEstado) =>
     valor === "todos" ? state.members.length : state.members.filter((m) => m.state === valor).length;
   const limit = state.workspace.limits.members;
   const atLimit = active.length >= limit;
@@ -142,7 +156,13 @@ export default function MembrosPage() {
       );
     }
     if (!noCrm) return <li>Contando o que está no CRM…</li>;
-    return itens.filter(([, quantos]) => (quantos ?? 0) > 0).map(([rotulo, quantos]) => <li key={rotulo}>{rotulo}: {quantos}</li>);
+    return itens
+      .filter(([, quantos]) => (quantos ?? 0) > 0)
+      .map(([rotulo, quantos]) => (
+        <li key={rotulo}>
+          {rotulo}: {fmt.number(quantos ?? 0)}
+        </li>
+      ));
   };
 
   const eligibleSuccessors = state.members.filter((member) => {
@@ -198,32 +218,37 @@ export default function MembrosPage() {
           </Link>
         }
         title="Membros"
-        meta={`${active.length} de ${limit} participações · ${removed.length} encerrada(s)`}
+        // U-218: quantos Membros e o limite do plano, ditos por extenso; os encerrados só quando há.
+        meta={`${fmt.contagem(active.length, "Membro", "Membros")} · limite do plano: ${fmt.number(limit)}${
+          removed.length > 0 ? ` · ${fmt.contagem(removed.length, "encerrado", "encerrados")}` : ""
+        }`}
         actions={
-          <>
-            <Button
-              onClick={openTransfer}
-              disabled={state.workspace.ownerMemberId !== memberId}
-              disabledReason="Só o Proprietário do Espaço de Trabalho transfere a propriedade."
-            >
-              Transferir propriedade
-            </Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setInviting(true);
-              setError(null);
+          // U-201: Convidar é a ação da tela; transferir a propriedade, rara e sem volta, fica no fim do ⋯, em vermelho.
+          <AcoesDoCabecalho
+            primaria={{
+              rotulo: "Convidar Membro",
+              onClick: () => {
+                setInviting(true);
+                setError(null);
+              },
+              ...(!mayGovern || atLimit
+                ? {
+                    desligadoPor: !mayGovern
+                      ? "Só um Administrador ou o Proprietário convida um Membro."
+                      : `O limite de ${fmt.contagem(limit, "Membro", "Membros")} do Espaço de Trabalho foi atingido.`,
+                  }
+                : {}),
             }}
-            disabled={!mayGovern || atLimit}
-            disabledReason={
-              !mayGovern
-                ? "Só um Administrador ou o Proprietário convida um Membro."
-                : `O limite de ${limit} Membros do Espaço de Trabalho foi atingido.`
-            }
-          >
-            Convidar Membro
-          </Button>
-          </>
+            destrutivas={[
+              {
+                label: "Transferir propriedade…",
+                onSelect: openTransfer,
+                ...(state.workspace.ownerMemberId !== memberId
+                  ? { disabledReason: "Só o Proprietário do Espaço de Trabalho transfere a propriedade." }
+                  : {}),
+              },
+            ]}
+          />
         }
       />
 
@@ -274,7 +299,7 @@ export default function MembrosPage() {
                       onChange={setInviteRoleId}
                       options={invitableRoles.map((role) => ({
                         value: role.id,
-                        label: role.system ? `${role.name} (sistema)` : `${role.name} (teto ${role.base})`,
+                        label: role.system ? `${role.name} (sistema)` : `${role.name} (${tetoDoPapel(role.base)})`,
                       }))}
                     />
                   )}
@@ -315,6 +340,7 @@ export default function MembrosPage() {
         ) : null}
         {target && preview ? (
           <ConfirmDialog
+            modo="confirmacao"
             open={target !== undefined && preview !== null}
             title={`Remover ${target?.displayName ?? "Membro"}`}
             description="O Membro não é apagado: a autoria de tudo o que ele fez continua registrada. O que ele possuía e as Conversas que ele atendia passam ao Sucessor; as Tarefas e os itens de Checklist que ele apenas executava ficam sem Responsável."
@@ -342,7 +368,7 @@ export default function MembrosPage() {
               <div className="mt-3 grid gap-4 sm:grid-cols-2">
                 <div>
                   <p className="app-coluna">
-                    Passa ao Sucessor ({totalAPassar})
+                    Passa ao Sucessor ({fmt.number(totalAPassar)})
                   </p>
                   {noCrm && totalAPassar === 0 ? (
                     <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>Nada a transferir.</p>
@@ -364,7 +390,7 @@ export default function MembrosPage() {
                 </div>
                 <div>
                   <p className="app-coluna">
-                    Fica sem Responsável ({totalALiberar})
+                    Fica sem Responsável ({fmt.number(totalALiberar)})
                   </p>
                   {totalALiberar === 0 ? (
                     <p className="app-base mt-1" style={{ color: "var(--texto-3)" }}>Nada a liberar.</p>
@@ -381,10 +407,15 @@ export default function MembrosPage() {
               </div>
 
               <ul className="app-base mt-3 space-y-0.5" style={{ color: "var(--texto-3)" }}>
-                <li>{preview.pendingApprovals} Solicitação(ões) de Aprovação passam ao Sucessor.</li>
                 <li>
-                  {preview.privateContainerGrants} Concessão(ões) sobre contêineres privados passam ao
-                  Sucessor.
+                  {`${fmt.contagem(preview.pendingApprovals, "Solicitação de Aprovação", "Solicitações de Aprovação")} ${concordar(preview.pendingApprovals, "passa", "passam")} ao Sucessor.`}
+                </li>
+                <li>
+                  {`${fmt.contagem(preview.privateContainerGrants, "Concessão", "Concessões")} sobre ${concordar(
+                    preview.privateContainerGrants,
+                    "um Espaço, Pasta ou Lista privada",
+                    "Espaços, Pastas ou Listas privadas",
+                  )} ${concordar(preview.privateContainerGrants, "passa", "passam")} ao Sucessor.`}
                 </li>
                 {/* Sem número: o servidor não manda a Sessão de Chat de outro Membro (DO-CHT-09, D-01), então a contagem daqui seria zero. */}
                 <li>As Sessões de Chat deste Membro deixam de ser acessíveis.</li>
@@ -398,10 +429,11 @@ export default function MembrosPage() {
                       value={successorId}
                       onChange={setSuccessorId}
                       placeholder="Escolher Sucessor"
-                      options={eligibleSuccessors.map((member) => ({
-                        value: member.id,
-                        label: `${member.displayName} · ${state.roles.find((r) => r.id === member.roleId)?.name}`,
-                      }))}
+                      options={eligibleSuccessors.map((member) => {
+                        // Sem Papel achado, só o nome: antes a opção dizia "Fulano · undefined".
+                        const papel = state.roles.find((r) => r.id === member.roleId)?.name;
+                        return { value: member.id, label: papel ? `${member.displayName} · ${papel}` : member.displayName };
+                      })}
                     />
                   )}
                 </Field>
@@ -413,7 +445,7 @@ export default function MembrosPage() {
         <Segmentos
           rotulo="Filtrar por estado"
           className="mb-3"
-          opcoes={FILTROS.map((valor) => ({ valor, rotulo: `${ROTULO_DO_FILTRO[valor]} (${contagem(valor)})` }))}
+          opcoes={FILTROS.map((valor) => ({ valor, rotulo: `${ROTULO_DO_FILTRO[valor]} (${fmt.number(quantosNoFiltro(valor))})` }))}
           valor={filtro}
           aoTrocar={setFiltro}
         />
@@ -421,7 +453,7 @@ export default function MembrosPage() {
         {filtro !== "removido" ? (
         <Section title="Participações" count={naTabela.length}>
           {naTabela.length === 0 ? (
-            <EmptyState title={`Nenhum Membro ${ROTULO_DO_FILTRO[filtro].toLowerCase()}.`} />
+            <EmptyState title={VAZIO_DO_FILTRO[filtro]} />
           ) : (
           <table className="tabela">
             <thead>
@@ -455,11 +487,12 @@ export default function MembrosPage() {
                       ) : null}
                     </td>
                     <td>
-                      {role?.name ?? "—"}
+                      {/* A célula vazia não escreve travessão (U-064): nada à vista, e a frase para o leitor de tela. */}
+                      {role?.name ?? <span className="sr-only">Sem Papel</span>}
                       {isOwner ? <span className="app-meta block">Proprietário</span> : null}
                     </td>
                     <td>
-                      <StateSeal state={member.state} />
+                      <StateSeal state={member.state} genero="masculino" />
                       {member.state === "ativo" ? (
                         <span className="app-meta">ativo</span>
                       ) : null}
@@ -468,30 +501,41 @@ export default function MembrosPage() {
                       {AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}
                     </td>
                     <td>
-                      <span className="app-meta app-numero">
-                        {member.joinedAt ? fmt.instant(member.joinedAt) : "—"}
-                      </span>
+                      {member.joinedAt ? (
+                        <span className="app-meta app-numero">{fmt.instant(member.joinedAt)}</span>
+                      ) : (
+                        <span className="sr-only">Ainda não entrou</span>
+                      )}
                     </td>
                     <td className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setRemoving(member.id);
-                          setSuccessorId("");
-                          setError(null);
-                        }}
-                        disabled={!mayGovern || isOwner || member.id === memberId}
-                        disabledReason={
-                          isOwner
-                            ? "Transfira a propriedade do Espaço de Trabalho antes de remover este Membro. Use “Transferir propriedade” no cabeçalho."
-                            : member.id === memberId
-                              ? "Você não encerra a própria participação por aqui."
-                              : "Só um Administrador ou o Proprietário encerra uma participação."
-                        }
-                      >
-                        Encerrar
-                      </Button>
+                      {/* Terceira passada · P3-6 (U-201, decisão do plano, para o dono vetar): o encerramento sai da vista e
+                          mora no ⋯ da linha, "Ações de {nome}", em vermelho, no padrão de Papéis, Equipes, Lixeira e
+                          Acessos. O WP6b o tinha deixado como ícone à vista em toda linha. O nome do ⋯ diz de quem é
+                          (U-185); desligado, o item diz por quê. O diálogo de sucessão e o ?remover-membro= não mudam. */}
+                      <ActionMenu
+                        label={`Ações de ${member.displayName}`}
+                        items={[
+                          {
+                            label: "Encerrar a participação…",
+                            icone: UserMinus,
+                            destructive: true,
+                            onSelect: () => {
+                              setRemoving(member.id);
+                              setSuccessorId("");
+                              setError(null);
+                            },
+                            ...(!mayGovern || isOwner || member.id === memberId
+                              ? {
+                                  disabledReason: isOwner
+                                    ? "Transfira a propriedade do Espaço de Trabalho antes de encerrar esta participação: use “Transferir propriedade” no menu do cabeçalho."
+                                    : member.id === memberId
+                                      ? "Você não encerra a própria participação por aqui."
+                                      : "Só um Administrador ou o Proprietário encerra uma participação.",
+                                }
+                              : {}),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 );
@@ -502,10 +546,11 @@ export default function MembrosPage() {
         </Section>
         ) : null}
 
-        {filtro === "todos" || filtro === "removido" ? (
+        {/* Na aba Todos, a seção só aparece quando há o que mostrar (U-201): vazia, repetia a aba Encerrados. */}
+        {(filtro === "todos" && removed.length > 0) || filtro === "removido" ? (
         <Section title="Participações encerradas" count={removed.length}>
           {removed.length === 0 ? (
-            <EmptyState title="Nenhuma participação encerrada." />
+            <EmptyState title={VAZIO_DO_FILTRO.removido} />
           ) : (
             <ul className="pilha-solta">
               {removed.map((member) => {

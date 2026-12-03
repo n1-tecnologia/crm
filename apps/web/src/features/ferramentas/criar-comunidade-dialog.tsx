@@ -11,10 +11,11 @@ import { Layers, UserPlus } from "lucide-react";
 import { useData, useRun } from "@/dados/store";
 import { CONFIGURACOES_PADRAO_DA_COMUNIDADE, criarComunidade, recusaDoCanal } from "@n1/dominio/operations";
 import type { ConfiguracoesDaComunidade } from "@n1/dominio/types";
-import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
 import { useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
-import { CONFIGURACAO_DA_COMUNIDADE_LABEL } from "./rotulos";
+import { CONFIGURACAO_DA_COMUNIDADE_LABEL, estadoDoCanal } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function CriarComunidadeDialog({ open, onClose, onCreated }: { readonly open: boolean; readonly onClose: () => void; readonly onCreated: (comunidadeId: string) => void }) {
   if (!open) return null;
@@ -37,11 +38,12 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
   const setCanalId = setCanalEscolhido;
   const [configuracoes, setConfiguracoes] = useState<ConfiguracoesDaComunidade>(CONFIGURACOES_PADRAO_DA_COMUNIDADE);
   const [erro, setErro] = useState<string | null>(null);
-  const recusaCanal = recusaDoCanal(state, canalId || undefined, "comunidades", crm);
+  const recusaCanal = limparMotivoDoDominio(recusaDoCanal(state, canalId || undefined, "comunidades", crm));
   const motivo = !nome.trim() ? "Dê um nome à Comunidade." : recusaCanal;
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Nova Comunidade"
       description="O provedor cria a comunidade e o Grupo de avisos juntos; a plataforma grava os dois. Depois, vincule Grupos existentes ou crie Grupos já dentro dela."
@@ -51,7 +53,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
       onConfirm={() => {
         const r = run((data, me) => criarComunidade(data, me, { nome, descricao, canalId, configuracoes }, crm));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         onCreated(r.value.comunidade.id);
@@ -71,8 +73,8 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
                 onChange={setCanalId}
                 placeholder="Escolher o Canal"
                 options={canais.map((c) => {
-                  const r = recusaDoCanal(state, c.id, "comunidades", crm);
-                  return { value: c.id, label: c.nome, detail: c.conexao === "conectada" ? "conectado" : c.conexao, ...(r ? { disabledReason: r } : {}) };
+                  const r = limparMotivoDoDominio(recusaDoCanal(state, c.id, "comunidades", crm));
+                  return { value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao), ...(r ? { disabledReason: semCodigoDeRegra(r) } : {}) };
                 })}
               />
             )}
@@ -91,7 +93,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
             ligado: configuracoes[chave],
             onChange: (v) => setConfiguracoes((atual) => ({ ...atual, [chave]: v })),
           }))}
-          ajuda="Valem no provedor; a plataforma não as copia para os Grupos (RN-COM-10)."
+          ajuda="Valem no provedor; a plataforma não as copia para os Grupos."
         />
         {erro ? (
           <p role="alert" className="app-base" style={{ color: "var(--erro)" }}>

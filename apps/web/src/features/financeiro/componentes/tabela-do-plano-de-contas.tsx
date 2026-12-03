@@ -20,10 +20,16 @@
  * dois como obrigatórios em `CORPO_IMPORTAR_PLANO_CONTAS`, ao contrário da
  * leitura, onde os dois filtros são opcionais) — o botão "Importar CSV"
  * fica desabilitado até que ambos estejam escolhidos, para nunca abrir um
- * diálogo que terminaria em 400.
+ * diálogo que terminaria em 400. O campo de arquivo escondido segue o botão
+ * (U-178): fora da ordem de Tab, desligado junto, e a confirmação sem Empresa
+ * ou Tipo diz o que falta em vez de sair em silêncio.
+ *
+ * `CabecalhoDoPlanoDeContas` é o título com os dois filtros: a página o mostra
+ * também quando a leitura falha (U-170), para a pessoa trocar a Empresa que
+ * causou a falha sem sair da tela.
  */
 
-import { type ChangeEvent, useId, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { LinhaDoPlanoDeContas } from "../dados/plano-contas";
 import { importarPlanoDeContas, removerLinhaDoPlanoDeContas } from "../dados/acoes";
@@ -36,7 +42,9 @@ import {
   BarraDeFiltros,
   Button,
   ConfirmDialog,
+  contagem,
   CorpoDeTela,
+  Dica,
   EmptyState,
   PageHeader,
   Select,
@@ -44,14 +52,19 @@ import {
   Toggle,
 } from "@/features/shell/ui";
 
+const MOTIVO_SEM_FILTRO = "Escolha a Empresa e o Tipo antes de importar.";
+
 const OPCOES_DE_TIPO = [
   { value: "", label: "Todos os tipos" },
   { value: "pagar", label: "Pagar" },
   { value: "receber", label: "Receber" },
 ] as const;
 
+/** "1 linha", "1.200 linhas": a contagem da casca (U-064), com o milhar e o zero no plural. */
+const linhasPorExtenso = (n: number): string => contagem(n, "linha", "linhas");
+
 /** O par (Tipo) do filtro — vive aqui, não em arquivo próprio, porque só esta tela tem essa dimensão. */
-function SelectDeTipo() {
+function SelectDeTipo({ id }: { readonly id?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tipo = searchParams.get("tipo") ?? "";
@@ -64,7 +77,41 @@ function SelectDeTipo() {
     router.replace(texto ? `?${texto}` : "?", { scroll: false });
   }
 
-  return <Select size="sm" placeholder="Todos os tipos" value={tipo} onChange={mudar} options={OPCOES_DE_TIPO} />;
+  return <Select {...(id ? { id } : {})} size="sm" placeholder="Todos os tipos" value={tipo} onChange={mudar} options={OPCOES_DE_TIPO} />;
+}
+
+/**
+ * O título e os dois filtros, cada um com o nome dito ao leitor de tela
+ * (U-033): sem rótulo, o seletor era anunciado só como "caixa de combinação".
+ */
+export function CabecalhoDoPlanoDeContas({
+  meta,
+  acoes,
+}: {
+  readonly meta?: string;
+  readonly acoes?: ReactNode;
+}) {
+  const idEmpresa = useId();
+  const idTipo = useId();
+  return (
+    <>
+      <PageHeader title="Plano de contas" {...(meta !== undefined ? { meta } : {})} {...(acoes !== undefined ? { actions: acoes } : {})} />
+      <BarraDeFiltros>
+        <div className="w-56">
+          <label htmlFor={idEmpresa} className="sr-only">
+            Empresa
+          </label>
+          <FiltroDeEmpresa id={idEmpresa} />
+        </div>
+        <div className="w-44">
+          <label htmlFor={idTipo} className="sr-only">
+            Tipo
+          </label>
+          <SelectDeTipo id={idTipo} />
+        </div>
+      </BarraDeFiltros>
+    </>
+  );
 }
 
 export function TabelaDoPlanoDeContas({
@@ -111,7 +158,12 @@ export function TabelaDoPlanoDeContas({
   }
 
   async function confirmarImportacao(): Promise<void> {
-    if (!linhasParaImportar || !empresa || (tipo !== "pagar" && tipo !== "receber")) return;
+    if (!linhasParaImportar) return;
+    if (!empresa || (tipo !== "pagar" && tipo !== "receber")) {
+      fecharImportacao();
+      setToast({ tone: "error", texto: MOTIVO_SEM_FILTRO });
+      return;
+    }
     setEnviando(true);
     const resultado = await importarPlanoDeContas({
       empresa,
@@ -125,7 +177,10 @@ export function TabelaDoPlanoDeContas({
     });
     setEnviando(false);
     if (resultado.ok) {
-      setToast({ tone: "success", texto: `${linhasParaImportar.length} linha(s) importada(s).` });
+      setToast({
+        tone: "success",
+        texto: `${contagem(linhasParaImportar.length, "linha importada", "linhas importadas")}.`,
+      });
       fecharImportacao();
     } else {
       setToast({ tone: "error", texto: resultado.erro });
@@ -146,7 +201,9 @@ export function TabelaDoPlanoDeContas({
   }
 
   const colunas: ReadonlyArray<Column<LinhaDoPlanoDeContas>> = [
-    { key: "id", label: "id", render: (linha) => <span className="app-meta">{linha.id}</span> },
+    // "ID" é sigla, em caixa alta como no CRM ("ID do número", "ID da conta" na ficha do Canal) e nas Aprovações
+    // pendentes e nos Problemas (U-064).
+    { key: "id", label: "ID", render: (linha) => <span className="app-meta">{linha.id}</span> },
     {
       key: "conteudo",
       label: "Conteúdo",
@@ -172,34 +229,35 @@ export function TabelaDoPlanoDeContas({
 
   return (
     <>
-      <PageHeader
-        title="Plano de contas"
-        meta={linhas ? `${linhas.length} linha(s)` : undefined}
-        actions={
+      <CabecalhoDoPlanoDeContas
+        {...(linhas ? { meta: linhasPorExtenso(linhas.length) } : {})}
+        acoes={
           <span className="flex items-center gap-2">
-            <input ref={inputRef} type="file" accept=".csv" className="sr-only" onChange={(event) => void aoEscolherArquivo(event)} />
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={abrirSeletorDeArquivo}
+            {/* O campo escondido não é parada de Tab nem fica ligado com o botão desligado (U-178): só o botão abre o seletor. */}
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".csv"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
               disabled={importacaoDesabilitada}
-              disabledReason="Escolha a Empresa e o Tipo antes de importar."
-            >
-              Importar CSV
-            </Button>
+              onChange={(event) => void aoEscolherArquivo(event)}
+            />
+            {/* O que o botão aceita fica na dica dele, não fixo sobre a lista (U-209). Terceira passada · P3-6 (U-179): o
+                motivo do desligado é o DETALHE da dica (a segunda linha apagada que o sistema guarda para isso), só com o
+                botão desligado, e sai do `disabledReason` do Button: antes o balão mostrava só a nota e o motivo ficava no
+                title nativo. A dica o diz ao leitor de tela uma vez só, junto da nota (`juntarFrases`), como o
+                `desligadoPor` do BotaoDeIcone. O `disabled` fica: o botão segue focável, com o clique engolido. */}
+            <Dica texto="Importa um arquivo .csv; planilha .xlsx ainda não é aceita" {...(importacaoDesabilitada ? { detalhe: MOTIVO_SEM_FILTRO } : {})}>
+              <Button variant="primary" size="sm" onClick={abrirSeletorDeArquivo} disabled={importacaoDesabilitada}>
+                Importar CSV
+              </Button>
+            </Dica>
             {lidoEm ? <BotaoAtualizar lidoEm={lidoEm} /> : null}
           </span>
         }
       />
-
-      <BarraDeFiltros>
-        <div className="w-56">
-          <FiltroDeEmpresa />
-        </div>
-        <div className="w-44">
-          <SelectDeTipo />
-        </div>
-      </BarraDeFiltros>
 
       <CorpoDeTela>
         {toast ? (
@@ -208,14 +266,10 @@ export function TabelaDoPlanoDeContas({
           </Toast>
         ) : null}
 
-        <p className="app-meta">
-          Arquivo .csv apenas — importação de planilha (.xlsx) ainda não está disponível nesta tela.
-        </p>
-
         {linhas === null ? (
           <EmptyState
             title="Escolha uma Empresa para ver o Plano de contas."
-            hint="O Plano de contas é filtrado por Empresa — escolha uma acima para começar."
+            hint="O Plano de contas é separado por Empresa: escolha uma no filtro acima."
           />
         ) : (
           <RecordList
@@ -230,7 +284,7 @@ export function TabelaDoPlanoDeContas({
       <ConfirmDialog
         open={removendo !== null}
         title="Remover esta linha do Plano de contas"
-        description="A linha some do que o Agente consulta para classificar a próxima conta a pagar. Não é um Status arquivado — é remoção de verdade."
+        description="A linha some do que o Agente consulta para classificar a próxima conta a pagar. Não é um Status arquivado: é remoção de verdade."
         confirmLabel="Remover"
         destructive
         {...(enviando ? { confirmDisabledReason: "Removendo…" } : {})}
@@ -239,9 +293,10 @@ export function TabelaDoPlanoDeContas({
       />
 
       <ConfirmDialog
+        modo="confirmacao"
         open={linhasParaImportar !== null}
         wide
-        title={`Importar ${linhasParaImportar?.length ?? 0} linha(s) para o Plano de contas`}
+        title={`Importar ${linhasPorExtenso(linhasParaImportar?.length ?? 0)} para o Plano de contas`}
         description="Esta tabela é a mesma que o Agente consulta para classificar a próxima conta a pagar. Depois de importar, a classificação automática do próximo lançamento pode mudar."
         confirmLabel="Importar e mudar a classificação"
         cancelLabel="Cancelar"

@@ -22,6 +22,7 @@ import type { Id } from "@n1/dominio/types";
 import { AUTONOMY_LABEL, LIFECYCLE_LABEL } from "@/features/shell/format";
 import { ConfirmDialog, Field, Pilula, Select } from "@/features/shell/ui";
 import { EFEITO_LABEL, EFEITO_TOM } from "../rotulos";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const SEM_AGENTE_AO_ALCANCE = "Você não governa nenhum Agente que possa receber Concessões.";
 
@@ -33,6 +34,38 @@ const SEM_AGENTE_AO_ALCANCE = "Você não governa nenhum Agente que possa recebe
  */
 export function recusaDeConcederAAlgumAgente(state: DataState, memberId: Id): string | undefined {
   return recusaDeConvidado(state, memberId, "edita Agente") ?? (agentesGovernaveisPor(state, memberId).length === 0 ? SEM_AGENTE_AO_ALCANCE : undefined);
+}
+
+/** WP6a (U-139): a lista do diálogo, aberto pela ficha do Agente, nasce vazia — sem Habilidade publicada, ou com todas já concedidas. */
+const SEM_HABILIDADE_PARA_CONCEDER = "Nenhuma Habilidade publicada para conceder. Publique uma em Personalizar › Habilidades.";
+
+/**
+ * O botão "Conceder Habilidade" da ficha do Agente desliga ANTES de abrir uma
+ * lista vazia, com o caminho para resolver (publicar uma Habilidade).
+ */
+export function recusaDeConcederAoAgente(state: DataState, agentId: Id): string | undefined {
+  const concediveis = state.skills.filter(
+    (s) => s.lifecycle === "ativo" && versaoCorrenteDaHabilidade(s) !== undefined && !state.skillGrants.some((g) => g.agentId === agentId && g.skillId === s.id),
+  );
+  if (concediveis.length > 0) return undefined;
+  const publicadas = state.skills.some((s) => s.lifecycle === "ativo" && versaoCorrenteDaHabilidade(s) !== undefined);
+  return publicadas ? "Todas as Habilidades publicadas já estão concedidas a este Agente." : SEM_HABILIDADE_PARA_CONCEDER;
+}
+
+/**
+ * O lado que o diálogo recebe fixo, como texto: o rótulo, o nome e o detalhe (U-025). Não se escolhe, então não tem
+ * borda, seta nem parada de Tab.
+ */
+function LadoFixo({ rotulo, valor, detalhe }: { readonly rotulo: string; readonly valor: string; readonly detalhe?: string }) {
+  return (
+    <dl data-lado-fixo="">
+      <dt className="rotulo">{rotulo}</dt>
+      <dd className="app-base" style={{ color: "var(--texto)" }}>
+        {valor}
+      </dd>
+      {detalhe ? <dd className="app-meta">{detalhe}</dd> : null}
+    </dl>
+  );
 }
 
 export function ConcederHabilidadeDialog({
@@ -95,7 +128,7 @@ export function ConcederHabilidadeDialog({
   const confirmar = () => {
     const r = run((data, me) => concederHabilidade(data, me, { agentId, skillId, ...(pinnedVersion !== undefined ? { pinnedVersion } : {}) }));
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     reset();
@@ -104,9 +137,17 @@ export function ConcederHabilidadeDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
-      title="Conceder a um Agente"
-      description="A Concessão é a única origem de executar (RN-HAB-12) e não amplia permissão alguma: as Ferramentas obrigatórias precisam estar permitidas ao Agente. Isto cria a Versão seguinte do Agente, válida a partir da próxima Execução (RN-AGE-06)."
+      // WP6a (U-141): o título diz o que vai acontecer com o lado que já está escolhido; o verbo é o mesmo do botão e da confirmação.
+      title={
+        agenteFixo !== undefined
+          ? `Conceder uma Habilidade a ${agente?.name ?? "este Agente"}`
+          : habilidadeFixa !== undefined
+            ? `Conceder “${skill?.name ?? "esta Habilidade"}” a um Agente`
+            : "Conceder uma Habilidade a um Agente"
+      }
+      description="O Agente passa a usar a Habilidade na próxima vez que rodar. Conceder não libera Ferramenta nenhuma: as que a Habilidade exige precisam estar permitidas ao Agente. Isto cria a Versão seguinte do Agente."
       confirmLabel="Conceder"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -116,60 +157,90 @@ export function ConcederHabilidadeDialog({
       }}
     >
       <div className="grid gap-5">
-        <Field label="Agente" required>
-          {(id) => (
-            <Select
-              id={id}
-              value={agentId}
-              onChange={setAgentId}
-              searchable
-              placeholder={semAgente ? "Nenhum Agente ao seu alcance" : "Escolher o Agente"}
-              disabled={agenteFixo !== undefined || semAgente !== undefined}
-              disabledReason={semAgente ?? "O Agente é o desta ficha."}
-              options={[
-                ...governaveis.map((a) => {
-                  const v = versaoCorrenteDoAgente(a);
-                  return { value: a.id, label: a.name, detail: `${LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle}${v ? ` · ${AUTONOMY_LABEL[v.autonomy] ?? v.autonomy}` : ""}` };
-                }),
-                ...arquivados.map((a) => ({ value: a.id, label: a.name, detail: LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle, disabledReason: "Um Agente arquivado ou na lixeira não recebe Concessões." })),
-              ]}
-            />
-          )}
-        </Field>
-        <Field label="Habilidade" required hint="Só uma Habilidade ativa com Versão publicada é exercível (RN-HAB-03).">
-          {(id) => (
-            <Select
-              id={id}
-              value={skillId}
-              onChange={(v) => {
-                setSkillId(v);
-                setVersao("");
-              }}
-              searchable
-              placeholder="Escolher a Habilidade"
-              disabled={habilidadeFixa !== undefined}
-              disabledReason="A Habilidade é a desta ficha."
-              options={state.skills
-                .filter((s) => s.lifecycle === "ativo" || s.id === habilidadeFixa)
-                .flatMap((s) => {
-                  const c = versaoCorrenteDaHabilidade(s);
-                  // A Habilidade desta ficha entra mesmo sem Versão publicada (a Concessão nasce indisponível, RN-HAB-03):
-                  // o valor precisa existir nas opções, senão o Select mostra o placeholder como se nada tivesse sido escolhido.
-                  if (!c && s.id !== habilidadeFixa) return [];
-                  const concedida = agente !== undefined && state.skillGrants.some((g) => g.agentId === agente.id && g.skillId === s.id);
-                  return [
-                    {
-                      value: s.id,
-                      label: s.name,
-                      detail: c ? `v${c.number} · ${EFEITO_LABEL[efeitoDeclarado(state, c)]}${s.ownership === "plataforma" ? " · da plataforma" : ""}` : "sem Versão publicada",
-                      ...(concedida ? { disabledReason: "Esta Habilidade já está concedida a este Agente." } : {}),
-                    },
-                  ];
-                })}
-            />
-          )}
-        </Field>
-        <Field label="Versão" hint="Seguir a corrente acompanha cada publicação; fixar prende a Concessão a uma Versão publicada (RN-HAB-03).">
+        {/*
+          U-025 — o lado que vem fixo (o Agente da ficha dele, a Habilidade da ficha dela) é texto, não um seletor
+          desligado igual aos que se escolhem; e o motivo de um seletor desligado é ajuda à vista, embaixo dele.
+        */}
+        {agenteFixo !== undefined ? (
+          <LadoFixo
+            rotulo="Agente"
+            valor={agente?.name ?? "Agente não encontrado"}
+            {...(agente
+              ? { detalhe: `${LIFECYCLE_LABEL[agente.lifecycle] ?? agente.lifecycle}${versaoDoAgente ? ` · ${AUTONOMY_LABEL[versaoDoAgente.autonomy] ?? versaoDoAgente.autonomy}` : ""}` }
+              : {})}
+          />
+        ) : (
+          <Field label="Agente" required {...(semAgente ? { hint: semAgente } : {})}>
+            {(id) => (
+              <Select
+                id={id}
+                value={agentId}
+                onChange={setAgentId}
+                searchable
+                placeholder={semAgente ? "Nenhum Agente ao seu alcance" : "Escolher o Agente"}
+                disabled={semAgente !== undefined}
+                disabledReason={semAgente ?? ""}
+                options={[
+                  ...governaveis.map((a) => {
+                    const v = versaoCorrenteDoAgente(a);
+                    return { value: a.id, label: a.name, detail: `${LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle}${v ? ` · ${AUTONOMY_LABEL[v.autonomy] ?? v.autonomy}` : ""}` };
+                  }),
+                  ...arquivados.map((a) => ({ value: a.id, label: a.name, detail: LIFECYCLE_LABEL[a.lifecycle] ?? a.lifecycle, disabledReason: "Um Agente arquivado ou na lixeira não recebe Concessões." })),
+                ]}
+              />
+            )}
+          </Field>
+        )}
+        {habilidadeFixa !== undefined ? (
+          <LadoFixo
+            rotulo="Habilidade"
+            valor={skill?.name ?? "Habilidade não encontrada"}
+            {...(skill
+              ? {
+                  detalhe: corrente
+                    ? `v${corrente.number} · ${EFEITO_LABEL[efeitoDeclarado(state, corrente)]}${skill.ownership === "plataforma" ? " · da plataforma" : ""}`
+                    : "sem Versão publicada",
+                }
+              : {})}
+          />
+        ) : (
+          <Field label="Habilidade" required hint="Só aparece a Habilidade ativa com Versão publicada.">
+            {(id) => (
+              <Select
+                id={id}
+                value={skillId}
+                onChange={(v) => {
+                  setSkillId(v);
+                  setVersao("");
+                }}
+                searchable
+                placeholder="Escolher a Habilidade"
+                semOpcoes={SEM_HABILIDADE_PARA_CONCEDER}
+                options={state.skills
+                  .filter((s) => s.lifecycle === "ativo")
+                  .flatMap((s) => {
+                    const c = versaoCorrenteDaHabilidade(s);
+                    if (!c) return [];
+                    const concedida = agente !== undefined && state.skillGrants.some((g) => g.agentId === agente.id && g.skillId === s.id);
+                    return [
+                      {
+                        value: s.id,
+                        label: s.name,
+                        detail: `v${c.number} · ${EFEITO_LABEL[efeitoDeclarado(state, c)]}${s.ownership === "plataforma" ? " · da plataforma" : ""}`,
+                        ...(concedida ? { disabledReason: "Esta Habilidade já está concedida a este Agente." } : {}),
+                      },
+                    ];
+                  })}
+              />
+            )}
+          </Field>
+        )}
+        {/* U-025 — sem Habilidade escolhida, o porquê de a Versão estar desligada é a ajuda à vista do campo (era só a dica do ponteiro). */}
+        <Field
+          label="Versão"
+          // Terceira passada · P3-1 (U-138): o efeito para o Agente, sem a Concessão no meio da explicação.
+          hint={skill ? "Seguir a corrente usa sempre a Versão publicada mais nova; fixar mantém o Agente numa Versão publicada." : "Escolha a Habilidade antes: as Versões são as dela."}
+        >
           {(id) => (
             <Select
               id={id}
@@ -194,12 +265,12 @@ export function ConcederHabilidadeDialog({
         ) : null}
         {efeito && autonomo && (efeito === "externa" || efeito === "irreversivel") ? (
           <p className="app-sm rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            Este Agente é autônomo e a Habilidade declara {EFEITO_LABEL[efeito]}: o produto pode exigir aprovação de Administrador para esta Concessão (RN-HAB-11). A aprovação em tempo de exercício segue por Ferramenta (B22).
+            Este Agente é autônomo e a Habilidade declara {EFEITO_LABEL[efeito]}: um Administrador pode precisar aprovar esta Concessão. A aprovação de cada uso continua definida por Ferramenta.
           </p>
         ) : null}
         {disponibilidade && !disponibilidade.disponivel && !jaConcedida ? (
           <p className="app-sm rounded-[var(--r-controle)] px-3 py-2" style={{ background: "var(--aviso-lavado)", color: "var(--aviso)" }}>
-            A Concessão nascerá indisponível até resolver: {disponibilidade.motivos.join(" · ")}. Conceder não permite Ferramenta alguma (INV-HAB-06).
+            A Concessão nascerá indisponível até resolver: {disponibilidade.motivos.map(semCodigoDeRegra).join(" · ")}.
           </p>
         ) : null}
         {erro ? (

@@ -19,11 +19,14 @@ import Link from "next/link";
 import { use } from "react";
 import { useCanais } from "@/dados/crm/canais";
 import { useConversas } from "@/dados/crm/conversas";
+import { AGENTE_NAO_ENCONTRADO, MEMBRO_NAO_ENCONTRADO } from "@/dados/crm/sessao";
 import { useData } from "@/dados/store";
 import type { Queue } from "@n1/dominio/types";
 import { AVAILABILITY_LABEL, CHANNEL_TYPE_LABEL, CONVERSATION_STATE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import {
+  BotaoLink,
   CabecalhoDePainel,
   CorpoDeTela,
   EmptyState,
@@ -32,6 +35,7 @@ import {
   RecordPanel,
   RecordRow,
   StateSeal,
+  concordar,
 } from "@/features/shell/ui";
 
 const DISTRIBUTION_LABEL: Record<string, string> = {
@@ -43,17 +47,40 @@ const DISTRIBUTION_LABEL: Record<string, string> = {
 
 const WEEK_DAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
+/** A trilha da Fila (Caixa de Entrada › Configurações), a mesma na ficha e no não encontrado. */
+function TrilhaDaFila() {
+  return (
+    <>
+      <Link href="/crm/caixa-de-entrada" className="hover:underline">
+        Caixa de Entrada
+      </Link>
+      {" › "}
+      <Link href="/crm/caixa-de-entrada/configuracoes" className="hover:underline">
+        Configurações
+      </Link>
+    </>
+  );
+}
 
 export default function FilaPage({ params }: { params: Promise<{ fila: string }> }) {
   const { fila } = use(params);
   const queue = useData((data) => data.queues.find((q) => q.id === fila));
 
   if (!queue) {
+    // Terceira passada · P3-3 (U-019): o não encontrado tem a trilha da ficha e a saída para as Configurações (era um beco).
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Fila não encontrada" />
+        <PageHeader path={<TrilhaDaFila />} title="Fila não encontrada" />
         <CorpoDeTela>
-          <EmptyState title="Fila não encontrada." hint="Ela pode ter sido removida do Espaço de Trabalho." />
+          <EmptyState
+            title="Fila não encontrada."
+            hint="Ela pode ter sido removida do Espaço de Trabalho."
+            action={
+              <BotaoLink href="/crm/caixa-de-entrada/configuracoes" size="sm">
+                Voltar para Configurações
+              </BotaoLink>
+            }
+          />
         </CorpoDeTela>
       </div>
     );
@@ -86,20 +113,11 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        path={
-          <>
-            <Link href="/crm/caixa-de-entrada" className="hover:underline">
-              Caixa de Entrada
-            </Link>
-            {" › "}
-            <Link href="/crm/caixa-de-entrada/configuracoes" className="hover:underline">
-              Configurações
-            </Link>
-          </>
-        }
+        path={<TrilhaDaFila />}
         title={queue.name}
-        seal={<StateSeal state={queue.lifecycle} />}
-        meta={`${totalDeConversas ?? "—"} Conversa(s) ativa(s)`}
+        seal={<StateSeal state={queue.lifecycle} genero="feminino" />}
+        // O número concorda com a palavra (era "Conversa(s) ativa(s)") e leva o milhar (U-064); enquanto a contagem não chega, nada.
+        {...(totalDeConversas !== undefined ? { meta: fmt.contagem(totalDeConversas, "Conversa ativa", "Conversas ativas") } : {})}
       />
 
       <CorpoDeTela>
@@ -115,13 +133,13 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
               <CabecalhoDePainel titulo="Elegíveis" contagem={eligibleMemberIds.size} />
               <div className="p-3">
                 <p className="app-meta mb-2 px-1">
-                  Ser elegível concede ver as Conversas que passam por esta Fila — e nada além disso.
+                  Ser elegível concede ver as Conversas que passam por esta Fila, e nada além disso.
                 </p>
                 {eligibleMemberIds.size === 0 ? (
                   <EmptyState
                     compact
                     title="Nenhum Membro elegível."
-                    hint="Sem elegíveis, esta Fila não distribui: as Conversas ficam sem Atribuído."
+                    hint="Sem elegíveis, esta Fila não distribui: as Conversas ficam sem ninguém atribuído."
                   />
                 ) : (
                   <ul className="pilha-solta">
@@ -154,11 +172,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                           <div className="app-meta shrink-0 text-right">
                             <p>{AVAILABILITY_LABEL[member.availability.value] ?? member.availability.value}</p>
                             <p className="app-numero">
-                              <CargaDoMembro filaId={queue.id} membroId={memberId} />
-                              {queue.maxConversationsPerAttendant !== undefined
-                                ? ` de ${queue.maxConversationsPerAttendant}`
-                                : ""}{" "}
-                              Conversa(s)
+                              <CargaDoMembro filaId={queue.id} membroId={memberId} maximo={queue.maxConversationsPerAttendant} />
                             </p>
                           </div>
                         </li>
@@ -181,12 +195,15 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                 ) : (
                   <ul className="pilha-solta">
                     {conversations.map((conversation) => {
+                      // U-064: sem Atribuído, "Ninguém atribuído" (a frase da Caixa e da Tarefa); com um que o estado não conhece,
+                      // "Membro não encontrado" ou "Agente não encontrado", a frase do CRM inteiro, nunca "ninguém" nem
+                      // "indisponível" (aqui, o valor da Disponibilidade de atendimento dos elegíveis, logo acima).
                       const assignee =
-                        conversation.atribuido?.tipo === "membro"
-                          ? state.members.find((m) => m.id === conversation.atribuido?.id)?.displayName
-                          : conversation.atribuido?.tipo === "agente"
-                            ? state.agents.find((a) => a.id === conversation.atribuido?.id)?.name
-                            : undefined;
+                        conversation.atribuido === null
+                          ? NINGUEM_ATRIBUIDO
+                          : conversation.atribuido.tipo === "membro"
+                            ? (state.members.find((m) => m.id === conversation.atribuido?.id)?.displayName ?? MEMBRO_NAO_ENCONTRADO)
+                            : (state.agents.find((a) => a.id === conversation.atribuido?.id)?.name ?? AGENTE_NAO_ENCONTRADO);
                       return (
                         <li key={conversation.id}>
                           <Link
@@ -202,7 +219,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                             </span>
                             <span className="app-meta shrink-0 text-right">
                               <span className="block">{CONVERSATION_STATE_LABEL[conversation.situacao]}</span>
-                              <span className="block">{assignee ?? "sem Atribuído"}</span>
+                              <span className="block">{assignee}</span>
                               <span className="app-numero block">{fmt.relative(conversation.atualizadoEm)}</span>
                             </span>
                           </Link>
@@ -213,7 +230,7 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
                 )}
                 {totalDeConversas !== undefined && totalDeConversas > conversations.length ? (
                   <p className="app-meta app-numero px-1 pt-2">
-                    Mostrando {conversations.length} de {totalDeConversas}. Use os filtros da Caixa de Entrada para ver todas.
+                    Mostrando {fmt.number(conversations.length)} de {fmt.number(totalDeConversas)}. Use os filtros da Caixa de Entrada para ver todas.
                   </p>
                 ) : null}
               </div>
@@ -224,8 +241,8 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
             <RecordPanel title="Configuração">
               <dl>
                 <RecordRow label="Distribuição">{DISTRIBUTION_LABEL[queue.distribution]}</RecordRow>
-                <RecordRow label="Limite por atendente">
-                  {queue.maxConversationsPerAttendant ?? "sem limite"}
+                <RecordRow label="Limite por Atendente">
+                  {queue.maxConversationsPerAttendant === undefined ? "sem limite" : fmt.number(queue.maxConversationsPerAttendant)}
                 </RecordRow>
                 <RecordRow label="Proprietário padrão de Contato">{owner?.displayName ?? "não definido"}</RecordRow>
                 <RecordRow label="Horário de atendimento">
@@ -262,7 +279,14 @@ function FichaDaFila({ queue }: { readonly queue: Queue }) {
 }
 
 /** Quantas Conversas abertas o Membro tem nesta Fila: o `total` de uma consulta de uma linha. */
-function CargaDoMembro({ filaId, membroId }: { readonly filaId: string; readonly membroId: string }) {
+function CargaDoMembro({ filaId, membroId, maximo }: { readonly filaId: string; readonly membroId: string; readonly maximo: number | undefined }) {
+  const fmt = useFormat();
   const carga = useConversas({ filaId, atribuidoId: membroId, situacao: "aberta", limite: 1 });
-  return <>{carga.data?.total ?? "—"}</>;
+  const total = carga.data?.total;
+  // A leitura que falhou diz que falhou (com a api fora, "carregando" ficava para sempre).
+  if (total === undefined) return <>{carga.error ? "Conversas indisponíveis agora" : "carregando as Conversas"}</>;
+  // "5 de 15 Conversas", "1 Conversa", "1.234 Conversas": a palavra concorda com o último número (era "Conversa(s)"), e
+  // os números levam o milhar (U-064).
+  const ultimo = maximo ?? total;
+  return <>{`${fmt.number(total)}${maximo !== undefined ? ` de ${fmt.number(maximo)}` : ""} ${concordar(ultimo, "Conversa", "Conversas")}`}</>;
 }

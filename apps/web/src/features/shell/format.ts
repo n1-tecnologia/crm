@@ -14,12 +14,25 @@
 import { ROTULO_DO_TIPO_DE_CANAL } from "@n1/dominio/operations/canais";
 import type { Locale, Money, TaskDate } from "@n1/dominio/types";
 import { OBJECT_TYPE_LABEL, RESOURCE_TYPE_LABEL, TRIGGER_EVENT_LABEL } from "@n1/dominio/rotulos";
+import { contagem } from "./contagem";
 
 export { OBJECT_TYPE_LABEL, RESOURCE_TYPE_LABEL, TRIGGER_EVENT_LABEL };
+
+/*
+  Fechamento · Frente D (U-064): a contagem pura mora em `./contagem` (sem imports, para o barril não levar o
+  domínio às páginas públicas) e sai também daqui, para quem já importa `format.ts` fora de componente. Só 1 e -1
+  são singulares: o `Intl.PluralRules("pt-BR")` põe o 0 na categoria "one", e a tela quer "0 Equipes".
+*/
+export { concordar, contagem, ehSingular, formatarNumero, IDIOMA_PADRAO } from "./contagem";
 
 export interface Formatters {
   readonly money: (value: Money) => string;
   readonly number: (value: number) => string;
+  /**
+   * Fechamento · Frente D (U-064): "1 Tarefa", "19 Conversas", "33.835 registros", "0 Equipes", com o número no
+   * idioma do Locale. Só 1 e -1 pedem o singular (o zero vai no plural; ver `./contagem`).
+   */
+  readonly contagem: (valor: number, singular: string, plural: string) => string;
   /** An instant in time, rendered in the workspace timezone. */
   readonly instant: (iso: string) => string;
   /** A civil day carries no timezone: parsed and rendered as a plain date. */
@@ -53,6 +66,7 @@ export function makeFormatters(locale: Locale): Formatters {
         ? money.format(value.amount)
         : new Intl.NumberFormat(tag, { style: "currency", currency: value.currency }).format(value.amount),
     number: (value) => decimal.format(value),
+    contagem: (valor, singular, plural) => contagem(valor, singular, plural, tag),
     instant: (iso) => instant.format(new Date(iso)),
     civilDate: formatCivil,
     taskDate: (date) => (date.form === "civilDay" ? formatCivil(date.value) : instant.format(new Date(date.value))),
@@ -123,11 +137,29 @@ export const PRIORITY_LABEL: Record<string, string> = {
   semPrioridade: "Sem prioridade",
 };
 
+/**
+ * A classe de efeito pelo nome da ontologia: a pílula das fichas e dos editores da IA (Agente, Automação, Habilidade,
+ * Aprovações, Execução), onde a classe é o que se governa (a autonomia e a aprovação dependem dela).
+ */
 export const EFFECT_CLASS_LABEL: Record<string, string> = {
   leitura: "leitura",
   escritaReversivel: "escrita reversível",
   escritaIrreversivel: "escrita irreversível",
   externa: "externa",
+};
+
+/**
+ * O que a Ferramenta FAZ, em palavras de quem usa (U-147, U-181): "classe de efeito externa" é vocabulário interno.
+ * Um dicionário só para as duas telas que descrevem a Ferramenta (a descrição dos Plugins de IA › Personalizar e as
+ * Ferramentas de cada cartão de Configurações › Integrações): antes cada uma tinha o seu, com outras palavras, e a mesma
+ * Ferramenta saía com uma frase em cada lugar. Em minúscula, como os rótulos daqui; quem começa a frase com ele põe a
+ * maiúscula.
+ */
+export const O_QUE_A_FERRAMENTA_FAZ: Record<string, string> = {
+  leitura: "só lê",
+  escritaReversivel: "altera dados, dá para desfazer",
+  escritaIrreversivel: "altera dados, sem volta",
+  externa: "age fora do N1",
 };
 
 /**

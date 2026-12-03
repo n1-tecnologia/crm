@@ -16,7 +16,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { History, Send } from "lucide-react";
 import type { DataState, OperationResult } from "@n1/dominio/state";
 import { useData, useRun, useSession } from "@/dados/store";
+import { LADO_VAZIO, ladoSemValor } from "@/design/lado-do-registro";
+import { LIFECYCLE_LABEL } from "@/features/shell/format";
 import { consumirChegada, lerChegada, useRecente } from "@/features/shell/recente";
+import { limparTextoDoDominio } from "@/features/shell/texto-do-dominio";
 import { actorLabel, newestFirst } from "@n1/dominio/derive";
 import type { ActivityRecord, ActorRef, Comment, Id } from "@n1/dominio/types";
 import { useFormat } from "@/features/shell/use-format";
@@ -39,14 +42,16 @@ export function useAvisos(): { readonly avisos: ReactNode; readonly report: Repo
   }, [pathname]);
   // Cada `report` é um aviso novo, mesmo com o texto igual: a chave remonta o Toast (entra e conta de novo).
   const [serie, setSerie] = useState(0);
+  // Fechamento · Frente D (U-064): o aviso mostra a frase sem o código de regra nem o plural de máquina. A recusa
+  // costuma vir pronta do domínio ou da api, e a frase de sucesso às vezes junta um texto deles; a da tela passa igual.
   const report: Report = (result, message) => {
     setSerie((n) => n + 1);
     if (result.ok) {
       setError(null);
-      setNotice(message);
+      setNotice(limparTextoDoDominio(message));
     } else {
       setNotice(null);
-      setError(result.error ?? "Não foi possível concluir a operação.");
+      setError(result.error === undefined ? "Não foi possível concluir a operação." : limparTextoDoDominio(result.error));
     }
   };
   const avisos = (
@@ -126,7 +131,7 @@ export function EditorDeIdentificador({ placeholder, onAdd }: { readonly placeho
         }
       }}
     >
-      <TextInput value={texto} onChange={setTexto} placeholder={`${placeholder} — Enter acrescenta`} size="sm" />
+      <TextInput value={texto} onChange={setTexto} placeholder={`${placeholder}. Enter acrescenta.`} size="sm" />
     </span>
   );
 }
@@ -137,15 +142,52 @@ export function useNomeDoAtor(): (actor: ActorRef) => string {
   return (actor) => actorLabel(state, actor);
 }
 
+/**
+ * Um lado do "antes → depois" do Registro recolhido, como se lê (Fechamento · Frente D5, U-064, revisão). O domínio
+ * grava valores crus nos dois lados, e a linha os mostrava como vieram:
+ *  - sem valor (ausente, vazio, ou o travessão que o domínio grava no lugar do Canal que falta): "vazio"
+ *    (`design/lado-do-registro`);
+ *  - uma chave da família, pelo `rotuloDoValor` de quem monta a ficha (a Sincronização do Grupo e do Flow:
+ *    "nuncaConferido" vira "nunca conferido"; a da Comunidade, "nunca conferida");
+ *  - um ciclo de vida, pelo `LIFECYCLE_LABEL` da casca ("naLixeira" vira "na lixeira", na ficha do Documento);
+ *  - o resto (um nome, um Canal, "v3 publicada"), como veio.
+ */
+export function ladoDoRegistro(valor: string | undefined, rotuloDoValor?: (valor: string) => string): string {
+  if (valor === undefined || ladoSemValor(valor)) return LADO_VAZIO;
+  const daFamilia = rotuloDoValor?.(valor);
+  // Só um texto vale: um mapa lido com uma chave como "constructor" devolve o que mora no protótipo.
+  if (typeof daFamilia === "string" && daFamilia !== valor) return daFamilia;
+  return Object.hasOwn(LIFECYCLE_LABEL, valor) ? (LIFECYCLE_LABEL[valor] ?? valor) : valor;
+}
+
+/**
+ * O `rotuloDoValor` de um mapa de chaves (o `SINCRONIZACAO_LABEL` das Ferramentas): a chave do mapa vira o rótulo
+ * dela, e o resto passa igual. Só as chaves PRÓPRIAS do mapa contam (um nome como "constructor" não é chave).
+ */
+export function rotuloPeloMapa(mapa: Readonly<Record<string, string>>): (valor: string) => string {
+  return (valor) => (Object.hasOwn(mapa, valor) ? (mapa[valor] ?? valor) : valor);
+}
+
 /** O Registro de Atividade recolhido, em cima das notas. */
-export function RegistroRecolhido({ activity, authorLabel, vazio }: { readonly activity: readonly ActivityRecord[]; readonly authorLabel: (actor: ActorRef) => string; readonly vazio: string }) {
+export function RegistroRecolhido({
+  activity,
+  authorLabel,
+  vazio,
+  rotuloDoValor,
+}: {
+  readonly activity: readonly ActivityRecord[];
+  readonly authorLabel: (actor: ActorRef) => string;
+  readonly vazio: string;
+  /** As chaves da família no antes e depois, em palavras (`ladoDoRegistro`); sem ele, só o ciclo de vida da casca. */
+  readonly rotuloDoValor?: (valor: string) => string;
+}) {
   const fmt = useFormat();
   return (
     <details className="mb-3 rounded-[var(--r-painel)] px-3 py-2" style={{ background: "var(--superficie-1)", border: "1px solid var(--linha)" }}>
       <summary className="app-meta flex cursor-pointer items-center gap-2">
         <Icone de={History} tamanho="xs" />
         Registro de Atividade
-        <span className="app-numero">{activity.length}</span>
+        <span className="app-numero">{fmt.number(activity.length)}</span>
       </summary>
       <div className="mt-2">
         {activity.length === 0 ? (
@@ -155,8 +197,11 @@ export function RegistroRecolhido({ activity, authorLabel, vazio }: { readonly a
             {newestFirst(activity).map((record) => (
               <li key={record.id} className="app-sm" style={{ color: "var(--texto-2)" }}>
                 <span style={{ color: record.result === "failed" || record.result === "denied" ? "var(--erro)" : "var(--texto)" }}>{record.action}</span>
-                {record.before !== undefined || record.after !== undefined ? (
-                  <span className="app-meta"> · {record.before ?? "—"} → {record.after ?? "—"}</span>
+                {/* Fechamento · Frente D5 (U-064): o lado sem valor diz "vazio", como o `ActivityTimeline` (G5), sem travessão,
+                    também quando o domínio grava o travessão; a chave crua sai em palavras (`ladoDoRegistro`). Sem valor
+                    dos dois lados, a seta não diria nada. */}
+                {!ladoSemValor(record.before) || !ladoSemValor(record.after) ? (
+                  <span className="app-meta"> · {ladoDoRegistro(record.before, rotuloDoValor)} → {ladoDoRegistro(record.after, rotuloDoValor)}</span>
                 ) : null}
                 {record.detail ? <span className="app-meta block">{record.detail}</span> : null}
                 <span className="app-meta block">
@@ -218,7 +263,7 @@ export function NotasDoRegistro({
       <div ref={rolagem} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3">
         {antes}
         {notas.length === 0 ? (
-          <EmptyState compact title="Nenhuma nota ainda." hint={editavel ? (vazioDica ?? "O que você escrever aqui fica no registro, com autor e hora — não sai da plataforma.") : undefined} />
+          <EmptyState compact title="Nenhuma nota ainda." hint={editavel ? (vazioDica ?? "O que você escrever aqui fica no registro, com autor e hora, e não sai da plataforma.") : undefined} />
         ) : (
           <ol className="grid gap-3">
             {notas.map((nota) => {
@@ -298,6 +343,7 @@ export function AsideDeAtividade({
   report,
   vazioDoRegistro,
   vazioDica,
+  rotuloDoValor,
 }: {
   readonly comments: readonly Comment[];
   readonly activity: readonly ActivityRecord[];
@@ -307,6 +353,8 @@ export function AsideDeAtividade({
   readonly report: Report;
   readonly vazioDoRegistro: string;
   readonly vazioDica?: string;
+  /** Repassado ao Registro recolhido: as chaves da família em palavras (`rotuloPeloMapa(SINCRONIZACAO_LABEL)` no Grupo). */
+  readonly rotuloDoValor?: (valor: string) => string;
 }) {
   return (
     <aside
@@ -321,7 +369,7 @@ export function AsideDeAtividade({
         authorLabel={authorLabel}
         report={report}
         {...(vazioDica ? { vazioDica } : {})}
-        antes={<RegistroRecolhido activity={activity} authorLabel={authorLabel} vazio={vazioDoRegistro} />}
+        antes={<RegistroRecolhido activity={activity} authorLabel={authorLabel} vazio={vazioDoRegistro} {...(rotuloDoValor ? { rotuloDoValor } : {})} />}
       />
     </aside>
   );

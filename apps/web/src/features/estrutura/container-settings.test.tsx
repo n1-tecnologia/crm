@@ -7,9 +7,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
-import { blockedAbove, createFieldDefinition, overrideStatusSet, setContainerBlock } from "@n1/dominio/operations/configuration";
+import {
+  blockedAbove,
+  createFieldDefinition,
+  createTaskType,
+  overrideStatusSet,
+  setContainerBlock,
+  setContainerFeature,
+} from "@n1/dominio/operations/configuration";
+import { createTask } from "@n1/dominio/operations";
 import { createFolder, createList, createSpace } from "@n1/dominio/operations/structure";
 import type { DataState } from "@n1/dominio/state";
 import { StoreProvider } from "@/dados/store";
@@ -105,13 +113,13 @@ describe("ContainerSettings — a aba vem da URL", () => {
 
     expect(abaSelecionada()).toBe("Geral");
     expect(screen.queryByRole("tab", { name: "Formulários" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Modelo e canais" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Modelo e Canais" })).toBeNull();
   });
 
-  it("a Lista tem Visualizações depois de Tipos de Tarefa, e Formulários e Modelo e canais no fim", () => {
+  it("a Lista tem Visualizações depois de Tipos de Tarefa, e Formulários e Modelo e Canais no fim", () => {
     montar("list", "lst_prospeccao");
     const nomes = screen.getAllByRole("tab").map((aba) => aba.textContent);
-    expect(nomes).toEqual(["Geral", "Status", "Funcionalidades", "Campos", "Tipos de Tarefa", "Visualizações", "Formulários", "Modelo e canais"]);
+    expect(nomes).toEqual(["Geral", "Status", "Funcionalidades", "Campos", "Tipos de Tarefa", "Visualizações", "Formulários", "Modelo e Canais"]);
   });
 
   it("o Espaço também tem a aba Visualizações, com o editor e a linha de origem", () => {
@@ -169,14 +177,14 @@ describe("ContainerSettings — a linha de origem de cada aba (D-16)", () => {
     expect(screen.getByText("Herdado de Espaço Operações novas")).toBeTruthy();
   });
 
-  it("Lista com Conjunto próprio mostra \"Definido aqui\"", () => {
+  it("Lista com Conjunto próprio mostra \"Definido nesta Lista\" (segunda passada, U-048: era \"Definido aqui\")", () => {
     const { estado, dono, listaId } = cadeia();
     const r = overrideStatusSet(estado, dono, "list", listaId);
     if (!r.ok) throw new Error(r.error);
     navegacao.params = new URLSearchParams({ aba: "status" });
     montar("list", listaId, estado);
 
-    expect(screen.getByText("Definido aqui")).toBeTruthy();
+    expect(screen.getByText("Definido nesta Lista")).toBeTruthy();
     expect(screen.queryByText(/Herdado de/)).toBeNull();
   });
 
@@ -221,7 +229,7 @@ describe("ContainerSettings — a linha de origem de cada aba (D-16)", () => {
     for (const interruptor of screen.getAllByRole("switch")) expect(interruptor.hasAttribute("disabled") || interruptor.getAttribute("aria-disabled") === "true").toBe(true);
   });
 
-  it("Campos de uma Pasta com 1 Campo próprio sob Espaço com 2: \"1 definido aqui · 2 herdados\"", () => {
+  it("Campos de uma Pasta com 1 Campo próprio sob Espaço com 2: \"1 definido nesta Pasta · 2 herdados\"", () => {
     const { estado, dono, espacoId, pastaId } = cadeia();
     for (const nome of ["Região", "Segmento"]) {
       const r = createFieldDefinition(estado, dono, { name: nome, type: "text", definedAtType: "space", definedAtId: espacoId });
@@ -232,15 +240,64 @@ describe("ContainerSettings — a linha de origem de cada aba (D-16)", () => {
     navegacao.params = new URLSearchParams({ aba: "campos" });
     montar("folder", pastaId, estado);
 
-    expect(screen.getByText("1 definido aqui · 2 herdados")).toBeTruthy();
+    expect(screen.getByText("1 definido nesta Pasta · 2 herdados")).toBeTruthy();
   });
 
-  it("Tipos de Tarefa sem nenhum Tipo: \"0 definidos aqui · 0 herdados\"", () => {
+  it("Tipos de Tarefa sem Tipo próprio: o padrão da plataforma conta como herdado do Espaço e aparece uma vez só (WP4)", () => {
     const { estado, pastaId } = cadeia();
     navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
     montar("folder", pastaId, estado);
 
-    expect(screen.getByText("0 definidos aqui · 0 herdados")).toBeTruthy();
+    // Antes: "0 definidos aqui · 0 herdados" logo acima de um Tipo listado (escritor-A-13); desde a segunda passada (U-048) a contagem diz só o que existe.
+    expect(screen.getByText("1 herdado")).toBeTruthy();
+    const herdados = screen.getByRole("region", { name: "Tipos herdados" });
+    expect(within(herdados).getByText("Tarefa")).toBeTruthy();
+    expect(within(herdados).getByText(/padrão da plataforma · de Espaço Operações novas/)).toBeTruthy();
+    // Um vazio só, e sem a lista acumulada repetindo o mesmo Tipo.
+    expect(screen.getAllByText("Tarefa")).toHaveLength(1);
+    expect(screen.getAllByText(/Nenhum Tipo/)).toHaveLength(1);
+  });
+
+  it("no Espaço, o Tipo padrão é dele: \"1 definido neste Espaço\", listado uma vez", () => {
+    const { estado, espacoId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    montar("space", espacoId, estado);
+
+    expect(screen.getByText("1 definido neste Espaço")).toBeTruthy();
+    expect(screen.getAllByText("Tarefa")).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Tipos herdados" })).toBeNull();
+  });
+
+  it("Campos sem nada: um vazio só, sem a lista acumulada em cima (WP4, trabalho-35)", () => {
+    const { estado, listaId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "campos" });
+    montar("list", listaId, estado);
+
+    expect(screen.getByText("Nenhum Campo definido neste nível.")).toBeTruthy();
+    expect(screen.queryByText(/Nenhuma Definição de Campo/)).toBeNull();
+    expect(screen.queryByText(/lista acumulada/)).toBeNull();
+  });
+
+  it("o ⋯ de cada Status tem ícone em todo item e o «Remover» depois do separador das destrutivas (WP4)", () => {
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montar("space", "spc_com");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Ações de / })[0]!);
+
+    const menu = screen.getByRole("menu");
+    for (const item of within(menu).getAllByRole("menuitem")) expect(item.querySelector("svg")).not.toBeNull();
+    const remover = within(menu).getByRole("menuitem", { name: "Remover" });
+    expect(remover.closest("li")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+  });
+
+  it("Status herdados aparecem na aba, só leitura, com a frase sem \"contêiner\" (WP4, escritor-A-14)", () => {
+    const { estado, listaId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montar("list", listaId, estado);
+
+    const lista = screen.getByRole("list", { name: "Status de Operações novas" });
+    expect(within(lista).getAllByRole("listitem").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Esta Lista usa os Status de Operações novas/)).toBeTruthy();
+    expect(screen.queryByText(/contêiner/)).toBeNull();
   });
 });
 
@@ -262,13 +319,91 @@ describe("ContainerSettings — Geral e o painel da aba", () => {
     expect(within(painel).getByRole("region", { name: "Campos herdados" })).toBeTruthy();
   });
 
-  it("contêiner inexistente mostra \"Contêiner não encontrado.\"", () => {
+  it("contêiner inexistente diz o que faltou e oferece saída, sem falar em \"Contêiner\" (WP4, escritor-A-37)", () => {
     montar("list", "lst_que_nao_existe");
-    expect(screen.getByText("Contêiner não encontrado.")).toBeTruthy();
+    expect(screen.getByText("Lista não encontrada.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Lista não encontrada");
+    expect(screen.getByRole("link", { name: "Visão geral" }).getAttribute("href")).toBe("/estrutura");
+    expect(screen.queryByText(/Contêiner/)).toBeNull();
+    cleanup();
+
+    montar("folder", "fld_que_nao_existe");
+    expect(screen.getByText("Pasta não encontrada.")).toBeTruthy();
+  });
+
+  it("a edição da aba Geral sobrevive à troca de aba e o Salvar avisa que há alteração pendente (WP4, escritor-A-12)", () => {
+    const estado = buildSeed();
+    // As mesmas props a cada render: só a URL (`?aba=`) muda, como na troca de aba de verdade.
+    const sessao = { memberId: estado.workspace.ownerMemberId };
+    const inicial = { data: estado, revisao: 1, ordens: {} };
+    const tela = () => (
+      <StoreProvider sessao={sessao} estadoInicial={inicial} transporte={TRANSPORTE}>
+        <ContainerSettings kind="space" id="spc_com" />
+      </StoreProvider>
+    );
+    const { rerender } = render(tela());
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Rascunho que não pode sumir" } });
+    expect(screen.getByText("Alterações não salvas.")).toBeTruthy();
+
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    rerender(tela());
+    expect(abaSelecionada()).toBe("Status");
+    navegacao.params = new URLSearchParams({ aba: "geral" });
+    rerender(tela());
+
+    expect((screen.getByLabelText("Descrição") as HTMLTextAreaElement).value).toBe("Rascunho que não pode sumir");
+  });
+
+  it("o nome de um Tipo de Tarefa digitado a meio também sobrevive à troca de aba (WP4, escritor-A-12)", () => {
+    const estado = buildSeed();
+    const sessao = { memberId: estado.workspace.ownerMemberId };
+    const inicial = { data: estado, revisao: 1, ordens: {} };
+    const tela = () => (
+      <StoreProvider sessao={sessao} estadoInicial={inicial} transporte={TRANSPORTE}>
+        <ContainerSettings kind="space" id="spc_com" />
+      </StoreProvider>
+    );
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    const { rerender } = render(tela());
+    fireEvent.change(screen.getByLabelText("Novo Tipo de Tarefa neste nível"), { target: { value: "Chamado a meio" } });
+
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    rerender(tela());
+    expect(abaSelecionada()).toBe("Status");
+    // Escondido, fora da árvore de acessibilidade, mas montado.
+    expect(screen.queryByRole("textbox", { name: "Novo Tipo de Tarefa neste nível" })).toBeNull();
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    rerender(tela());
+
+    expect((screen.getByLabelText("Novo Tipo de Tarefa neste nível") as HTMLInputElement).value).toBe("Chamado a meio");
+  });
+
+  it("um Espaço sem cor não abre com «Alterações não salvas.»: a cor do rascunho é a mesma base do registro", () => {
+    const estado = buildSeed();
+    const dono = estado.workspace.ownerMemberId;
+    const semCor = createSpace(estado, dono, { name: "Produto e Tecnologia" });
+    if (!semCor.ok) throw new Error(semCor.error);
+    expect(semCor.value.color).toBeUndefined();
+    montar("space", semCor.value.id, estado);
+
+    expect(screen.queryByText("Alterações não salvas.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Salvar" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("salvar a Identidade não tira o foco do botão nem remonta o formulário", () => {
+    montar("space", "spc_com");
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Nova descrição" } });
+    const salvar = screen.getByRole("button", { name: "Salvar" });
+    salvar.focus();
+    fireEvent.click(salvar);
+
+    expect(screen.getByRole("button", { name: "Salvar" })).toBe(salvar);
+    expect(document.activeElement).toBe(salvar);
+    expect(screen.queryByText("Alterações não salvas.")).toBeNull();
   });
 });
 
-describe("ContainerSettings — Modelo e canais pelos Canais da tabela (15-12, D-15-12)", () => {
+describe("ContainerSettings — Modelo e Canais pelos Canais da tabela (15-12, D-15-12)", () => {
   const canalDaTabela = (id: string, nome: string, identificadorExterno: string) => ({
     id,
     nome,
@@ -308,7 +443,7 @@ describe("ContainerSettings — Modelo e canais pelos Canais da tabela (15-12, D
 
     fireEvent.click(screen.getByRole("button", { name: "Adicionar WhatsApp" }));
 
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Adicionar WhatsApp" });
     expect(within(dialogo).getByRole("radio", { name: /Comercial do Zap/ })).toBeTruthy();
     expect(within(dialogo).queryByRole("radio", { name: /Suporte do Zap/ })).toBeNull();
     expect(within(dialogo).getByRole("link", { name: "Conectar um Canal novo" }).getAttribute("href")).toBe(
@@ -322,11 +457,227 @@ describe("ContainerSettings — Modelo e canais pelos Canais da tabela (15-12, D
     montar("list", "lst_prospeccao", listaConversacional());
 
     fireEvent.click(screen.getByRole("button", { name: "Adicionar WhatsApp" }));
-    const dialogo = screen.getByRole("alertdialog");
+    const dialogo = screen.getByRole("dialog", { name: "Adicionar WhatsApp" });
     fireEvent.click(within(dialogo).getByRole("radio", { name: /Comercial do Zap/ }));
     fireEvent.click(within(dialogo).getByRole("button", { name: "Marcar nesta Lista" }));
 
     expect(screen.getByText("Comercial do Zap marcado nesta Lista.")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: /Comercial do Zap/ }).getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+/* ── Segunda passada · G4 ─────────────────────────────────────────────────── */
+
+describe("Segunda passada · Funcionalidades, Campos e Tipos (U-048, U-265, U-267)", () => {
+  /** Um servidor que confirma: a gravação vira o estado (o foco depois de gravar é o que se prova). */
+  const CONFIRMA: Transporte = {
+    gravar: async (pedido) => ({ tipo: "estado", resultado: pedido.resultado, estado: { data: pedido.copia, revisao: pedido.revisao + 1, ordens: {}, memberId: "" } }),
+    hidratar: async () => ({ tipo: "falha", erro: "sem servidor neste teste." }),
+  };
+  function montarConfirmando(kind: "space" | "folder" | "list", id: string, estado: DataState) {
+    return render(
+      <StoreProvider sessao={{ memberId: estado.workspace.ownerMemberId }} estadoInicial={{ data: estado, revisao: 1, ordens: {} }} transporte={CONFIRMA}>
+        <ContainerSettings kind={kind} id={id} />
+      </StoreProvider>,
+    );
+  }
+
+  it("Funcionalidades: a origem é dita uma vez, no topo; as linhas não repetem «herdada», e o tempo se chama «Rastrear tempo», como na Tarefa", () => {
+    const { estado, pastaId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "funcionalidades" });
+    montar("folder", pastaId, estado);
+    expect(screen.getByText("Padrão da plataforma")).toBeTruthy();
+    expect(screen.queryByText("herdada")).toBeNull();
+    expect(screen.getByRole("switch", { name: /^Rastrear tempo/ })).toBeTruthy();
+    expect(screen.queryByText(/Registro de Tempo/)).toBeNull();
+  });
+
+  it("com uma definida aqui, o topo conta «1 de 12 definida nesta Pasta» e diz de onde vêm as outras", () => {
+    const { estado, dono, espacoId, pastaId } = cadeia();
+    expect(setContainerFeature(estado, dono, "space", espacoId, "prioridade", false).ok).toBe(true);
+    expect(setContainerFeature(estado, dono, "folder", pastaId, "estimativa", false).ok).toBe(true);
+    navegacao.params = new URLSearchParams({ aba: "funcionalidades" });
+    montar("folder", pastaId, estado);
+    expect(screen.getByText("1 de 12 definida nesta Pasta")).toBeTruthy();
+    expect(screen.getByText("as outras, herdadas de Espaço Operações novas e do padrão da plataforma")).toBeTruthy();
+    // A marca fica só na linha definida aqui.
+    expect(screen.getAllByText("Definida nesta Pasta")).toHaveLength(1);
+  });
+
+  it("«Voltar a herdar» de uma Funcionalidade confirma, diz como ela fica e devolve o foco à chave da linha", async () => {
+    const { estado, dono, pastaId } = cadeia();
+    expect(setContainerFeature(estado, dono, "folder", pastaId, "estimativa", false).ok).toBe(true);
+    navegacao.params = new URLSearchParams({ aba: "funcionalidades" });
+    montarConfirmando("folder", pastaId, estado);
+
+    fireEvent.click(screen.getByRole("button", { name: "Voltar a herdar" }));
+    const dialogo = screen.getByRole("alertdialog", { name: "Voltar a herdar “Estimativa”?" });
+    expect(dialogo.textContent).toContain("passa a seguir o nível de cima: fica ligada.");
+    await act(async () => {
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Voltar a herdar" }));
+    });
+    expect(screen.queryByRole("button", { name: "Voltar a herdar" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("switch", { name: /^Estimativa/ }));
+  });
+
+  it("desligar «Rastrear tempo» com tempo lançado confirma antes, dizendo quantas Tarefas o perdem de vista", async () => {
+    const { estado, dono, listaId } = cadeia();
+    for (const titulo of ["Contrato A", "Contrato B"]) {
+      const r = createTask(estado, dono, { listId: listaId, title: titulo });
+      if (!r.ok) throw new Error(r.error);
+      r.value.timeEntries.push({
+        id: `te_${titulo}`,
+        memberId: dono,
+        start: "2026-11-01T10:00:00.000Z",
+        end: "2026-11-01T10:30:00.000Z",
+        durationMinutes: 30,
+        createdBy: { kind: "member", id: dono },
+      });
+    }
+    navegacao.params = new URLSearchParams({ aba: "funcionalidades" });
+    montarConfirmando("list", listaId, estado);
+
+    fireEvent.click(screen.getByRole("switch", { name: /^Rastrear tempo/ }));
+    const dialogo = screen.getByRole("alertdialog", { name: "Desligar Rastrear tempo?" });
+    expect(dialogo.textContent).toContain("2 Tarefas têm tempo lançado nesta Lista.");
+    expect(dialogo.textContent).toContain("ficam guardados");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByRole("switch", { name: /^Rastrear tempo/ }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(screen.getByRole("switch", { name: /^Rastrear tempo/ }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Desligar" }));
+    });
+    expect(screen.getByRole("switch", { name: /^Rastrear tempo/ }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("U-267: «Editar» do Campo abre com o foco e a seleção no Nome, e Cancelar devolve o foco ao ⋯ do Campo", async () => {
+    const { estado, dono, pastaId } = cadeia();
+    const r = createFieldDefinition(estado, dono, { name: "Valor", type: "text", definedAtType: "folder", definedAtId: pastaId });
+    if (!r.ok) throw new Error(r.error);
+    navegacao.params = new URLSearchParams({ aba: "campos" });
+    montarConfirmando("folder", pastaId, estado);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Valor" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
+    });
+    const nome = screen.getByRole("textbox", { name: "Nome" }) as HTMLInputElement;
+    expect(document.activeElement).toBe(nome);
+    expect([nome.selectionStart, nome.selectionEnd]).toEqual([0, "Valor".length]);
+    const botoes = within(nome.closest("form") as HTMLElement)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(botoes.indexOf("Cancelar")).toBeLessThan(botoes.indexOf("Salvar"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Valor" }));
+  });
+
+  it("U-267: «Renomear» do Tipo abre com o foco no Nome, com Cancelar antes de Salvar, e salvar devolve o foco ao ⋯", async () => {
+    const { estado, dono, pastaId } = cadeia();
+    const r = createTaskType(estado, dono, { name: "Bug", icon: "circle", definedAtType: "folder", definedAtId: pastaId });
+    if (!r.ok) throw new Error(r.error);
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    montarConfirmando("folder", pastaId, estado);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ações de Bug" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Renomear" }));
+    });
+    const nome = screen.getByRole("textbox", { name: "Nome do Tipo" }) as HTMLInputElement;
+    expect(document.activeElement).toBe(nome);
+    const formulario = nome.closest("form") as HTMLElement;
+    expect(within(formulario).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancelar", "Salvar"]);
+    fireEvent.change(nome, { target: { value: "Defeito" } });
+    await act(async () => {
+      fireEvent.click(within(formulario).getByRole("button", { name: "Salvar" }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de Defeito" }));
+  });
+
+  it("Terceira passada · P3-6 (U-021): «Novo Campo neste nível», «Novo Status» e «Novo Tipo de Tarefa neste nível» moram no topo da aba, antes do primeiro item", () => {
+    const antes = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const { estado, dono, espacoId, pastaId } = cadeia();
+    for (const nome of ["Solicitante", "Valor"]) {
+      const r = createFieldDefinition(estado, dono, { name: nome, type: "text", definedAtType: "folder", definedAtId: pastaId });
+      if (!r.ok) throw new Error(r.error);
+    }
+    const tipo = createTaskType(estado, dono, { name: "Bug", icon: "circle", definedAtType: "folder", definedAtId: pastaId });
+    if (!tipo.ok) throw new Error(tipo.error);
+
+    navegacao.params = new URLSearchParams({ aba: "campos" });
+    montar("folder", pastaId, estado);
+    const novoCampo = screen.getByRole("button", { name: "Novo Campo neste nível" });
+    expect(antes(novoCampo, screen.getByText("Solicitante"))).toBe(true);
+    // Aberto, o formulário também fica no topo, e a lista continua embaixo dele.
+    fireEvent.click(novoCampo);
+    expect(antes(screen.getByRole("button", { name: "Criar Campo" }), screen.getByText("Solicitante"))).toBe(true);
+    cleanup();
+
+    navegacao.params = new URLSearchParams({ aba: "tipos-de-tarefa" });
+    montar("folder", pastaId, estado);
+    expect(antes(screen.getByLabelText("Novo Tipo de Tarefa neste nível"), screen.getByText("Bug"))).toBe(true);
+    cleanup();
+
+    // O Espaço define o próprio Conjunto de Status: é onde o "Novo Status" aparece.
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montar("space", espacoId, estado);
+    const primeiroStatus = screen.getAllByRole("button", { name: /^Ações de / })[0]!;
+    expect(antes(screen.getByLabelText("Novo Status"), primeiroStatus)).toBe(true);
+  });
+
+  it("U-267: «Renomear» do Status segue o mesmo editor: foco no Nome, com rótulo, Cancelar antes de Salvar, e o foco volta ao ⋯", async () => {
+    const { estado, espacoId } = cadeia();
+    navegacao.params = new URLSearchParams({ aba: "status" });
+    montarConfirmando("space", espacoId, estado);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ações de A fazer" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Renomear" }));
+    });
+    const nome = screen.getByRole("textbox", { name: "Nome do Status" }) as HTMLInputElement;
+    expect(document.activeElement).toBe(nome);
+    expect([nome.selectionStart, nome.selectionEnd]).toEqual([0, "A fazer".length]);
+    const formulario = nome.closest("form") as HTMLElement;
+    expect(within(formulario).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancelar", "Salvar"]);
+    await act(async () => {
+      fireEvent.click(within(formulario).getByRole("button", { name: "Cancelar" }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ações de A fazer" }));
+  });
+});
+
+/* ── Fechamento · Frente B (U-272): o selo do cabeçalho concorda com o contêiner ─────────────────────────────────── */
+
+describe("ContainerSettings — o selo concorda com o contêiner (U-272)", () => {
+  /**
+   * O selo ao lado do título ("Configurações de X" e o selo). Terceira passada · P3-6: procurado no cabeçalho da tela
+   * (`closest("header")`), e não dentro do h1, porque o U-063 do P3-2 tira o selo do h1; vale antes e depois da fusão.
+   */
+  const seloDoTitulo = () => screen.getByRole("heading", { level: 1 }).closest("header")?.querySelector(".selo")?.textContent;
+
+  it("a Lista e a Pasta arquivadas dizem «arquivada»; o Espaço arquivado, «arquivado» (era «Lista B arquivado»)", () => {
+    const estado = buildSeed();
+    const lista = estado.lists.find((l) => l.id === "lst_prospeccao");
+    const pasta = estado.folders.find((f) => f.id === "fld_propostas");
+    const espaco = estado.spaces.find((s) => s.id === "spc_mkt");
+    if (!lista || !pasta || !espaco) throw new Error("o seed mudou: falta a Lista, a Pasta ou o Espaço do teste");
+    lista.lifecycle = "arquivado";
+    pasta.lifecycle = "arquivado";
+    espaco.lifecycle = "arquivado";
+
+    montar("list", lista.id, estado);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(`Configurações de ${lista.name}`);
+    expect(seloDoTitulo()).toBe("arquivada");
+    cleanup();
+
+    montar("folder", pasta.id, estado);
+    expect(seloDoTitulo()).toBe("arquivada");
+    cleanup();
+
+    montar("space", espaco.id, estado);
+    expect(seloDoTitulo()).toBe("arquivado");
   });
 });

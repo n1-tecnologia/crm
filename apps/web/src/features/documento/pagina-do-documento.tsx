@@ -95,7 +95,7 @@ export function PaginaDoDocumento({ docId }: { readonly docId: Id }) {
       <PageHeader
         path={caminho}
         title={doc.title}
-        seal={<StateSeal state={effectiveLifecycleOfDoc(state, doc.id)} />}
+        seal={<StateSeal state={effectiveLifecycleOfDoc(state, doc.id)} genero="masculino" />}
         meta={`Atualizado em ${fmt.instant(doc.updatedAt)}`}
         actions={
           podeEditar && !renomeando ? (

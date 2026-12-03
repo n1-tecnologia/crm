@@ -14,11 +14,35 @@ import { useData, useRun, useSession } from "@/dados/store";
 import { criarAutomacao, eventoDoCatalogo, eventosDoEscopo, recusaDeConvidado } from "@n1/dominio/operations";
 import type { AutomationScopeType, AutomationTrigger, Id, TriggerKind } from "@n1/dominio/types";
 import { OBJECT_TYPE_LABEL, TRIGGER_KIND_LABEL } from "@/features/shell/format";
-import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { EXECUTA_LABEL, NAO_EXECUTA_LABEL } from "../rotulos";
 import { useFunisDoEscopo, type FunisParaOEscopo } from "./funis-do-escopo";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ESCOPOS: readonly AutomationScopeType[] = ["workspace", "space", "folder", "list", "funnel", "inbox", "queue", "grupo", "comunidade", "flow"];
+
+/**
+ * Fechamento · Frente D3 (U-064): o artigo de cada escopo. A frase dizia "a" para todos ("Escolha a Espaço do escopo.",
+ * "Escolher Funil"): o Espaço, o Funil, o Grupo e o Flow são masculinos.
+ */
+const ARTIGO_DO_ESCOPO: Record<AutomationScopeType, "o" | "a"> = {
+  workspace: "o",
+  space: "o",
+  folder: "a",
+  list: "a",
+  funnel: "o",
+  inbox: "a",
+  queue: "a",
+  grupo: "o",
+  comunidade: "a",
+  flow: "o",
+};
+
+/** "a Lista", "o Funil"; sem rótulo, "o registro". */
+const oEscopo = (tipo: AutomationScopeType): string => {
+  const rotulo = OBJECT_TYPE_LABEL[tipo];
+  return rotulo ? `${ARTIGO_DO_ESCOPO[tipo]} ${rotulo}` : "o registro";
+};
 
 const TIPOS_DE_GATILHO: readonly TriggerKind[] = ["evento", "agendamento", "manual", "condicaoTemporal"];
 
@@ -48,7 +72,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
   const [eventType, setEventType] = useState("");
   const [erro, setErro] = useState<string | null>(null);
 
-  const convidado = recusaDeConvidado(state, memberId, "cria Automação");
+  const convidado = limparMotivoDoDominio(recusaDeConvidado(state, memberId, "cria Automação"));
   // Os Funis vêm do CRM novo (GET /funis), só quando o escopo é Funil (15-39, 15-21).
   const funis = useFunisDoEscopo({ pausado: scopeType !== "funnel" });
   const registros = registrosDoEscopo(state, scopeType, funis);
@@ -62,9 +86,9 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
     (!nome.trim()
       ? "Dê um nome à Automação."
       : !registroId
-        ? `Escolha ${OBJECT_TYPE_LABEL[scopeType] ? `a ${OBJECT_TYPE_LABEL[scopeType]}` : "o registro"} do escopo.`
+        ? `Escolha ${oEscopo(scopeType)} do escopo.`
         : tipoDoGatilho === "evento" && eventType !== "" && !eventoValido
-          ? "O Evento escolhido não ocorre neste escopo (RN-AUT-07)."
+          ? "O Evento escolhido não ocorre neste escopo."
           : undefined);
 
   const trocarEscopo = (tipo: AutomationScopeType) => {
@@ -82,6 +106,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Nova Automação"
       description="Reage a um Gatilho, avalia Condições e executa Ações em nome do seu Proprietário. Nasce em rascunho, com a Versão 1 em rascunho; o resto se monta no editor."
@@ -94,7 +119,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
         // `funis`: os Funis que a tela tem, só para aplicar na hora; o servidor o descarta e relê de plataforma.funis (T-15-92).
         const r = run((data, me) => (scopeType === "funnel" ? criarAutomacao(data, me, entrada, funis.funis) : criarAutomacao(data, me, entrada)));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         onDone(`Automação “${r.value.name}” criada com a Versão 1 em rascunho.`, r.value.id);
@@ -110,7 +135,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Escopo" required hint="Fixado na criação e nunca mudado depois (RN-AUT-02): delimita onde o Gatilho escuta, não onde as Ações agem.">
+          <Field label="Escopo" required hint="Fixado na criação e nunca mudado depois: delimita onde o Gatilho escuta, não onde as Ações agem.">
             {(id) => <Select id={id} value={scopeType} onChange={(v) => trocarEscopo(v as AutomationScopeType)} options={ESCOPOS.map((t) => ({ value: t, label: OBJECT_TYPE_LABEL[t] ?? t }))} />}
           </Field>
           <Field label={OBJECT_TYPE_LABEL[scopeType] ?? "Registro"} required {...(registros.length === 0 ? { hint: "Nenhum registro ativo deste tipo." } : {})}>
@@ -119,7 +144,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
                 id={id}
                 value={registroId}
                 onChange={setScopeId}
-                placeholder={`Escolher ${OBJECT_TYPE_LABEL[scopeType] ?? "o registro"}`}
+                placeholder={`Escolher ${oEscopo(scopeType)}`}
                 searchable={registros.length > 6}
                 options={registros}
                 disabled={escopoFixo}
@@ -130,7 +155,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Gatilho inicial" hint="Pode ficar para o editor; publicar exige exatamente um Gatilho (INV-AUT-03).">
+          <Field label="Gatilho inicial" hint="Pode ficar para o editor; publicar exige exatamente um Gatilho.">
             {(id) => (
               <Select
                 id={id}
@@ -142,7 +167,7 @@ function Formulario({ onClose, onDone }: { readonly onClose: () => void; readonl
             )}
           </Field>
           {tipoDoGatilho === "evento" ? (
-            <Field label="Evento" hint="Só os Eventos que ocorrem no escopo escolhido (RN-AUT-07).">
+            <Field label="Evento" hint="Só os Eventos que ocorrem no escopo escolhido.">
               {(id) => (
                 <Select
                   id={id}

@@ -18,7 +18,6 @@ import Link from "next/link";
 import { MessageSquare, PanelRight, Radio, Tag, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
-import { InboxColumns } from "@/features/crm/inbox-columns";
 import { ConversaDoGrupo } from "@/features/ferramentas/conversa-do-grupo";
 import { useCanaisDasFerramentas } from "@/features/ferramentas/crm-das-ferramentas";
 import { CONVERSATION_STATE_LABEL } from "@/features/shell/format";
@@ -37,12 +36,18 @@ import {
   Select,
   StateSeal,
   Toast,
+  contagem,
+  formatarNumero,
 } from "@/features/shell/ui";
+import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 import { actorLabel } from "@n1/dominio/derive";
 import { membrosDoGrupo } from "@n1/dominio/derive-ferramentas";
 import { assignConversation, reopenConversation, resolveConversation, trashConversation } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
 import type { ActorRef } from "@n1/dominio/types";
+
+/** "1 membro", "12 membros", "1.234 membros": a contagem pt-BR (era "membro(s)", segunda passada; o milhar, U-064). */
+const contagemDeMembros = (n: number): string => contagem(n, "membro", "membros");
 
 export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: string }) {
   const state = useData((data) => data);
@@ -58,14 +63,15 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
     ? state.grupos.find((g) => g.canalId === conversation.channelId && g.identificadorExterno === conversation.groupIdentifier?.externalId)
     : undefined;
 
+  // A lista da Caixa vem do layout (`caixa-de-entrada/layout.tsx`): aqui só a terceira coluna.
   if (!conversation) {
     return (
-      <InboxColumns>
+      <>
         <PageHeader title="Conversa não encontrada" />
         <CorpoDeTela>
           <EmptyState title="Conversa não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
         </CorpoDeTela>
-      </InboxColumns>
+      </>
     );
   }
 
@@ -106,7 +112,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
           disabled={inTrash}
           disabledReason="Esta Conversa está na lixeira."
           options={[
-            { value: "", label: "Sem Atribuído" },
+            { value: "", label: NINGUEM_ATRIBUIDO },
             ...state.members.filter((member) => member.state === "ativo").map((member) => ({ value: member.id, label: member.displayName, detail: "Membro" })),
             ...state.agents.filter((agent) => agent.lifecycle === "ativo").map((agent) => ({ value: agent.id, label: agent.name, detail: "Agente" })),
           ]}
@@ -126,10 +132,10 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
   const capabilities = canal ? capacidadesDoCanal({ channelType: canal.tipo, provider: canal.provedor }) : undefined;
 
   return (
-    <InboxColumns>
+    <>
       <PageHeader
         title={conversation.title}
-        seal={<StateSeal state={conversation.lifecycle} />}
+        seal={<StateSeal state={conversation.lifecycle} genero="feminino" />}
         {...(canalQuebrado
           ? {
               meta: (
@@ -146,7 +152,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
               <Link href={`/ferramentas/grupos?grupo=${grupo.id}`} className="underline" style={{ color: "var(--acento)" }}>
                 {grupo.nome}
               </Link>{" "}
-              · {membrosDoGrupo(grupo).length} membro(s){grupo.papelNaComunidade === "avisos" ? " · Grupo de avisos" : ""}
+              · {contagemDeMembros(membrosDoGrupo(grupo).length)}{grupo.papelNaComunidade === "avisos" ? " · Grupo de avisos" : ""}
             </p>
           ) : (
             <p className="app-meta">Conversa de grupo · {conversation.groupIdentifier?.name} · o Grupo não está mais na plataforma.</p>
@@ -220,7 +226,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
           ) : (
             <EmptyState
               title="Conversa de grupo sem Grupo."
-              hint={`O grupo ${conversation.groupIdentifier?.name ?? ""} não está mais na plataforma; as Mensagens ficam na história.`}
+              hint={`O Grupo ${conversation.groupIdentifier?.name ?? ""} não está mais na plataforma; as Mensagens ficam na história.`}
             />
           )}
         </div>
@@ -233,7 +239,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
                   <Link href={`/ferramentas/grupos?grupo=${grupo.id}`} className="hover:underline">
                     {grupo.nome}
                   </Link>
-                  <span className="app-meta block">{membrosDoGrupo(grupo).length} membro(s) · a Participação é a fonte, não esta Conversa (RN-GRP-12)</span>
+                  <span className="app-meta block">{contagemDeMembros(membrosDoGrupo(grupo).length)}</span>
                 </p>
               ) : (
                 <EmptyState compact title="O Grupo não está mais na plataforma." />
@@ -247,8 +253,8 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
               <dl>
                 {[
                   { rotulo: "Canal", valor: canal?.nome ?? canais.nomeDoCanal(conversation.channelId) ?? "Canal" },
-                  { rotulo: "Fila", valor: queue?.name ?? "sem Fila" },
-                  ...(conversation.reopenCount > 0 ? [{ rotulo: "Reaberturas", valor: `${conversation.reopenCount}×` }] : []),
+                  { rotulo: "Fila", valor: queue?.name ?? "Sem Fila" },
+                  ...(conversation.reopenCount > 0 ? [{ rotulo: "Reaberturas", valor: `${formatarNumero(conversation.reopenCount)}×` }] : []),
                 ].map(({ rotulo, valor }) => (
                   <RecordRow key={rotulo} label={rotulo}>
                     {valor}
@@ -295,7 +301,7 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
               <RecordPanel title="Capacidades do Canal" icon={<Icone de={Radio} tamanho="sm" />}>
                 <dl>
                   <RecordRow label="Janela de resposta">
-                    {capabilities.responseWindowHours === undefined ? "sem janela" : `${capabilities.responseWindowHours}h`}
+                    {capabilities.responseWindowHours === undefined ? "sem janela" : `${capabilities.responseWindowHours} h`}
                   </RecordRow>
                   <RecordRow label="Reações">{capabilities.reactions ? "sim" : "não"}</RecordRow>
                   <RecordRow label="Grupos">{capabilities.groups ? "sim" : "não"}</RecordRow>
@@ -308,6 +314,6 @@ export function ConversaDeGrupoNaCaixa({ conversaId }: { readonly conversaId: st
           </div>
         </aside>
       </div>
-    </InboxColumns>
+    </>
   );
 }

@@ -11,7 +11,7 @@
 
 import Link from "next/link";
 import { useId, useState } from "react";
-import { ChevronRight, Fingerprint, Hash, Layers, Megaphone, Radio, RefreshCw, ShieldCheck, Type, UserPlus, Users, type LucideIcon } from "lucide-react";
+import { Boxes, CircleDot, Fingerprint, Gauge, Hash, Layers, Megaphone, PackagePlus, Radio, RefreshCw, Type, UserCog, UserPlus, Users, type LucideIcon } from "lucide-react";
 import { useData, useRun } from "@/dados/store";
 import {
   MOTIVO_SEM_ENVIO_A_TODOS,
@@ -35,10 +35,12 @@ import {
 import { grupoDeAvisos, gruposDaComunidade, marcadoresDaComunidade, membrosDaComunidade, ocupacao, ocupacaoAgregada } from "@n1/dominio/derive-ferramentas";
 import type { Comunidade, ConfiguracoesDaComunidade } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
-import { AsideDeAtividade, EditorDeTexto, useAvisos, useNomeDoAtor, type Report } from "@/features/shell/ficha";
+import { AsideDeAtividade, EditorDeTexto, rotuloPeloMapa, useNomeDoAtor, type Report } from "@/features/shell/ficha";
+import { useAvisosSemCodigo } from "@/features/ia/avisos";
+import { Leitura } from "@/features/ia/leitura";
 import { useFormat } from "@/features/shell/use-format";
 import { useSession } from "@/dados/store";
-import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, Button, ConditionMarker, ConfirmDialog, CorpoDeTela, EmptyState, Field, Icone, limparTextoDoDominio, Pilula, ReguaDeSecao, Select, SidePanel, StateSeal, TextInput, Toggle } from "@/features/shell/ui";
 import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import {
@@ -47,14 +49,22 @@ import {
   FAIXA_DE_OCUPACAO_TOM,
   MARCADOR_DA_COMUNIDADE_LABEL,
   MARCADOR_DA_COMUNIDADE_TOM,
-  ORIGEM_DE_CRIACAO_LABEL,
+  ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL,
   PAPEL_DO_CANAL_LABEL,
   PAPEL_DO_CANAL_TOM,
   PAPEL_NA_COMUNIDADE_LABEL,
-  SINCRONIZACAO_LABEL,
+  SINCRONIZACAO_DA_COMUNIDADE_LABEL,
   SINCRONIZACAO_TOM,
   ocupacaoTexto,
 } from "./rotulos";
+import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
+
+/**
+ * O antes e o depois do Registro da Comunidade em palavras e no feminino (Fechamento · Frente D, portão): a
+ * Sincronização ("nunca conferida", "órfã", `operations/ferramentas/comunidades.ts`) e o ciclo de vida que "Comunidade
+ * restaurada da lixeira" grava cru ("na lixeira → ativa"; o `LIFECYCLE_LABEL` da casca é masculino).
+ */
+const ROTULO_DO_REGISTRO_DA_COMUNIDADE = rotuloPeloMapa({ ...SINCRONIZACAO_DA_COMUNIDADE_LABEL, ativo: "ativa", arquivado: "arquivada" });
 
 export function ComunidadePopup({ comunidadeId, onClose }: { readonly comunidadeId: string | null; readonly onClose: () => void }) {
   if (comunidadeId === null) return null;
@@ -78,7 +88,7 @@ export function ComunidadePopup({ comunidadeId, onClose }: { readonly comunidade
 }
 
 const ICONE_DA_CONFIGURACAO: Record<keyof ConfiguracoesDaComunidade, LucideIcon> = {
-  somenteAdministradoresAdicionamGrupos: Layers,
+  somenteAdministradoresAdicionamGrupos: PackagePlus,
   somenteAdministradoresAdicionamParticipantes: UserPlus,
 };
 
@@ -102,7 +112,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   const run = useRun();
   const fmt = useFormat();
   const { memberId } = useSession();
-  const { avisos: toasts, report } = useAvisos();
+  const { avisos: toasts, report } = useAvisosSemCodigo();
   const authorLabel = useNomeDoAtor();
   const [confirmando, setConfirmando] = useState<"lixeira" | "sair" | null>(null);
   const [nomeDigitado, setNomeDigitado] = useState("");
@@ -115,7 +125,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   if (!comunidade) {
     return (
       <div className="p-6">
-        <EmptyState title="Comunidade não encontrada." hint="Ela pode ter sido eliminada, ou você não tem permissão para vê-la." />
+        <EmptyState title="Comunidade não encontrada." hint="O endereço pode estar errado, ou você não tem permissão para vê-la." />
       </div>
     );
   }
@@ -123,7 +133,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   const canal = canaisDoCrm.canalPorId(comunidade.canalId);
   const externa = recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, comunidade, "administrador", crm));
   const externaComoParticipante = recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, comunidade, "participante", crm));
-  const adm = recusaDeAdministracao(state, memberId);
+  const adm = motivoSemCodigo(recusaDeAdministracao(state, memberId));
   const naLixeira = comunidade.lifecycle === "naLixeira";
   const somenteLeitura = naLixeira ? "Uma Comunidade na lixeira é somente leitura." : undefined;
   const grupos = gruposDaComunidade(state, comunidade.id).sort((a, b) => (a.papelNaComunidade === "avisos" ? 0 : 1) - (b.papelNaComunidade === "avisos" ? 0 : 1) || a.nome.localeCompare(b.nome, "pt-BR"));
@@ -131,7 +141,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   const membros = membrosDaComunidade(state, comunidade.id);
   const agregada = ocupacaoAgregada(state, comunidade.id);
   const marcas = marcadoresDaComunidade(state, comunidade);
-  const activity = state.activity.filter((a) => a.objectId === comunidade.id);
+  const activity = atividadesSemCodigo(state.activity.filter((a) => a.objectId === comunidade.id));
   const sairIrreversivel = comunidade.sincronizacao.papelDoCanal === "administrador";
 
   const gravar = (patch: Parameters<typeof editarComunidade>[3], mensagem: string) => report(run((data, me) => editarComunidade(data, me, comunidade.id, patch, crm)), mensagem);
@@ -139,7 +149,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   const menu = [
     { label: "Sincronizar", onSelect: () => report(run((data, me) => sincronizarComunidade(data, me, comunidade.id, crm)), "Comunidade sincronizada."), ...(naLixeira ? { disabledReason: "Na lixeira." } : {}) },
     comunidade.lifecycle === "ativo"
-      ? { label: "Arquivar", onSelect: () => report(run((data, me) => arquivarComunidade(data, me, comunidade.id)), "Comunidade arquivada. Os Grupos não mudam (INV-COM-01).") }
+      ? { label: "Arquivar", onSelect: () => report(run((data, me) => arquivarComunidade(data, me, comunidade.id)), "Comunidade arquivada. Os Grupos não mudam.") }
       : comunidade.lifecycle === "arquivado"
         ? { label: "Restaurar", onSelect: () => report(run((data, me) => restaurarComunidade(data, me, comunidade.id)), "Comunidade restaurada.") }
         : { label: "Restaurar da lixeira", onSelect: () => report(run((data, me) => restaurarComunidadeDaLixeira(data, me, comunidade.id)), "Comunidade restaurada: sincronize antes de qualquer Ferramenta externa.") },
@@ -152,7 +162,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
       <ConfirmDialog
         open={confirmando === "lixeira"}
         title={`Enviar “${comunidade.nome}” à lixeira?`}
-        description="Nada muda no provedor nem nos Grupos (INV-ATV-05, INV-COM-01). O Grupo de avisos fica com a referência."
+        description="Nada muda no provedor nem nos Grupos. O Grupo de avisos fica com a referência."
         confirmLabel="Enviar à lixeira"
         destructive
         onConfirm={() => {
@@ -164,12 +174,13 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
         onCancel={() => setConfirmando(null)}
       />
       <ConfirmDialog
+        modo="confirmacao"
         open={confirmando === "sair"}
         title={`Sair de “${comunidade.nome}”?`}
         description={
           sairIrreversivel
-            ? "O Canal administra a Comunidade: sair é irreversível — o provedor pode dissolvê-la e desvincular todos os grupos. O Canal sai também do Grupo de avisos; os Grupos comuns PERMANECEM com ele (RN-COM-08). Digite o nome para confirmar."
-            : "O Canal sai da comunidade e do Grupo de avisos; os Grupos comuns permanecem com ele (RN-COM-08)."
+            ? "O Canal administra a Comunidade, e sair não tem volta: o provedor pode dissolvê-la e desvincular todos os grupos. O Canal sai também do Grupo de avisos, mas continua nos Grupos comuns. Digite o nome para confirmar."
+            : "O Canal sai da comunidade e do Grupo de avisos; os Grupos comuns permanecem com ele."
         }
         confirmLabel="Sair da Comunidade"
         destructive
@@ -199,7 +210,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                   <Icone de={Layers} tamanho="xs" />
                   Comunidade
                 </Pilula>
-                <StateSeal state={comunidade.lifecycle} />
+                <StateSeal state={comunidade.lifecycle} genero="feminino" />
                 {marcas.map((m) => (
                   <ConditionMarker key={m} tone={MARCADOR_DA_COMUNIDADE_TOM[m]}>
                     {MARCADOR_DA_COMUNIDADE_LABEL[m]}
@@ -222,12 +233,24 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
 
               <div className="mt-4 grid gap-x-8 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <div className="grid min-w-0 content-start gap-0.5">
+                  {/* WP6a (U-262, U-276): o que não se edita é TEXTO, não botão desligado (somava paradas de Tab e
+                      parecia editável), e cada linha tem o seu ícone (Nome e Grupos repetiam o da Comunidade; Membros
+                      e Ocupação, o de pessoas). */}
                   <LinhaDeProp icone={Layers} rotulo="Nome" valor={comunidade.nome} editavel={!naLixeira && !externa} motivo={somenteLeitura ?? externa} editor={<EditorDeTexto valor={comunidade.nome} onSave={(v) => gravar({ nome: v }, "Nome alterado no provedor.")} />} />
-                  <LinhaDeProp icone={Radio} rotulo="Canal administrador" valor={canal ? canal.nome : "Nenhum — órfã"} motivo="A Comunidade nasce no Canal que a criou ou importou." />
-                  <LinhaDeProp icone={ShieldCheck} rotulo="Papel do Canal" valor={<Pilula tom={PAPEL_DO_CANAL_TOM[comunidade.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[comunidade.sincronizacao.papelDoCanal]}</Pilula>} motivo="Vem da Sincronização." />
-                  <LinhaDeProp icone={Layers} rotulo="Grupos vinculados" valor={<span className="app-numero">{fmt.number(grupos.length)} / {fmt.number(comunidade.limiteDeGruposDoProvedor)}</span>} motivo="Inclui o Grupo de avisos; o limite é do provedor." />
-                  <LinhaDeProp icone={Users} rotulo="Membros" valor={<span className="app-numero">{fmt.number(membros.length)}</span>} motivo="União das Participações vigentes dos Grupos comuns; um Contato conta uma vez (RN-COM-06)." />
-                  <LinhaDeProp icone={Users} rotulo="Ocupação agregada" valor={<span className="app-numero">{ocupacaoTexto(agregada.vigentes, agregada.capacidade, fmt.number)}</span>} motivo="Soma das vigentes sobre a soma das Capacidades dos Grupos comuns." />
+                  <LinhaDeProp icone={Radio} rotulo="Canal administrador" controle={<Leitura>{canal ? canal.nome : "Nenhum: a Comunidade ficou órfã"}</Leitura>} motivo="A Comunidade nasce no Canal que a criou ou importou." />
+                  <LinhaDeProp
+                    icone={UserCog}
+                    rotulo="Papel do Canal"
+                    controle={
+                      <span className="px-1">
+                        <Pilula tom={PAPEL_DO_CANAL_TOM[comunidade.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[comunidade.sincronizacao.papelDoCanal]}</Pilula>
+                      </span>
+                    }
+                    motivo="Vem da Sincronização."
+                  />
+                  <LinhaDeProp icone={Boxes} rotulo="Grupos vinculados" controle={<Leitura numero>{`${fmt.number(grupos.length)} / ${fmt.number(comunidade.limiteDeGruposDoProvedor)}`}</Leitura>} motivo="Inclui o Grupo de avisos; o limite é do provedor." />
+                  <LinhaDeProp icone={Users} rotulo="Membros" controle={<Leitura numero>{fmt.number(membros.length)}</Leitura>} motivo="União das Participações vigentes dos Grupos comuns; um Contato conta uma vez." />
+                  <LinhaDeProp icone={Gauge} rotulo="Ocupação agregada" controle={<Leitura numero>{ocupacaoTexto(agregada.vigentes, agregada.capacidade, fmt.number)}</Leitura>} motivo="Soma das vigentes sobre a soma das Capacidades dos Grupos comuns." />
                 </div>
                 <div className="grid min-w-0 content-start gap-0.5">
                   {(Object.keys(CONFIGURACAO_DA_COMUNIDADE_LABEL) as Array<keyof ConfiguracoesDaComunidade>).map((chave) => (
@@ -239,7 +262,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                         <ToggleDeLinha
                           rotulo={CONFIGURACAO_DA_COMUNIDADE_LABEL[chave].titulo}
                           ligado={comunidade.configuracoes[chave]}
-                          onChange={(v) => report(run((data, me) => alterarConfiguracoesDaComunidade(data, me, comunidade.id, { [chave]: v }, crm)), `${CONFIGURACAO_DA_COMUNIDADE_LABEL[chave].titulo}: ${v ? "sim" : "não"} — alterado no provedor.`)}
+                          onChange={(v) => report(run((data, me) => alterarConfiguracoesDaComunidade(data, me, comunidade.id, { [chave]: v }, crm)), `${CONFIGURACAO_DA_COMUNIDADE_LABEL[chave].titulo}: ${v ? "sim" : "não"}, alterado no provedor.`)}
                           motivo={somenteLeitura ?? externa}
                         />
                       }
@@ -253,18 +276,37 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                   <LinhaDeProp
                     icone={RefreshCw}
                     rotulo="Sincronização"
-                    valor={
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <Pilula tom={SINCRONIZACAO_TOM[comunidade.sincronizacao.estado]}>{SINCRONIZACAO_LABEL[comunidade.sincronizacao.estado]}</Pilula>
+                    controle={
+                      <span className="flex flex-wrap items-center gap-1.5 px-1">
+                        <Pilula tom={SINCRONIZACAO_TOM[comunidade.sincronizacao.estado]}>{SINCRONIZACAO_DA_COMUNIDADE_LABEL[comunidade.sincronizacao.estado]}</Pilula>
                         {comunidade.sincronizacao.conferidoEm ? <span className="app-meta">{fmt.relative(comunidade.sincronizacao.conferidoEm)}</span> : null}
-                        {comunidade.sincronizacao.detalhe ? <span className="app-meta">· {comunidade.sincronizacao.detalhe}</span> : null}
+                        {/* Fechamento · Frente D3 (U-064): o detalhe é frase que o domínio grava (a da restauração traz o código da regra); sai limpa na hora de mostrar. */}
+                        {comunidade.sincronizacao.detalhe ? <span className="app-meta">· {limparTextoDoDominio(comunidade.sincronizacao.detalhe)}</span> : null}
                       </span>
                     }
                     motivo="Muda por “Sincronizar”."
                   />
-                  <LinhaDeProp icone={Fingerprint} rotulo="Identificador externo" valor={<span className="identificador">{comunidade.identificadorExterno ?? "—"}</span>} motivo="Como o provedor identifica a comunidade." />
-                  <LinhaDeProp icone={Hash} rotulo="Origem" valor={ORIGEM_DE_CRIACAO_LABEL[comunidade.origemDeCriacao]} motivo="Imutável." />
-                  <LinhaDeProp icone={ChevronRight} rotulo="Estado" valor={comunidade.lifecycle === "ativo" ? "Ativa" : <StateSeal state={comunidade.lifecycle} />} motivo="O estado muda por um ato." />
+                  <LinhaDeProp
+                    icone={Fingerprint}
+                    rotulo="Identificador externo"
+                    controle={comunidade.identificadorExterno ? <span className="identificador min-w-0 break-all px-1">{comunidade.identificadorExterno}</span> : <Leitura>Nenhum</Leitura>}
+                    motivo="Como o provedor identifica a comunidade."
+                  />
+                  <LinhaDeProp icone={Hash} rotulo="Origem" controle={<Leitura>{ORIGEM_DE_CRIACAO_DA_COMUNIDADE_LABEL[comunidade.origemDeCriacao]}</Leitura>} motivo="Não muda depois de criada." />
+                  <LinhaDeProp
+                    icone={CircleDot}
+                    rotulo="Estado"
+                    controle={
+                      comunidade.lifecycle === "ativo" ? (
+                        <Leitura>Ativa</Leitura>
+                      ) : (
+                        <span className="px-1">
+                          <StateSeal state={comunidade.lifecycle} genero="feminino" />
+                        </span>
+                      )
+                    }
+                    motivo="Muda pelas ações do menu: Arquivar, Enviar à lixeira, Restaurar."
+                  />
                 </div>
               </div>
 
@@ -306,7 +348,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                                   <Link href={`/ferramentas/grupos?grupo=${g.id}`} className="app-md min-w-0 truncate hover:underline" style={{ color: "var(--texto)" }} title={g.nome}>
                                     {g.nome}
                                   </Link>
-                                  <StateSeal state={g.lifecycle} />
+                                  <StateSeal state={g.lifecycle} genero="masculino" />
                                 </span>
                               </td>
                               <td className="whitespace-nowrap">
@@ -323,7 +365,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                               </td>
                               <td className="whitespace-nowrap">
                                 <span className="app-sm" style={{ color: "var(--texto-2)" }}>
-                                  {g.vinculadoAComunidadeEm ? fmt.relative(g.vinculadoAComunidadeEm) : "—"}
+                                  {g.vinculadoAComunidadeEm ? fmt.relative(g.vinculadoAComunidadeEm) : "sem data"}
                                 </span>
                               </td>
                               <td>
@@ -333,7 +375,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                                       label: "Desvincular",
                                       destructive: true,
                                       onSelect: () => report(run((data, me) => desvincularGrupoDaComunidade(data, me, comunidade.id, g.id, crm)), `${g.nome} desvinculado; Participações intactas.`),
-                                      ...(ehAvisos ? { disabledReason: "O Grupo de avisos não é desvinculável (INV-COM-02)." } : adm ? { disabledReason: adm } : externa ? { disabledReason: externa } : {}),
+                                      ...(ehAvisos ? { disabledReason: "O Grupo de avisos não é desvinculável." } : adm ? { disabledReason: adm } : externa ? { disabledReason: externa } : {}),
                                     },
                                   ]}
                                 />
@@ -350,7 +392,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                   <ReguaDeSecao
                     rotulo="Enviar à Comunidade"
                     acao={
-                      <Button size="sm" variant="ghost" disabled disabledReason={MOTIVO_SEM_ENVIO_A_TODOS}>
+                      <Button size="sm" variant="ghost" disabled disabledReason={semCodigoDeRegra(MOTIVO_SEM_ENVIO_A_TODOS)}>
                         Enviar a todos os Grupos
                       </Button>
                     }
@@ -359,12 +401,12 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                     <ConversaDoGrupo
                       grupoId={avisos.id}
                       report={report}
-                      nota="Enviar à Comunidade é falar no Grupo de avisos: todos os membros leem, ninguém responde lá (RN-COM-05)."
+                      nota="Enviar à Comunidade é falar no Grupo de avisos: todos os membros leem, ninguém responde lá."
                       enviar={(texto) => run((data, me) => enviarMensagemAComunidade(data, me, comunidade.id, { content: texto }, crm))}
                       {...(naLixeira ? { recusaPorFora: "A Comunidade está na lixeira." } : {})}
                     />
                   ) : (
-                    <EmptyState compact title="Sem Grupo de avisos." hint="Sincronize a Comunidade: sem o Grupo de avisos não há por onde falar com todos (INV-COM-02)." />
+                    <EmptyState compact title="Sem Grupo de avisos." hint="Sincronize a Comunidade: sem o Grupo de avisos não há por onde falar com todos." />
                   )}
                 </section>
               </div>
@@ -379,6 +421,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
             authorLabel={authorLabel}
             report={report}
             vazioDoRegistro="Nenhum Registro de Atividade nesta Comunidade."
+            rotuloDoValor={ROTULO_DO_REGISTRO_DA_COMUNIDADE}
           />
         </div>
       </div>
@@ -397,21 +440,22 @@ function VincularGrupoDialog({ comunidade, onClose, report }: { readonly comunid
     .filter((g) => g.lifecycle !== "naLixeira")
     .map((g) => {
       // A mesma ordem da operação: primeiro o que o Grupo exige (sincronizado, Canal conectado), depois o vínculo.
-      const recusa = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, g, "administrador", crm)) ?? recusaDeVinculo(state, comunidade, g);
+      const recusa = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, g, "administrador", crm)) ?? motivoSemCodigo(recusaDeVinculo(state, comunidade, g));
       return { value: g.id, label: g.nome, detail: canaisDoCrm.nomeDoCanal(g.canalId) ?? "", ...(recusa ? { disabledReason: recusa } : {}) };
     });
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Vincular Grupo a ${comunidade.nome}`}
-      description="Ferramenta externa: o Grupo entra na comunidade no provedor, preserva identidade, histórico e Participações (RN-COM-02), e os membros passam a aparecer no Grupo de avisos."
+      description="Ferramenta externa: o Grupo entra na comunidade no provedor, preserva identidade, histórico e Participações, e os membros passam a aparecer no Grupo de avisos."
       confirmLabel="Vincular"
       {...(grupoId ? {} : { confirmDisabledReason: "Escolha o Grupo." })}
       onConfirm={() => {
         const r = run((data, me) => vincularGrupoAComunidade(data, me, comunidade.id, grupoId, crm));
         if (!r.ok) {
           // Um Toast na ficha ficaria atrás do véu deste diálogo: a recusa fica aqui dentro.
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         report(r, `${r.value.nome} vinculado à Comunidade.`);
@@ -420,7 +464,7 @@ function VincularGrupoDialog({ comunidade, onClose, report }: { readonly comunid
       onCancel={onClose}
     >
       <div className="grid gap-3">
-        <Field label="Grupo" required hint="Só Grupo ativo, do mesmo Canal, sem Comunidade e em que o Canal administra (25, 12.2).">
+        <Field label="Grupo" required hint="Só Grupo ativo, do mesmo Canal, sem Comunidade e em que o Canal administra.">
           {(id) => <Select id={id} value={grupoId} onChange={setGrupoId} searchable placeholder="Escolher o Grupo" options={opcoes} />}
         </Field>
         {erro ? (

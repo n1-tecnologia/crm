@@ -15,7 +15,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { deleteRole, roleHolders } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, Painel, Select } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, formatarNumero, Painel, Select } from "@/features/shell/ui";
+import { tetoDoPapel } from "./nome-da-base";
 
 export const DELETE_ROLE_PARAM = "excluir-papel";
 
@@ -26,18 +27,26 @@ export function useDeleteRoleDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  /*
+   * Terceira passada · P3-6 (r2-fin-1-02): o caminho é lido NA HORA do gesto, não no render (o molde do WP4 e do
+   * N-crm-01, `useCreateContainerDialog` e `caminhoAgora` do CRM). Logo depois de uma navegação suave a página rende
+   * antes de o App Router gravar o endereço novo, e Papéis, sem leitura assíncrona, não rende de novo: o caminho lido
+   * no render ficava o da tela ANTERIOR. O "Excluir…" de um Papel aberto vindo de Tags mandava para
+   * `/configuracoes/tags?excluir-papel=…`, onde ninguém monta o diálogo, e nada abria.
+   */
+  const caminhoAgora = () => (typeof window === "undefined" ? "" : window.location.pathname);
 
   return {
     deletingRoleId: query.get(DELETE_ROLE_PARAM),
     openDeleteRole: (roleId) => {
       const next = new URLSearchParams(query.toString());
       next.set(DELETE_ROLE_PARAM, roleId);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeDeleteRole: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(DELETE_ROLE_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
@@ -70,13 +79,16 @@ export function DeleteRoleDialog({
     (option) => option.base !== "proprietario" && option.base !== "administrador",
   );
 
+  const membros = (n: number) => contagem(n, "Membro", "Membros");
+  const naoHumanos = (n: number) => contagem(n, "Agente ou Automação", "Agentes ou Automações");
   const blockedReason = role.system
     ? "Um Papel de sistema não pode ser excluído."
     : holders.members.length > 0 && memberRoleId === ""
-      ? `${holders.members.length} Membro(s) ainda sem Papel de destino.`
+      ? `Escolha o Papel de destino: ${membros(holders.members.length)} ainda sem ele.`
       : nonHuman.length > 0 && agentRoleId === ""
-        ? `${nonHuman.length} Agente(s) ou Automação(ões) ainda sem Papel de destino.`
+        ? `Escolha o Papel de destino: ${naoHumanos(nonHuman.length)} ainda sem ele.`
         : undefined;
+  const temTitulares = holders.members.length + nonHuman.length > 0;
 
   const reset = () => {
     setMemberRoleId("");
@@ -93,9 +105,14 @@ export function DeleteRoleDialog({
     );
     if (result.ok) {
       onDone(
-        holders.members.length + nonHuman.length === 0
+        !temTitulares
           ? `Papel ${role.name} excluído.`
-          : `Papel ${role.name} excluído. ${holders.members.length} Membro(s) e ${nonHuman.length} Agente(s)/Automação(ões) receberam novo Papel.`,
+          : `Papel ${role.name} excluído. ${[
+              holders.members.length > 0 ? membros(holders.members.length) : "",
+              nonHuman.length > 0 ? naoHumanos(nonHuman.length) : "",
+            ]
+              .filter(Boolean)
+              .join(" e ")} com o Papel novo.`,
       );
       reset();
       onClose();
@@ -106,12 +123,14 @@ export function DeleteRoleDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={roleId !== null}
       title={`Excluir o Papel “${role.name}”`}
+      // U-182: sem o termo "titular" e sem travessão.
       description={
-        holders.members.length + nonHuman.length === 0
-          ? "Nenhum titular usa este Papel."
-          : "Todo titular recebe o Papel de destino no mesmo ato — nenhum fica sem Papel."
+        !temTitulares
+          ? "Ninguém tem este Papel: ele sai sem mudar o Papel de ninguém."
+          : "Quem tem este Papel recebe o Papel de destino no mesmo ato: ninguém fica sem Papel."
       }
       confirmLabel="Excluir Papel"
       destructive
@@ -122,12 +141,14 @@ export function DeleteRoleDialog({
         onClose();
       }}
     >
+      {/* Sem quem tenha o Papel e sem erro, o diálogo não abre uma faixa vazia embaixo do texto (U-182). */}
+      {temTitulares || error ? (
       <div className="grid gap-3">
         {holders.members.length > 0 ? (
           <>
             <Painel className="px-3 py-2">
               <p className="app-coluna">
-                Membros titulares ({holders.members.length})
+                Membros com este Papel ({formatarNumero(holders.members.length)})
               </p>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {holders.members.map((holder) => holder.name).join(", ")}
@@ -144,7 +165,7 @@ export function DeleteRoleDialog({
                   options={memberTargets.map((option) => ({
                     value: option.id,
                     label: option.name,
-                    detail: option.system ? "sistema" : `teto ${option.base}`,
+                    detail: option.system ? "sistema" : tetoDoPapel(option.base),
                   }))}
                 />
               )}
@@ -156,15 +177,16 @@ export function DeleteRoleDialog({
           <>
             <Painel className="px-3 py-2">
               <p className="app-coluna">
-                Agentes e Automações titulares ({nonHuman.length})
+                Agentes e Automações com este Papel ({formatarNumero(nonHuman.length)})
               </p>
               <p className="app-base mt-0.5" style={{ color: "var(--texto-3)" }}>
                 {nonHuman.map((holder) => holder.name).join(", ")}
               </p>
             </Painel>
+            {/* Terceira passada · P3-6 (U-182): sem o termo "titular", como o resto do diálogo. */}
             <Field
               label="Papel de destino dos Agentes"
-              hint="Proprietário e Administrador não aparecem: um Agente nunca é titular deles."
+              hint="Proprietário e Administrador não aparecem: um Agente nunca tem esses Papéis."
             >
               {(id) => (
                 <Select
@@ -176,7 +198,7 @@ export function DeleteRoleDialog({
                   options={agentTargets.map((option) => ({
                     value: option.id,
                     label: option.name,
-                    detail: option.system ? "sistema" : `teto ${option.base}`,
+                    detail: option.system ? "sistema" : tetoDoPapel(option.base),
                   }))}
                 />
               )}
@@ -190,6 +212,7 @@ export function DeleteRoleDialog({
           </p>
         ) : null}
       </div>
+      ) : null}
     </ConfirmDialog>
   );
 }

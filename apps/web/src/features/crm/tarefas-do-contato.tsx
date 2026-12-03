@@ -16,13 +16,14 @@ import { statusDefinition } from "@n1/dominio/derive";
 import { tarefasConversacionaisDoContato } from "@n1/dominio/derive-conversacional";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { useRecente } from "@/features/shell/recente";
-import { Button, EmptyState, EsqueletoDeLinhas, Icone, Pilula, RecordPanel } from "@/features/shell/ui";
+import { Button, EmptyState, EsqueletoDeLinhas, Icone, Pilula, RecordPanel, formatarNumero } from "@/features/shell/ui";
 import type { Id } from "@n1/dominio/types";
 
 export function TarefasDoContato({
   contatoId,
   onCriar,
   rotuloDoBotao = "Nova Tarefa conversacional",
+  criarDesligadoPor,
   limite = 5,
 }: {
   /** O id do Contato do CRM novo: os Vínculos das Tarefas apontam para ele. */
@@ -30,6 +31,8 @@ export function TarefasDoContato({
   /** Abre o diálogo de criação de quem hospeda; ausente, o painel só lista. */
   readonly onCriar?: () => void;
   readonly rotuloDoBotao?: string;
+  /** §10 — a criação que a tela já sabe impossível (a Conversa na lixeira): o botão fica, desligado, com este motivo. */
+  readonly criarDesligadoPor?: string;
   /** §15 — a fatia diz o corte; o resto está na Lista de cada Tarefa. */
   readonly limite?: number;
 }) {
@@ -88,12 +91,17 @@ export function TarefasDoContato({
       )}
       {tarefas.length > limite ? (
         <p className="app-meta app-numero mt-2">
-          Mostrando {limite} de {tarefas.length}.
+          Mostrando {formatarNumero(limite)} de {formatarNumero(tarefas.length)}.
         </p>
       ) : null}
       {onCriar ? (
         <div className="mt-3">
-          <Button size="sm" onClick={onCriar}>
+          <Button
+            size="sm"
+            onClick={onCriar}
+            disabled={criarDesligadoPor !== undefined}
+            {...(criarDesligadoPor !== undefined ? { disabledReason: criarDesligadoPor } : {})}
+          >
             {rotuloDoBotao}
           </Button>
         </div>

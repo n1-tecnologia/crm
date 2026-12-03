@@ -29,9 +29,10 @@ import { useGarantirTarefa } from "@/dados/tarefas/fatias";
 import { ensaiarAgente, recusaDeGovernarAgente } from "@n1/dominio/operations";
 import { versaoCorrenteDoAgente } from "@n1/dominio/derive-ia";
 import type { ChatAnchor } from "@n1/dominio/types";
-import { useNavegar } from "@/features/shell/navegacao";
+import { useNavegando, useNavegar } from "@/features/shell/navegacao";
 import { ConfirmDialog, Field, Select, TextArea, TextInput, type Option } from "@/features/shell/ui";
 import { nomesDaEscolha, useNomeDaEscolha, type EscolhaDeAncora } from "../ancora-do-chat";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 const ANCORA_LABEL: Record<string, string> = { task: "Tarefa", deal: "Negócio", contact: "Contato" };
 
@@ -42,7 +43,9 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
   const state = useData((data) => data);
   const run = useRun();
   const { memberId } = useSession();
-  const [navegar, pendente] = useNavegar();
+  const [navegar] = useNavegar();
+  // Terceira passada · P3-2 (U-095): o `useNavegar` deixou de assinar a navegação; quem lê a espera a pede à parte.
+  const pendente = useNavegando();
   const [texto, setTexto] = useState("");
   // `tipo:id` num valor só: o Select é de string, e a Âncora tem duas partes.
   const [ancora, setAncora] = useState("");
@@ -70,11 +73,11 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     ? "Agente não encontrado."
     : (recusaDeGovernarAgente(state, memberId, agent, "editar") ??
       (agent.lifecycle !== "rascunho" && agent.lifecycle !== "ativo"
-        ? "Só um Agente em rascunho ou ativo ensaia (DO-AGE-13)."
+        ? "Só um Agente em rascunho ou ativo ensaia."
         : !version?.instructions.trim()
           ? "Escreva as instruções antes de ensaiar: sem elas o Agente não sabe o que fazer."
           : !texto.trim()
-            ? "Escreva o pedido do ensaio."
+            ? "Escreva o pedido do Ensaio."
             : garantia.situacao === "carregando"
               ? "Conferindo a Tarefa…"
               : garantia.situacao === "naoEncontrada"
@@ -117,7 +120,7 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     const nomes = escolha ? nomesDaEscolha(escolha) : {};
     const result = run((data, me) => (Object.keys(nomes).length > 0 ? ensaiarAgente(data, me, agentId, entrada, nomes) : ensaiarAgente(data, me, agentId, entrada)));
     if (!result.ok) {
-      setErro(result.error);
+      setErro(semCodigoDeRegra(result.error));
       return;
     }
     reset();
@@ -127,9 +130,10 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title={`Ensaiar ${agent?.name ?? "o Agente"}`}
-      description="Escritas são simuladas, sem efeito e sem Memória (B82). Consome custo."
+      description="Escritas são simuladas, sem efeito e sem Memória. O Ensaio conta no Custo."
       confirmLabel="Ensaiar"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={confirmar}
@@ -140,12 +144,12 @@ export function EnsaiarDialog({ agentId, open, onClose }: { readonly agentId: st
     >
       <div className="grid gap-5">
         <Field label="Pedido" required {...(version ? { hint: `Respondido com as instruções da Versão ${version.number}.` } : {})}>
-          {(id) => <TextArea id={id} value={texto} onChange={setTexto} rows={4} placeholder="O que o Agente deve fazer neste ensaio" />}
+          {(id) => <TextArea id={id} value={texto} onChange={setTexto} rows={4} placeholder="O que o Agente deve fazer neste Ensaio" />}
         </Field>
         <Field label="Buscar registro" hint="A busca vai ao servidor: Negócios, Contatos e Tarefas (estas, a partir de 2 letras).">
           {(id) => <TextInput id={id} value={busca} onChange={setBusca} placeholder="Parte do nome" />}
         </Field>
-        <Field label="Âncora" hint="O registro que entra na Composição do Contexto (DO-AGE-09). Opcional.">
+        <Field label="Âncora" hint="O registro que o Agente recebe como contexto. Opcional.">
           {(id) => (
             <Select
               id={id}

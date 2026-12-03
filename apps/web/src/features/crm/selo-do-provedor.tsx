@@ -4,8 +4,8 @@
  *   - `SeloDoProvedor`: por onde a conta conversa — "oficial", "não oficial",
  *     "IMAP/SMTP" (a tabela `PROVEDORES` do domínio). Todo Canal das tabelas
  *     tem provedor.
- *   - `SeloDeOrigem`: "cadastrado" para o Canal gravado em `plataforma.canais`
- *     (008) e "demo" para o do seed, que some na unificação (D-12).
+ *   - (o `SeloDeOrigem`, "cadastrado" ou "demo", saiu na segunda passada, U-108 e U-128: todo
+ *     Canal da tela é cadastrado, o selo não distinguia nada e a dica citava a migração.)
  *   - `MarcaDeConexaoSimulada`: "conexão simulada" enquanto a conexão veio do
  *     botão "Simular conexão" e não de um provedor real (D-08).
  *
@@ -27,26 +27,18 @@ type CanalComSelos = Pick<Canal, "tipo" | "provedor"> & {
   readonly relational?: boolean;
 };
 
+/*
+  Terceira passada · P3-3 (U-108): "não oficial" no tom neutro, como "IMAP/SMTP": é atributo do provedor, não estado. O
+  laranja (aviso) fica para o que pede atenção agora, a conexão "desconectada" (e a "conexão simulada", abaixo). Vale em
+  toda tela que usa o selo: os cartões das Configurações da Caixa, a ficha do Canal e o bloco do CRM da Tarefa.
+*/
 const TOM_DO_SELO: Readonly<Record<string, TomPilula>> = {
   oficial: "info",
-  "não oficial": "aviso",
 };
 
 export function SeloDoProvedor({ canal }: { readonly canal: CanalComSelos }) {
   const { selo } = PROVEDORES[canal.provedor];
   return <Pilula tom={TOM_DO_SELO[selo] ?? "neutro"}>{selo}</Pilula>;
-}
-
-export function SeloDeOrigem({ canal }: { readonly canal: CanalComSelos }) {
-  return canal.relational !== false ? (
-    <Pilula tom="acento" title="Canal gravado na tabela própria (008).">
-      cadastrado
-    </Pilula>
-  ) : (
-    <Pilula tom="neutro" title="Canal de demonstração do seed; sai na unificação.">
-      demo
-    </Pilula>
-  );
 }
 
 export function MarcaDeConexaoSimulada({ canal }: { readonly canal: CanalComSelos }) {

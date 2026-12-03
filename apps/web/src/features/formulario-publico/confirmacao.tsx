@@ -12,24 +12,29 @@
  * rótulo aparece ENTRE o corpo (dentro da primeira região) e o identificador
  * (dentro da segunda) — uma única região contígua não alcançaria as duas
  * exigências ao mesmo tempo, por isso duas.
+ *
+ * Segunda passada · G5 (U-231): os textos vêm de `textosDoFormulario`. O do
+ * Financeiro é só do Formulário da Solicitação de pagamento; nos outros, a
+ * confirmação é neutra e diz o nome do Formulário. O cabeçalho do Formulário
+ * (o nome dele) continua acima, em `formulario.tsx`: a pessoa sabe a que
+ * respondeu.
  */
 
 import { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Button, Icone, Painel } from "@/features/shell/ui";
+import type { TextosDoFormulario } from "./textos";
 
-const COPY_HEADING = "Solicitação enviada";
-const COPY_BODY = "Recebemos sua solicitação. Guarde o número abaixo para falar com o Financeiro.";
-const COPY_ROTULO_NUMERO = "Número da solicitação";
 const COPY_COPIAR = "Copiar número";
 const COPY_COPIADO = "Número copiado.";
-const COPY_ENVIAR_OUTRA = "Enviar outra solicitação";
 
 export function Confirmacao({
   numero,
+  textos,
   aoEnviarOutra,
 }: {
   readonly numero: string;
+  readonly textos: TextosDoFormulario;
   readonly aoEnviarOutra: () => void;
 }) {
   const [copiado, setCopiado] = useState(false);
@@ -48,14 +53,14 @@ export function Confirmacao({
     <Painel solido className="grid gap-4 p-6">
       <div role="status" className="grid gap-2">
         <Icone de={CheckCircle2} tamanho="lg" style={{ color: "var(--sucesso)" }} />
-        <h2 className="ed-subtitulo">{COPY_HEADING}</h2>
+        <h2 className="ed-subtitulo">{textos.titulo}</h2>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
-          {COPY_BODY}
+          {textos.corpo}
         </p>
       </div>
 
       <p className="app-sm" style={{ color: "var(--texto-3)" }}>
-        {COPY_ROTULO_NUMERO}
+        {textos.rotuloDoNumero}
       </p>
 
       <div role="status" className="grid gap-1">
@@ -68,7 +73,7 @@ export function Confirmacao({
           {COPY_COPIAR}
         </Button>
         <Button variant="ghost" onClick={aoEnviarOutra}>
-          {COPY_ENVIAR_OUTRA}
+          {textos.enviarOutra}
         </Button>
       </span>
     </Painel>

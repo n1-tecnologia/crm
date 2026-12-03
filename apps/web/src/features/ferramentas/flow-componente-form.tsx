@@ -17,19 +17,15 @@ import { CATALOGO_DE_COMPONENTES, editarComponente, type ProblemaDeValidacao } f
 import { camposDaTela, camposDeFlow, telasOrdenadas } from "@n1/dominio/derive-ferramentas";
 import type { AcaoDeComponente, ComponenteDeFlow, CondicaoDeComponente, OpcaoDeComponente, OperadorDeCondicao, PropriedadesDeComponente, TelaDeFlow, TipoDeAcao, VersaoDeFlow } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
-import { Button, ConditionMarker, Field, Icone, MultiSelect, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
+import { Button, Field, formatarNumero, Icone, MultiSelect, Select, TextArea, TextInput, Toggle } from "@/features/shell/ui";
 import { SPEC_POR_TIPO, type PropSpec } from "./flow-spec";
-import { TIPO_DE_ACAO_LABEL } from "./rotulos";
+import { OPERADOR_DE_CONDICAO_LABEL, TIPO_DE_ACAO_LABEL } from "./rotulos";
+import { ListaDeProblemas } from "@/features/ia/lista-de-problemas";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
-const OPERADORES: ReadonlyArray<{ readonly value: OperadorDeCondicao; readonly label: string }> = [
-  { value: "igual", label: "igual a" },
-  { value: "diferente", label: "diferente de" },
-  { value: "contem", label: "contém" },
-  { value: "naoContem", label: "não contém" },
-  { value: "maior", label: "maior que" },
-  { value: "menor", label: "menor que" },
-  { value: "preenchido", label: "preenchido" },
-];
+const OPERADORES: ReadonlyArray<{ readonly value: OperadorDeCondicao; readonly label: string }> = (
+  ["igual", "diferente", "contem", "naoContem", "maior", "menor", "preenchido"] as const
+).map((value) => ({ value, label: OPERADOR_DE_CONDICAO_LABEL[value] }));
 
 export function FormularioDeComponente({
   flowId,
@@ -77,7 +73,7 @@ export function FormularioDeComponente({
       }),
     );
     if (!r.ok) {
-      setErro(r.error);
+      setErro(semCodigoDeRegra(r.error));
       return;
     }
     report(r, `${def.rotulo} gravado.`);
@@ -96,19 +92,11 @@ export function FormularioDeComponente({
         </button>
       </div>
       <div className="grid gap-4 p-3">
-        {problemas.length > 0 ? (
-          <ul className="grid gap-1">
-            {problemas.map((p, i) => (
-              <li key={i} className="app-sm flex items-start gap-2" style={{ color: "var(--erro)" }}>
-                <ConditionMarker tone="danger">{p.regra}</ConditionMarker>
-                <span>{p.mensagem}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {/* WP6a: a frase do problema, sem o número da regra como rótulo. */}
+        {problemas.length > 0 ? <ListaDeProblemas itens={problemas.map((p) => ({ mensagem: p.mensagem, tipo: "problema" as const }))} semProblema="" /> : null}
 
         {def.entrada ? (
-          <Field label="Nome" required hint="Chave do Campo de Flow e da Resposta; único na Versão. Letras minúsculas, dígitos e sublinhado." {...(nomeRepetido ? { error: `“${nome.trim()}” já existe nesta Versão (INV-FLW-04).` } : nomeInvalido ? { error: "Só letras minúsculas, dígitos e sublinhado, começando por letra." } : {})}>
+          <Field label="Nome" required hint="Chave do Campo de Flow e da Resposta; único na Versão. Letras minúsculas, dígitos e sublinhado." {...(nomeRepetido ? { error: `“${nome.trim()}” já existe nesta Versão.` } : nomeInvalido ? { error: "Só letras minúsculas, dígitos e sublinhado, começando por letra." } : {})}>
             {(id) => <TextInput id={id} value={nome} onChange={setNome} placeholder="por_exemplo_cidade" invalid={nomeRepetido || nomeInvalido} />}
           </Field>
         ) : null}
@@ -135,8 +123,8 @@ export function FormularioDeComponente({
                       ...(Object.keys(TIPO_DE_ACAO_LABEL) as TipoDeAcao[]).map((t) => ({
                         value: t,
                         label: TIPO_DE_ACAO_LABEL[t],
-                        ...(t === "concluir" && !tela.terminal ? { disabledReason: "“Concluir” só cabe em Tela terminal (7.5.3)." } : {}),
-                        ...(t === "trocaDeDados" && !flow?.pontoDeTrocaDeDados ? { disabledReason: "Exige um Ponto de troca de dados no Flow (RN-FLW-10)." } : {}),
+                        ...(t === "concluir" && !tela.terminal ? { disabledReason: "“Concluir” só cabe em Tela terminal." } : {}),
+                        ...(t === "trocaDeDados" && !flow?.pontoDeTrocaDeDados ? { disabledReason: "Exige um Ponto de troca de dados no Flow." } : {}),
                       })),
                     ]}
                   />
@@ -210,7 +198,8 @@ function Contador({ atual, limite }: { readonly atual: number; readonly limite?:
   if (limite === undefined) return null;
   return (
     <span className="app-meta app-numero" style={atual > limite ? { color: "var(--erro)" } : undefined}>
-      {atual} / {limite}
+      {/* Fechamento · Frente D3 (U-064): o limite do texto chega a 4096, e o número sai em pt-BR ("1.234 / 4.096"). */}
+      {formatarNumero(atual)} / {formatarNumero(limite)}
     </span>
   );
 }
@@ -283,7 +272,7 @@ function CampoDaSpec({ spec, valor, onChange }: { readonly spec: PropSpec; reado
       );
     case "imagem":
     case "imagens": {
-      const imagens = state.files.filter((f) => f.mediaType === "image").map((f) => ({ value: f.id, label: f.name, detail: `${Math.round(f.sizeBytes / 1024)} KB` }));
+      const imagens = state.files.filter((f) => f.mediaType === "image").map((f) => ({ value: f.id, label: f.name, detail: `${formatarNumero(Math.round(f.sizeBytes / 1024))} KB` }));
       return (
         <Field label={spec.rotulo} required={spec.obrigatorio === true} hint={imagens.length === 0 ? "Nenhum Arquivo de imagem no Espaço de Trabalho ainda." : spec.ajuda}>
           {(id) =>

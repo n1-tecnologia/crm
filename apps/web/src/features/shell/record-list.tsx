@@ -26,6 +26,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Button, EmptyState } from "./ui";
+import { formatarNumero } from "./contagem";
 import { useNavegar } from "./navegacao";
 import { useRecente } from "./recente";
 
@@ -51,6 +52,7 @@ export function RecordList<T extends { readonly id: string }>({
   total,
   aoMostrarMais,
   carregandoMais = false,
+  aoLimparBusca,
 }: {
   readonly items: readonly T[];
   readonly columns: ReadonlyArray<Column<T>>;
@@ -64,6 +66,12 @@ export function RecordList<T extends { readonly id: string }>({
   readonly aoMostrarMais?: () => void;
   /** A próxima página ainda não chegou: o botão fica desabilitado. */
   readonly carregandoMais?: boolean;
+  /**
+   * Segunda passada (U-123), aditiva: a lista vazia POR CAUSA DA BUSCA ganha o botão "Limpar a busca" (o vazio dizia
+   * "limpe a busca" e só havia o X nativo do campo). Quem chama limpa o campo e devolve o foco a ele. Com
+   * `emptyAction`, vale o `emptyAction`; sem nenhum dos dois, o vazio é o de sempre.
+   */
+  readonly aoLimparBusca?: () => void;
 }) {
   const [shown, setShown] = useState(PAGE_SIZE);
   // Só a linha do último resultado acende (`data-recente`), por --dur-realce.
@@ -71,7 +79,14 @@ export function RecordList<T extends { readonly id: string }>({
   const [navegar] = useNavegar();
 
   if (items.length === 0) {
-    return <EmptyState title={emptyTitle} {...(emptyHint ? { hint: emptyHint } : {})} {...(emptyAction ? { action: emptyAction } : {})} />;
+    const acao =
+      emptyAction ??
+      (aoLimparBusca ? (
+        <Button variant="secondary" size="sm" onClick={aoLimparBusca}>
+          Limpar a busca
+        </Button>
+      ) : undefined);
+    return <EmptyState title={emptyTitle} {...(emptyHint ? { hint: emptyHint } : {})} {...(acao ? { action: acao } : {})} />;
   }
 
   const doServidor = aoMostrarMais !== undefined;
@@ -81,8 +96,15 @@ export function RecordList<T extends { readonly id: string }>({
   // ARMADILHA: um wrapper com `overflow-x: auto` vira contêiner de rolagem nos
   // DOIS eixos, e aí o `thead` fixo passa a grudar num box de altura automática
   // — ou seja, não gruda em nada. Quem rola é o corpo da tela.
+  //
+  // O invólucro é o CONTÊINER das colunas que somem por largura (`hidden
+  // @3xl:table-cell`…, DIRECAO-VISUAL §6): sem `@container` elas mediam um
+  // contêiner que não existia e nunca apareciam (as de Contatos, Empresas e
+  // Funis). A contenção de layout prende um `fixed` de dentro (Lei 2): célula
+  // nenhuma desenha diálogo. A linha só PEDE (um ⋯, um botão) e o diálogo mora
+  // na página, fora da tabela (`useExclusaoNaLista`, a tabela do plano de contas).
   return (
-    <div>
+    <div className="@container">
       <table className="tabela">
         <thead>
           <tr>
@@ -131,9 +153,8 @@ export function RecordList<T extends { readonly id: string }>({
       </table>
 
       <div className="flex items-center justify-between gap-4 px-1 pt-2">
-        <span className="app-meta app-numero">
-          Mostrando {visible.length} de {tamanho}
-        </span>
+        {/* Fechamento · Frente D5 (U-064): os números em pt-BR ("Mostrando 50 de 1.234"). */}
+        <span className="app-meta app-numero">{`Mostrando ${formatarNumero(visible.length)} de ${formatarNumero(tamanho)}`}</span>
         {doServidor ? (
           visible.length < tamanho ? (
             <Button variant="ghost" size="sm" carregando={carregandoMais} disabledReason="Carregando as próximas…" onClick={aoMostrarMais}>

@@ -40,9 +40,9 @@ import {
   Button,
   CabecalhoDePainel,
   ConfirmDialog,
-  EmptyState,
   Esqueleto,
   Field,
+  formatarNumero,
   Painel,
   Pilula,
   RecordRow,
@@ -93,15 +93,17 @@ export function resumoDaSolicitacao(task: Task, state: DataState, fmt: Formatter
   const fornecedor =
     (typeof pessoaId === "string" && pessoaId ? state.members.find((m) => m.id === pessoaId)?.displayName : undefined) ??
     (typeof nomeFornecedor === "string" && nomeFornecedor ? nomeFornecedor : undefined) ??
-    "—";
+    "";
 
+  // O dado que falta é o texto VAZIO (Fechamento · Frente D, portão: era o travessão, marca que as telas comparavam);
+  // quem mostra diz a ausência em palavras (`ouNaoInformado`, aqui e na fila /ia/aprovacoes).
   return {
     numero: task.readableId ?? task.id,
-    centroDeCusto: typeof centro === "string" && centro ? centro : "—",
+    centroDeCusto: typeof centro === "string" && centro ? centro : "",
     fornecedor,
-    solicitante: typeof solicitante === "string" && solicitante ? solicitante : "—",
-    vencimento: typeof vencimento === "string" && vencimento ? fmt.civilDate(vencimento) : "—",
-    valorTexto: typeof valor === "number" ? fmt.money({ amount: valor, currency: "BRL" }) : "—",
+    solicitante: typeof solicitante === "string" && solicitante ? solicitante : "",
+    vencimento: typeof vencimento === "string" && vencimento ? fmt.civilDate(vencimento) : "",
+    valorTexto: typeof valor === "number" ? fmt.money({ amount: valor, currency: "BRL" }) : "",
     anexos: task.attachments.length,
   };
 }
@@ -224,10 +226,10 @@ export function DialogoAprovar({
       onCancel={processando ? () => {} : onCancel}
     >
       <dl className="grid gap-1">
-        <RecordRow label="Fornecedor">{resumo.fornecedor}</RecordRow>
-        <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
-        <RecordRow label="Centro de Custo">{resumo.centroDeCusto}</RecordRow>
-        <RecordRow label="Anexos">{resumo.anexos}</RecordRow>
+        <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
+        <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
+        <RecordRow label="Centro de Custo">{ouNaoInformado(resumo.centroDeCusto)}</RecordRow>
+        <RecordRow label="Anexos">{formatarNumero(resumo.anexos)}</RecordRow>
       </dl>
     </ConfirmDialog>
   );
@@ -252,9 +254,10 @@ export function DialogoRejeitar({
 }) {
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open={open}
       title={`Rejeitar solicitação ${resumo.numero}?`}
-      description='Rejeitar solicitação? Esta decisão muda o status para "não aprovado" e fica registrada na timeline. Informe o motivo para continuar.'
+      description='Rejeitar solicitação? Esta decisão muda o Status para "não aprovado" e fica registrada na timeline. Informe o motivo para continuar.'
       confirmLabel={processando ? "Rejeitando…" : "Rejeitar solicitação"}
       cancelLabel="Voltar"
       destructive
@@ -267,9 +270,9 @@ export function DialogoRejeitar({
       onCancel={processando ? () => {} : onCancel}
     >
       <dl className="grid gap-1 mb-3">
-        <RecordRow label="Fornecedor">{resumo.fornecedor}</RecordRow>
-        <RecordRow label="Valor">{resumo.valorTexto}</RecordRow>
-        <RecordRow label="Centro de Custo">{resumo.centroDeCusto}</RecordRow>
+        <RecordRow label="Fornecedor">{ouNaoInformado(resumo.fornecedor)}</RecordRow>
+        <RecordRow label="Valor">{ouNaoInformado(resumo.valorTexto)}</RecordRow>
+        <RecordRow label="Centro de Custo">{ouNaoInformado(resumo.centroDeCusto)}</RecordRow>
       </dl>
       <Field label="Motivo da rejeição" required hint="O motivo ficará visível para o Financeiro na timeline.">
         {(id) => <TextArea id={id} value={motivo} onChange={onMotivoChange} rows={3} disabled={processando} />}
@@ -279,6 +282,14 @@ export function DialogoRejeitar({
 }
 
 /* ── O painel na página cheia da Tarefa ───────────────────────────────────── */
+
+/**
+ * O que `resumoDaSolicitacao` não tem chega vazio (a fila de Aprovações compara o mesmo vazio): na tela, a ausência se
+ * diz em palavras (segunda passada, sem travessão em valor vazio).
+ */
+function ouNaoInformado(texto: string): string {
+  return texto === "" ? "não informado" : texto;
+}
 
 function encontrarAprovacaoDeProcesso(state: DataState, taskId: Id): ApprovalRequest | undefined {
   return [...state.approvals]
@@ -319,17 +330,9 @@ export function PainelAprovacao({
   const role = state.roles.find((r) => r.id === member?.roleId);
   const adminLevel = role?.base === "administrador" || role?.base === "proprietario";
 
-  if (!approval) {
-    if (!adminLevel) return null;
-    return (
-      <Painel>
-        <CabecalhoDePainel titulo="Aprovação" />
-        <div className="p-3">
-          <EmptyState compact title="Esta Tarefa não possui uma aprovação de processo." />
-        </div>
-      </Painel>
-    );
-  }
+  // WP4 (escritor-A-32, trabalho-53) — sem aprovação de processo, nada: um cartão inteiro só para dizer
+  // "não possui" ocupava toda ficha de Tarefa comum, e não havia nada a fazer nele.
+  if (!approval) return null;
 
   if (approval.origin.kind !== "processTask") return null; // guarda de tipo; `encontrarAprovacaoDeProcesso` já filtra por kind.
   const origin = approval.origin;
@@ -340,7 +343,7 @@ export function PainelAprovacao({
   const fluxoManual = fluxoManualDe(state, task);
 
   if (approval.decision) {
-    const decisor = state.members.find((m) => m.id === approval.decidedByMemberId)?.displayName ?? "—";
+    const decisor = state.members.find((m) => m.id === approval.decidedByMemberId)?.displayName ?? "Membro removido";
     // D3-08 — só faz sentido oferecer a conversão quando a decisão foi
     // aprovar; `contaAPagarDeSolicitacao` é leitura derivada (não muta nada,
     // T-3-11 de 03-06): a barreira de dupla conversão real mora no domínio,
@@ -444,10 +447,10 @@ export function PainelAprovacao({
           </Pilula>
         </div>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
-          Aguardando decisão de {aprovador?.displayName ?? "—"}.
+          Aguardando decisão {aprovador ? `de ${aprovador.displayName}` : "do aprovador designado"}.
         </p>
         <p className="app-base" style={{ color: "var(--texto-2)" }}>
-          Centro de Custo: {resumo.centroDeCusto} · Valor: {resumo.valorTexto}
+          Centro de Custo: {ouNaoInformado(resumo.centroDeCusto)} · Valor: {ouNaoInformado(resumo.valorTexto)}
         </p>
         <a href={`#comentario-${origin.threadCommentId}`} className="app-sm underline" style={{ color: "var(--texto)" }}>
           Ver tópico de aprovação

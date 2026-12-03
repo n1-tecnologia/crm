@@ -217,10 +217,11 @@ describe("SessaoProvider com a promessa da estrutura (D-18-01)", () => {
     expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
   });
 
-  it("`indisponivel` mostra \"Servidor indisponível\" e o botão Sair", async () => {
+  it("`indisponivel` mostra \"Servidor indisponível\", \"Tentar de novo\" como ação principal e \"Sair da conta\" discreto", async () => {
     await montarProvider(Promise.resolve({ tipo: "indisponivel", erro: "rede" }));
     await screen.findByText("Servidor indisponível");
-    expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sair da conta" })).toBeTruthy();
   });
 
   it("`semSessao` redireciona para /entrar", async () => {

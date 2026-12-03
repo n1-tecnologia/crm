@@ -466,3 +466,70 @@ describe("RelatorioDeLotePainel — o servidor tem a última palavra (k)", () =>
     expect(screen.getByText(/1 alterada/)).toBeTruthy();
   });
 });
+
+/* ── Fechamento · Frente A (revisão): a gravação do lote que ficou sem resposta ──────────────────────── */
+
+describe("RelatorioDeLotePainel — o lote sem resposta não é recusa do servidor (Fechamento · Frente A)", () => {
+  it("um lastResult de origem «incerta» diz que não deu para confirmar o lote, nunca que o servidor recusou", async () => {
+    const [conta] = gerarContas(state, 1, CP.status.paraPagar);
+    const relatorio = relatorioBase({ solicitadas: 1, alteradas: 1 });
+    // O pedido saiu e a resposta não veio; a releitura logo depois também falha (o padrão do transporte falso).
+    transporte.gravarMock.mockResolvedValueOnce({ tipo: "incerta", erro: "A conexão com o servidor caiu antes da resposta." });
+
+    function Pagina() {
+      const run = useRun();
+      return (
+        <>
+          <button type="button" onClick={() => run((data, me) => alterarStatusEmLote(data, me, [conta!.id], CP.status.emAutorizacao))}>
+            disparar lote
+          </button>
+          <RelatorioDeLotePainel relatorio={relatorio} nomeDoStatus="em autorização bancária" onFechar={() => {}} />
+        </>
+      );
+    }
+
+    render(
+      <StoreProvider sessao={{ memberId: CP.financeiroId }} estadoInicial={{ data: state, revisao: 1, ordens }} transporte={transporte}>
+        <Pagina />
+      </StoreProvider>,
+    );
+    // O instante do painel vem antes do da resposta (os dois usam `Date.now()`).
+    await new Promise((resolver) => setTimeout(resolver, 2));
+    fireEvent.click(screen.getByRole("button", { name: "disparar lote" }));
+
+    const aviso = await screen.findByText(
+      "Não deu para confirmar a última alteração do lote: a conexão com o servidor caiu antes da resposta. Confira o estado das Tarefas antes de repetir.",
+    );
+    expect(aviso.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/O servidor recusou depois/)).toBeNull();
+    expect(transporte.gravarMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("RelatorioDeLotePainel — o texto do domínio limpo e os números em pt-BR (U-064)", () => {
+  it("o motivo do item sai sem o código de regra e sem o plural de máquina, e as contagens levam o ponto de milhar", () => {
+    const relatorio = relatorioBase({
+      solicitadas: 1234,
+      alteradas: 1233,
+      recusadas: 1,
+      itens: [
+        {
+          taskId: "tsk_recusada_codigo",
+          resultado: "recusada",
+          readableId: "CP-1",
+          titulo: "Conta com código",
+          motivo: "Para sair de “para pagar” falta: 2 Campo(s) obrigatório(s) (RN-CP-02).",
+        },
+      ],
+    });
+
+    renderizarPainel({ relatorio, nomeDoStatus: "em autorização bancária" });
+
+    expect(screen.getByText("Para sair de “para pagar” falta: 2 Campos obrigatórios.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("(RN-CP-02)");
+    expect(document.body.textContent).not.toContain("(s)");
+    expect(screen.getByText("1.234 solicitadas")).toBeTruthy();
+    expect(screen.getByText("1.233 alteradas")).toBeTruthy();
+    expect(screen.getByText("1 recusada")).toBeTruthy();
+  });
+});

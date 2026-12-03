@@ -274,6 +274,21 @@ describe("Outro servidor", () => {
     expect(document.body.textContent).not.toContain(SENHA);
   });
 
+  it("Fechamento · Frente D (portão): a senha com cara de código ecoada na frase também vira •••, porque a máscara vem antes da limpeza", async () => {
+    // O sanitizador tira "(B12)" do fim da frase: mascarar a frase JÁ limpa deixaria "Abc" à vista.
+    const comCodigo = "Abc(B12)";
+    rotas[CONECTAR] = () => resposta(422, { ok: false, error: `O servidor recusou o login com a senha ${comCodigo}.`, codigo: "CONEXAO_RECUSADA" });
+    await abrirOutroServidor();
+    fireEvent.change(campoSenha(), { target: { value: comCodigo } });
+    fireEvent.change(campoImap(), { target: { value: "imap.empresa.com.br" } });
+    fireEvent.change(campoSmtp(), { target: { value: "smtp.empresa.com.br" } });
+    fireEvent.click(botaoConectar());
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toContain("O servidor recusou o login com a senha •••.");
+    expect(document.body.textContent).not.toContain("Abc");
+  });
+
   it("sem resposta da api (rede), diz a frase do cliente e apaga a senha", async () => {
     rotas[CONECTAR] = () => {
       throw new Error("rede");

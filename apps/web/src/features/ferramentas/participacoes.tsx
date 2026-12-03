@@ -16,10 +16,11 @@ import { participacoesVigentes } from "@n1/dominio/derive-ferramentas";
 import type { Grupo, ParticipacaoDeGrupo } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
-import { ActionMenu, ActorAvatar, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilula, ReguaDeSecao, TextInput, Toggle } from "@/features/shell/ui";
+import { ActionMenu, ActorAvatar, Button, ConfirmDialog, contagem, EmptyState, Field, formatarNumero, MultiSelect, Pilula, ReguaDeSecao, TextInput, Toggle } from "@/features/shell/ui";
 import { nomeDe as nomeNoLote, useNomesDoCrm } from "@/dados/crm/nomes";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas, useSeletorDeContatos, montarCrmDasFerramentas } from "./crm-das-ferramentas";
 import { CAUSA_DA_SAIDA_LABEL, ORIGEM_DA_PARTICIPACAO_LABEL, PAPEL_NA_PARTICIPACAO_LABEL } from "./rotulos";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);
@@ -38,7 +39,7 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
   const crm = useCrmDasFerramentas(canaisDoCrm);
   const nomes = useNomesDoCrm(lista.flatMap((p) => (p.contactId && !p.canalParticipanteId ? [{ tipo: "contact" as const, id: p.contactId }] : [])));
   const externa = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "administrador", crm));
-  const motivoAvisos = grupo.papelNaComunidade === "avisos" ? "O provedor mantém os participantes do Grupo de avisos: a plataforma só espelha (RN-COM-04)." : undefined;
+  const motivoAvisos = grupo.papelNaComunidade === "avisos" ? "O provedor mantém os participantes do Grupo de avisos: a plataforma só espelha." : undefined;
   const motivoAdicionar = motivoAvisos ?? externa;
 
   const nomeDe = (p: ParticipacaoDeGrupo) => {
@@ -57,7 +58,7 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
           <span className="flex items-center gap-3">
             <label className="app-sm flex items-center gap-2" style={{ color: "var(--texto-3)" }}>
               <input type="checkbox" className="accent-[var(--acento)]" checked={encerradas} onChange={(e) => setEncerradas(e.target.checked)} />
-              Mostrar encerradas ({grupo.participacoes.length - vigentes.length})
+              Mostrar encerradas ({fmt.number(grupo.participacoes.length - vigentes.length)})
             </label>
             <Button size="sm" onClick={() => setAdicionando(true)} disabled={motivoAdicionar !== undefined} {...(motivoAdicionar ? { disabledReason: motivoAdicionar } : {})}>
               Adicionar participante
@@ -166,21 +167,22 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
   const seletor = useSeletorDeContatos(ids);
   const crm = montarCrmDasFerramentas(canaisDoCrm, seletor.contatosDoCrm);
   const jaEstao = new Set(participacoesVigentes(grupo).map((p) => p.contactId));
-  const opcoes = seletor.opcoes.map((o) => ({ ...o, ...(jaEstao.has(o.value) ? { disabledReason: "Já está no Grupo (INV-GRP-02)." } : {}) }));
+  const opcoes = seletor.opcoes.map((o) => ({ ...o, ...(jaEstao.has(o.value) ? { disabledReason: "Já está no Grupo." } : {}) }));
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Adicionar participante a ${grupo.nome}`}
       description="Ferramenta externa: o provedor adiciona; a plataforma abre a Participação com origem “adicionado” e por quem."
-      confirmLabel={ids.length > 1 ? `Adicionar ${ids.length}` : "Adicionar"}
+      confirmLabel={ids.length > 1 ? `Adicionar ${formatarNumero(ids.length)}` : "Adicionar"}
       {...(ids.length === 0 ? { confirmDisabledReason: "Escolha ao menos um Contato." } : {})}
       onConfirm={() => {
         const r = run((data, me) => adicionarParticipantes(data, me, grupo.id, { contactIds: ids, comoAdministrador: admin }, crm));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
-        report(r, `${r.value.adicionados.length} adicionado${r.value.adicionados.length === 1 ? "" : "s"}${r.value.jaEstavam > 0 ? `; ${r.value.jaEstavam} já estava${r.value.jaEstavam === 1 ? "" : "m"}` : ""}.`);
+        report(r, `${contagem(r.value.adicionados.length, "adicionado", "adicionados")}${r.value.jaEstavam > 0 ? `; ${contagem(r.value.jaEstavam, "já estava", "já estavam")}` : ""}.`);
         onClose();
       }}
       onCancel={onClose}

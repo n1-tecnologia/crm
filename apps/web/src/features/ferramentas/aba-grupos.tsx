@@ -9,13 +9,15 @@
  * Grupo abre no popup por `?grupo=`.
  */
 
+import type { ReactNode } from "react";
 import { useData } from "@/dados/store";
 import { cliquesContabilizados, marcadoresDoGrupo, ocupacao } from "@n1/dominio/derive-ferramentas";
 import type { Grupo } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
 import { RecordList } from "@/features/shell/record-list";
-import { BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
+import { AvisosFlutuantes, BarraDeFiltros, Button, concordar, ConditionMarker, CorpoDeTela, Pilula, ReguaDeSecao, Select, StateSeal } from "@/features/shell/ui";
+import { ChaveDeFiltro } from "./chave-de-filtro";
 import { CriarGrupoDialog } from "./criar-grupo-dialog";
 import { GrupoPopup } from "./grupo-popup";
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
@@ -35,7 +37,14 @@ import {
 } from "./rotulos";
 import { useParametros } from "./url";
 
-export function AbaGrupos({ report }: { readonly report: Report }) {
+export function AbaGrupos({
+  report,
+  avisos,
+}: {
+  readonly report: Report;
+  /** Os avisos da tela (`TelaDeFerramentas`): flutuam no pé do corpo (`AvisosFlutuantes`), sem empurrar a barra e a lista. */
+  readonly avisos?: ReactNode;
+}) {
   const state = useData((data) => data);
   const fmt = useFormat();
   const { get, set, hrefCom } = useParametros();
@@ -47,6 +56,7 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
   const comunidadeFiltro = comunidades.some((c) => c.id === get("com")) ? (get("com") ?? "") : "";
   const marca = get("marca") ?? "";
   const arquivados = get("arquivados") === "1";
+  const totalArquivados = state.grupos.filter((g) => g.lifecycle === "arquivado").length;
   const aberto = get("grupo");
   const criar = get("criar");
 
@@ -67,12 +77,21 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
     .sort((a, b) => (a.papelNaComunidade === "avisos" ? 1 : 0) - (b.papelNaComunidade === "avisos" ? 1 : 0) || a.nome.localeCompare(b.nome, "pt-BR"));
 
   const canalDe = (g: Grupo) => canaisDoCrm.canalPorId(g.canalId);
+  // WP6a (U-158): sem Grupo nenhum, os filtros não têm o que filtrar e somem; o vazio mostra os dois caminhos (criar e importar).
+  const nenhumGrupo = !state.grupos.some((g) => g.lifecycle !== "naLixeira");
+  const filtrando = canalFiltro !== "" || comunidadeFiltro !== "" || marca !== "";
 
   return (
     <>
+      {nenhumGrupo ? null : (
       <BarraDeFiltros>
+        {/* WP6a (U-148): cada filtro tem nome (antes, só o valor: "Todos"). */}
+        <label htmlFor="grupos-filtro-canal" className="sr-only">
+          Canal
+        </label>
         <div className="w-44">
           <Select
+            id="grupos-filtro-canal"
             size="sm"
             value={canalFiltro}
             onChange={(v) => set({ canal: v || null })}
@@ -80,8 +99,12 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
             options={[{ value: "", label: "Todos os Canais" }, ...canais.map((c) => ({ value: c.id, label: c.nome }))]}
           />
         </div>
+        <label htmlFor="grupos-filtro-comunidade" className="sr-only">
+          Comunidade
+        </label>
         <div className="w-48">
           <Select
+            id="grupos-filtro-comunidade"
             size="sm"
             value={comunidadeFiltro}
             onChange={(v) => set({ com: v || null })}
@@ -89,14 +112,18 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
             options={[{ value: "", label: "Todas as Comunidades" }, ...comunidades.map((c) => ({ value: c.id, label: c.nome }))]}
           />
         </div>
-        <div className="w-44">
+        <label htmlFor="grupos-filtro-situacao" className="sr-only">
+          Situação
+        </label>
+        <div className="w-48">
           <Select
+            id="grupos-filtro-situacao"
             size="sm"
             value={marca}
             onChange={(v) => set({ marca: v || null })}
-            placeholder="Todos"
+            placeholder="Todas as situações"
             options={[
-              { value: "", label: "Todos" },
+              { value: "", label: "Todas as situações" },
               { value: "semPrivilegio", label: "Sem privilégio" },
               { value: "cheios", label: "Cheios" },
               { value: "problemas", label: "Com problema" },
@@ -104,24 +131,33 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
             ]}
           />
         </div>
-        <label className="app-sm flex items-center gap-2" style={{ color: "var(--texto-3)" }}>
-          <input type="checkbox" className="accent-[var(--acento)]" checked={arquivados} onChange={(e) => set({ arquivados: e.target.checked ? "1" : null })} />
-          Mostrar arquivados
-        </label>
-        <span className="app-meta ml-auto app-numero">{itens.length} de {state.grupos.filter((g) => g.lifecycle !== "naLixeira").length}</span>
+        {/* WP6a: a chave do sistema com a contagem, como em Personalizar; só aparece quando há o que mostrar. */}
+        {totalArquivados > 0 || arquivados ? <ChaveDeFiltro rotulo={`Mostrar arquivados (${fmt.number(totalArquivados)})`} ligada={arquivados} aoMudar={(v) => set({ arquivados: v ? "1" : null })} /> : null}
+        <span className="app-meta ml-auto app-numero">{fmt.number(itens.length)} de {fmt.number(state.grupos.filter((g) => g.lifecycle !== "naLixeira").length)}</span>
       </BarraDeFiltros>
+      )}
 
       <CorpoDeTela>
-        <SecaoDeLinksDeCaptacao report={report} />
-
-        <div className="mt-6">
+        {/* A camada dos avisos é filha DIRETA do corpo (o bloco de contenção do sticky é o pai). */}
+        <AvisosFlutuantes>{avisos}</AvisosFlutuantes>
+        {/* WP6a (U-158): os Grupos primeiro — um Link de Captação depende de um Grupo para onde mandar o clique. */}
+        <div>
           <ReguaDeSecao rotulo="Grupos" contagem={itens.length} />
           <div className="@container">
             <RecordList
               items={itens}
               hrefOf={(g) => hrefCom({ grupo: g.id })}
               emptyTitle="Nenhum Grupo aqui."
-              emptyHint={canalFiltro || comunidadeFiltro || marca ? "Nenhum Grupo passa por estes filtros." : "Crie um Grupo pelo Canal, ou importe os grupos de que o Canal já participa."}
+              emptyHint={filtrando ? "Nenhum Grupo passa por estes filtros." : "Crie um Grupo pelo Canal, ou importe os grupos de que o Canal já participa."}
+              {...(filtrando
+                ? {}
+                : {
+                    emptyAction: (
+                      <span className="flex flex-wrap items-center justify-center gap-2">
+                        <Button onClick={() => set({ criar: "importar" })}>Importar do Canal</Button>
+                      </span>
+                    ),
+                  })}
               columns={[
                 // Uma linha por Grupo, sempre: o nome trunca (o inteiro fica no title) e os marcadores ficam ao lado.
                 {
@@ -133,7 +169,7 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
                       <span className="min-w-0 truncate" title={g.nome}>
                         {g.nome}
                       </span>
-                      <StateSeal state={g.lifecycle} />
+                      <StateSeal state={g.lifecycle} genero="masculino" />
                       {g.papelNaComunidade === "avisos" ? <Pilula tom="info">avisos</Pilula> : null}
                       {marcadoresDoGrupo(state, g)
                         .filter((m) => m !== "cheio")
@@ -143,7 +179,12 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
                           </ConditionMarker>
                         ))}
                       {g.pedidosDeEntrada.some((p) => p.estado === "pendente") ? (
-                        <ConditionMarker tone="warning">{g.pedidosDeEntrada.filter((p) => p.estado === "pendente").length} Pedido(s)</ConditionMarker>
+                        <ConditionMarker tone="warning">
+                          {(() => {
+                            const n = g.pedidosDeEntrada.filter((p) => p.estado === "pendente").length;
+                            return fmt.contagem(n, "Pedido", "Pedidos");
+                          })()}
+                        </ConditionMarker>
                       ) : null}
                     </span>
                   ),
@@ -157,7 +198,7 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
                     return (
                       <span className="flex items-center gap-1.5">
                         <span className="max-w-[14ch] truncate" title={canal?.nome}>
-                          {canal?.nome ?? "—"}
+                          {canal?.nome ?? "sem Canal"}
                         </span>
                         <Pilula tom={PAPEL_DO_CANAL_TOM[g.sincronizacao.papelDoCanal]}>{PAPEL_DO_CANAL_LABEL[g.sincronizacao.papelDoCanal]}</Pilula>
                       </span>
@@ -186,8 +227,9 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
                     <span className="flex items-center gap-1.5">
                       <Pilula tom={g.captacao.estado === "ativa" ? "sucesso" : "neutro"}>{g.captacao.estado}</Pilula>
                       <span className="app-meta app-numero whitespace-nowrap">
-                        {cliquesContabilizados(state, g)}
-                        {g.captacao.limiteDeCliques !== undefined ? ` / ${g.captacao.limiteDeCliques}` : ""} cliques
+                        {fmt.number(cliquesContabilizados(state, g))}
+                        {g.captacao.limiteDeCliques !== undefined ? ` / ${fmt.number(g.captacao.limiteDeCliques)}` : ""}{" "}
+                        {concordar(g.captacao.limiteDeCliques ?? cliquesContabilizados(state, g), "clique", "cliques")}
                       </span>
                     </span>
                   ),
@@ -213,7 +255,7 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
                         {g.papelNaComunidade ? <span className="app-meta shrink-0">· {PAPEL_NA_COMUNIDADE_LABEL[g.papelNaComunidade]}</span> : null}
                       </span>
                     ) : (
-                      <span className="app-meta">—</span>
+                      <span className="app-meta">sem Comunidade</span>
                     );
                   },
                 },
@@ -231,6 +273,10 @@ export function AbaGrupos({ report }: { readonly report: Report }) {
               ]}
             />
           </div>
+        </div>
+
+        <div className="mt-6">
+          <SecaoDeLinksDeCaptacao report={report} />
         </div>
       </CorpoDeTela>
 

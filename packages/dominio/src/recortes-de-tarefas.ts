@@ -35,13 +35,22 @@ export function diaDoVencimento(task: Task, fuso: string): string | null {
 }
 
 export interface RecortesDeTarefas {
-  /** Atribuídas a quem olha e efetivamente ativas — concluídas inclusive. */
+  /**
+   * Atribuídas a quem olha e efetivamente ativas — concluídas inclusive. As abertas vêm primeiro, por vencimento; as
+   * fechadas depois, da que venceu por último para a mais antiga, e as sem vencimento no fim. Uma ordem só, por
+   * vencimento, abria a aba com as contas "recebido · fechado" de anos atrás na frente de qualquer Tarefa aberta (U-017).
+   */
   readonly minhas: readonly Task[];
   /** Das minhas, fora de categoria terminal — a mesma conta de `tarefasAbertasDoMembro` (a barra global e o Início). */
   readonly abertas: readonly Task[];
   /** Das minhas, as vencidas (Glossário: uma concluída nunca vence). */
   readonly vencidas: readonly Task[];
-  /** A agenda de hoje: abertas com data E HORA no dia de hoje, no fuso do Espaço de Trabalho. */
+  /**
+   * Para hoje: as abertas que vencem hoje, COM ou SEM hora, no fuso do Espaço de Trabalho. As de hora vêm primeiro, na
+   * ordem do relógio (a agenda), e depois as do dia inteiro. É a aba "Hoje" de Minhas Tarefas e o "Para hoje" do Início:
+   * o número de uma é o da outra. Antes (Fases até a 19) era só a agenda com hora, e escondia a Tarefa que vence hoje
+   * sem horário marcado.
+   */
   readonly hoje: readonly Task[];
   /** Abertas que vencem até hoje + 7 dias e ainda não venceram. */
   readonly semana: readonly Task[];
@@ -54,9 +63,17 @@ export interface RecortesDeTarefas {
  * Na agenda de hoje isso é a ordem do relógio. A comparação é do texto gravado
  * (dia civil ou instante), e a ordenação é estável: empate fica na ordem do estado.
  */
-function porVencimento(tasks: readonly Task[]): Task[] {
+export function porVencimento(tasks: readonly Task[]): Task[] {
   const chave = (task: Task): string => String(task.dueDate?.value ?? "9999");
   return [...tasks].sort((a, b) => chave(a).localeCompare(chave(b)));
+}
+
+/** As fechadas de "Atribuídas a mim": do vencimento mais recente para o mais antigo, as sem vencimento no fim (estável). */
+function fechadasPorVencimentoRecente(tasks: readonly Task[]): Task[] {
+  return [...tasks].sort((a, b) => {
+    if (!a.dueDate || !b.dueDate) return a.dueDate ? -1 : b.dueDate ? 1 : 0;
+    return String(b.dueDate.value).localeCompare(String(a.dueDate.value));
+  });
 }
 
 /**
@@ -81,19 +98,22 @@ export function recortesDeTarefas(state: DataState, memberId: Id, agora: Date): 
   const vencidas = minhas.filter((task) => isOverdue(state, task, agora));
 
   const abertas = minhas.filter((task) => !isTerminalCategory(statusCategory(state, task)));
+  const emAberto = new Set(abertas);
   const hojeDia = diaCivilNoFuso(agora, fuso);
   const limiteDaSemana = diaCivilNoFuso(new Date(agora.getTime() + 7 * 86_400_000), fuso);
-  const hoje = abertas.filter((task) => task.dueDate?.form === "instant" && diaDoVencimento(task, fuso) === hojeDia);
+  const doDia = porVencimento(abertas.filter((task) => diaDoVencimento(task, fuso) === hojeDia));
+  // As de hora primeiro (a ordem do relógio), depois as do dia inteiro: `porVencimento` põe o dia civil antes do instante.
+  const hoje = [...doDia.filter((task) => task.dueDate?.form === "instant"), ...doDia.filter((task) => task.dueDate?.form !== "instant")];
   const semana = abertas.filter((task) => {
     const dia = diaDoVencimento(task, fuso);
     return dia !== null && dia <= limiteDaSemana && !isOverdue(state, task, agora);
   });
 
   return {
-    minhas: porVencimento(minhas),
+    minhas: [...porVencimento(abertas), ...fechadasPorVencimentoRecente(minhas.filter((task) => !emAberto.has(task)))],
     abertas: porVencimento(abertas),
     vencidas: porVencimento(vencidas),
-    hoje: porVencimento(hoje),
+    hoje,
     semana: porVencimento(semana),
     todas: porVencimento(ativas),
   };

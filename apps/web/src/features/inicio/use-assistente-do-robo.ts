@@ -49,7 +49,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { abrirMicrofone, diagnosticoDaFalha, falhaAntesDePedir, lerPermissao, motivoDaFalha, type FalhaDoMicrofone } from "./microfone";
-import { ROTEIRO_SIMULADO } from "./respostas-do-robo";
+import { ROTEIRO_SIMULADO, type ParteDaResposta, type RespostaComLigacoes } from "./respostas-do-robo";
 import {
   FALA_SIMULADA,
   aberturaDaBocaEm,
@@ -97,7 +97,29 @@ export type RespostaDoRobo = {
   readonly pergunta: string | null;
   readonly texto: string;
   readonly simulada?: boolean;
+  /** Segunda passada (U-047): o texto em partes, com os links das Tarefas e das telas citadas. Sem elas, o texto corrido. */
+  readonly partes?: readonly ParteDaResposta[];
+  /** U-047: as perguntas que o robô sugere, em botões no balão. */
+  readonly sugestoes?: readonly string[];
 };
+
+/** U-047 — o link guardado só vale para dentro do app (um caminho, nunca outra origem nem `javascript:`). */
+function caminhoDoApp(href: unknown): href is string {
+  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+}
+
+/** As partes guardadas, só se todas tiverem a forma certa (senão a resposta fica com o texto corrido). */
+function partesValidas(bruto: unknown): readonly ParteDaResposta[] | undefined {
+  if (!Array.isArray(bruto)) return undefined;
+  const partes: ParteDaResposta[] = [];
+  for (const parte of bruto) {
+    if (typeof parte !== "object" || parte === null || typeof (parte as ParteDaResposta).texto !== "string") return undefined;
+    const { texto, href } = parte as { readonly texto: string; readonly href?: unknown };
+    if (href !== undefined && !caminhoDoApp(href)) return undefined;
+    partes.push(href === undefined ? { texto } : { texto, href });
+  }
+  return partes;
+}
 
 /** O modo vale entre recargas; as respostas, só nesta aba (fechou a aba, foram). */
 const CHAVE_MODO = "n1:assistente:modo";
@@ -186,15 +208,23 @@ function lerRespostasGuardadas(): readonly RespostaDoRobo[] {
 
 function respostasValidas(bruto: unknown): RespostaDoRobo[] {
   if (!Array.isArray(bruto)) return [];
-  return bruto.filter(
-    (r): r is RespostaDoRobo =>
-      typeof r === "object" &&
-      r !== null &&
-      typeof (r as RespostaDoRobo).id === "number" &&
-      typeof (r as RespostaDoRobo).texto === "string" &&
-      ((r as RespostaDoRobo).pergunta === null || typeof (r as RespostaDoRobo).pergunta === "string") &&
-      ((r as RespostaDoRobo).simulada === undefined || typeof (r as RespostaDoRobo).simulada === "boolean"),
-  );
+  return bruto
+    .filter(
+      (r): r is RespostaDoRobo =>
+        typeof r === "object" &&
+        r !== null &&
+        typeof (r as RespostaDoRobo).id === "number" &&
+        typeof (r as RespostaDoRobo).texto === "string" &&
+        ((r as RespostaDoRobo).pergunta === null || typeof (r as RespostaDoRobo).pergunta === "string") &&
+        ((r as RespostaDoRobo).simulada === undefined || typeof (r as RespostaDoRobo).simulada === "boolean"),
+    )
+    .map((r) => {
+      // U-047: as partes e as sugestões são opcionais; com forma estranha, ficam de fora (a resposta segue com o texto).
+      const { partes: brutas, sugestoes: brutasSugestoes, ...resto } = r as RespostaDoRobo & { readonly partes?: unknown; readonly sugestoes?: unknown };
+      const partes = partesValidas(brutas);
+      const sugestoes = Array.isArray(brutasSugestoes) && brutasSugestoes.every((s) => typeof s === "string") ? (brutasSugestoes as string[]) : undefined;
+      return { ...resto, ...(partes ? { partes } : {}), ...(sugestoes && sugestoes.length > 0 ? { sugestoes } : {}) };
+    });
 }
 
 function criarVoz(contexto: AudioContext, volume: number): Voz {
@@ -255,10 +285,11 @@ function visivel(): boolean {
 }
 
 /**
- * @param responderTexto o texto da resposta a uma pergunta digitada (ou `null`,
- * uma fala pelo microfone) — `useRespostaDoRobo()`, o que o app já sabe.
+ * @param responderTexto a resposta a uma pergunta digitada (ou `null`, uma fala
+ * pelo microfone) — `useRespostaDoRobo()`, o que o app já sabe. O texto corrido,
+ * ou (U-047) a resposta com as partes ligadas e as perguntas sugeridas.
  */
-export function useAssistenteDoRobo(responderTexto: (pergunta: string | null) => string) {
+export function useAssistenteDoRobo(responderTexto: (pergunta: string | null) => string | RespostaComLigacoes) {
   const [microfone, setMicrofone] = useState<EstadoDoMicrofone>("desligado");
   const [respondendo, setRespondendo] = useState(false);
   const [simulacao, setSimulacao] = useState<Simulacao | null>(null);
@@ -359,10 +390,19 @@ export function useAssistenteDoRobo(responderTexto: (pergunta: string | null) =>
    */
   const responder = useCallback(
     (pergunta: string | null, simulada = false): number => {
-      const texto = responderAtual.current(pergunta);
+      const dita = responderAtual.current(pergunta);
+      const texto = typeof dita === "string" ? dita : dita.texto;
+      // U-047: as partes (com os links) e as sugestões vão com a resposta; a voz diz só o texto corrido.
+      const extras =
+        typeof dita === "string"
+          ? {}
+          : {
+              partes: dita.partes.map((parte) => (parte.href !== undefined && !caminhoDoApp(parte.href) ? { texto: parte.texto } : parte)),
+              ...(dita.sugestoes.length > 0 ? { sugestoes: dita.sugestoes } : {}),
+            };
       const id = ++contadorDeRespostas.current;
       setRespostas((lista) => {
-        const nova = [...lista, { id, pergunta, texto, ...(simulada ? { simulada: true } : {}) }].slice(-MAXIMO_DE_RESPOSTAS);
+        const nova = [...lista, { id, pergunta, texto, ...extras, ...(simulada ? { simulada: true } : {}) }].slice(-MAXIMO_DE_RESPOSTAS);
         guardar(window.sessionStorage, CHAVE_RESPOSTAS, nova);
         return nova;
       });

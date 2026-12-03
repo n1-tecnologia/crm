@@ -219,6 +219,10 @@ export interface ContagemDaLista {
   readonly abertas: number;
   /** Toda Tarefa com aquele `listId`, em qualquer ciclo de vida e nível (a conta do diálogo de mover e das configurações). */
   readonly todas: number;
+  /** As de `lifecycle` próprio `ativo`, em qualquer nível (Subtarefas inclusive): o que arquivar o contêiner tira da operação. */
+  readonly ativas: number;
+  /** As de `lifecycle` próprio diferente de `naLixeira`, em qualquer nível: o que enviar o contêiner à lixeira leva junto. */
+  readonly foraDaLixeira: number;
 }
 
 /**
@@ -227,8 +231,8 @@ export interface ContagemDaLista {
  * Toda Lista de `visivel.lists` tem entrada, mesmo vazia.
  */
 export function contagensPorLista(visivel: DataState): Readonly<Record<Id, ContagemDaLista>> {
-  const contas = new Map<Id, { total: number; abertas: number; todas: number }>();
-  for (const l of visivel.lists) contas.set(l.id, { total: 0, abertas: 0, todas: 0 });
+  const contas = new Map<Id, { total: number; abertas: number; todas: number; ativas: number; foraDaLixeira: number }>();
+  for (const l of visivel.lists) contas.set(l.id, { total: 0, abertas: 0, todas: 0, ativas: 0, foraDaLixeira: 0 });
   const categorias = new Map<string, StatusCategory | undefined>();
   const categoriaDe = (t: Task): StatusCategory | undefined => {
     const chave = `${t.listId}\u0000${t.statusId}`;
@@ -238,10 +242,12 @@ export function contagensPorLista(visivel: DataState): Readonly<Record<Id, Conta
   for (const t of visivel.tasks) {
     let c = contas.get(t.listId);
     if (!c) {
-      c = { total: 0, abertas: 0, todas: 0 };
+      c = { total: 0, abertas: 0, todas: 0, ativas: 0, foraDaLixeira: 0 };
       contas.set(t.listId, c);
     }
     c.todas++;
+    if (t.lifecycle === "ativo") c.ativas++;
+    if (t.lifecycle !== "naLixeira") c.foraDaLixeira++;
     if (t.parentTaskId || t.lifecycle !== "ativo") continue;
     c.total++;
     if (!isTerminalCategory(categoriaDe(t))) c.abertas++;

@@ -8,18 +8,29 @@
  *
  * Segredo inexistente, revogado e Tarefa fora do ativo mostram a MESMA copy:
  * o `apps/api` responde 404 uniforme para os três.
+ *
+ * Segunda passada · G5 (U-012): os dois estados sem Tarefa são o
+ * `EstadoPublico`, que recebe o NOME do ícone (uma função não atravessa a
+ * fronteira para o componente cliente). E a Tarefa em si (U-220) não lê mais o
+ * store, que não existe fora da casca.
+ *
+ * Terceira passada · P3-1 (r2-trabalho-1-2-01): o título de cada estado é o `h1`
+ * da página e vai à aba ("Link indisponível · N1 Digital"), pelas mesmas
+ * constantes de `frases-publicas.ts`.
  */
 
 import type { Metadata } from "next";
-import { Link2Off, WifiOff } from "lucide-react";
 import { transportePublico } from "@/dados/transporte-publico";
 import { TarefaPublicaView } from "@/features/tarefa-publica/tarefa-publica";
-import { EmptyState, Icone, Painel } from "@/features/shell/ui";
+import { EstadoPublico } from "../../estado-publico";
+import { FRASE_DA_FALHA, FRASE_DO_LINK_INDISPONIVEL, TITULO_DA_FALHA_DA_TAREFA, TITULO_DO_LINK_INDISPONIVEL, tituloDaAbaPublica } from "../../frases-publicas";
 
+/** O título da aba é o nome da Tarefa; sem ela, o título do estado (o mesmo do `h1`) com a marca, e na falha "Tarefa · N1 Digital". */
 export async function generateMetadata({ params }: { params: Promise<{ segredo: string }> }): Promise<Metadata> {
   const { segredo } = await params;
   const resultado = await transportePublico.obterTarefaPublica(segredo);
-  return { title: resultado.tipo === "ok" ? resultado.tarefa.title : "Tarefa" };
+  if (resultado.tipo === "ok") return { title: resultado.tarefa.title };
+  return { title: tituloDaAbaPublica(resultado.tipo === "indisponivel" ? TITULO_DO_LINK_INDISPONIVEL : "Tarefa") };
 }
 
 export default async function TarefaPublicaPage({ params }: { params: Promise<{ segredo: string }> }) {
@@ -27,35 +38,17 @@ export default async function TarefaPublicaPage({ params }: { params: Promise<{ 
   const resultado = await transportePublico.obterTarefaPublica(segredo);
 
   if (resultado.tipo === "indisponivel") {
-    return (
-      <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-lg">
-          <Painel solido className="p-6">
-            <EmptyState icon={<Icone de={Link2Off} tamanho="lg" />} title="Link indisponível" hint="Este link foi revogado ou não existe. Peça um novo a quem o enviou." />
-          </Painel>
-        </div>
-      </main>
-    );
+    return <EstadoPublico icone="link-indisponivel" titulo={TITULO_DO_LINK_INDISPONIVEL} dica={FRASE_DO_LINK_INDISPONIVEL} />;
   }
 
   if (resultado.tipo === "falha") {
     return (
-      <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-lg">
-          <Painel solido className="p-6">
-            <EmptyState
-              icon={<Icone de={WifiOff} tamanho="lg" />}
-              title="Não foi possível carregar a Tarefa."
-              hint="Verifique sua conexão e tente novamente."
-              action={
-                <a href={`/p/${segredo}`} className="btn alvo-toque">
-                  Tentar novamente
-                </a>
-              }
-            />
-          </Painel>
-        </div>
-      </main>
+      <EstadoPublico
+        icone="sem-conexao"
+        titulo={TITULO_DA_FALHA_DA_TAREFA}
+        dica={FRASE_DA_FALHA}
+        tentarDeNovoEm={`/p/${segredo}`}
+      />
     );
   }
 

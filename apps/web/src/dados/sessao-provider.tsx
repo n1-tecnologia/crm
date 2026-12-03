@@ -28,7 +28,8 @@ import { redirect } from "next/navigation";
 import { use, useMemo, type ReactNode } from "react";
 import { clienteDoNavegador } from "@/autenticacao/cliente-navegador";
 import { AceiteDoConvite } from "@/features/convite/aceite-do-convite";
-import { Painel } from "@/features/shell/ui";
+import { ServidorIndisponivel } from "@/features/shell/servidor-indisponivel";
+import { Painel, limparTextoDoDominio } from "@/features/shell/ui";
 import type { EstadoInicial } from "./estado-inicial";
 import { preCarregarListaDoEndereco } from "./pre-carga-da-lista";
 import { StoreProvider } from "./store";
@@ -67,21 +68,8 @@ export function SessaoProvider({
   // destino de não estar autenticado. `redirect` lança durante a renderização, o que o Next trata no cliente.
   if (inicial.tipo === "semSessao") redirect("/entrar");
 
-  if (inicial.tipo === "indisponivel") {
-    return (
-      <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
-        <Painel solido className="w-full max-w-md p-6">
-          <h1 className="ed-titulo">Servidor indisponível</h1>
-          <p className="app-base mt-2" style={{ color: "var(--texto-2)" }}>
-            A interface não conseguiu falar com o servidor da plataforma. Tente de novo em instantes.
-          </p>
-          <form action="/sair" method="post" className="mt-6">
-            <button type="submit" className="btn alvo-toque">Sair</button>
-          </form>
-        </Painel>
-      </main>
-    );
-  }
+  // WP2: a tela com "Tentar de novo" (recarrega a página; o layout lê `GET /estado` outra vez) e "Sair da conta" discreto.
+  if (inicial.tipo === "indisponivel") return <ServidorIndisponivel />;
 
   if (inicial.tipo === "semAcesso" && inicial.codigo === "CONVITE_PENDENTE") return <AceiteDoConvite />;
   if (inicial.tipo === "semAcesso") {
@@ -89,8 +77,9 @@ export function SessaoProvider({
       <main className="grade-pontos flex min-h-screen items-center justify-center p-6">
         <Painel solido className="w-full max-w-md p-6">
           <h1 className="ed-titulo">Sem acesso</h1>
+          {/* Fechamento · Frente D5 (U-064): a frase da api lida direto, sem o código de regra nem o plural de máquina. */}
           <p className="app-base mt-2" style={{ color: "var(--texto-2)" }}>
-            {inicial.motivo}
+            {limparTextoDoDominio(inicial.motivo)}
           </p>
           <form action="/sair" method="post" className="mt-6">
             <button type="submit" className="btn alvo-toque">Sair</button>

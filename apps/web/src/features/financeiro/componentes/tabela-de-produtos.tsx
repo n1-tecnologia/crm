@@ -21,7 +21,7 @@ import { useState } from "react";
 import type { Produto } from "../dados/produtos";
 import { salvarAliquotas } from "../dados/acoes";
 import { type Column, RecordList } from "@/features/shell/record-list";
-import { CorpoDeTela, PageHeader, TextInput, Toast } from "@/features/shell/ui";
+import { contagem, CorpoDeTela, PageHeader, TextInput, Toast } from "@/features/shell/ui";
 import { BotaoAtualizar } from "./botao-atualizar";
 
 type CampoDeAliquota = "porcentagemProduto" | "porcentagemServico";
@@ -83,7 +83,8 @@ export function TabelaDeProdutos({ produtos, lidoEm }: { readonly produtos: read
       render: (produto) => (
         <div>
           <p className="app-meta">{produto.idProduto}</p>
-          <p className="app-base">{produto.nomeProduto ?? "—"}</p>
+          {/* Sem nome, a linha fica só com o código para os olhos, e o leitor de tela ouve o porquê (U-064). */}
+          {produto.nomeProduto ? <p className="app-base">{produto.nomeProduto}</p> : <p className="sr-only">Sem nome</p>}
         </div>
       ),
     },
@@ -115,7 +116,8 @@ export function TabelaDeProdutos({ produtos, lidoEm }: { readonly produtos: read
 
   return (
     <>
-      <PageHeader title="Produtos" meta={`${produtos.length} de ${produtos.length}`} actions={<BotaoAtualizar lidoEm={lidoEm} />} />
+      {/* A contagem por extenso (U-064): "42 de 42" repetia o número, e não há filtro nesta tela. */}
+      <PageHeader title="Produtos" meta={contagem(produtos.length, "produto", "produtos")} actions={<BotaoAtualizar lidoEm={lidoEm} />} />
       <CorpoDeTela>
         {toast ? (
           <Toast tone={toast.tone} onDismiss={() => setToast(null)}>

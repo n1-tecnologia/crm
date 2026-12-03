@@ -67,13 +67,17 @@ interface RespostaDasEstatisticas {
 /**
  * O digesto do Membro da sessão: `undefined` até a primeira resposta (ou se o servidor recusa). Em modo inteiro é
  * `digestoDoMembro` sobre o store. Hooks no topo do componente, como qualquer hook.
+ *
+ * `agoraDaTela` (passada de UI, "um relógio só para a tela"): o relógio que a tela já usa para dizer "hoje" e "vencida";
+ * a contagem do digesto acompanha a virada do dia dela. Sem ele, "hoje" é fixado na montagem, como era no selo: as
+ * contagens não mudam sozinhas à meia-noite (nem precisam). Só vale em modo inteiro: o servidor conta pelo relógio dele.
  */
-export function useDigestoDoMembro(): DigestoDoMembro | undefined {
+export function useDigestoDoMembro(agoraDaTela?: Date): DigestoDoMembro | undefined {
   const fatiado = useFatiasCarregadas().modo === "fatiado";
   const revisao = useRevisaoDoServidor();
   const { memberId } = useSession();
-  // "Hoje" é fixado na montagem, como era no selo: as contagens não mudam sozinhas à meia-noite (nem precisam).
-  const [agora] = useState(() => new Date());
+  const [montagem] = useState(() => new Date());
+  const agora = agoraDaTela ?? montagem;
   const doEstado = useData((data) => (fatiado ? undefined : digestoDoMembro(data, memberId, agora)));
   const { data } = useSWR<RespostaDoDigesto, Error, readonly [string, number] | null>(
     fatiado ? [CAMINHO_DO_DIGESTO, revisao] : null,
@@ -95,11 +99,13 @@ interface MinhasDoPedido {
  * tela o mostra, `total` o tamanho do recorte e `contagens` as seis abas, todos exatos. `undefined` enquanto a página
  * pedida não chega. Em modo inteiro é `minhasTarefas` sobre o store.
  */
-export function useMinhasTarefas(recorte: RecorteDasMinhas, limite: number, deslocamento: number): PaginaDasMinhas | undefined {
+export function useMinhasTarefas(recorte: RecorteDasMinhas, limite: number, deslocamento: number, agoraDaTela?: Date): PaginaDasMinhas | undefined {
   const fatiado = useFatiasCarregadas().modo === "fatiado";
   const revisao = useRevisaoDoServidor();
   const { memberId } = useSession();
-  const [agora] = useState(() => new Date());
+  const [montagem] = useState(() => new Date());
+  // `agoraDaTela` (passada de UI): o relógio que a tela usa para "hoje" e "vencida"; só vale em modo inteiro (o servidor conta pelo dele).
+  const agora = agoraDaTela ?? montagem;
   const doEstado = useData((data) => (fatiado ? undefined : minhasTarefas(data, memberId, agora, recorte, limite, deslocamento)));
   const { data } = useSWR<MinhasDoPedido, Error, readonly [string, number, RecorteDasMinhas, number, number] | null>(
     fatiado ? [CAMINHO_DAS_MINHAS, revisao, recorte, limite, deslocamento] : null,

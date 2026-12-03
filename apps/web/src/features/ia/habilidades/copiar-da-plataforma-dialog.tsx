@@ -12,8 +12,9 @@ import { useState } from "react";
 import { useData, useRun, useSession } from "@/dados/store";
 import { copiarHabilidadeDaPlataforma, recusaDeConvidado } from "@n1/dominio/operations";
 import { efeitoDeclarado, versaoCorrenteDaHabilidade } from "@n1/dominio/derive-ia";
-import { ConfirmDialog, Field, Select } from "@/features/shell/ui";
+import { ConfirmDialog, Field, limparMotivoDoDominio, Select } from "@/features/shell/ui";
 import { EFEITO_LABEL } from "../rotulos";
+import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function CopiarDaPlataformaDialog({
   skillId: habilidadeInicial,
@@ -41,7 +42,7 @@ export function CopiarDaPlataformaDialog({
   const publicadas = origem ? origem.versions.filter((v) => v.state === "publicada").sort((a, b) => b.number - a.number) : [];
   const numero = versao ? Number(versao) : corrente?.number;
 
-  const motivo = recusaDeConvidado(state, memberId, "cria Habilidade") ?? (origem ? undefined : "Escolha a Habilidade da plataforma.");
+  const motivo = limparMotivoDoDominio(recusaDeConvidado(state, memberId, "cria Habilidade")) ?? (origem ? undefined : "Escolha a Habilidade da plataforma.");
 
   const reset = () => {
     setSkillId(habilidadeInicial ?? "");
@@ -51,15 +52,16 @@ export function CopiarDaPlataformaDialog({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open={open}
       title="Copiar da plataforma"
-      description="A cópia é uma Habilidade nova do Espaço de Trabalho: Versão 1 em rascunho idêntica à Versão escolhida, com Proveniência e sem vínculo vivo (DO-HAB-07). As Concessões não migram, e nada é exercível sem publicar (RN-HAB-05)."
+      description="A cópia é uma Habilidade nova do Espaço de Trabalho: Versão 1 em rascunho idêntica à Versão escolhida, com Proveniência e sem vínculo vivo. As Concessões não migram, e nada é exercível sem publicar."
       confirmLabel="Copiar e abrir"
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
       onConfirm={() => {
         const r = run((data, me) => copiarHabilidadeDaPlataforma(data, me, skillId, numero));
         if (!r.ok) {
-          setErro(r.error);
+          setErro(semCodigoDeRegra(r.error));
           return;
         }
         reset();

@@ -7,10 +7,15 @@
  * B54 — only a `finalidadeConsentimento` carries "exige consentimento para
  * enviar", and that flag is what makes a send be refused, so it is shown as a
  * consequence and not as a checkbox label.
+ *
+ * U-200: nenhuma operação do domínio cria item de Catálogo nem a api tem rota
+ * para isso. Até existirem, a tela diz que os itens ainda não se criam aqui (em
+ * vez de um beco sem saída com seções vazias e nenhum controle).
  */
 
 import Link from "next/link";
 import { useData } from "@/dados/store";
+import { useFormat } from "@/features/shell/use-format";
 import { CorpoDeTela, EmptyState, PageHeader, Pilula, Section, StateSeal } from "@/features/shell/ui";
 import type { CatalogItem } from "@n1/dominio/types";
 
@@ -55,6 +60,7 @@ const USO_NO_CRM = "O uso no CRM não aparece aqui.";
 
 export default function CatalogosPage() {
   const state = useData((data) => data);
+  const fmt = useFormat();
 
   return (
     <div className="flex h-full flex-col">
@@ -65,7 +71,12 @@ export default function CatalogosPage() {
           </Link>
         }
         title="Catálogos"
-        meta={`${state.catalog.length} item(ns)`}
+        meta={fmt.contagem(state.catalog.length, "item", "itens")}
+        details={
+          <span className="app-meta">
+            Os itens de catálogo vêm com o Espaço de Trabalho e ainda não se criam nem se editam por aqui.
+          </span>
+        }
       />
 
       <CorpoDeTela>
@@ -76,6 +87,7 @@ export default function CatalogosPage() {
           return (
             <Section key={group.kind} title={group.title} count={items.length}>
               <p className="app-meta mb-2">{group.description}</p>
+              {/* O cabeçalho já diz que os itens não se criam aqui: o vazio de cada seção não repete. */}
               {items.length === 0 ? (
                 <EmptyState title={`Nenhum item em ${group.title}.`} />
               ) : (
@@ -107,7 +119,7 @@ export default function CatalogosPage() {
                       </span>
                       <span className="app-meta flex shrink-0 items-center gap-3">
                         {USO_NO_CRM}
-                        {item.lifecycle === "ativo" ? null : <StateSeal state={item.lifecycle} />}
+                        {item.lifecycle === "ativo" ? null : <StateSeal state={item.lifecycle} genero="masculino" />}
                       </span>
                     </li>
                   ))}

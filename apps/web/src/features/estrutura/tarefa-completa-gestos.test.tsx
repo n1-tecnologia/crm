@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { buildSeed } from "@n1/dominio/seed";
 import { montarTarefaConversacional } from "./tarefa-conversacional-de-teste";
 import type { Canal } from "@n1/dominio/crm/canais";
@@ -121,7 +121,9 @@ vi.mock("@/dados/crm/canais", () => ({
     },
   }),
 }));
-vi.mock("@/dados/crm/negocios", () => ({
+// U-014: o Valor do Negócio passa pela regra de verdade (`valorDigitadoParaDecimal`); só a leitura é falsa.
+vi.mock("@/dados/crm/negocios", async (original) => ({
+  ...(await original<typeof import("@/dados/crm/negocios")>()),
   useNegocios: () => ({
     data: {
       ok: true,
@@ -517,6 +519,9 @@ describe("o fio e as três colunas pelos Vínculos do CRM novo", () => {
 
   it("(n) os nomes dos Vínculos vêm de POST /crm/nomes: o nome da api, e “Registro indisponível” quando a api responde null", () => {
     comVinculos();
+    // Terceira passada · P3-5 (U-091): sem o bloco CRM (o resumo sem Contato), a seção Vínculos lista os três, e é por
+    // ela que a Conversa e o Contato continuam alcançáveis. Com o bloco à vista, ela não os repete (o caso abaixo).
+    resumo.atual = { ...RESUMO, contato: null, canal: null, negocio: null, conversa: null };
     nomes.porAlvo = new Map<string, string | null>([
       [`deal:${NEGOCIO}`, "Proposta da Helena (nome da api)"],
       [`contact:${CONTATO}`, "Helena Prado (nome da api)"],
@@ -539,5 +544,34 @@ describe("o fio e as três colunas pelos Vínculos do CRM novo", () => {
     // Com nome há atalho para o registro; sem nome, não.
     expect(secao.querySelector(`a[href="/crm/negocios/${NEGOCIO}"]`)).not.toBeNull();
     expect(secao.querySelector(`a[href="/crm/caixa-de-entrada/${CONVERSA}"]`)).toBeNull();
+  });
+
+  it("Terceira passada · P3-5 (U-091): com o bloco CRM à vista, os Vínculos não repetem o Contato, a Conversa nem o Negócio dele; o que é de outro registro fica", () => {
+    comVinculos();
+    const ator = { kind: "member" as const, id: state.workspace.ownerMemberId };
+    state.links.push({ id: `lnk_${TAREFA}_outro_negocio`, fromType: "task", fromId: TAREFA, toType: "deal", toId: "ng_outro_3", role: "Negócio relacionado", createdBy: ator, createdAt: "2026-11-02T10:00:00.000Z" });
+    nomes.porAlvo = new Map<string, string | null>([
+      [`deal:${NEGOCIO}`, "Proposta da Helena (nome da api)"],
+      [`contact:${CONTATO}`, "Helena Prado (nome da api)"],
+      [`conversation:${CONVERSA}`, "Conversa da Helena (nome da api)"],
+      ["deal:ng_outro_3", "Outro Negócio (nome da api)"],
+    ]);
+    montar();
+    // O bloco leva ao Contato, à Conversa e ao Negócio dele, uma vez cada.
+    const crm = screen.getByText("CRM").closest("section") as HTMLElement;
+    expect(crm.querySelectorAll(`a[href="/crm/contatos/${CONTATO}"]`)).toHaveLength(1);
+    expect(crm.querySelectorAll(`a[href="/crm/caixa-de-entrada/${CONVERSA}"]`)).toHaveLength(1);
+    expect(crm.querySelectorAll(`a[href="/crm/negocios/${NEGOCIO}"]`)).toHaveLength(1);
+    // A seção Vínculos não os repete, e a régua conta só o que ela mostra.
+    const secao = screen.getByText("Vínculos").closest("section") as HTMLElement;
+    for (const href of [`/crm/contatos/${CONTATO}`, `/crm/caixa-de-entrada/${CONVERSA}`, `/crm/negocios/${NEGOCIO}`]) {
+      expect(secao.querySelector(`a[href="${href}"]`), href).toBeNull();
+    }
+    expect(secao.textContent).not.toContain("Helena Prado (nome da api)");
+    expect(secao.querySelector('a[href="/crm/negocios/ng_outro_3"]')).not.toBeNull();
+    expect(within(secao).getByText("1")).toBeTruthy();
+    // Na ficha inteira, cada destino do bloco aparece uma vez só.
+    expect(document.querySelectorAll(`a[href="/crm/caixa-de-entrada/${CONVERSA}"]`)).toHaveLength(1);
+    expect(document.querySelectorAll(`a[href="/crm/contatos/${CONTATO}"]`)).toHaveLength(1);
   });
 });

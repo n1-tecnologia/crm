@@ -29,7 +29,7 @@ import { ganharNegocio, perderNegocio, reabrirNegocio, valorDigitadoParaDecimal 
 import { usePodeNoCrm } from "@/dados/crm/sessao";
 import { MensagemDeRecusa } from "@/features/crm/ciclo-de-vida";
 import { comoErroDeApi } from "@/features/crm/formulario-de-contato";
-import { ConfirmDialog, Field, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { ConfirmDialog, Field, motivoSemCodigo, Select, TextArea, TextInput } from "@/features/shell/ui";
 
 export type ModoDeEncerramento = "ganhar" | "perder" | "reabrir";
 
@@ -78,7 +78,8 @@ function descricaoDo(modo: ModoDeEncerramento, titulo: string): string {
     return `“${titulo}” permanece na Etapa atual. Reabrir é possível depois, mas só um Administrador reabre um Negócio ganho.`;
   }
   if (modo === "perder") return `“${titulo}” permanece na Etapa atual. Reabrir é possível depois.`;
-  return `“${titulo}” volta a ficar aberto, e o motivo e a nota de encerramento são limpos (RN-NEG-11).`;
+  // Sem o código da regra (escritor-C-12): "RN-NEG-11" não diz nada a quem reabre.
+  return `“${titulo}” volta a ficar aberto, e o motivo e a nota de encerramento são limpos.`;
 }
 
 /** Um campo de texto só entra no corpo se tiver algo escrito. */
@@ -148,7 +149,8 @@ export function DialogoDeEncerramento({ modo, negocio, funil, etapas, onClose, o
     if (!resultado.ok) motivoDoDominio = resultado.error;
   }
 
-  const motivo = enviando ? "Gravando…" : (semPermissao ?? motivoDoDominio);
+  // O motivo (do Papel ou do domínio) sem o código da regra ("(RN-NEG-10)", "(RN-FUN-14)").
+  const motivo = enviando ? "Gravando…" : motivoSemCodigo(semPermissao ?? motivoDoDominio);
 
   const fechar = () => {
     setRecusa(null);
@@ -189,6 +191,7 @@ export function DialogoDeEncerramento({ modo, negocio, funil, etapas, onClose, o
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title={TITULO[modo]}
       description={descricaoDo(modo, negocio.titulo)}

@@ -134,12 +134,26 @@ describe("SeletorDeRegistro", () => {
     expect(screen.getByText("ana@x.com")).toBeTruthy();
 
     fireEvent.click(screen.getByText("Ana Souza"));
-    expect(aoEscolher).toHaveBeenCalledWith({ id: "c1", nome: "Ana Souza" });
-    // Escolhido: o nome fica e a busca some, com "Trocar" para voltar.
+    // O escolhido leva o desempate (escritor-C-21): o e-mail que distinguia os homônimos na lista.
+    expect(aoEscolher).toHaveBeenCalledWith({ id: "c1", nome: "Ana Souza", detalhe: "ana@x.com" });
+    // Escolhido: o nome fica e a busca some, com "Trocar" para voltar; o foco vai ao Trocar (não cai no <body>).
     expect(screen.queryByRole("combobox")).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Trocar"));
     fireEvent.click(screen.getByRole("button", { name: "Trocar" }));
     expect(aoEscolher).toHaveBeenLastCalledWith(null);
     expect(screen.getByRole("combobox")).toBeTruthy();
+    // Trocar devolve o foco ao campo.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox")));
+  });
+
+  it("(b) crm-41, escritor-C-21: com o campo vazio a lista não abre (nada de 'Digite para buscar.' cobrindo a ajuda)", () => {
+    fetchMock.mockResolvedValue(resposta(200, CONTATOS));
+    montar(<Harness aoEscolher={vi.fn()} />);
+    const campo = screen.getByRole("combobox");
+    fireEvent.focus(campo);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(campo.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Digite para buscar.")).toBeNull();
   });
 
   it("(b) ids em excluirIds não aparecem, e lista vazia diz 'Nenhum resultado.'", async () => {
@@ -180,6 +194,25 @@ describe("SeletorDeRegistro", () => {
     expect(screen.getByText("alfa.com")).toBeTruthy();
     expect(urlsChamadas()[0]).toBe("/empresas?q=alfa&limite=10&estado=ativo");
   });
+
+  it("(b) WP5: durante o \"Buscando…\" o Enter não escolhe o resultado da busca anterior, e o aria-activedescendant não aponta para opção fora da tela", async () => {
+    fetchMock.mockResolvedValue(resposta(200, CONTATOS));
+    const aoEscolher = vi.fn();
+    montar(<Harness aoEscolher={aoEscolher} />);
+    digitar("Buscar Contato", "ana");
+    expect(await screen.findByText("Ana Souza", undefined, { timeout: 2000 })).toBeTruthy();
+    const campo = screen.getByRole("combobox");
+    const ativa = campo.getAttribute("aria-activedescendant");
+    expect(ativa).not.toBeNull();
+    expect(document.getElementById(ativa as string)).not.toBeNull();
+
+    // Mais uma letra: a busca nova espera 300 ms, a lista diz "Buscando…" e os candidatos de "ana" não estão desenhados.
+    digitar("Buscar Contato", "ana s");
+    expect(screen.getByText("Buscando…")).toBeTruthy();
+    expect(campo.getAttribute("aria-activedescendant")).toBeNull();
+    fireEvent.keyDown(campo, { key: "Enter" });
+    expect(aoEscolher).not.toHaveBeenCalled();
+  });
 });
 
 /** Escolhe "Ana Souza" no Seletor de Contato existente do diálogo. */
@@ -199,6 +232,59 @@ function roteador() {
     return resposta(404, { ok: false, error: "não roteado" });
   });
 }
+
+/** A Nova Empresa aberta por um botão, como na lista: é a ele que o foco volta quando o diálogo fecha. */
+function NovaEmpresaPeloBotao({ onClose }: { readonly onClose: () => void }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setAberto(true)}>
+        Abrir a Nova Empresa
+      </button>
+      <DialogoNovaEmpresa
+        open={aberto}
+        onClose={() => {
+          setAberto(false);
+          onClose();
+        }}
+        onCriado={vi.fn()}
+      />
+    </>
+  );
+}
+
+describe("DialogoNovaEmpresa: o descarte pergunta (U-088, revisão da segunda passada)", () => {
+  it("com algo digitado, o Esc e o X perguntam; Continuar editando volta ao campo e Descartar fecha e devolve o foco a quem abriu", async () => {
+    const onClose = vi.fn();
+    montar(<NovaEmpresaPeloBotao onClose={onClose} />);
+    const abrir = screen.getByRole("button", { name: "Abrir a Nova Empresa" });
+    // O clique do navegador foca o botão (o do jsdom, não): é a ele que o foco volta.
+    abrir.focus();
+    fireEvent.click(abrir);
+    const formulario = await screen.findByRole("dialog", { name: "Nova Empresa" });
+    const nome = within(formulario).getByLabelText("Nome fantasia") as HTMLInputElement;
+    fireEvent.change(nome, { target: { value: "Alfa" } });
+    nome.focus();
+
+    // O Esc pergunta; "Continuar editando" volta ao campo, com o que foi digitado.
+    fireEvent.keyDown(nome, { key: "Escape" });
+    const pergunta = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(pergunta).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Descartar as alterações?" })).toBeNull());
+    expect(nome.value).toBe("Alfa");
+    await waitFor(() => expect(document.activeElement).toBe(nome));
+
+    // O X também pergunta; "Descartar alterações" fecha os dois e o foco volta a quem abriu, sem gravar nada.
+    fireEvent.click(within(formulario).getByRole("button", { name: "Fechar" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).getByRole("button", { name: "Descartar alterações" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "Nova Empresa" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(abrir));
+    expect((fetchMock.mock.calls as Array<[string, RequestInit | undefined]>).some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+});
 
 describe("DialogoNovaEmpresa — o Contato admin vai junto (D-08)", () => {
   it("(c) sem nome fantasia nem razão social, Criar fica desligado com o motivo", () => {
@@ -309,10 +395,10 @@ describe("DialogoNovaEmpresa — o Contato admin vai junto (D-08)", () => {
     expect(await screen.findByText(/já pertence à Empresa Alfa SA/)).toBeTruthy();
     const link = screen.getByRole("link", { name: "Alfa SA" });
     expect(link.getAttribute("href")).toBe("/crm/empresas/e9");
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Nova Empresa" })).toBeTruthy();
     expect((screen.getByLabelText("Nome fantasia") as HTMLInputElement).value).toBe("Alfa");
     expect((screen.getByLabelText("Domínio") as HTMLInputElement).value).toBe("alfa.com");
-    expect(within(screen.getByRole("alertdialog")).getByText("Ana Souza")).toBeTruthy();
+    expect(within(screen.getByRole("dialog", { name: "Nova Empresa" })).getByText("Ana Souza")).toBeTruthy();
     expect(onCriado).not.toHaveBeenCalled();
   });
 });

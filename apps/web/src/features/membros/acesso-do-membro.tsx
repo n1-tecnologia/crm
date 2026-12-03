@@ -3,7 +3,8 @@
 /**
  * 12.3.2, 12.3.7 e 12.5.1 — o painel "Acesso" da ficha do Membro: o estado da
  * participação, "Reenviar convite" (pendente), "Suspender" (ativo) e
- * "Reativar" (suspenso), e os módulos que o Papel dele libera, só para leitura.
+ * "Reativar" (suspenso), e os módulos que o Papel dele libera, só para leitura
+ * (e ditos como informativos: o menu e as páginas ainda não os escondem, U-222).
  *
  * Quem decide é o domínio (`suspenderMembro`, `reativarMembro`) e a api
  * (`POST /membros/:id/convite`); esconder um botão aqui é só a consequência
@@ -16,7 +17,7 @@ import { ROTULO_DO_MODULO, modulosDoPapel } from "@n1/dominio/derive-modulos";
 import { reativarMembro, suspenderMembro } from "@n1/dominio/operations";
 import { useRun } from "@/dados/store";
 import { reenviarOConvite } from "@/features/convite/acoes";
-import { Button, CabecalhoDePainel, ConfirmDialog, Painel, Pilula } from "@/features/shell/ui";
+import { Button, CabecalhoDePainel, ConfirmDialog, limparTextoDoDominio, Painel, Pilula } from "@/features/shell/ui";
 
 const FRASE_DO_ESTADO: Readonly<Record<Member["state"], string>> = {
   pendente: "Convite pendente: a pessoa ainda não aceitou.",
@@ -69,9 +70,10 @@ export function AcessoDoMembro({
 
   const reenviar = () =>
     iniciarReenvio(async () => {
+      // A frase vem pronta da api (`postarNaApi`, fora do `chamarCrm`): sai sem o código da regra (U-064).
       const r = await reenviarOConvite(member.id);
-      if (!r.ok) onError(r.erro);
-      else onNotice(r.aviso ?? `Convite reenviado para ${member.invitedIdentity?.value ?? member.displayName}.`);
+      if (!r.ok) onError(limparTextoDoDominio(r.erro));
+      else onNotice(r.aviso ? limparTextoDoDominio(r.aviso) : `Convite reenviado para ${member.invitedIdentity?.value ?? member.displayName}.`);
     });
 
   const modulos = role ? modulosDoPapel(role) : [];
@@ -114,11 +116,15 @@ export function AcessoDoMembro({
         ) : null}
 
         <div>
-          <p className="rotulo">Módulos que o Papel libera</p>
+          <p className="rotulo">Módulos do Papel</p>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {modulos.length === 0 ? <span className="app-meta">Nenhum.</span> : modulos.map((m) => <Pilula key={m}>{ROTULO_DO_MODULO[m]}</Pilula>)}
           </div>
-          <p className="app-meta mt-1">Vêm do Papel{role ? ` ${role.name}` : ""}: para mudar os módulos, mude o Papel ou edite-o em Papéis. O menu e as páginas ainda não escondem os módulos que o Papel não libera.</p>
+          {/* U-222: a tela diz o efeito real, sem prometer uma restrição que ainda não existe, e uma vez só (sem a pílula de antes). */}
+          <p role="note" className="app-meta mt-1">
+            Vêm do Papel{role ? ` ${role.name}` : ""}. Hoje são só informativos: quem tem este Papel continua vendo todos os módulos
+            no menu e nas páginas. Para mudá-los, mude o Papel ou edite-o em Papéis.
+          </p>
         </div>
       </div>
 

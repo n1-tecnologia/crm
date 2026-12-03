@@ -19,7 +19,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useData, useRun } from "@/dados/store";
 import { grantGovernanceAccess } from "@n1/dominio/operations";
-import { ConfirmDialog, Field, MultiSelect, Painel, Select, TextArea } from "@/features/shell/ui";
+import { ConfirmDialog, contagem, Field, MultiSelect, Painel, Select, TextArea } from "@/features/shell/ui";
 import type { DataState } from "@n1/dominio/state";
 import type { PermissionAction } from "@n1/dominio/types";
 
@@ -41,18 +41,21 @@ export function useGovernanceAccessDialog(): {
 } {
   const router = useRouter();
   const query = useSearchParams();
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  // Terceira passada · P3-6 (r2-fin-1-02): o caminho lido NA HORA do gesto (WP4, N-crm-01), como no Excluir Papel. Lido no
+  // render, logo depois de uma navegação suave para a Auditoria, o "Continuar" do Ato de governança ia à tela anterior.
+  const caminhoAgora = () => (typeof window === "undefined" ? "" : window.location.pathname);
 
   return {
     governedResourceId: query.get(GOVERNANCE_ACCESS_PARAM),
     openGovernance: (resourceId) => {
       const next = new URLSearchParams(query.toString());
       next.set(GOVERNANCE_ACCESS_PARAM, resourceId);
-      router.replace(`${pathname}?${next}`, { scroll: false });
+      router.replace(`${caminhoAgora()}?${next}`, { scroll: false });
     },
     closeGovernance: () => {
       const next = new URLSearchParams(query.toString());
       next.delete(GOVERNANCE_ACCESS_PARAM);
+      const pathname = caminhoAgora();
       router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
     },
   };
@@ -91,7 +94,7 @@ export function GovernanceAccessDialog({
       : subjectId === ""
         ? "Escolha quem recebe o acesso."
         : actions.length === 0
-          ? "Escolha ao menos uma Ação."
+          ? "Escolha ao menos uma ação."
           : reason.trim() === ""
             ? "O motivo é obrigatório: um ato de governança nunca é silencioso."
             : undefined;
@@ -120,7 +123,7 @@ export function GovernanceAccessDialog({
     );
     if (result.ok) {
       onDone(
-        `Acesso concedido a ${resource.name}: ${result.value} Concessão(ões). O ato ficou registrado com o motivo.`,
+        `Acesso concedido a ${resource.name}: ${contagem(result.value, "Concessão", "Concessões")}. O ato ficou registrado com o motivo.`,
       );
       reset();
       onClose();
@@ -131,6 +134,7 @@ export function GovernanceAccessDialog({
 
   return (
     <ConfirmDialog
+      modo="confirmacao"
       open
       title="Ato de governança"
       description="Única via de entrada num Recurso privado sem concessão prévia. Nunca é silencioso: o ato gera Registro de Atividade com o motivo, visível a quem tem acesso ao Recurso."
@@ -152,7 +156,7 @@ export function GovernanceAccessDialog({
           <p className="identificador mt-0.5" style={{ color: "var(--texto-3)" }}>{resourceId}</p>
         </Painel>
 
-        <Field label="Quem recebe o acesso" hint="Membro ativo ou Equipe — inclusive você.">
+        <Field label="Quem recebe o acesso" hint="Membro ativo ou Equipe, inclusive você.">
           {(id) => (
             <Select
               id={id}

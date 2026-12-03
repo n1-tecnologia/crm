@@ -25,9 +25,29 @@ import {
   watchTask,
 } from "@n1/dominio/operations";
 import { useFormat } from "@/features/shell/use-format";
+import { valorDigitadoParaDecimal } from "@/dados/crm/negocios";
 import { nomeDoAgente } from "@/features/estrutura/nome-do-ator";
 import { normalizar, useMencoes } from "./mencoes";
-import { ActorAvatar, Button, ConfirmDialog, EmptyState, Field, Icone, MultiSelect, Select, TextArea, TextInput, Toast } from "@/features/shell/ui";
+import { ACOES_DO_ITEM, ITEM_COM_ACOES } from "./linha-de-propriedade";
+import {
+  ActorAvatar,
+  BotaoDeIcone,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Icone,
+  MultiSelect,
+  Select,
+  TextArea,
+  TextInput,
+  TextoTruncado,
+  Toast,
+  cn,
+  contagem,
+  dentroDaModalDoTopo,
+  lerDuracao,
+} from "@/features/shell/ui";
 import type { OperationResult } from "@n1/dominio/state";
 import type { ActorRef, FieldDefinition, FieldValue, Task, TaskDate } from "@n1/dominio/types";
 
@@ -40,18 +60,61 @@ const ROTULO = "app-meta shrink-0";
 const civil = (date: TaskDate | undefined): string =>
   date ? (date.form === "civilDay" ? date.value : date.value.slice(0, 10)) : "";
 
-/** Título e descrição, editados no lugar. Salva ao confirmar, nunca a cada tecla. */
+/**
+ * O que se digitou num Campo de moeda → o número que se grava, ou `undefined` quando a regra recusa. A regra é a do
+ * Valor do Negócio (`valorDigitadoParaDecimal`: "1.500" é mil e quinhentos, "1.234,50" e "1234.50" também valem),
+ * mais o sinal: um Campo de moeda de qualquer Lista pode ser um Desconto, um Ajuste ou um Estorno, e o domínio grava
+ * o negativo ("-1.500,00", "R$ -150", "-R$ 150"). O zero com sinal é zero.
+ */
+function moedaDigitada(texto: string): number | undefined {
+  const semPrefixo = texto.trim().replace(/^R\$\s*/i, "");
+  const negativo = /^[-−]/.test(semPrefixo);
+  const decimal = valorDigitadoParaDecimal(negativo ? semPrefixo.slice(1) : semPrefixo);
+  if (decimal === undefined) return undefined;
+  const numero = Number(decimal);
+  return negativo && numero !== 0 ? -numero : numero;
+}
+
+/**
+ * Título e descrição, editados no lugar. Salva ao confirmar, nunca a cada tecla.
+ *
+ * `noLugar` (segunda passada, U-248): o editor mora na própria ficha, no lugar do título e da descrição, e não num
+ * painel por cima. Abre com o foco no título, e o Esc desiste (como "Cancelar") sem fechar o popup em volta: o Esc é
+ * capturado no documento, como o da `LinhaDeProp`, e só quando nenhuma lista de menções está aberta e o editor mora no
+ * diálogo do topo (com uma confirmação por cima, o Esc é dela).
+ */
 export function TaskTitleDescriptionEditor({
   task,
   report,
   onClose,
+  noLugar = false,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly onClose: () => void;
+  readonly noLugar?: boolean;
 }) {
   const run = useRun();
   const state = useData((data) => data);
+  const formulario = useRef<HTMLFormElement>(null);
+  // O `onClose` de quem chama muda a cada render: o ouvinte do Esc lê o mais recente, sem se recriar.
+  const desistir = useRef(onClose);
+  useEffect(() => {
+    desistir.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    if (!noLugar) return;
+    formulario.current?.querySelector<HTMLInputElement>("input")?.focus();
+    const aoTeclar = (evento: KeyboardEvent) => {
+      if (evento.key !== "Escape") return;
+      const el = formulario.current;
+      if (!el || el.querySelector("[role=listbox]") || !dentroDaModalDoTopo(el)) return;
+      evento.stopPropagation();
+      desistir.current();
+    };
+    document.addEventListener("keydown", aoTeclar, true);
+    return () => document.removeEventListener("keydown", aoTeclar, true);
+  }, [noLugar]);
   const [title, setTitle] = useState(task.title);
   // D-06: o editor abre com quem a Tarefa já menciona, então salvar só o título mantém a menção.
   const mencoes = useMencoes({
@@ -80,6 +143,7 @@ export function TaskTitleDescriptionEditor({
 
   return (
     <form
+      ref={formulario}
       className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -172,7 +236,7 @@ function ListaDeMencoes({
             className="item-menu w-full"
           >
             <ActorAvatar kind="member" name={membro.displayName} />
-            <span className="min-w-0 flex-1 truncate">{membro.displayName}</span>
+            <TextoTruncado className="min-w-0 flex-1">{membro.displayName}</TextoTruncado>
           </button>
         </li>
       ))}
@@ -188,6 +252,120 @@ const localDateTime = (iso: string): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+/**
+ * Terceira passada · P3-7 (r2-escritor-a-2-02): a data que o campo pode gravar. O navegador dispara `input` a cada
+ * pedaço da data, e cada valor intermediário que já forma data também chega aqui: digitando o ano, 0002, 0020 e 0202
+ * antes de 2026. Só vale a data inteira, com o ano de quatro algarismos a partir de 1000 (o `datetime-local` também
+ * com a hora).
+ */
+export function dataCompleta(valor: string, tipo: "date" | "datetime-local"): boolean {
+  const forma = tipo === "date" ? /^(\d{4})-\d{2}-\d{2}$/ : /^(\d{4})-\d{2}-\d{2}T\d{2}:\d{2}/;
+  const ano = forma.exec(valor)?.[1];
+  return ano !== undefined && Number(ano) >= 1000;
+}
+
+/**
+ * Terceira passada · P3-7 (r2-escritor-a-2-02) — O CAMPO DE DATA que não grava a data pela metade. Era um `input`
+ * controlado que gravava em todo `onChange`: o Backspace no dia deixava o valor vazio, e o vazio gravava a Tarefa sem
+ * data ("Vencimento alterado.", sem nenhum aviso de que o prazo tinha saído); cada ano intermediário (0002, 0020, 0202)
+ * também gravava. Agora:
+ *  - com o foco, o campo mostra um RASCUNHO; sem o foco, o valor gravado;
+ *  - mudar só mexe no rascunho e reinicia uma espera de `--dur-pausa-da-data`; grava ao fim da espera, no blur e no
+ *    Enter, só se a pessoa mudou o valor e só a data inteira (`dataCompleta`). A espera é necessária, não só o blur:
+ *    a jornada do Financeiro (`scripts/jornada-financeiro.mjs`, `vencimento`) espera a gravação só com o `fill`;
+ *  - o vazio com um pedaço incompleto (`validity.badInput`: o Backspace no dia) nunca grava, e no blur o campo volta ao
+ *    gravado; o vazio de verdade (os três pedaços limpos, o "limpar" do navegador) tira a data só no blur ou no Enter,
+ *    nunca pela espera (`aoTirar`, com o aviso "Vencimento removido.");
+ *  - o Esc descarta o rascunho e a espera; desmontar também, sem gravar (o Esc da `LinhaDeProp` fecha a linha na
+ *    captura, e o campo desmontado não recebe blur).
+ */
+function CampoDeData({
+  id,
+  tipo,
+  gravado,
+  aoGravar,
+  aoTirar,
+}: {
+  readonly id: string;
+  readonly tipo: "date" | "datetime-local";
+  /** O valor gravado no formato do campo ("2026-12-04" ou "2026-12-04T14:30"), ou "" sem data. */
+  readonly gravado: string;
+  /** Grava a data inteira, no formato do campo. */
+  readonly aoGravar: (valor: string) => void;
+  /** Tira a data. */
+  readonly aoTirar: () => void;
+}) {
+  const campo = useRef<HTMLInputElement>(null);
+  // `null` é "a pessoa não mexeu": o campo mostra o gravado (também o que outro Membro gravou enquanto ele tinha o foco).
+  const [rascunho, setRascunho] = useState<string | null>(null);
+  // O que a espera e o blur leem: o rascunho de agora, se a pessoa mexeu e o que está gravado.
+  const atual = useRef({ rascunho: gravado, mexeu: false, gravado, aoGravar, aoTirar });
+  useEffect(() => {
+    atual.current.gravado = gravado;
+    atual.current.aoGravar = aoGravar;
+    atual.current.aoTirar = aoTirar;
+  });
+  const espera = useRef<number | null>(null);
+  const pararEspera = () => {
+    if (espera.current !== null) window.clearTimeout(espera.current);
+    espera.current = null;
+  };
+  // Desmontar (a linha que fecha pelo Esc, a célula que sai) não grava o que esperava.
+  useEffect(() => pararEspera, []);
+
+  /** Grava o rascunho se a pessoa mexeu e ele é uma data inteira diferente da gravada; o vazio de verdade tira a data. */
+  const gravarSeMudou = (podeTirar: boolean) => {
+    pararEspera();
+    const { rascunho: valor, mexeu, gravado: antes } = atual.current;
+    if (!mexeu) return;
+    if (dataCompleta(valor, tipo)) {
+      atual.current.mexeu = false;
+      if (valor !== antes) atual.current.aoGravar(valor);
+      return;
+    }
+    // O vazio com um pedaço incompleto (o Backspace no dia) não é "sem data": nunca grava.
+    if (!podeTirar || valor !== "" || campo.current?.validity.badInput === true) return;
+    atual.current.mexeu = false;
+    if (antes !== "") atual.current.aoTirar();
+  };
+
+  return (
+    <input
+      ref={campo}
+      id={id}
+      type={tipo}
+      value={rascunho ?? gravado}
+      onFocus={() => {
+        atual.current.rascunho = atual.current.gravado;
+        atual.current.mexeu = false;
+        setRascunho(null);
+      }}
+      onChange={(event) => {
+        const valor = event.target.value;
+        atual.current.rascunho = valor;
+        atual.current.mexeu = true;
+        setRascunho(valor);
+        pararEspera();
+        espera.current = window.setTimeout(() => gravarSeMudou(false), lerDuracao("--dur-pausa-da-data", { medidor: true }));
+      }}
+      onBlur={() => {
+        gravarSeMudou(true);
+        atual.current.mexeu = false;
+        setRascunho(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") gravarSeMudou(true);
+        else if (event.key === "Escape") {
+          pararEspera();
+          atual.current.mexeu = false;
+          setRascunho(null);
+        }
+      }}
+      className="campo"
+    />
+  );
+}
+
 export type AtributoEditavel = "prioridade" | "inicio" | "vencimento" | "estimativa";
 
 export function TaskAttributeEditors({
@@ -195,12 +373,18 @@ export function TaskAttributeEditors({
   report,
   features,
   apenas,
+  rotulo,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly features: { readonly prioridade: boolean; readonly estimativa: boolean };
   /** Um controle só, sem rótulo — para a linha compacta da ficha, que já tem o seu. */
   readonly apenas?: AtributoEditavel;
+  /**
+   * Com `apenas`: o nome do controle, num <label> só para o leitor de tela ("Vencimento de Fase 4").
+   * Na Tabela da Lista cada linha tem os seus editores, e sem isto eram 35 campos sem nome (trabalho-47).
+   */
+  readonly rotulo?: string;
 }) {
   const run = useRun();
   const ids = useId();
@@ -217,28 +401,29 @@ export function TaskAttributeEditors({
     com hora — reescrevê-la como dia civil apagaria a hora e a tiraria da
     agenda. Data nova, sem forma anterior, nasce como dia civil.
   */
+  // Terceira passada · P3-7 (r2-escritor-a-2-02): o `CampoDeData` grava só a data inteira, depois da pausa, no blur ou
+  // no Enter; tirar a data é o vazio de verdade, e diz que tirou ("Vencimento removido.", não "alterado").
   const controleDeData = (
     id: string,
     atual: TaskDate | undefined,
-    salvar: (date: TaskDate | null) => void,
+    salvar: (date: TaskDate) => void,
+    tirar: () => void,
   ) =>
     atual?.form === "instant" ? (
-      <input
+      <CampoDeData
         id={id}
-        type="datetime-local"
-        value={localDateTime(atual.value)}
-        onChange={(event) =>
-          salvar(event.target.value ? { form: "instant", value: new Date(event.target.value).toISOString() } : null)
-        }
-        className="campo"
+        tipo="datetime-local"
+        gravado={localDateTime(atual.value)}
+        aoGravar={(valor) => salvar({ form: "instant", value: new Date(valor).toISOString() })}
+        aoTirar={tirar}
       />
     ) : (
-      <input
+      <CampoDeData
         id={id}
-        type="date"
-        value={civil(atual)}
-        onChange={(event) => salvar(event.target.value ? { form: "civilDay", value: event.target.value } : null)}
-        className="campo"
+        tipo="date"
+        gravado={civil(atual)}
+        aoGravar={(valor) => salvar({ form: "civilDay", value: valor })}
+        aoTirar={tirar}
       />
     );
 
@@ -256,8 +441,18 @@ export function TaskAttributeEditors({
             ]}
           />
   );
-  const controleInicio = controleDeData(`${ids}-inicio`, task.startDate, (date) => gravar({ startDate: date }, "Início alterado."));
-  const controleVencimento = controleDeData(`${ids}-vencimento`, task.dueDate, (date) => gravar({ dueDate: date }, "Vencimento alterado."));
+  const controleInicio = controleDeData(
+    `${ids}-inicio`,
+    task.startDate,
+    (date) => gravar({ startDate: date }, "Início alterado."),
+    () => gravar({ startDate: null }, "Início removido."),
+  );
+  const controleVencimento = controleDeData(
+    `${ids}-vencimento`,
+    task.dueDate,
+    (date) => gravar({ dueDate: date }, "Vencimento alterado."),
+    () => gravar({ dueDate: null }, "Vencimento removido."),
+  );
   const controleEstimativa = (
           <input
             id={`${ids}-estimativa`}
@@ -277,15 +472,26 @@ export function TaskAttributeEditors({
               // Recusado: o campo volta ao que está gravado, não fica com o valor negado.
               if (!ok) setEstimativa(atual);
             }}
-            placeholder="—"
+            placeholder="Ex.: 30"
             className="campo app-numero"
           />
   );
 
-  if (apenas === "prioridade") return controlePrioridade;
-  if (apenas === "inicio") return controleInicio;
-  if (apenas === "vencimento") return controleVencimento;
-  if (apenas === "estimativa") return controleEstimativa;
+  const sozinho = (sufixo: string, controle: React.ReactNode) =>
+    rotulo ? (
+      <>
+        <label className="sr-only" htmlFor={`${ids}-${sufixo}`}>
+          {rotulo}
+        </label>
+        {controle}
+      </>
+    ) : (
+      controle
+    );
+  if (apenas === "prioridade") return sozinho("prioridade", controlePrioridade);
+  if (apenas === "inicio") return sozinho("inicio", controleInicio);
+  if (apenas === "vencimento") return sozinho("vencimento", controleVencimento);
+  if (apenas === "estimativa") return sozinho("estimativa", controleEstimativa);
 
   return (
     <>
@@ -338,22 +544,48 @@ export function TaskFieldValueEditor({
   const state = useData((data) => data);
   const id = useId();
   const atual = task.fieldValues.find((v) => v.definitionId === definition.id && v.state === "ativo")?.value;
-  const [texto, setTexto] = useState(atual === undefined || atual === null ? "" : Array.isArray(atual) ? "" : String(atual));
+  // A moeda aparece à brasileira no campo ("1.500,00"), o mesmo jeito em que se digita.
+  const textoGravado =
+    atual === undefined || atual === null || Array.isArray(atual)
+      ? ""
+      : definition.type === "currency" && typeof atual === "number"
+        ? atual.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : String(atual);
+  const [texto, setTexto] = useState(textoGravado);
 
   const gravar = (value: FieldValue["value"]): boolean => {
     const result = run((data, memberId) => setTaskFieldValue(data, memberId, task.id, definition.id, value));
-    report(result, `${definition.name} gravado.`);
+    // "Campo “Chave pix” gravado.": o nome do Campo é livre, e o particípio concorda com "Campo", não com ele.
+    report(result, `Campo “${definition.name}” gravado.`);
     return result.ok;
   };
   const gravarTextoSeMudou = () => {
-    const antes = atual === undefined || atual === null ? "" : String(atual);
-    if (texto === antes) return;
+    if (texto === textoGravado) return;
+    if (definition.type === "currency" && texto.trim() !== "") {
+      /*
+        Segunda passada (a regra do U-014 no Campo de moeda): "1.500" é mil e quinhentos, não 1,5. O campo é texto com
+        teclado decimal e a regra é a do Valor do Negócio (`valorDigitadoParaDecimal`), com o sinal (`moedaDigitada`):
+        o que ela recusa não grava, e o campo volta ao valor gravado com o motivo no aviso da ficha.
+      */
+      const numero = moedaDigitada(texto);
+      if (numero === undefined) {
+        report({ ok: false, error: `“${definition.name}”: informe um valor em reais com até 2 casas decimais, como 1.234,50.` }, "");
+        setTexto(textoGravado);
+        return;
+      }
+      if (typeof atual === "number" && numero === atual) {
+        setTexto(textoGravado);
+        return;
+      }
+      if (!gravar(numero)) setTexto(textoGravado);
+      return;
+    }
     const ok =
       definition.type === "number" || definition.type === "currency" || definition.type === "percent"
-        ? gravar(texto === "" ? null : Number(texto))
+        ? gravar(texto.trim() === "" ? null : Number(texto))
         : gravar(texto === "" ? null : texto);
     // Recusado: o campo volta ao valor gravado.
-    if (!ok) setTexto(antes);
+    if (!ok) setTexto(textoGravado);
   };
 
   const rotulo = (
@@ -371,7 +603,7 @@ export function TaskFieldValueEditor({
           id={id}
           value={typeof atual === "string" ? atual : ""}
           onChange={(value) => gravar(value || null)}
-          placeholder="—"
+          placeholder="Escolher"
           options={(definition.options ?? []).map((o) => ({ value: o, label: o }))}
         />
       );
@@ -382,7 +614,7 @@ export function TaskFieldValueEditor({
           id={id}
           values={Array.isArray(atual) ? atual.map(String) : []}
           onChange={(values) => gravar([...values])}
-          placeholder="—"
+          placeholder="Escolher"
           options={(definition.options ?? []).map((o) => ({ value: o, label: o }))}
         />
       );
@@ -405,7 +637,7 @@ export function TaskFieldValueEditor({
           value={typeof atual === "string" ? atual : ""}
           onChange={(value) => gravar(value || null)}
           searchable
-          placeholder="—"
+          placeholder="Escolher a pessoa"
           options={state.members.filter((m) => m.state === "ativo").map((m) => ({ value: m.id, label: m.displayName }))}
         />
       );
@@ -419,33 +651,27 @@ export function TaskFieldValueEditor({
           definition={definition}
           atual={atual}
           gravar={gravar}
-          aoEnviar={(nome) => report({ ok: true, value: nome }, `${definition.name}: ${nome} enviado.`)}
+          aoEnviar={(nome) => report({ ok: true, value: nome }, `Arquivo “${nome}” enviado em “${definition.name}”.`)}
         />
       );
       break;
     case "date":
     case "dateTime":
+      // Terceira passada · P3-7 (r2-escritor-a-2-02): as mesmas regras do Início e do Vencimento; o aviso continua
+      // "Campo “X” gravado.", também quando tira a data.
       controle = (
-        <input
+        <CampoDeData
           id={id}
-          type={definition.type === "date" ? "date" : "datetime-local"}
-          value={
+          tipo={definition.type === "date" ? "date" : "datetime-local"}
+          gravado={
             typeof atual === "string"
               ? definition.type === "date"
                 ? atual.slice(0, 10)
                 : localDateTime(atual)
               : ""
           }
-          onChange={(event) =>
-            gravar(
-              event.target.value
-                ? definition.type === "date"
-                  ? event.target.value
-                  : new Date(event.target.value).toISOString()
-                : null,
-            )
-          }
-          className="campo"
+          aoGravar={(valor) => gravar(definition.type === "date" ? valor : new Date(valor).toISOString())}
+          aoTirar={() => gravar(null)}
         />
       );
       break;
@@ -466,7 +692,7 @@ export function TaskFieldValueEditor({
         <input
           id={id}
           type={
-            definition.type === "number" || definition.type === "currency" || definition.type === "percent"
+            definition.type === "number" || definition.type === "percent"
               ? "number"
               : definition.type === "email"
                 ? "email"
@@ -482,14 +708,25 @@ export function TaskFieldValueEditor({
           onKeyDown={(event) => {
             if (event.key === "Enter") (event.target as HTMLInputElement).blur();
           }}
-          placeholder="—"
+          // A moeda é texto com teclado decimal (o "1.500" do número do navegador virava 1,5).
+          {...(definition.type === "currency" ? { inputMode: "decimal" as const, autoComplete: "off", placeholder: "Ex.: 1.234,50" } : {})}
           aria-required={definition.required}
-          className="campo"
+          className={definition.type === "currency" ? "campo app-numero" : "campo"}
         />
       );
   }
 
-  if (soControle) return <>{controle}</>;
+  // Na linha compacta da ficha o rótulo à vista é da `LinhaDeProp`: o controle ganha o nome do Campo só para o leitor
+  // de tela (antes o campo de texto, o seletor e a caixa abriam sem nome nenhum), como os editores de data e Prioridade.
+  if (soControle)
+    return (
+      <>
+        <label className="sr-only" htmlFor={id}>
+          {definition.name}
+        </label>
+        {controle}
+      </>
+    );
 
   return (
     <div className={LINHA}>
@@ -509,7 +746,7 @@ export function TaskTagsEditor({ task, report, id }: { readonly task: Task; read
       {...(id ? { id } : {})}
       values={task.tagIds}
       onChange={(values) => report(run((data, memberId) => setTaskTags(data, memberId, task.id, values)), "Tags atualizadas.")}
-      placeholder="sem Tag"
+      placeholder="Sem Tag"
       options={tags.filter((t) => t.lifecycle === "ativo").map((t) => ({ value: t.id, label: t.name }))}
     />
   );
@@ -536,7 +773,7 @@ export function TaskWatchers({ task, report }: { readonly task: Task; readonly r
         </Button>
       </span>
       <label htmlFor="observadores-da-tarefa" className="sr-only">
-        Outros observadores
+        Outros Observadores
       </label>
       <MultiSelect
         id="observadores-da-tarefa"
@@ -547,7 +784,7 @@ export function TaskWatchers({ task, report }: { readonly task: Task; readonly r
           for (const id of values) if (!atual.has(id)) report(run((data, me) => watchTask(data, me, task.id, id, true)), "Observador adicionado.");
           for (const id of task.observerMemberIds) if (!novo.has(id)) report(run((data, me) => watchTask(data, me, task.id, id, false)), "Observador removido.");
         }}
-        placeholder="ninguém observa"
+        placeholder="Ninguém observa"
         options={members.filter((m) => m.state === "ativo").map((m) => ({ value: m.id, label: m.displayName }))}
       />
     </div>
@@ -621,7 +858,11 @@ function CommentComposer({
           autoFocus={autoFocus}
           aria-autocomplete="list"
           aria-controls={mencoes.sugestoes.length > 0 ? `${id}-sugestoes` : undefined}
-          placeholder={parentCommentId ? "Responder…" : "Escreva um comentário. @ menciona alguém. Ctrl+Enter envia."}
+          // O atalho que o campo atende, para o leitor de tela: o placeholder não o diz mais.
+          aria-keyshortcuts="Control+Enter"
+          // U-069 — curto o bastante para caber inteiro nas duas linhas do campo; o Ctrl+Enter fica na dica do Enviar
+          // (também com o campo vazio) e no `aria-keyshortcuts` do campo.
+          placeholder={parentCommentId ? "Responder…" : "Escreva um comentário. @ menciona alguém."}
           // `block`: como inline, a textarea deixa um vão de linha embaixo e o
           // botão ancorado no pé do invólucro escorrega para fora dela.
           className="campo block"
@@ -631,7 +872,7 @@ function CommentComposer({
         <button
           type="submit"
           aria-label={parentCommentId ? "Responder" : "Enviar"}
-          title={texto.trim() === "" ? "Escreva o comentário antes de enviar." : `${parentCommentId ? "Responder" : "Enviar"} (Ctrl+Enter)`}
+          title={texto.trim() === "" ? "Escreva o comentário antes de enviar. Ctrl+Enter envia." : `${parentCommentId ? "Responder" : "Enviar"} (Ctrl+Enter)`}
           disabled={texto.trim() === ""}
           className="btn-icone btn-icone-enviar absolute"
           style={{ right: "var(--e-1)", bottom: "var(--e-1)" }}
@@ -674,11 +915,14 @@ export function TaskComments({
   antes,
   busca = "",
   ocultarComentarios = false,
+  motivoDeSoLeitura,
 }: {
   readonly task: Task;
   readonly report: Report;
   readonly authorLabel: (actor: ActorRef) => string;
   readonly readOnly: boolean;
+  /** Por que não se comenta (a Tarefa na lixeira, o Papel): dito no lugar do compositor. */
+  readonly motivoDeSoLeitura?: string;
   /** O que vem antes das mensagens na mesma rolagem — a Atividade recolhida. */
   readonly antes?: React.ReactNode;
   /** A busca do cabeçalho da Atividade: só os fios com o termo ficam à mostra. */
@@ -771,7 +1015,7 @@ export function TaskComments({
     const podeMexer = !readOnly && !comment.deletedAt && (meu || administra);
     const emEdicao = editando === comment.id;
     return (
-      <div id={`comentario-${comment.id}`} className={`group flex scroll-mt-4 ${meu ? "justify-end" : "justify-start"} ${resposta ? (meu ? "mr-5" : "ml-5") : ""}${comment.id === recente ? " surgir" : ""}`}>
+      <div id={`comentario-${comment.id}`} className={cn("flex scroll-mt-4", ITEM_COM_ACOES, meu ? "justify-end" : "justify-start", resposta && (meu ? "mr-5" : "ml-5"), comment.id === recente && "surgir")}>
         <div
           className={`min-w-0 max-w-[88%] rounded-[var(--r-painel)] px-3 py-2 ${meu ? "rounded-br-md" : "rounded-bl-md"}`}
           style={{
@@ -817,22 +1061,25 @@ export function TaskComments({
               {comment.mentions.length > 0 && !comment.deletedAt ? ` · mencionou ${comment.mentions.map(nomeDaMencao).join(", ")}` : ""}
             </span>
             {podeMexer && !emEdicao ? (
-              <span className="ml-auto flex gap-0.5">
-                <button
-                  type="button"
+              // U-247 — Editar e Excluir no hover e no foco do balão (sempre no toque); Excluir por último, em vermelho,
+              // e os dois dizem de quem é o comentário.
+              <span className={cn("ml-auto", ACOES_DO_ITEM)}>
+                <BotaoDeIcone
+                  rotulo={meu ? "Editar o seu comentário" : `Editar o comentário de ${authorLabel(comment.author)}`}
+                  icone={Pencil}
+                  tamanho="xs"
                   onClick={() => {
                     setTextoEditado(comment.content);
                     setEditando(comment.id);
                   }}
-                  aria-label="Editar comentário"
-                  title="Editar"
-                  className="btn-icone btn-icone-nu"
-                >
-                  <Icone de={Pencil} tamanho="xs" />
-                </button>
-                <button type="button" onClick={() => setExcluindo(comment.id)} aria-label="Excluir comentário" title="Excluir" className="btn-icone btn-icone-nu">
-                  <Icone de={Trash2} tamanho="xs" />
-                </button>
+                />
+                <BotaoDeIcone
+                  rotulo={meu ? "Excluir o seu comentário" : `Excluir o comentário de ${authorLabel(comment.author)}`}
+                  icone={Trash2}
+                  tamanho="xs"
+                  perigo
+                  onClick={() => setExcluindo(comment.id)}
+                />
               </span>
             ) : null}
           </p>
@@ -859,7 +1106,7 @@ export function TaskComments({
         <div className="flex min-h-full flex-col justify-end gap-4">
         {antes}
         {raizes.length === 0 ? (
-          antes ? null : <EmptyState compact title="Nenhum Comentário ainda." hint={readOnly ? undefined : "O que você escrever aqui fica na Tarefa, com autor e hora."} />
+          antes ? null : <EmptyState compact title="Nenhum comentário ainda." hint={readOnly ? undefined : "O que você escrever aqui fica na Tarefa, com autor e hora."} />
         ) : (
           <ol className="grid gap-4">
             {raizes.map((raiz) => {
@@ -871,9 +1118,9 @@ export function TaskComments({
                     <details className="painel px-3 py-2">
                       <summary className="app-meta flex cursor-pointer flex-wrap items-center gap-2">
                         <Icone de={Check} tamanho="xs" style={{ color: "var(--sucesso)" }} />
-                        Fio resolvido por {members.find((m) => m.id === raiz.resolved?.by)?.displayName ?? (raiz.resolved ? nomeDoAgente(state, raiz.resolved.by) : "—")} · {raiz.content.slice(0, 48)}
+                        Fio resolvido por {members.find((m) => m.id === raiz.resolved?.by)?.displayName ?? (raiz.resolved ? nomeDoAgente(state, raiz.resolved.by) : "alguém")} · {raiz.content.slice(0, 48)}
                         {raiz.content.length > 48 ? "…" : ""}
-                        {respostas.length > 0 ? ` · ${respostas.length} resposta(s)` : ""}
+                        {respostas.length > 0 ? ` · ${contagem(respostas.length, "resposta", "respostas")}` : ""}
                       </summary>
                       <div className="mt-2 grid gap-2">
                         <Balao comment={raiz} />
@@ -928,7 +1175,7 @@ export function TaskComments({
       </div>
       {readOnly ? (
         <p className="app-meta shrink-0 px-3 py-2" style={{ borderTop: "1px solid var(--linha)" }}>
-          Você não comenta nesta Tarefa.
+          {motivoDeSoLeitura ?? "Você não comenta nesta Tarefa."}
         </p>
       ) : (
         // A doca do robô flutuante, no modo "acima": a coluna é estreita (~300 px)

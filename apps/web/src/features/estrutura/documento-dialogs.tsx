@@ -120,6 +120,7 @@ function DialogoDeCriarDocumento({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Novo Documento"
       description="Dê um título. O texto você escreve na página do Documento."
@@ -255,6 +256,7 @@ function DialogoDeRenomear({
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title="Renomear Documento"
       description="O título aparece na barra lateral, na página do Documento e na Lixeira."
@@ -370,6 +372,7 @@ function DialogoDeMoverDocumento({ doc, onClose, onDone }: { readonly doc: Doc; 
 
   return (
     <ConfirmDialog
+      modo="formulario"
       open
       title={`Mover “${doc.title}”`}
       description="O Documento muda de lugar e fica no fim do grupo de Documentos do destino."
