@@ -249,6 +249,16 @@ por" oferece só os Canais da Lista. Sem migração. As três decisões da 5.1 f
 Tarefa encerrada da mesma Conversa também reabre enquanto a Conversa não foi resolvida. Ainda não passou por um celular
 (5.3.1) nem por uma Evolution de homologação (5.2.2, o teste existe e é pulado sem as variáveis).
 
+A Sessão 6 (em andamento, branch `sessao-6/grupos-reais`) troca os Grupos simulados por grupos reais do WhatsApp, só pelo
+número não oficial (a Evolution): o WhatsApp oficial não administra grupos e o Canal dele recusa ("Este número não administra
+grupos."). O domínio decide o que o grupo vira a partir do que o WhatsApp respondeu (`doProvedor`), e as 17 operações que mexem no
+grupo de verdade saíram de `POST /operacoes/:nome` (respondem 404): os gestos de Grupo são rotas REST em `apps/api`
+(`/ferramentas/grupos…`, ver `apps/api/src/rotas/CONTEXT.md`) que conferem a regra, chamam a Evolution com o token da instância do
+Canal e só então gravam. Importar é escolher: a tela lista os grupos do número e só entram os escolhidos. Comunidade, Pedido de
+Entrada e "administradores aprovam a entrada" ficam escondidos até a Evolution os ter (6.1.2, opção A). Até a tela ser trocada para
+as rotas novas, os gestos de Grupo da web desta branch recebem 404. Nada foi publicado e nenhum celular foi usado: a api foi
+provada contra um Postgres local e uma Evolution falsa.
+
 A Sessão 7 (em andamento) liga o WhatsApp oficial, a Cloud API da Meta, como terceiro provedor real da mensageria
 (`apps/api/src/mensageria/provedores/whatsapp-cloud/`, ver o `CONTEXT.md` de lá), no desenho do Instagram: o webhook da Meta
 (`/webhooks/meta/whatsapp`) entra pela fila de entrada e pelo processador, achando o Canal pelo `phone_number_id`
@@ -260,7 +270,7 @@ plataforma, escolhendo um modelo aprovado do Canal (7.3): os modelos são criado
 (`plataforma.modelos_de_mensagem`, migração `016`; ao conectar, pelo botão da ficha, quando a Meta avisa e, ligado por
 `WHATSAPP_MODELOS_SINCRONIZACAO_ATIVA=true`, de hora em hora). Só se envia o que o CRM sabe preencher (corpo com variáveis de
 texto); os outros aparecem na lista com o motivo. O webhook da Meta deixou de gravar o corpo no log. **Só as leituras falaram com a Meta real** (a fumaça de 2026-11-13, contra o número de teste: o número e a lista de modelos vieram no formato esperado; o envio, o webhook e a mídia seguem sem prova) e os Flows (7.4) dependem
-da Sessão 6, que não começou.
+da Sessão 6, em andamento.
 
 A Sessão 9 (Fase 17) liga o e-mail como quarto provedor real da mensageria (`apps/api/src/mensageria/provedores/email/`, ver o
 `CONTEXT.md` de lá): a api LÊ a caixa por IMAP e ENVIA por SMTP, e o Canal conecta por três caminhos pela ficha (senha de app, Entrar

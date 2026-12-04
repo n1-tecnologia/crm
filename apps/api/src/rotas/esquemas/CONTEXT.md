@@ -41,7 +41,11 @@ fechando a reconciliação que trouxe Ferramentas do Canal (Grupos, Comunidades,
 Flows, Links de Captação, Notas) para `OPERACOES` sem schema — ver
 `esquemas-de-argumentos.ts` para a linha do tempo completa. A 15-32 apagou
 `contatos.ts`, `negocios.ts`, `canais.ts` e `iniciar-conversa.ts` com as
-operações do CRM antigo que eles descreviam.
+operações do CRM antigo que eles descreviam. A Sessão 6 (6.3.1) tirou de
+`grupos.ts` e `comunidades.ts` os esquemas das 17 operações que mexem no
+WhatsApp (elas saíram de `OPERACOES`; os gestos são rotas de
+`../ferramentas.ts`): ficaram o ciclo de vida, a Captação, o Canal do Grupo e a
+mensagem ao Grupo.
 
 | Arquivo | Módulo do domínio |
 |---|---|

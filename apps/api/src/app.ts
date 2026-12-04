@@ -27,6 +27,7 @@ import {
 } from "./plugins/autenticacao-servico";
 import { rotasDeClassificacoes, type OpcoesDeClassificacoes } from "./rotas/classificacoes";
 import { rotasDeCrm, type OpcoesDeCrm } from "./rotas/crm";
+import { rotasDeFerramentas, type OpcoesDeFerramentas } from "./rotas/ferramentas";
 import { rotasDeEstado } from "./rotas/estado";
 import { rotasDeEventos, type OpcoesDeEventos } from "./rotas/eventos";
 import { rotasDeAnexosDaTarefa } from "./rotas/anexos-da-tarefa";
@@ -118,6 +119,8 @@ export interface OpcoesDoApp {
   readonly docs?: OpcoesDeDocs;
   /** Fase 7 (07-01) — SÓ PARA TESTE: troca o serviço (ou o pool) do CRM por um falso, sem banco. */
   readonly crm?: OpcoesDeCrm;
+  /** Sessão 6 (6.4.1) — SÓ PARA TESTE: troca o serviço de Grupos, ou só o WhatsApp dele, por um falso. */
+  readonly ferramentas?: OpcoesDeFerramentas;
   /** 12.3.2 — o Auth do reenvio de convite; os testes passam um falso. */
   readonly membros?: OpcoesDeMembros;
   /**
@@ -291,6 +294,8 @@ export function buildApp(opcoes: OpcoesDoApp = {}): FastifyInstance {
   app.register(rotasDeFinanceiro, opcoes.financeiro ?? {});
   // Fase 7 (D-03) — o CRM em REST por recurso, na RAIZ para herdar o JWT de Membro.
   app.register(rotasDeCrm, opcoes.crm ?? {});
+  // Sessão 6 (6.4.1) — os gestos de Grupo que mexem no WhatsApp, fora de `POST /operacoes`; na RAIZ para herdar o JWT de Membro.
+  app.register(rotasDeFerramentas, opcoes.ferramentas ?? {});
   // Fase 16 (16-07) — o fluxo de eventos do CRM, na RAIZ para herdar o JWT de Membro (sem `publica`).
   app.register(rotasDeEventos, opcoes.eventos ?? {});
   // D-02 — as únicas rotas SEM `Authorization: Bearer` desta instância: cada

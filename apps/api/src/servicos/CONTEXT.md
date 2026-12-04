@@ -199,3 +199,31 @@ saem com a chave nova e as antigas continuam legíveis. **Re-cifrar as antigas c
 a chave nova é tarefa futura**, não desta fase: enquanto não for feita, a chave
 anterior precisa continuar configurada. Guarde a cópia da chave nova fora da VPS
 antes de aposentar a antiga.
+
+## Grupos de WhatsApp (`ferramentas/`, Sessão 6)
+
+`ferramentas/grupos.ts` — `criarServicoDeGrupos(deps)`: todo gesto que muda o grupo de verdade (criar, importar,
+sincronizar, editar, Participantes, Link de convite, convites, sair) passa por aqui, chamado pelas rotas de
+`rotas/ferramentas.ts`, nunca por `POST /operacoes/:nome`. Cada gesto em três passos:
+
+1. **Confere** pela regra do domínio (`conferir…` de `@n1/dominio/operations/ferramentas/grupos`) sobre o estado e o CRM
+   lidos sem transação: a recusa da regra volta antes de o WhatsApp ser chamado.
+2. **Pede** ao WhatsApp pelo `ProvedorDeGrupos` do Canal, também fora da transação (segurar a trava do Espaço durante a
+   rede travaria o Espaço inteiro).
+3. **Grava** o que o WhatsApp respondeu pela operação do domínio (`doProvedor`) dentro de `executarGestoMisto`: o CRM
+   relido na transação e os Contatos novos dos participantes inseridos no mesmo commit.
+
+O WhatsApp não desfaz. Se ele aceitou e a gravação recusou (o estado mudou no meio), o serviço registra um aviso no log,
+relê o grupo e o espelha (`espelharGrupoPeloProvedor`). Ao criar, responde 409 `CRIADO_SEM_GRAVAR` e manda importar.
+Criar nunca é repetido sozinho: um 500 ou uma resposta perdida podem vir depois de o grupo existir (502
+`CRIACAO_AMBIGUA`). O que o WhatsApp fez só em parte (promover, uma configuração, a foto, o link) volta em `avisos`, e
+quem ele não promoveu é gravado como membro. Os convites saem pela Caixa (`criarEnvioDeTextoPelaCaixa`: a Conversa
+aberta do Contato com o Canal, ou uma nova), um por Contato, pela fila de saída.
+
+`ferramentas/provedor-de-grupos.ts` — a porta `ProvedorDeGrupos` e o provedor SIMULADO, que vale só para Canal com
+`conexaoSimulada` (a regra do provedor de teste da mensageria, D-16-03) e guarda os grupos na memória do processo. A
+implementação real é a da Evolution (`mensageria/provedores/evolution/grupos.ts`, com o token da instância tirado do
+cofre). `criarObterProvedorDeGrupos` escolhe: simulado, Evolution para o WhatsApp não oficial, e recusa para o resto
+(409 `SEM_GRUPOS` para o oficial, 503 sem `EVOLUTION_URL` ou sem cofre, 409 `CANAL_SEM_CREDENCIAL`).
+
+Nada aqui loga número, nome de grupo, texto de convite nem token: o log leva ids e códigos.

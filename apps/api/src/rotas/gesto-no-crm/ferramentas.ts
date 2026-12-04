@@ -13,15 +13,16 @@
  * Grupo e o envio de Flow em `state.conversations` (F14-D-05): só a conferência
  * de Canal e de Contato vem das tabelas.
  *
- * O Contato do Participante (15-17, 3.4.8): quando uma operação precisa do Contato
- * de um número de WhatsApp (importar Grupo do Canal), a LEITURA procura o Contato
+ * O Contato do Participante (15-17, 3.4.8): quando um gesto precisa do Contato
+ * de um número de WhatsApp (importar ou sincronizar Grupo), a LEITURA procura o Contato
  * por Identificador `whatsapp` em `plataforma.contato_identificadores` (mesclado
  * resolve ao sobrevivente) e GERA o id dos que faltam (`contatosACriar`, `randomUUID`
  * — nunca vem do navegador, T-15-42). A operação pura usa esse id; o `aoConfirmar`
  * insere, no mesmo commit, só os Contatos que ela de fato usou. Os eventos do
- * provedor (Pedido de Entrada, entrada no Grupo, clique de Captação) não são
- * operações de `POST /operacoes`: quando ganharem rota, usam as mesmas duas
- * funções, `lerContatosDosParticipantes` e `confirmarContatosDosParticipantes`.
+ * provedor (entrada no Grupo, clique de Captação) e, desde a Sessão 6, os gestos
+ * de Grupo que mexem no WhatsApp não são operações de `POST /operacoes`: o serviço
+ * de Grupos da api (`servicos/ferramentas/grupos.ts`) usa as mesmas duas funções,
+ * `lerContatosDosParticipantes` e `confirmarContatosDosParticipantes`.
  *
  * Fica num arquivo próprio para que os planos paralelos não disputem o mesmo
  * arquivo; `index.ts` compõe.
@@ -31,7 +32,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { DataState } from "@n1/dominio";
 import type { Canal } from "@n1/dominio/crm/canais";
-import { numeroExibido, numerosAResolver, padroesDoContatoCriado } from "@n1/dominio/operations/ferramentas/participacoes";
+import { numeroExibido, padroesDoContatoCriado } from "@n1/dominio/operations/ferramentas/participacoes";
 import type { MembroDaSessao } from "../../plugins/autenticacao";
 import { criarRepositorioDeCanaisPg } from "../../repositorios/crm/canais";
 import { criarRepositorioDeContatosPg } from "../../repositorios/crm/contatos";
@@ -40,35 +41,6 @@ import type { ContatoACriar, ContatoResumido, LeituraDoCrm, LidoDoCrm, TabelaDeC
 
 /** Os ids de Contato que a operação cita; só o que for texto entra (o esquema já fixou a forma dos `args`). */
 type IdsDeContato = (args: readonly unknown[], state: DataState) => readonly unknown[];
-
-const textos = (valor: unknown): string[] => (Array.isArray(valor) ? valor.filter((v): v is string => typeof v === "string") : []);
-const objetoOuVazio = (valor: unknown): Record<string, unknown> => (typeof valor === "object" && valor !== null ? (valor as Record<string, unknown>) : {});
-
-/** `criarGrupo`: os Participantes iniciais, os administradores e o Contato criador do `input`. */
-const contatosDoCriarGrupo: IdsDeContato = (args) => {
-  const input = objetoOuVazio(args[0]);
-  return [...textos(input.participantesIniciaisContactIds), ...textos(input.administradoresContactIds), ...textos([input.contatoCriadorId])];
-};
-
-/** `enviarLinkDeConvite(grupoId, contactIds)`. */
-const contatosDoEnvioDeConvite: IdsDeContato = (args) => textos(args[1]);
-
-/** `adicionarParticipantes(grupoId, { contactIds })`. */
-const contatosDoAdicionar: IdsDeContato = (args) => textos(objetoOuVazio(args[1]).contactIds);
-
-/** `removerParticipante`, `promoverParticipante`, `rebaixarParticipante`: o Contato da Participação alvo, para o nome no Registro. */
-const contatoDaParticipacaoAlvo: IdsDeContato = (args, state) => {
-  const grupo = state.grupos.find((g) => g.id === args[0]);
-  const participacao = grupo?.participacoes.find((p) => p.id === args[1]);
-  return participacao?.contactId ? [participacao.contactId] : [];
-};
-
-/** `aprovarPedidoDeEntrada`, `recusarPedidoDeEntrada`: o Contato do Pedido alvo. */
-const contatoDoPedidoAlvo: IdsDeContato = (args, state) => {
-  const grupo = state.grupos.find((g) => g.id === args[0]);
-  const pedido = grupo?.pedidosDeEntrada.find((p) => p.id === args[1]);
-  return pedido ? [pedido.contactId] : [];
-};
 
 /**
  * O que a leitura devolve para a operação que precisa do Contato de números de WhatsApp: os Contatos
@@ -138,46 +110,12 @@ const leituraDasFerramentas = (posicao: number, idsDeContato?: IdsDeContato): Le
   argumento: (lido) => ({ canais: lido.canais ?? [], contatos: lido.contatos ?? [] }),
 });
 
-/**
- * `importarGruposDoCanal`: além dos Canais, os Contatos dos Participantes dos Grupos que o provedor
- * mostra e o Espaço ainda não espelhou (`numerosAResolver`, a fonte única que a operação também usa).
- */
-const leituraDaImportacaoDeGrupos: LeituraDoCrm = {
-  posicao: 1,
-  ler: async (cliente, workspaceId, args, state) => {
-    const canais = await criarRepositorioDeCanaisPg(cliente).todos(workspaceId);
-    const numeros = numerosAResolver("importarGruposDoCanal", state, args, { canais, contatos: [] });
-    return { canais, ...(await lerContatosDosParticipantes(cliente, workspaceId, numeros)) };
-  },
-  argumento: (lido) => ({ canais: lido.canais ?? [], contatos: lido.contatos ?? [], contatosACriar: lido.contatosACriar ?? [] }),
-};
-
 export const LER_DO_CRM_FERRAMENTAS: TabelaDeLeituras = {
-  // Grupo — `[..., crm]`: a posição é o índice logo depois dos argumentos da operação.
-  criarGrupo: leituraDasFerramentas(1, contatosDoCriarGrupo),
-  importarGruposDoCanal: leituraDaImportacaoDeGrupos,
-  sincronizarGrupo: leituraDasFerramentas(1),
-  editarGrupo: leituraDasFerramentas(2),
+  // Grupo — `[..., crm]`: a posição é o índice logo depois dos argumentos da operação. Só as que não mexem no WhatsApp:
+  // as outras (criar, importar, sincronizar, editar, convite, Participantes, sair) são rotas de `rotas/ferramentas.ts`
+  // desde a Sessão 6 (6.4.1), e as externas da Comunidade saíram de `OPERACOES` (6.1.2).
   definirCanalDoGrupo: leituraDasFerramentas(2),
-  regenerarLinkDeConvite: leituraDasFerramentas(1),
-  enviarLinkDeConvite: leituraDasFerramentas(2, contatosDoEnvioDeConvite),
-  adicionarParticipantes: leituraDasFerramentas(2, contatosDoAdicionar),
-  removerParticipante: leituraDasFerramentas(2, contatoDaParticipacaoAlvo),
-  promoverParticipante: leituraDasFerramentas(2, contatoDaParticipacaoAlvo),
-  rebaixarParticipante: leituraDasFerramentas(2, contatoDaParticipacaoAlvo),
-  sairDoGrupo: leituraDasFerramentas(2),
-  aprovarPedidoDeEntrada: leituraDasFerramentas(2, contatoDoPedidoAlvo),
-  recusarPedidoDeEntrada: leituraDasFerramentas(3, contatoDoPedidoAlvo),
   enviarMensagemAoGrupo: leituraDasFerramentas(2),
-  // Comunidade
-  criarComunidade: leituraDasFerramentas(1),
-  sincronizarComunidade: leituraDasFerramentas(1),
-  editarComunidade: leituraDasFerramentas(2),
-  alterarConfiguracoesDaComunidade: leituraDasFerramentas(2),
-  vincularGrupoAComunidade: leituraDasFerramentas(2),
-  desvincularGrupoDaComunidade: leituraDasFerramentas(2),
-  enviarMensagemAComunidade: leituraDasFerramentas(2),
-  sairDaComunidade: leituraDasFerramentas(2),
   // Flow
   criarFlow: leituraDasFerramentas(1),
   editarFlow: leituraDasFerramentas(2),
@@ -186,15 +124,5 @@ export const LER_DO_CRM_FERRAMENTAS: TabelaDeLeituras = {
   enviarFlow: leituraDasFerramentas(1),
 };
 
-export const AO_CONFIRMAR_FERRAMENTAS: TabelaDeConfirmacoes = {
-  // O Canal é o primeiro argumento: dele vêm o Proprietário e a Origem padrão do Contato criado.
-  importarGruposDoCanal: async (cliente, args, membro, state, lido) => {
-    await confirmarContatosDosParticipantes(
-      cliente,
-      membro,
-      state,
-      lido?.canais?.find((c) => c.id === args[0]),
-      lido,
-    );
-  },
-};
+/** Nenhuma operação de Ferramenta que sobrou em `OPERACOES` cria Contato: quem cria é o serviço de Grupos da api. */
+export const AO_CONFIRMAR_FERRAMENTAS: TabelaDeConfirmacoes = {};

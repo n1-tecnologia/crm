@@ -273,7 +273,7 @@
     "id": "chn_wpp",
     "nome": "Comercial SP",
     "tipo": "whatsapp",
-    "provedor": "whatsapp-cloud",
+    "provedor": "whatsapp-nao-oficial",
     "identificador_externo": "+5511987654321",
     "estado": "ativo",
     "arquivado_em": null,

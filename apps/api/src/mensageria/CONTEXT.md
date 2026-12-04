@@ -56,7 +56,9 @@ existe**, o Instagram (`instagram-graph`, Sessão 8) **só com `INSTAGRAM_APP_ID
 `META_APP_SECRET`** (`provedores/whatsapp-cloud/do-ambiente.ts`): sem elas, um Canal real continua recusando com
 `PROVEDOR_INDISPONIVEL`. A credencial do Canal é o JSON
 `{ instancia, apikey }` com o token da INSTÂNCIA (nunca a chave global da Evolution), no cofre com
-`tipo = "whatsapp-nao-oficial"`. A Evolution traduz `MESSAGES_UPSERT` e, desde a Sessão 4, `connection.update` e a mensagem que a pessoa digita no
+`tipo = "whatsapp-nao-oficial"`. A mesma credencial serve aos Grupos (Sessão 6): o cliente da Evolution
+(`provedores/evolution/cliente.ts`) também cria, lê, lista e administra grupos, e `provedores/evolution/grupos.ts` traduz
+isso para o `ProvedorDeGrupos` de `servicos/ferramentas/`. Isso não faz parte do contrato do provedor de mensageria. A Evolution traduz `MESSAGES_UPSERT` e, desde a Sessão 4, `connection.update` e a mensagem que a pessoa digita no
 celular (`fromMe`, 4.4.2, abaixo); desde a 4.4.5, o tique, a Mensagem apagada, a editada e a Reação (ver "O que muda uma
 Mensagem que já existe").
 
