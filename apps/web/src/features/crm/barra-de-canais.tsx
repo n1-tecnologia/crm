@@ -14,6 +14,10 @@
  * Quais Canais existem e quem alcança o Contato continua no domínio (`canaisDoFioNasTabelas`, D-14, com a ordem da
  * plataforma); agrupar por tipo é só desta tela. Escolher um Canal faz o que a aba fazia: troca de Canal (na Caixa,
  * de Conversa). O Canal que não serve agora fica no menu, desligado, dizendo por quê (§10).
+ *
+ * Não lidas (pedido do dono, 2026-12-04): a mesma pessoa pode ter escrito por mais de um Canal. O seletor do tipo em que
+ * chegou Mensagem nova mostra o número ao lado do nome e o ícone acende na cor do Canal (as mesmas do cartão da Caixa);
+ * no menu, cada Canal diz quantas faltam ler. A Conversa aberta não conta: abrir é ler.
  */
 
 import type { ReactNode } from "react";
@@ -22,13 +26,15 @@ import type { Canal } from "@n1/dominio/crm/canais";
 import { ORDEM_DOS_TIPOS_NAS_TABELAS, rotuloDoCanalNasTabelas } from "@n1/dominio/crm/canais-de-resposta";
 import { ROTULO_DO_TIPO_DE_CANAL } from "@n1/dominio/operations/canais";
 import { PROVEDORES } from "@n1/dominio/provedores-de-canal";
-import { IconeDoCanal } from "@/features/crm/icone-do-canal";
+import { COR_DO_CANAL, IconeDoCanal } from "@/features/crm/icone-do-canal";
 import { ActionMenu, Icone, cn, type ItemDeMenu } from "@/features/shell/ui";
 
 /** Um Canal no menu do tipo dele: as Conversas do Contato ali e, se ele não serve agora, o porquê. */
 export interface OpcaoDaBarraDeCanais {
   readonly canal: Canal;
   readonly conversas: number;
+  /** As Mensagens que faltam ler nas Conversas do Contato neste Canal, fora a Conversa aberta. */
+  readonly naoLidas?: number;
   readonly motivo?: string;
 }
 
@@ -69,7 +75,7 @@ function PontoDaConexao({ cor }: { readonly cor: string }) {
 }
 
 /** O que cada Canal diz embaixo do nome no menu: o número (se o nome já não é ele), oficial ou não, a conexão caída. */
-function detalheDoCanal({ canal, conversas }: OpcaoDaBarraDeCanais): string | undefined {
+function detalheDoCanal({ canal, conversas, naoLidas = 0 }: OpcaoDaBarraDeCanais): string | undefined {
   const numero = identificadorDoCanalParaLer(canal);
   const nomeEhONumero = numero === canal.nome || (soDigitos(numero) !== "" && soDigitos(numero) === soDigitos(canal.nome));
   const partes = [
@@ -77,8 +83,15 @@ function detalheDoCanal({ canal, conversas }: OpcaoDaBarraDeCanais): string | un
     canal.tipo === "whatsapp" ? PROVEDORES[canal.provedor].selo : undefined,
     canal.conexao === "conectada" ? undefined : TEXTO_DA_CONEXAO[canal.conexao],
     conversas > 1 ? `${conversas} Conversas` : undefined,
+    textoDasNaoLidas(naoLidas),
   ].filter((parte): parte is string => parte !== undefined);
   return partes.length > 0 ? partes.join(" · ") : undefined;
+}
+
+/** "1 não lida", "3 não lidas"; nada com zero. */
+function textoDasNaoLidas(naoLidas: number): string | undefined {
+  if (naoLidas <= 0) return undefined;
+  return naoLidas === 1 ? "1 não lida" : `${naoLidas.toLocaleString("pt-BR")} não lidas`;
 }
 
 const CLASSE_DO_GATILHO = "seletor-de-canal flex items-center gap-1.5 rounded-[var(--r-controle)] px-2 py-1 text-left transition-colors";
@@ -102,6 +115,9 @@ function SeletorDoTipo({
   const conectado = ativo?.conexao === "conectada";
   const corDoAtivo = conectado ? "var(--sucesso)" : "var(--aviso)";
   const numeroDoAtivo = ativo ? identificadorDoCanalParaLer(ativo) : undefined;
+  const naoLidasDoTipo = opcoes.reduce((soma, opcao) => soma + (opcao.naoLidas ?? 0), 0);
+  const textoDoTipo = textoDasNaoLidas(naoLidasDoTipo);
+  const cores = COR_DO_CANAL[tipo];
 
   const itens: ItemDeMenu[] = opcoes.map((opcao) => {
     const { canal, motivo } = opcao;
@@ -118,9 +134,10 @@ function SeletorDoTipo({
     };
   });
 
-  const rotulo = ativo
+  const rotuloSemNaoLidas = ativo
     ? `${nomeDoTipo}: ${rotuloDoCanalNasTabelas(ativo)}, ${numeroDoAtivo}, ${TEXTO_DA_CONEXAO[ativo.conexao]}`
     : `${nomeDoTipo}: escolher o Canal`;
+  const rotulo = textoDoTipo === undefined ? rotuloSemNaoLidas : `${rotuloSemNaoLidas}, ${textoDoTipo}`;
   const dica = ativo
     ? `${rotuloDoCanalNasTabelas(ativo)} · ${numeroDoAtivo} · ${TEXTO_DA_CONEXAO[ativo.conexao]}`
     : semUso
@@ -128,7 +145,12 @@ function SeletorDoTipo({
       : `Escolher um Canal de ${nomeDoTipo}`;
 
   return (
-    <div data-seletor-de-canal={tipo} data-ativo={ativo ? "true" : undefined} data-conectado={ativo ? String(conectado) : undefined}>
+    <div
+      data-seletor-de-canal={tipo}
+      data-ativo={ativo ? "true" : undefined}
+      data-conectado={ativo ? String(conectado) : undefined}
+      data-nao-lidas={naoLidasDoTipo > 0 ? String(naoLidasDoTipo) : undefined}
+    >
       <ActionMenu
         label={rotulo}
         {...(dica !== undefined ? { dica } : {})}
@@ -146,7 +168,7 @@ function SeletorDoTipo({
         )}
         trigger={
           <>
-            <IconeDoCanal tipo={tipo} tamanho="xs" />
+            <IconeDoCanal tipo={tipo} tamanho="xs" {...(naoLidasDoTipo > 0 ? { style: { color: cores.cor } } : {})} />
             <span className="flex min-w-0 flex-col items-start leading-tight">
               <span className="app-sm font-medium">{nomeDoTipo}</span>
               {ativo ? (
@@ -156,6 +178,15 @@ function SeletorDoTipo({
                 </span>
               ) : null}
             </span>
+            {naoLidasDoTipo > 0 ? (
+              <span
+                aria-hidden="true"
+                className="app-xs app-numero rounded-full px-1.5 font-semibold"
+                style={{ background: cores.lavado, color: cores.cor }}
+              >
+                {naoLidasDoTipo.toLocaleString("pt-BR")}
+              </span>
+            ) : null}
             <Icone de={ChevronDown} tamanho="xs" />
           </>
         }

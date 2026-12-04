@@ -1272,7 +1272,10 @@ export function ConversationThread({
   const opcoesDaBarra: OpcaoDaBarraDeCanais[] = fio
     .filter(({ canal: daFileira }) => !fixa || daFileira.id === canal?.id)
     .map(({ canal: daFileira, alcancavel }) => {
-      const conversasNoCanal = conversasDoContato.filter((c) => c.canalId === daFileira.id).length;
+      const doCanalNaFileira = conversasDoContato.filter((c) => c.canalId === daFileira.id);
+      const conversasNoCanal = doCanalNaFileira.length;
+      // As não lidas do Contato neste Canal (pedido do dono, 2026-12-04); a Conversa aberta não conta, abrir é ler.
+      const naoLidas = doCanalNaFileira.reduce((soma, c) => (c.id === conversa?.id ? soma : soma + c.naoLidas), 0);
       const motivo = !alcancavel
         ? `Este Contato não tem ${ROTULO_DO_TIPO_DE_IDENTIFICADOR[TIPO_DE_IDENTIFICADOR_DO_CANAL[daFileira.tipo]]}.`
         : conversasNoCanal > 0
@@ -1282,7 +1285,12 @@ export function ConversationThread({
             : daFileira.conexao === "desconectada"
               ? "Canal desconectado: reconecte para começar uma Conversa por ele."
               : motivoDoCanalDeResposta(daFileira);
-      return { canal: daFileira, conversas: conversasNoCanal, ...(motivo !== undefined ? { motivo } : {}) };
+      return {
+        canal: daFileira,
+        conversas: conversasNoCanal,
+        ...(naoLidas > 0 ? { naoLidas } : {}),
+        ...(motivo !== undefined ? { motivo } : {}),
+      };
     });
   // O nome do campo de escrever: o rótulo dele e o texto da Dica que mostra a tecla do compositor.
   const rotuloDoCampo = conversa ? `Escrever para ${nomeDoContato}` : "Primeira Mensagem";

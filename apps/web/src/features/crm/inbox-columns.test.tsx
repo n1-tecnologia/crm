@@ -30,7 +30,16 @@ import { transporteEmMemoria } from "@/dados/transporte";
 import CaixaDeEntradaPage from "@/app/(shell)/crm/caixa-de-entrada/page";
 import LayoutDaCaixaDeEntrada from "@/app/(shell)/crm/caixa-de-entrada/layout";
 import { useConversas, useMarcarComoLida } from "@/dados/crm/conversas";
-import { abaDoEndereco, conferirEco, filtroDoEscopo, filtrosDaLinha, foraDaJanela, InboxColumns, MOTIVO_SEM_PRAZO } from "@/features/crm/inbox-columns";
+import {
+  abaDoEndereco,
+  agruparPorContato,
+  conferirEco,
+  filtroDoEscopo,
+  filtrosDaLinha,
+  foraDaJanela,
+  InboxColumns,
+  MOTIVO_SEM_PRAZO,
+} from "@/features/crm/inbox-columns";
 
 const { navegacao, obterSessao, revalidador } = vi.hoisted(() => ({
   // `replace` é o do roteador: os testes leem o endereço que a tela pediu.
@@ -278,6 +287,84 @@ async function itemApareceu(conversaId: string): Promise<HTMLElement> {
   await waitFor(() => expect(itemDe(conversaId)).toBeTruthy());
   return itemDe(conversaId);
 }
+
+/*
+  Pedido do dono (2026-12-04): a mesma pessoa que escreve por WhatsApp e por e-mail não pode virar dois cartões. O
+  cartão é da pessoa; embaixo do nome, um ícone por Canal em que ela falou, cada um com o número de não lidas e na cor
+  do Canal quando há Mensagem nova.
+*/
+describe("InboxColumns — um cartão por pessoa, um ícone por Canal", () => {
+  beforeEach(() => {
+    canaisDaApi = [
+      canalDoCrm({ id: "k_comercial", nome: "Comercial" }),
+      canalDoCrm({ id: "k_email", nome: "Atendimento", tipo: "email", provedor: "email-imap-smtp", identificadorExterno: "atendimento@example.com" }),
+      canalDoCrm({ id: "k_insta", nome: "Loja", tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "loja" }),
+    ];
+  });
+
+  it("(M1) agruparPorContato junta por Contato na ordem da lista; sem Contato, cada Conversa fica sozinha", () => {
+    const itens = [
+      { id: "a", contatoId: "c1", naoLidas: 0, ultimaRecebidaEm: "2026-12-01T10:00:00.000Z" },
+      { id: "g1", contatoId: null, naoLidas: 3, ultimaRecebidaEm: null },
+      { id: "b", contatoId: "c1", naoLidas: 2, ultimaRecebidaEm: "2026-12-01T09:00:00.000Z" },
+      { id: "c", contatoId: "c1", naoLidas: 1, ultimaRecebidaEm: "2026-12-01T11:00:00.000Z" },
+      { id: "g2", contatoId: null, naoLidas: 0, ultimaRecebidaEm: null },
+      { id: "d", contatoId: "c2", naoLidas: 0, ultimaRecebidaEm: null },
+    ];
+    const cartoes = agruparPorContato(itens);
+    expect(cartoes.map((c) => c.conversas.map((x) => x.id))).toEqual([["a", "b", "c"], ["g1"], ["g2"], ["d"]]);
+    // O cartão abre a Conversa que recebeu a não lida mais nova; sem não lida, a primeira da lista.
+    expect(cartoes.map((c) => c.principal.id)).toEqual(["c", "g1", "g2", "d"]);
+    expect(new Set(cartoes.map((c) => c.chave)).size).toBe(4);
+  });
+
+  it("(M2) a mesma pessoa no WhatsApp, no Instagram e no E-mail é UM cartão, com um ícone por Canal e o número de cada um", async () => {
+    conversasDaApi = [
+      conversaDoCrm("m_wpp", { canalId: "k_comercial", contatoId: "c_mariana", contatoNome: "Mariana", naoLidas: 2, ultimaRecebidaEm: horasAtras(3) }),
+      conversaDoCrm("m_email", { canalId: "k_email", contatoId: "c_mariana", contatoNome: "Mariana", naoLidas: 1, ultimaRecebidaEm: horasAtras(1) }),
+      conversaDoCrm("m_ig", { canalId: "k_insta", contatoId: "c_mariana", contatoNome: "Mariana", ultimaRecebidaEm: horasAtras(30) }),
+      conversaDoCrm("outra", { canalId: "k_comercial" }),
+    ];
+    montar();
+    // O cartão abre a Conversa da não lida mais recente (o E-mail); as outras duas da Mariana não têm cartão próprio.
+    const cartao = await itemApareceu("m_email");
+    expect(() => itemDe("m_wpp")).toThrow();
+    expect(() => itemDe("m_ig")).toThrow();
+    expect(within(cartao).getAllByText("Mariana")).toHaveLength(1);
+    await itemApareceu("outra");
+
+    const chips = Array.from(cartao.querySelectorAll<HTMLElement>("[data-canal-do-cartao]"));
+    // Na ordem da plataforma: WhatsApp, Instagram, E-mail.
+    expect(chips.map((c) => c.dataset.canalDoCartao)).toEqual(["whatsapp", "instagram", "email"]);
+    const [wpp, ig, email] = chips as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(wpp).getByText("2")).toBeTruthy();
+    expect(within(email).getByText("1")).toBeTruthy();
+    expect(ig.textContent).not.toMatch(/\d/);
+    // Acende na cor do Canal só com Mensagem nova; sem nada novo, o ícone fica no cinza do texto.
+    expect(wpp.dataset.naoLidas).toBe("true");
+    expect(ig.dataset.naoLidas).toBeUndefined();
+    expect(wpp.querySelector("svg")?.getAttribute("style")).toContain("var(--canal-whatsapp)");
+    expect(email.querySelector("svg")?.getAttribute("style")).toContain("var(--canal-email)");
+    expect(ig.querySelector("svg")?.getAttribute("style") ?? "").not.toContain("--canal-instagram");
+    // Com vários Canais o nome não vem escrito (não cabe): vai na dica e no texto do leitor de tela, com o número.
+    expect(wpp.getAttribute("title")).toBe("Comercial · WhatsApp oficial");
+    expect(wpp.textContent).toBe(" Comercial, WhatsApp oficial2 não lidas");
+    expect(email.textContent).toContain("1 não lida");
+    expect(email.textContent).not.toContain("não lidas");
+  });
+
+  it("(M3) o total de não lidas do cartão é a soma dos Canais: o nome fica em negrito e o cartão destacado", async () => {
+    conversasDaApi = [
+      conversaDoCrm("m_wpp", { canalId: "k_comercial", contatoId: "c_mariana", contatoNome: "Mariana", naoLidas: 2, ultimaRecebidaEm: horasAtras(3) }),
+      conversaDoCrm("m_email", { canalId: "k_email", contatoId: "c_mariana", contatoNome: "Mariana", ultimaRecebidaEm: horasAtras(1) }),
+    ];
+    montar();
+    // Sem não lida no E-mail, o cartão abre o WhatsApp, onde está a Mensagem nova.
+    const cartao = await itemApareceu("m_wpp");
+    expect(cartao.closest("li")?.getAttribute("data-destacado")).toBe("true");
+    expect(within(cartao).getByText("Mariana").className).toContain("font-semibold");
+  });
+});
 
 describe("InboxColumns — a lista por Canal", () => {
   beforeEach(() => {

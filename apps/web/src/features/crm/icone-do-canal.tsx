@@ -7,7 +7,7 @@
  * Instagram). Agora cada tipo de Canal tem UM desenho, no traço 1,5 do sistema:
  *
  *   - `IconeDoCanal` (o tipo e o tamanho do token): o Lucide pelo `<Icone>` e as
- *     marcas desenhadas (Instagram, LinkedIn) na mesma medida.
+ *     marcas desenhadas (WhatsApp, Instagram, LinkedIn) na mesma medida.
  *   - `CHANNEL_ICON`: o mapa por tipo que as telas de antes leem, com a medida na
  *     CLASSE (`size-[var(--icone-xs)]`). Continua exportado, aqui e pelo
  *     `conversation-thread.tsx` (o teste da página da Conversa o simula, e a ficha
@@ -18,21 +18,35 @@
  */
 
 import type { CSSProperties, ReactNode } from "react";
-import { Globe, Mail, MessageCircle, type LucideIcon } from "lucide-react";
-import { InstagramIcon, LinkedinIcon } from "@/features/crm/brand-icons";
+import { Globe, Mail, type LucideIcon } from "lucide-react";
+import { InstagramIcon, LinkedinIcon, WhatsappIcon } from "@/features/crm/brand-icons";
 import { Icone, cn, type TamanhoIcone } from "@/features/shell/ui";
 import type { ChannelType } from "@n1/dominio/types";
 
 /** Os tipos que o Lucide desenha; os outros são marca (`brand-icons.tsx`). */
 const DO_LUCIDE: Partial<Record<ChannelType, LucideIcon>> = {
-  whatsapp: MessageCircle,
   email: Mail,
   chatDoSite: Globe,
 };
 
 const DA_MARCA: Partial<Record<ChannelType, (props: { readonly className?: string; readonly style?: CSSProperties }) => ReactNode>> = {
+  // Pedido do dono (2026-12-04): o balão comum do Lucide não dizia que era o WhatsApp; agora é o balão com o fone.
+  whatsapp: WhatsappIcon,
   instagram: InstagramIcon,
   linkedin: LinkedinIcon,
+};
+
+/**
+ * A cor de cada tipo de Canal (os tokens `--canal-*`, pedido do dono, 2026-12-04): no cartão da Caixa de Entrada o
+ * ícone acende nela quando há Mensagem não lida naquele Canal, e o número de não lidas usa o lavado de fundo. Os tipos
+ * sem marca própria na plataforma usam o acento.
+ */
+export const COR_DO_CANAL: Readonly<Record<ChannelType, { readonly cor: string; readonly lavado: string }>> = {
+  whatsapp: { cor: "var(--canal-whatsapp)", lavado: "var(--canal-whatsapp-lavado)" },
+  instagram: { cor: "var(--canal-instagram)", lavado: "var(--canal-instagram-lavado)" },
+  email: { cor: "var(--canal-email)", lavado: "var(--canal-email-lavado)" },
+  linkedin: { cor: "var(--acento)", lavado: "var(--acento-lavado)" },
+  chatDoSite: { cor: "var(--acento)", lavado: "var(--acento-lavado)" },
 };
 
 /** A mesma medida do `<Icone>`: o token, que cresce nos degraus. */

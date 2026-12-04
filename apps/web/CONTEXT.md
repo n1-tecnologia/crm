@@ -4791,3 +4791,31 @@ infinitos permitidos).
   desta tela. Nada mudou na api.
 - Testes: `conversation-thread.test.tsx` trocou os ajudantes de aba pelos da barra (`seletorDe`, `canalAberto`,
   `canaisNoMenu`, `escolherCanal`) e ganhou (7) a (7d) e a nova (F1), do teclado no menu.
+
+### Ajuste pedido pelo dono · um cartão por pessoa na Caixa, um ícone por Canal com as não lidas
+
+- O dono (print da Caixa): embaixo do nome, "o símbolozinho de e-mail ou do chatzinho comum" não dizia o Canal, e a
+  mesma pessoa que escreve por e-mail e por WhatsApp virava dois cartões. Pediu um logo por Canal, com o número de
+  não lidas, que ganha cor mais forte quando há Mensagem nova.
+- A lista (`inbox-columns.tsx`) agrupa as Conversas por Contato (`agruparPorContato`, exportada e testada): um cartão
+  por pessoa, na posição da primeira Conversa dela na página. Conversa sem Contato (Grupo, sem Contato resolvido)
+  fica sozinha. O cartão abre a Conversa que recebeu a não lida mais nova; sem não lida, a primeira na ordem da lista.
+  Com uma Conversa da pessoa aberta, o cartão leva a ela (é dela a prévia, a situação e os marcadores).
+- Embaixo do nome, um ícone por Canal em que a pessoa falou, na ordem da plataforma (WhatsApp, Instagram, E-mail;
+  `ORDEM_DOS_TIPOS_NAS_TABELAS`). Com não lida, o ícone acende na cor do Canal e leva o número num fundo lavado da
+  mesma cor; sem nada novo, fica no `--texto-3`. Com um Canal só, o nome dele continua escrito (dois WhatsApps têm o
+  mesmo ícone); com vários, o nome vai na dica e no texto do leitor de tela ("Comercial, WhatsApp oficial, 2 não
+  lidas"). Saiu a pílula do total ao lado da hora: o número agora é por Canal. A hora é a da atividade mais recente da
+  pessoa, o negrito e o destaque valem a soma. A estrela do cartão: marcada se alguma Conversa da pessoa tem;
+  desmarcar tira de todas, marcar põe na que o cartão abre.
+- Cores novas em `tokens.css`: `--canal-whatsapp`, `--canal-instagram`, `--canal-email` e os `-lavado`, lidas por
+  `COR_DO_CANAL` (`icone-do-canal.tsx`; LinkedIn e Chat do site usam o acento). O WhatsApp ganhou ícone de marca
+  (`WhatsappIcon` em `brand-icons.tsx`: o balão com o fone, contorno 1,5) no lugar do balão comum do lucide, em todo
+  lugar que usa `IconeDoCanal`.
+- Dentro da Conversa, a barra de Canais (`barra-de-canais.tsx`) mostra as não lidas dos OUTROS Canais da pessoa: o
+  seletor do tipo acende o ícone e leva o número na cor do Canal, o nome acessível ganha ", N não lidas", e no menu
+  cada Canal diz quantas faltam ler (`OpcaoDaBarraDeCanais.naoLidas`). A Conversa aberta não conta (abrir é ler).
+- Limite: a api pagina por Conversa, então o agrupamento é da página carregada; uma Conversa da mesma pessoa que só
+  venha na página seguinte abre outro cartão ali. Juntar de verdade pede a lista agrupada no servidor. Nada mudou na api.
+- Testes: `inbox-columns.test.tsx` ganhou (M1) a (M3) (agrupamento, ícones e números por Canal, destaque pela soma);
+  `conversation-thread.test.tsx` ganhou (7e) (não lidas dos outros Canais na barra).

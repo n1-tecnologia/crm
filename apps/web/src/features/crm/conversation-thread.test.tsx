@@ -734,6 +734,24 @@ describe("ConversationThread — o fio por Canal", () => {
     expect(gravacoes()).toEqual([]);
   });
 
+  it("(7e) as não lidas dos OUTROS Canais do Contato aparecem no seletor do tipo, na cor do Canal, e no menu; a aberta não conta", async () => {
+    // Pedido do dono (2026-12-04): a pessoa escreveu no Comercial enquanto a Conversa do Suporte está aberta.
+    conversasDaApi = conversasDaApi.map((c) => (c.id === "cnv_comercial" ? { ...c, naoLidas: 3 } : c.id === "cnv_suporte" ? { ...c, naoLidas: 2 } : c));
+    montar({ conversaId: "cnv_suporte" });
+    await fioPronto("cnv_suporte mensagem");
+    const whatsapp = seletorDe("WhatsApp");
+    expect(whatsapp.getAttribute("aria-label")).toMatch(/, 3 não lidas$/);
+    expect(whatsapp.closest("[data-seletor-de-canal]")?.getAttribute("data-nao-lidas")).toBe("3");
+    expect(whatsapp.querySelector("svg")?.getAttribute("style")).toContain("var(--canal-whatsapp)");
+    const numero = [...whatsapp.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === "3");
+    expect(numero?.style.color).toBe("var(--canal-whatsapp)");
+    // No menu, o Comercial diz quantas faltam ler; o Suporte (aberto, que se lê ao abrir) não diz nada.
+    expect(itemDoCanal("WhatsApp", "Comercial").textContent).toContain("3 não lidas");
+    expect(itemDoCanal("WhatsApp", "Suporte").textContent).not.toContain("não lida");
+    // O tipo sem Mensagem nova fica como era.
+    expect(seletorDe("E-mail").closest("[data-seletor-de-canal]")?.hasAttribute("data-nao-lidas")).toBe(false);
+  });
+
   it("(8) abre no Canal da última recebida; a linha de regra diz só a regra (a conexão simulada), sem repetir o Canal da barra", async () => {
     montar();
     await fioPronto("cnv_suporte mensagem");

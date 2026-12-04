@@ -142,6 +142,18 @@
   --cor-cxe-pendente: #fbbf24;
   --cor-cxe-resolvida: #a8a29e;
 
+  /*
+    As cores das marcas de Canal (pedido do dono, 2026-12-04): no cartão da Caixa de Entrada, o ícone de cada Canal
+    acende na cor dele quando há Mensagem não lida ali; sem nada novo, fica no cinza do texto. O lavado é o fundo do
+    número de não lidas.
+  */
+  --canal-whatsapp: #25d366;
+  --canal-whatsapp-lavado: rgb(37 211 102 / 0.14);
+  --canal-instagram: #f472b6;
+  --canal-instagram-lavado: rgb(244 114 182 / 0.14);
+  --canal-email: #60a5fa;
+  --canal-email-lavado: rgb(96 165 250 / 0.14);
+
   /* `aguardandoAprovacao` em índigo: o único estado que exige um humano. */
   --cor-exe-pendente: #78716c;
   --cor-exe-executando: #7dd3fc;

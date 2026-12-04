@@ -53,7 +53,8 @@ import { toggleConversationStar } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
 import { PROVEDORES } from "@n1/dominio/provedores-de-canal";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
-import { IconeDoCanal } from "@/features/crm/icone-do-canal";
+import { COR_DO_CANAL, IconeDoCanal } from "@/features/crm/icone-do-canal";
+import { ORDEM_DOS_TIPOS_NAS_TABELAS } from "@n1/dominio/crm/canais-de-resposta";
 import { CONVERSATION_STATE_LABEL } from "@/features/shell/format";
 import { useFormat } from "@/features/shell/use-format";
 import {
@@ -708,6 +709,8 @@ export function ehConversaDeGrupo(conversa: ConversaDeGrupo): boolean {
 interface ItemDaCaixa {
   readonly id: string;
   readonly origem: "crm" | "grupo";
+  /** O Contato da Conversa, que junta as Conversas dele num cartão só; a Conversa de Grupo não tem (`null`). */
+  readonly contatoId: string | null;
   readonly nome: string;
   readonly rosto: "contato" | "grupo" | "desconhecido";
   readonly previa: string;
@@ -725,6 +728,7 @@ function itemDoCrm(conversa: ConversaNaLista): ItemDaCaixa {
   return {
     id: conversa.id,
     origem: "crm",
+    contatoId: conversa.contatoId,
     nome: conversa.contatoNome ?? "Contato não resolvido",
     rosto: conversa.contatoNome === null ? "desconhecido" : "contato",
     // O título nasce como o nome do Contato: repeti-lo na segunda linha seria ruído.
@@ -749,6 +753,7 @@ function itemDoGrupo(conversa: ConversaDeGrupo, membroId: string): ItemDaCaixa {
   return {
     id: conversa.id,
     origem: "grupo",
+    contatoId: null,
     nome: conversa.groupIdentifier?.name ?? conversa.title,
     rosto: "grupo",
     previa: ultima ? (ultima.deletionMark ? "Mensagem apagada" : ultima.content) : conversa.title,
@@ -768,6 +773,68 @@ function ordenarItens(itens: readonly ItemDaCaixa[], ordem: Ordem): ItemDaCaixa[
   if (ordem === "antigos") return [...itens].sort((a, b) => maisRecentes(b, a));
   if (ordem === "naoLidas") return [...itens].sort((a, b) => b.naoLidas - a.naoLidas || maisRecentes(a, b));
   return [...itens].sort(maisRecentes);
+}
+
+/** O mínimo que o agrupamento lê de uma Conversa da lista. */
+export interface ConversaAgrupavel {
+  readonly id: string;
+  readonly contatoId: string | null;
+  readonly naoLidas: number;
+  readonly ultimaRecebidaEm: string | null;
+}
+
+/** Um cartão da lista: as Conversas de um Contato nesta página e a que o cartão abre. */
+export interface CartaoDaCaixa<I extends ConversaAgrupavel> {
+  readonly chave: string;
+  /** A Conversa que o cartão abre: a que recebeu a Mensagem não lida mais nova; sem não lida, a primeira na ordem. */
+  readonly principal: I;
+  /** As Conversas do Contato, na ordem da lista. */
+  readonly conversas: readonly I[];
+}
+
+/**
+ * UM cartão por Contato (pedido do dono, 2026-12-04). Antes, o e-mail e o WhatsApp da mesma pessoa viravam dois
+ * cartões, e parecia que eram duas conversas soltas; agora o cartão é a pessoa, e os Canais em que ela falou aparecem
+ * embaixo do nome, cada um com as suas não lidas.
+ *
+ * O cartão fica no lugar da PRIMEIRA Conversa do Contato na ordem escolhida (mais recentes, mais antigas, mais não
+ * lidas). Só junta o que está NESTA página da lista: a api pagina por Conversa, então a Conversa de outro Canal que
+ * ainda não chegou entra no cartão quando a página crescer ("Mostrar mais"). A Conversa de Grupo não tem Contato e é
+ * um cartão sozinho.
+ */
+export function agruparPorContato<I extends ConversaAgrupavel>(itens: readonly I[]): CartaoDaCaixa<I>[] {
+  const grupos = new Map<string, { readonly primeira: I; readonly todas: I[] }>();
+  for (const item of itens) {
+    const chave = item.contatoId === null ? `conversa:${item.id}` : `contato:${item.contatoId}`;
+    const grupo = grupos.get(chave);
+    if (grupo) grupo.todas.push(item);
+    else grupos.set(chave, { primeira: item, todas: [item] });
+  }
+  return [...grupos.entries()].map(([chave, { primeira, todas }]) => {
+    const principal = todas
+      .filter((c) => c.naoLidas > 0)
+      .reduce<I | undefined>((melhor, c) => (melhor === undefined || (c.ultimaRecebidaEm ?? "") > (melhor.ultimaRecebidaEm ?? "") ? c : melhor), undefined);
+    return { chave, principal: principal ?? primeira, conversas: todas };
+  });
+}
+
+/**
+ * Os Canais de um cartão: um por Canal das Conversas do Contato, com as não lidas somadas, na ordem dos tipos da
+ * plataforma (WhatsApp, Instagram, E-mail) e, no mesmo tipo, pelo nome. Um Canal que a lista de Canais não trouxe
+ * fica de fora, como a linha do Canal fazia antes.
+ */
+function canaisDoCartao(conversas: readonly ItemDaCaixa[], canais: readonly Canal[]): Array<{ readonly canal: Canal; readonly naoLidas: number }> {
+  const porCanal = new Map<string, { readonly canal: Canal; readonly naoLidas: number }>();
+  for (const conversa of conversas) {
+    const canal = canais.find((c) => c.id === conversa.canalId);
+    if (!canal) continue;
+    porCanal.set(canal.id, { canal, naoLidas: (porCanal.get(canal.id)?.naoLidas ?? 0) + conversa.naoLidas });
+  }
+  const posicao = (canal: Canal): number => {
+    const indice = ORDEM_DOS_TIPOS_NAS_TABELAS.indexOf(canal.tipo);
+    return indice === -1 ? ORDEM_DOS_TIPOS_NAS_TABELAS.length : indice;
+  };
+  return [...porCanal.values()].sort((a, b) => posicao(a.canal) - posicao(b.canal) || a.canal.nome.localeCompare(b.canal.nome, "pt-BR"));
 }
 
 /** O Grupo entra no recorte da Caixa pelas mesmas regras de escopo, estado, Canal, Fila e aba. */
@@ -1109,14 +1176,25 @@ function ListaDaCaixa({
             </p>
           ) : null}
           <ul key={aba} className="cascata aparecer pilha-solta relative min-h-0 flex-1 overflow-y-auto p-2">
-            {itens.map((item) => {
+            {agruparPorContato(itens).map((cartao) => {
+              /*
+                Um cartão por Contato (agruparPorContato). Ele abre a Conversa que já está aberta, se for deste Contato,
+                ou a principal; a prévia, a situação e os marcadores são dessa Conversa. As não lidas, a hora e a estrela
+                são do cartão inteiro.
+              */
+              const item = cartao.conversas.find((c) => c.id === abertaId) ?? cartao.principal;
               const canal = canais.data?.itens.find((c) => c.id === item.canalId);
-              const rotulo = canal
-                ? rotuloDoCanal({ name: canal.nome, channelType: canal.tipo, provider: canal.provedor })
-                : undefined;
               const aberta = item.id === abertaId;
-              const porLer = item.naoLidas;
-              const marcada = item.origem === "crm" ? (marcadas[item.id] ?? item.estrela) : item.estrela;
+              const porLer = cartao.conversas.reduce((soma, c) => soma + c.naoLidas, 0);
+              const atividadeEm = cartao.conversas.reduce((maisNova, c) => (c.atividadeEm > maisNova ? c.atividadeEm : maisNova), item.atividadeEm);
+              const comEstrela = (c: ItemDaCaixa) => (c.origem === "crm" ? (marcadas[c.id] ?? c.estrela) : c.estrela);
+              const marcada = cartao.conversas.some(comEstrela);
+              // Marcado: a estrela sai de todas as Conversas do Contato que a têm; desmarcado, entra na que o cartão abre.
+              const alternarEstrelaDoCartao = () => {
+                if (marcada) for (const c of cartao.conversas.filter(comEstrela)) alternarEstrela(c);
+                else alternarEstrela(item);
+              };
+              const canaisDoContato = canaisDoCartao(cartao.conversas, canais.data?.itens ?? []);
               // A janela fechada só importa a quem ainda vai responder: na Conversa resolvida o marcador seria ruído.
               const janelaExpirada = item.situacao !== "resolvida" && foraDaJanela(canal, item.ultimaRecebidaEm, agora);
               const idDaJanela = `${idBase}-janela-${item.id}`;
@@ -1127,11 +1205,11 @@ function ListaDaCaixa({
               */
               return (
                 <li
-                  key={item.id}
+                  key={cartao.chave}
                   className="item-solto"
                   data-alinhamento="topo"
                   data-destacado={aberta || porLer > 0 ? "true" : undefined}
-                  data-recente={item.id === recente ? "true" : undefined}
+                  data-recente={cartao.conversas.some((c) => c.id === recente) ? "true" : undefined}
                   style={{ paddingBlock: "var(--e-2)" }}
                 >
                   <Link
@@ -1178,29 +1256,49 @@ function ListaDaCaixa({
                         </TextoTruncado>
                         {/* `--texto-3`, não o do `app-meta`: sobre o cartão destacado (acento lavado) o meta ficava abaixo de 4,5:1 (crm-54). */}
                         <span className="app-meta app-numero shrink-0" style={{ color: "var(--texto-3)" }}>
-                          {fmt.relative(item.atividadeEm)}
+                          {fmt.relative(atividadeEm)}
                         </span>
-                        {porLer > 0 ? (
-                          <Pilula tom="acento" className="app-numero shrink-0">
-                            {fmt.number(porLer)}
-                          </Pilula>
-                        ) : null}
                       </span>
                       {item.previa !== "" ? (
                         <TextoTruncado className="app-sm mt-0.5" style={{ color: "var(--texto-3)" }}>
                           {item.previa}
                         </TextoTruncado>
                       ) : null}
-                      {/* A linha do Canal é o ÚNICO lugar que o diz: no contraste de texto, `--texto-3` (crm-54). */}
+                      {/*
+                        A linha dos Canais é o ÚNICO lugar que os diz: no contraste de texto, `--texto-3` (crm-54). Um
+                        ícone por Canal em que o Contato falou (pedido do dono, 2026-12-04): com Mensagem não lida ele
+                        acende na cor do Canal e leva o número; sem nada novo, fica no cinza. Com um Canal só, o nome dele
+                        vem escrito (D-16: dois WhatsApps têm o mesmo ícone, o nome é o que os separa); com vários, o nome
+                        fica na dica e no texto para o leitor de tela.
+                      */}
                       <span className="app-meta mt-1 flex min-w-0 flex-wrap items-center gap-2" style={{ color: "var(--texto-3)" }}>
-                        {/* D-16: dois WhatsApps têm o mesmo ícone; o nome do Canal é o que os separa. */}
-                        {canal ? (
-                          <span className="inline-flex min-w-0 max-w-full items-center gap-1" title={rotulo}>
-                            <IconeDoCanal tipo={canal.tipo} tamanho="xs" />
-                            <TextoTruncado {...(rotulo ? { titulo: rotulo } : {})}>{canal.nome}</TextoTruncado>
-                            <span className="sr-only">{`, ${PROVEDORES[canal.provedor].rotulo}`}</span>
-                          </span>
-                        ) : null}
+                        {canaisDoContato.map(({ canal: doContato, naoLidas: novas }) => {
+                          const rotulo = rotuloDoCanal({ name: doContato.nome, channelType: doContato.tipo, provider: doContato.provedor });
+                          const sozinho = canaisDoContato.length === 1;
+                          const cores = COR_DO_CANAL[doContato.tipo];
+                          return (
+                            <span
+                              key={doContato.id}
+                              className="inline-flex min-w-0 max-w-full items-center gap-1"
+                              title={rotulo}
+                              data-canal-do-cartao={doContato.tipo}
+                              data-nao-lidas={novas > 0 ? "true" : undefined}
+                            >
+                              <IconeDoCanal tipo={doContato.tipo} tamanho="xs" {...(novas > 0 ? { style: { color: cores.cor } } : {})} />
+                              {sozinho ? <TextoTruncado titulo={rotulo}>{doContato.nome}</TextoTruncado> : null}
+                              <span className="sr-only">{`${sozinho ? "" : ` ${doContato.nome}`}, ${PROVEDORES[doContato.provedor].rotulo}`}</span>
+                              {novas > 0 ? (
+                                <span
+                                  className="app-numero rounded-full px-1.5 font-semibold"
+                                  style={{ background: cores.lavado, color: cores.cor, lineHeight: "var(--app-xs-lh)" }}
+                                >
+                                  {fmt.number(novas)}
+                                  <span className="sr-only">{novas === 1 ? " não lida" : " não lidas"}</span>
+                                </span>
+                              ) : null}
+                            </span>
+                          );
+                        })}
                         {/* A situação só quando muda o que fazer: "aberta" é o normal da Caixa. */}
                         {item.situacao !== "aberta" ? (
                           <Pilula cor={item.situacao === "pendente" ? "var(--cor-cxe-pendente)" : "var(--cor-cxe-resolvida)"}>
@@ -1236,7 +1334,7 @@ function ListaDaCaixa({
                       rotulo={`Marcar a Conversa com ${item.nome}`}
                       icone={Star}
                       pressionado={marcada}
-                      onClick={() => alternarEstrela(item)}
+                      onClick={alternarEstrelaDoCartao}
                     />
                   </span>
                 </li>

@@ -37,6 +37,34 @@ export function InstagramIcon({ className, style }: PropsDaMarca) {
   );
 }
 
+/**
+ * O balão do WhatsApp com o fone dentro (pedido do dono, 2026-12-04: o balão comum do Lucide parecia "um chat
+ * qualquer" e não dizia qual Canal era). Contorno de 1,5 como os outros. O fone é o `phone` do Lucide reduzido a
+ * 0,4 dentro do balão, com o traço compensado (3,75 × 0,4 = 1,5) para sair na mesma espessura do balão.
+ */
+export function WhatsappIcon({ className, style }: PropsDaMarca) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      aria-hidden="true"
+    >
+      <path d="M4.64 15.75A8.5 8.5 0 1 1 8.41 19.2L3 21Z" />
+      <path
+        transform="translate(7.2 6.7) scale(0.4)"
+        strokeWidth={3.75}
+        d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"
+      />
+    </svg>
+  );
+}
+
 /** O "in" é maciço na marca, então este é preenchido e não contornado. */
 export function LinkedinIcon({ className, style }: PropsDaMarca) {
   return (
