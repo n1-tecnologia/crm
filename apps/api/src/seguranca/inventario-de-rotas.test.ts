@@ -49,6 +49,11 @@ const ROTAS_PUBLICAS: readonly (RotaDeclarada & { readonly motivo: string })[] =
   { metodo: "POST", url: "/v1/public/forms/:secret/uploads", motivo: "envio de Anexo por quem preenche o Formulário público; o segredo do link é a credencial" },
   { metodo: "POST", url: "/v1/public/forms/:secret/submissions", motivo: "resposta ao Formulário público; o segredo do link é a credencial" },
   { metodo: "GET", url: "/v1/public/tasks/:secret", motivo: "leitura da Tarefa por link público; o segredo do link é a credencial" },
+  {
+    metodo: "GET",
+    url: "/v1/public/captacao/:slug",
+    motivo: "endereço público do Link de Captação (Sessão 6, 6.6.3): o slug é feito para ser compartilhado; grava o Clique e redireciona só ao convite do WhatsApp, com limite de taxa da rota e do nginx",
+  },
   { metodo: "GET", url: "/webhooks/meta/whatsapp", motivo: "verificação do webhook da Meta; a confiança é o token de verificação" },
   { metodo: "POST", url: "/webhooks/meta/whatsapp", motivo: "evento do WhatsApp oficial; a confiança é a assinatura HMAC do corpo" },
   { metodo: "GET", url: "/webhooks/meta/instagram", motivo: "verificação do webhook da Meta; a confiança é o token de verificação" },

@@ -36,6 +36,7 @@ import { rotasDeFormulariosPublicos, type OpcoesDeFormulariosPublicos } from "./
 import { rotasDeDocs, type OpcoesDeDocs } from "./rotas/docs";
 import { rotasDeTarefas, type OpcoesDeTarefas } from "./rotas/tarefas";
 import { rotasDeTarefasPublicas, type OpcoesDeTarefasPublicas } from "./rotas/tarefas-publicas";
+import { rotasDaCaptacaoPublica, type OpcoesDaCaptacaoPublica } from "./rotas/captacao-publica";
 import { rotasDeWebhookMeta, type OpcoesDeWebhookMeta } from "./rotas/webhook-meta";
 import { rotasDeWebhooksDeMensageria, type OpcoesDeWebhooksDeMensageria } from "./rotas/webhooks-de-mensageria";
 import { criarEsquecimentoDoInstagram } from "./mensageria/provedores/instagram/desautorizacao";
@@ -96,6 +97,8 @@ export interface OpcoesDoApp {
   readonly formulariosPublicos?: Omit<OpcoesDeFormulariosPublicos, "workspaceId">;
   /** PARA-05 — a leitura pública da Tarefa por link, mesmo gancho `publica: true`. */
   readonly tarefasPublicas?: Omit<OpcoesDeTarefasPublicas, "workspaceId">;
+  /** Sessão 6 (6.6.3) — o endereço público do Link de Captação, mesmo gancho `publica: true`. */
+  readonly captacaoPublica?: Omit<OpcoesDaCaptacaoPublica, "workspaceId">;
   /** Os webhooks da Meta (WhatsApp oficial e Instagram): testes injetam o token e os segredos em vez de ler o ambiente. */
   readonly webhookMeta?: OpcoesDeWebhookMeta;
   /**
@@ -305,6 +308,7 @@ export function buildApp(opcoes: OpcoesDoApp = {}): FastifyInstance {
   // então o `delegator` de CORS acima aplica a mesma origem do resto do app.
   app.register(rotasDeFormulariosPublicos, { workspaceId, ...opcoes.formulariosPublicos });
   app.register(rotasDeTarefasPublicas, { workspaceId, ...opcoes.tarefasPublicas });
+  app.register(rotasDaCaptacaoPublica, { workspaceId, ...opcoes.captacaoPublica });
   // O webhook da Meta chama de servidor, sem JWT: a confiança vem do token de
   // verificação (GET) e da assinatura do corpo (POST), não de Authorization.
   // Sessão 7 (7.3.2): quem sincroniza os modelos de mensagem quando a Meta avisa que um mudou. Sem timer aqui: a rodada de hora

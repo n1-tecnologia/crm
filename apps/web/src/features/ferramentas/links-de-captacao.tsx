@@ -47,6 +47,16 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
   // WP6a (U-134): sem Grupo nenhum, um Link não tem para onde mandar o clique: o "Novo Link" desliga e diz o caminho.
   const semGrupo = !state.grupos.some((g) => g.lifecycle === "ativo") ? "Crie um Grupo primeiro: o Link manda cada clique para um Grupo." : undefined;
 
+  // Sessão 6 (6.6.3): `/l/<slug>` desta web leva ao endereço público da api, que grava o clique e redireciona ao convite.
+  const copiarEndereco = async (link: LinkDeCaptacao) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/l/${link.slug}`);
+      report({ ok: true }, "Endereço do Link copiado.");
+    } catch {
+      report({ ok: false, error: "Não foi possível copiar: o endereço é esta página com /l/ e o slug do Link." }, "");
+    }
+  };
+
   const clicar = (link: LinkDeCaptacao) => {
     const r = run((data) => registrarClique(data, link.id));
     if (!r.ok) {
@@ -111,6 +121,8 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
                 </Button>
                 <ActionMenu
                   items={[
+                    // Sessão 6 (6.6.3): o endereço público de verdade, que grava o clique e leva ao convite do grupo.
+                    { label: "Copiar endereço", onSelect: () => void copiarEndereco(link) },
                     { label: "Editar", onSelect: () => setEditando(link.id) },
                     { label: link.ativo ? "Inativar" : "Ativar", onSelect: () => report(run((data, me) => editarLinkDeCaptacao(data, me, link.id, { ativo: !link.ativo })), link.ativo ? "Link inativado." : "Link ativado.") },
                     {

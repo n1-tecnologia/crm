@@ -56,6 +56,7 @@ export async function proxy(requisicao: NextRequest) {
 }
 
 export const config = {
-  // Tudo, menos o que o Next serve estático e os ícones.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|membros/|.*\\.(?:png|jpg|svg|ico)$).*)"],
+  // Tudo, menos o que o Next serve estático, os ícones e o Link de Captação (`/l/<slug>`, Sessão 6): quem segue um link
+  // compartilhado não tem sessão a renovar, e cada clique não precisa ir ao Supabase.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|membros/|l/|.*\\.(?:png|jpg|svg|ico)$).*)"],
 };

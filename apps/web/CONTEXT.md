@@ -242,7 +242,10 @@ desligados os que já estão na plataforma e importa só os escolhidos. Só um W
 (6.2.1); a aprovação de entrada, a Comunidade e os Pedidos de Entrada saíram da tela porque a Evolution não os tem (6.1.2, opção A),
 e Comunidades e Flows saíram do menu de Ferramentas (as rotas ficam, para a Lixeira e as Automações que apontam para elas). Os
 gestos que ficam só na plataforma (arquivar, lixeira, restaurar, trocar o Canal do Grupo, o Link de Captação e as notas)
-continuam em `run()`.
+continuam em `run()`. O endereço do Link de Captação que se compartilha é `/l/<slug>` desta web
+(`app/(publico)/l/[slug]/route.ts`, "Copiar endereço" no menu do Link): ele só manda o navegador a
+`GET /v1/public/captacao/:slug` da api, que grava o clique com o IP de quem clicou e redireciona ao convite. O `proxy.ts` não roda
+em `/l/` (fica fora do `matcher`).
 Os números do Início do CRM novo vêm de `dados/crm/inicio.ts` (15-18): `usePanoramaDoCrm()`,
 `useLeadsAAtender(qualificacoes)` e `useEstatisticasDoCrm(janela, fuso)` leem `GET /crm/inicio/*`, que soma
 no servidor (nunca listas paginadas somadas no navegador, `paginaMaxima` é 200). "Meu" é o Membro da sessão:

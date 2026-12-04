@@ -107,7 +107,8 @@ ssh root@VPS 'bash /tmp/n1-crm-deploy/preparar-vps.sh crm-n1-api.<ip>.nip.io /tm
 ## Limite e máscara no nginx (Fase 9)
 
 Dois arquivos, e só `/v1/public/` (rotas sem login: Formulário e Tarefa por
-link) é limitado na borda:
+link e, desde a Sessão 6, o endereço do Link de Captação, `/v1/public/captacao/<slug>`, que já entra no mesmo
+`location` sem mudar o nginx) é limitado na borda:
 
 | Arquivo (repositório) | Onde fica na VPS | O que tem |
 |---|---|---|

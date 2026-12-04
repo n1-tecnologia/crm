@@ -259,7 +259,9 @@ Entrada e "administradores aprovam a entrada" ficam escondidos até a Evolution 
 chama essas rotas (`apps/web/src/dados/ferramentas.ts`), e Comunidades e Flows saíram do menu de Ferramentas. O que muda no
 celular chega pelos avisos de grupo da Evolution (`GROUPS_UPSERT`, `GROUP_UPDATE`, `GROUP_PARTICIPANTS_UPDATE`, pela fila de entrada):
 a api relê o grupo na fonte e o espelha, e o grupo que o próprio número criou entra sozinho (ver `apps/api/src/mensageria/CONTEXT.md`,
-"Avisos de grupo"); a instância já ligada precisa de `canal:atualizar-webhook-evolution` depois de publicar. Nada foi publicado e
+"Avisos de grupo"); a instância já ligada precisa de `canal:atualizar-webhook-evolution` depois de publicar. A conferência diária
+(`GRUPOS_CONFERENCIA_ATIVA=true`) corrige o aviso que se perdeu. O Link de Captação tem endereço de verdade: `/l/<slug>` da web leva a
+`GET /v1/public/captacao/:slug` da api, que grava o clique e redireciona ao convite do grupo. Nada foi publicado e
 nenhum celular foi usado: a api foi provada contra um Postgres local e uma Evolution falsa.
 
 A Sessão 7 (em andamento) liga o WhatsApp oficial, a Cloud API da Meta, como terceiro provedor real da mensageria

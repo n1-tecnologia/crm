@@ -453,6 +453,15 @@ Canal que não é WhatsApp não oficial responde 409 "Este número não administ
 contra um Postgres local e a Evolution falsa (`testes/servidor-falso.ts`); `opcoes.provedorDoCanal` e `opcoes.grupos`
 existem só para teste.
 
+**O endereço público do Link de Captação (6.6.3).** `captacao-publica.ts` registra `GET /v1/public/captacao/:slug`, sem
+`Authorization` (`config: { publica: true }`, como o Formulário e a Tarefa públicos, no Espaço da instância): grava o Clique por
+`registrarClique` dentro de `executar` e responde 302 ao convite do Grupo escolhido pelo Critério do Link, só se ele for
+`https://chat.whatsapp.com/<código>`. Sem Grupo aberto, grava o Clique "sem destino" e responde uma página curta (404); endereço
+que não existe, Link desativado e o id do Link no lugar do slug respondem a MESMA página 404. As páginas são HTML mínimo (quem
+as vê está num celular), com `Cache-Control: no-store` e CSP sem script. Limite de 60 por IP por minuto, e o nginx soma o do
+`location /v1/public/`. A web serve o endereço que se compartilha, `/l/<slug>`, e só redireciona para cá. Quem clicou e
+entrou não é casado com o Clique: a entrada chega pelo aviso de grupo. Provado em `captacao-publica.test.ts`.
+
 ## Rotas por recurso das Tarefas (Fase 18)
 
 Parte do Degrau 2 (D-18-01, D-18-06, D-18-07, D-18-08): em vez de hidratar o Espaço inteiro por `GET /estado`, a tela lê a
