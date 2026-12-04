@@ -73,7 +73,8 @@ fonte com o token da instância e grava pelo Sistema, numa transação própria:
 sozinho só o grupo que o WhatsApp mostra como criado pelo número (o dono, ou o superadministrador quando o dono vem só como
 `@lid`). Um aviso de grupo que não está na plataforma não chama o WhatsApp, e `lista` não relê o grupo conferido na última hora.
 A Evolution fora do ar faz a linha voltar à fila, e reaplicar é inofensivo. A instância ligada antes desta versão precisa de
-`npm run canal:atualizar-webhook-evolution` para assinar os três eventos novos.
+`npm run canal:atualizar-webhook-evolution` para assinar os três eventos novos. O aviso que se perdeu é corrigido pela
+conferência diária dos Grupos (`servicos/ferramentas/conferencia-de-grupos.ts`, `GRUPOS_CONFERENCIA_ATIVA=true`).
 
 ## A Mensagem digitada no celular (Sessão 4, 4.4.2)
 

@@ -94,6 +94,10 @@ describe(".env.example documenta a mensageria só com valores seguros", () => {
     expect(valorAtivo(unidade, "EVOLUTION_CONFERENCIA_ATIVA")).not.toBe("true");
   });
 
+  it("6.6.2: a conferência diária dos Grupos só liga com GRUPOS_CONFERENCIA_ATIVA=true, e a unidade de produção não a liga", () => {
+    expect(valorAtivo(unidade, "GRUPOS_CONFERENCIA_ATIVA")).not.toBe("true");
+  });
+
   it("EMAIL_LEITOR_ATIVO nasce em false e as cinco variáveis do login do e-mail vêm vazias (Fase 17): nunca um valor real", () => {
     expect(valorAtivo(exemplo, "EMAIL_LEITOR_ATIVO")).toBe("false");
     for (const nome of VARIAVEIS_DO_EMAIL_SEM_VALOR) {

@@ -417,6 +417,7 @@ coisas no `api.env` do servidor (o `n1crm` o edita; reinicie com `sudo systemctl
 |---|---|
 | `EVOLUTION_API_KEY` | a chave GLOBAL da Evolution (o `AUTHENTICATION_API_KEY` do `evolution.env` da instalação da Evolution, modo 600, que só o root lê). A api a usa para criar a instância de cada Canal e apagá-la ao arquivar. Ela apaga QUALQUER instância, inclusive a `numeropvmarcos` do Financeiro: o CRM só cria e apaga `n1-<espaço>-<canal>`, mas é uma chave de poder total, então ela só vive nesse arquivo (modo 600) |
 | `EVOLUTION_CONFERENCIA_ATIVA=true` | liga a conferência de 5 min (opcional; sem ela, só o webhook atualiza a conexão) |
+| `GRUPOS_CONFERENCIA_ATIVA=true` | Sessão 6: liga a conferência diária dos Grupos (opcional; de hora em hora relê na Evolution, um por vez, os Grupos não conferidos nas últimas 24 h; sem ela, só os avisos de grupo do webhook os atualizam) |
 | `PERMITIR_CONEXAO_SIMULADA` | **não defina em produção.** Sem ela, "Simular conexão" não existe (a rota responde 404). Se algum Canal de demonstração precisar dela, defina `true` e reinicie |
 
 **Antes do primeiro "Conectar", rode a fumaça** (com `EVOLUTION_API_KEY` já no `api.env`):

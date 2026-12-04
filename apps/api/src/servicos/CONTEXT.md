@@ -229,6 +229,12 @@ grupo de outra pessoa, o grupo de outro número do Espaço e o aviso `lista` de 
 sem chamar o WhatsApp. Devolve uma etiqueta para `webhooks_recebidos.resultado` (`grupo:importado`, `grupo:conferido`,
 `grupo:inacessivel`, `ignorado:…`), sem nome, número nem identificador.
 
+`ferramentas/conferencia-de-grupos.ts` — `criarConferenciaDeGrupos(opcoes)` (6.6.2), a rede para o aviso de grupo que se perdeu: de
+hora em hora, cada Grupo ativo de um número não oficial real, ativo e conectado, não conferido nas últimas 24 h, passa por
+`AvisosDeGrupo.aplicar` como um `mudou` (relido e espelhado), o mais antigo primeiro e com 1 s entre um e outro. A Evolution que
+não responde deixa o Grupo para a próxima rodada; outro erro encerra a rodada. Uma instância por vez (`pg_try_advisory_lock`) e
+só com `GRUPOS_CONFERENCIA_ATIVA=true` em `index.ts`; o registro leva só contagens.
+
 `ferramentas/provedor-de-grupos.ts` — a porta `ProvedorDeGrupos` e o provedor SIMULADO, que vale só para Canal com
 `conexaoSimulada` (a regra do provedor de teste da mensageria, D-16-03) e guarda os grupos na memória do processo. A
 implementação real é a da Evolution (`mensageria/provedores/evolution/grupos.ts`, com o token da instância tirado do
