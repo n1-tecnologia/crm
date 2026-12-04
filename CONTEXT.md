@@ -255,8 +255,8 @@ grupos."). O domínio decide o que o grupo vira a partir do que o WhatsApp respo
 grupo de verdade saíram de `POST /operacoes/:nome` (respondem 404): os gestos de Grupo são rotas REST em `apps/api`
 (`/ferramentas/grupos…`, ver `apps/api/src/rotas/CONTEXT.md`) que conferem a regra, chamam a Evolution com o token da instância do
 Canal e só então gravam. Importar é escolher: a tela lista os grupos do número e só entram os escolhidos. Comunidade, Pedido de
-Entrada e "administradores aprovam a entrada" ficam escondidos até a Evolution os ter (6.1.2, opção A). Até a tela ser trocada para
-as rotas novas, os gestos de Grupo da web desta branch recebem 404. Nada foi publicado e nenhum celular foi usado: a api foi
+Entrada e "administradores aprovam a entrada" ficam escondidos até a Evolution os ter (6.1.2, opção A). A tela de Grupos
+chama essas rotas (`apps/web/src/dados/ferramentas.ts`), e Comunidades e Flows saíram do menu de Ferramentas. Nada foi publicado e nenhum celular foi usado: a api foi
 provada contra um Postgres local e uma Evolution falsa.
 
 A Sessão 7 (em andamento) liga o WhatsApp oficial, a Cloud API da Meta, como terceiro provedor real da mensageria

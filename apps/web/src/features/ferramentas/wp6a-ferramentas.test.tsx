@@ -127,7 +127,9 @@ beforeEach(() => {
   recusaDoServidor = undefined;
   adiar = undefined;
   recusaDeRegraDoServidor = undefined;
-  canaisDaApi = [canal({ id: CANAL, nome: "WhatsApp Vendas" }), canal({ id: CANAL_DO_SEED, nome: "Canal do CRM novo", identificadorExterno: "+5511987654321" })];
+  // Sessão 6 (6.2.1): só o WhatsApp oficial publica Flows e só o não oficial administra grupos. "WhatsApp Vendas", o
+  // Canal dos testes de Flow, é o oficial; o do seed, dos Grupos, é o não oficial.
+  canaisDaApi = [canal({ id: CANAL, nome: "WhatsApp Vendas", provedor: "whatsapp-cloud" }), canal({ id: CANAL_DO_SEED, nome: "Canal do CRM novo", identificadorExterno: "+5511987654321" })];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: { body?: string }) => {
@@ -211,9 +213,9 @@ describe("Novo Grupo (U-148)", () => {
       canal({ id: CANAL_DESCONECTADO, nome: "Canal Parado", conexao: "desconectada" }),
     ];
     await montar(<CriarGrupoDialog open onClose={() => undefined} onCreated={() => undefined} />);
-    await waitFor(() => expect(screen.getByText("Só um Canal de WhatsApp conectado cria o grupo. Agora não servem: Canal Quebrado (com erro), Canal Parado (desconectado).")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Só um WhatsApp não oficial conectado cria o grupo. Agora não servem: Canal Quebrado (com erro), Canal Parado (desconectado).")).toBeTruthy());
 
-    fireEvent.click(screen.getByLabelText(/Canal administrador/));
+    fireEvent.click(screen.getByLabelText(/Número que cria o grupo/));
     const quebrado = await screen.findByRole("option", { name: /Canal Quebrado/ });
     expect(quebrado.textContent).toContain("com erro");
     expect(quebrado.textContent).not.toContain("com_erro");
@@ -299,7 +301,7 @@ describe("Novo Flow espera o servidor (U-227)", () => {
 
   it("Terceira passada · P3-9 (r2-escritor-b-1-02): o erro do Canal fica no pé, sem marcar o Nome, e some quando o Canal muda", async () => {
     // Um Canal que a lista ainda traz, mas arquivado: a operação recusa com o campo "canal".
-    canaisDaApi = [canal({ id: CANAL_COM_ERRO, nome: "Canal Velho", estado: "arquivado" }), canal({ id: CANAL, nome: "WhatsApp Vendas" })];
+    canaisDaApi = [canal({ id: CANAL_COM_ERRO, nome: "Canal Velho", estado: "arquivado", provedor: "whatsapp-cloud" }), canal({ id: CANAL, nome: "WhatsApp Vendas", provedor: "whatsapp-cloud" })];
     await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />);
     const seletor = screen.getByRole("combobox", { name: /^Canal publicador/ });
     await waitFor(() => expect(seletor.textContent).toContain("Canal Velho"));

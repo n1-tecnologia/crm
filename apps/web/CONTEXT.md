@@ -230,6 +230,19 @@ número da própria Participação ou o título da Conversa, nunca um nome que a
 Grupo, os envios e as respostas de Flow seguem em `state.conversations` (F14-D-05); na Conversa do Grupo, quem
 falou numa Mensagem recebida aparece como "Participante" (o Identificador era do Contato do modelo antigo).
 `features/ferramentas/` não lê mais Contato nem Canal do store.
+**Sessão 6: os Grupos são grupos reais do WhatsApp.** Criar, importar, sincronizar (um e "Sincronizar tudo"), editar nome,
+descrição, imagem e configurações, adicionar, remover, promover e rebaixar participante, regenerar o link e sair do grupo não
+passam mais por `run()`: vão às rotas `/ferramentas/…` da api por `src/dados/ferramentas.ts`, e a api muda no WhatsApp (pela
+Evolution) antes de gravar. `features/ferramentas/gesto-no-whatsapp.ts` dá o `useGestoNoWhatsapp()` dessas telas: chama a rota,
+relê o Espaço (`rehidratar`) e devolve a recusa da api como frase; enquanto a ida ao WhatsApp não volta, o botão mostra "Enviando
+ao WhatsApp…" e os outros gestos externos ficam desligados com esse motivo. O que o WhatsApp avisou sem recusar (um administrador
+que ele não promoveu, uma mudança de configuração que não pegou) entra no fim da frase (`comAvisos`), e quem ele não adicionou volta
+com o motivo. Importar é escolher: a janela pergunta à api os grupos do número (`GET …/grupos-no-whatsapp`), mostra marcados e
+desligados os que já estão na plataforma e importa só os escolhidos. Só um WhatsApp não oficial conectado cria e administra grupo
+(6.2.1); a aprovação de entrada, a Comunidade e os Pedidos de Entrada saíram da tela porque a Evolution não os tem (6.1.2, opção A),
+e Comunidades e Flows saíram do menu de Ferramentas (as rotas ficam, para a Lixeira e as Automações que apontam para elas). Os
+gestos que ficam só na plataforma (arquivar, lixeira, restaurar, trocar o Canal do Grupo, o Link de Captação e as notas)
+continuam em `run()`.
 Os números do Início do CRM novo vêm de `dados/crm/inicio.ts` (15-18): `usePanoramaDoCrm()`,
 `useLeadsAAtender(qualificacoes)` e `useEstatisticasDoCrm(janela, fuso)` leem `GET /crm/inicio/*`, que soma
 no servidor (nunca listas paginadas somadas no navegador, `paginaMaxima` é 200). "Meu" é o Membro da sessão:

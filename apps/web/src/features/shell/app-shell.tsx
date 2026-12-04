@@ -51,7 +51,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
-  Layers,
   Link2,
   ListTodo,
   LogIn,
@@ -64,7 +63,6 @@ import {
   Split,
   Trash2,
   Users,
-  Workflow,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -244,9 +242,9 @@ const ASSUNTOS: ReadonlyArray<Assunto> = [
     rotulo: "Ferramentas",
     icone: Wrench,
     telas: [
+      // Sessão 6: só Grupos. Comunidades (a Evolution não as tem, 6.1.2) e Flows (Sessão 7) saíram do menu; as
+      // rotas continuam, para a Lixeira e as Automações que já apontam para elas.
       { href: "/ferramentas/grupos", rotulo: "Grupos", icone: Users, prefixo: true },
-      { href: "/ferramentas/comunidades", rotulo: "Comunidades", icone: Layers, prefixo: true },
-      { href: "/ferramentas/flows", rotulo: "Flows", icone: Workflow, prefixo: true },
     ],
   },
   {

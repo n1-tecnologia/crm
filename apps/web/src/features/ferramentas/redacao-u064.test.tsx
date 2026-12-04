@@ -236,7 +236,7 @@ describe("o Registro de Atividade das fichas diz a Sincronização em palavras",
 
   it("o Grupo sincronizado: o estado em palavras, como a pílula da ficha", async () => {
     const GRUPO = "grp_turma_01";
-    expect(sincronizarGrupo(state, THIAGO, GRUPO).ok).toBe(true);
+    expect(sincronizarGrupo(state, THIAGO, GRUPO, { doProvedor: null }).ok).toBe(true);
     const registro = state.activity.find((r) => r.objectId === GRUPO && r.action === "Grupo sincronizado");
     if (!registro?.after) throw new Error("o domínio mudou: o Grupo sincronizado sem o estado depois");
     const depois = SINCRONIZACAO_LABEL[registro.after as keyof typeof SINCRONIZACAO_LABEL];

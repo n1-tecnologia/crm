@@ -19,7 +19,6 @@ import {
   Fingerprint,
   Gauge,
   Hash,
-  Layers,
   Link2,
   Lock,
   Megaphone,
@@ -27,7 +26,6 @@ import {
   MousePointerClick,
   Radio,
   RefreshCw,
-  ShieldCheck,
   Tally5,
   Type,
   UserCog,
@@ -36,23 +34,19 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useData, useRun } from "@/dados/store";
+import { editarGrupoNoWhatsapp, regenerarLinkNoWhatsapp, sairDoGrupoNoWhatsapp, sincronizarGrupoNoWhatsapp, type ConfiguracoesEditaveis } from "@/dados/ferramentas";
 import {
   adicionarNotaNoAtivo,
   arquivarGrupo,
   definirCanalDoGrupo,
   editarCaptacaoDoGrupo,
-  editarGrupo,
   enviarGrupoALixeira,
   recusaExternaNoGrupo,
-  regenerarLinkDeConvite,
   restaurarGrupo,
   restaurarGrupoDaLixeira,
-  sairDoGrupo,
-  sincronizarGrupo,
   zerarCliques,
 } from "@n1/dominio/operations";
 import { cliquesContabilizados, linksDoGrupo, marcadoresDoGrupo, motivoDeInelegibilidade, ocupacao, participacoesVigentes, urlDoArquivo } from "@n1/dominio/derive-ferramentas";
-import type { ConfiguracoesDoGrupo } from "@n1/dominio/types";
 import { LinhaDeProp } from "@/features/estrutura/linha-de-propriedade";
 import { FotoDoGrupo } from "./aparencia-do-grupo";
 import { AsideDeAtividade, EditorDeNumero, EditorDeTexto, rotuloPeloMapa, useNomeDoAtor } from "@/features/shell/ficha";
@@ -65,9 +59,10 @@ import { nomeDe, useNomesDoCrm } from "@/dados/crm/nomes";
 import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
 import { SecaoDeParticipacoes } from "./participacoes";
-import { SecaoDePedidosDeEntrada } from "./pedidos-de-entrada";
+import { comAvisos, ENVIANDO_AO_WHATSAPP, useGestoNoWhatsapp } from "./gesto-no-whatsapp";
 import {
   CONFIGURACAO_DO_GRUPO_LABEL,
+  CONFIGURACOES_NO_WHATSAPP,
   FAIXA_DE_OCUPACAO_LABEL,
   FAIXA_DE_OCUPACAO_TOM,
   MARCADOR_DO_GRUPO_LABEL,
@@ -75,7 +70,6 @@ import {
   ORIGEM_DE_CRIACAO_LABEL,
   PAPEL_DO_CANAL_LABEL,
   PAPEL_DO_CANAL_TOM,
-  PAPEL_NA_COMUNIDADE_LABEL,
   SINCRONIZACAO_LABEL,
   SINCRONIZACAO_TOM,
   estadoDoCanal,
@@ -109,10 +103,9 @@ export function GrupoPopup({ grupoId, onClose }: { readonly grupoId: string | nu
   );
 }
 
-const ICONE_DA_CONFIGURACAO: Record<keyof ConfiguracoesDoGrupo, LucideIcon> = {
+const ICONE_DA_CONFIGURACAO: Record<(typeof CONFIGURACOES_NO_WHATSAPP)[number], LucideIcon> = {
   somenteAdministradoresEnviam: Megaphone,
   somenteAdministradoresEditamDados: Lock,
-  administradoresAprovamEntrada: ShieldCheck,
   somenteAdministradoresAdicionamParticipantes: UserPlus,
 };
 
@@ -135,6 +128,7 @@ function ToggleDeLinha({ rotulo, ligado, onChange, motivo }: { readonly rotulo: 
 export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: string; readonly modo: "popup" | "pagina"; readonly onClose?: () => void }) {
   const state = useData((data) => data);
   const run = useRun();
+  const { executar, ocupado } = useGestoNoWhatsapp();
   const fmt = useFormat();
   // Os avisos moram na própria ficha: um Toast na página ficaria atrás do véu do popup.
   const { avisos, report } = useAvisosSemCodigo();
@@ -156,9 +150,9 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
   }
 
   const canal = canaisDoCrm.canalPorId(grupo.canalId);
-  const comunidade = state.comunidades.find((c) => c.id === grupo.comunidadeId);
-  const externa = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "administrador", crm));
-  const externaComoParticipante = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "participante", crm));
+  // Sessão 6: com um pedido ao WhatsApp no ar, todo gesto externo espera (um segundo clique repetiria o pedido).
+  const externa = ocupado ? ENVIANDO_AO_WHATSAPP : recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "administrador", crm));
+  const externaComoParticipante = ocupado ? ENVIANDO_AO_WHATSAPP : recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "participante", crm));
   const naLixeira = grupo.lifecycle === "naLixeira";
   const editavelInterno = !naLixeira;
   const somenteLeitura = naLixeira ? "Um Grupo na lixeira é somente leitura." : undefined;
@@ -172,11 +166,21 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
   const outrosAdmins = participacoesVigentes(grupo).filter((p) => p.papel === "administrador" && p.canalParticipanteId !== grupo.canalId).length;
   const sairIrreversivel = grupo.sincronizacao.papelDoCanal === "administrador" && outrosAdmins === 0;
 
-  const gravar = (patch: Parameters<typeof editarGrupo>[3], mensagem: string) => report(run((data, me) => editarGrupo(data, me, grupo.id, patch, crm)), mensagem);
+  // Sessão 6 (6.4.1): o que muda o grupo vai à api, que muda no WhatsApp e só então grava.
+  const noWhatsapp = async (chamada: () => Promise<{ readonly avisos: readonly string[] }>, mensagem: string) => {
+    const r = await executar(chamada);
+    report(r.ok ? { ok: true } : r, r.ok ? comAvisos(mensagem, r.avisos) : "");
+  };
+  const gravar = (patch: { readonly nome?: string; readonly descricao?: string; readonly configuracoes?: ConfiguracoesEditaveis }, mensagem: string) =>
+    void noWhatsapp(() => editarGrupoNoWhatsapp(grupo.id, patch), mensagem);
   const gravarCaptacao = (patch: Parameters<typeof editarCaptacaoDoGrupo>[3], mensagem: string) => report(run((data, me) => editarCaptacaoDoGrupo(data, me, grupo.id, patch)), mensagem);
 
   const menu = [
-    { label: "Sincronizar", onSelect: () => report(run((data, me) => sincronizarGrupo(data, me, grupo.id, crm)), "Grupo sincronizado."), ...(naLixeira ? { disabledReason: "Na lixeira." } : {}) },
+    {
+      label: "Sincronizar",
+      onSelect: () => void noWhatsapp(() => sincronizarGrupoNoWhatsapp(grupo.id), "Grupo sincronizado com o WhatsApp."),
+      ...(naLixeira ? { disabledReason: "Na lixeira." } : ocupado ? { disabledReason: ENVIANDO_AO_WHATSAPP } : {}),
+    },
     grupo.lifecycle === "ativo"
       ? { label: "Arquivar", onSelect: () => report(run((data, me) => arquivarGrupo(data, me, grupo.id)), "Grupo arquivado. O grupo no provedor não muda.") }
       : grupo.lifecycle === "arquivado"
@@ -225,10 +229,9 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
         destructive
         {...(sairIrreversivel && nomeDigitado.trim() !== grupo.nome ? { confirmDisabledReason: "Digite o nome exato do Grupo." } : {})}
         onConfirm={() => {
-          const r = run((data, me) => sairDoGrupo(data, me, grupo.id, { entendiIrreversivel: true }, crm));
           setConfirmando(null);
           setNomeDigitado("");
-          report(r, "O Canal saiu do Grupo. Ele ficou inacessível; arquive-o se não for voltar.");
+          void noWhatsapp(() => sairDoGrupoNoWhatsapp(grupo.id, sairIrreversivel), "O número saiu do grupo no WhatsApp. O Grupo ficou inacessível; arquive-o se não for voltar.");
         }}
         onCancel={() => {
           setConfirmando(null);
@@ -240,12 +243,12 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
       <ConfirmDialog
         open={confirmando === "regenerar"}
         title="Regenerar o Link de convite?"
-        description="O endereço atual deixa de valer no provedor: quem o tem guardado não entra mais. Os Links de Captação não mudam: eles apontam para o Grupo, não para o endereço."
+        description="O endereço atual deixa de valer no WhatsApp: quem o tem guardado não entra mais. Os Links de Captação não mudam: eles apontam para o Grupo, não para o endereço."
         confirmLabel="Regenerar"
         destructive
         onConfirm={() => {
           setConfirmando(null);
-          report(run((data, me) => regenerarLinkDeConvite(data, me, grupo.id, crm)), "Link de convite regenerado.");
+          void noWhatsapp(() => regenerarLinkNoWhatsapp(grupo.id), "Link de convite regenerado no WhatsApp.");
         }}
         onCancel={() => setConfirmando(null)}
       />
@@ -291,7 +294,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                 valor={grupo.descricao || "Adicionar descrição…"}
                 editavel={editavelInterno && !externa}
                 motivo={somenteLeitura ?? externa}
-                editor={<EditorDeTexto valor={grupo.descricao} onSave={(v) => gravar({ descricao: v }, "Descrição alterada no provedor.")} placeholder="Para que serve este grupo" />}
+                editor={<EditorDeTexto valor={grupo.descricao} onSave={(v) => gravar({ descricao: v }, "Descrição alterada no WhatsApp.")} placeholder="Para que serve este grupo" />}
               />
 
               <div className="mt-4 grid gap-x-8 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -302,7 +305,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                     valor={grupo.nome}
                     editavel={editavelInterno && !externa}
                     motivo={somenteLeitura ?? externa}
-                    editor={<EditorDeTexto valor={grupo.nome} onSave={(v) => gravar({ nome: v }, "Nome alterado no provedor.")} placeholder="Nome do grupo" />}
+                    editor={<EditorDeTexto valor={grupo.nome} onSave={(v) => gravar({ nome: v }, "Nome alterado no WhatsApp.")} placeholder="Nome do grupo" />}
                   />
                   <LinhaDeProp
                     icone={Radio}
@@ -403,7 +406,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                 </div>
 
                 <div className="grid min-w-0 content-start gap-0.5">
-                  {(Object.keys(CONFIGURACAO_DO_GRUPO_LABEL) as Array<keyof ConfiguracoesDoGrupo>).map((chave) => (
+                  {CONFIGURACOES_NO_WHATSAPP.map((chave) => (
                     <LinhaDeProp
                       key={chave}
                       icone={ICONE_DA_CONFIGURACAO[chave]}
@@ -412,7 +415,7 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                         <ToggleDeLinha
                           rotulo={CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo}
                           ligado={grupo.configuracoes[chave]}
-                          onChange={(v) => gravar({ configuracoes: { [chave]: v } }, `${CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo}: ${v ? "sim" : "não"}, alterado no provedor.`)}
+                          onChange={(v) => gravar({ configuracoes: { [chave]: v } }, `${CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo}: ${v ? "sim" : "não"}, alterado no WhatsApp.`)}
                           motivo={somenteLeitura ?? externa}
                         />
                       }
@@ -452,25 +455,6 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
                     }
                   />
                   <LinhaDeProp
-                    icone={Layers}
-                    rotulo="Comunidade"
-                    controle={
-                      comunidade ? (
-                        <span className="flex items-center gap-1.5">
-                          <Link href={`/ferramentas/comunidades?comunidade=${comunidade.id}`} className="hover:underline">
-                            {comunidade.nome}
-                          </Link>
-                          {grupo.papelNaComunidade ? <Pilula tom={grupo.papelNaComunidade === "avisos" ? "info" : "neutro"}>{PAPEL_NA_COMUNIDADE_LABEL[grupo.papelNaComunidade]}</Pilula> : null}
-                          {comunidade.lifecycle === "arquivado" ? <ConditionMarker tone="warning">Comunidade arquivada</ConditionMarker> : null}
-                        </span>
-                      ) : (
-                        <span className="app-base" style={{ color: "var(--texto)" }}>
-                          Nenhuma
-                        </span>
-                      )
-                    }
-                  />
-                  <LinhaDeProp
                     icone={CircleDot}
                     rotulo="Estado"
                     controle={
@@ -491,7 +475,6 @@ export function GrupoCompleto({ grupoId, modo, onClose }: { readonly grupoId: st
 
               <div className="grid gap-6">
                 <SecaoDeParticipacoes grupo={grupo} report={report} />
-                <SecaoDePedidosDeEntrada grupo={grupo} report={report} />
 
                 <section>
                   <ReguaDeSecao rotulo="Links de Captação" contagem={links.length} />

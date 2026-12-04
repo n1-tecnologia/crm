@@ -59,6 +59,9 @@ import {
 } from "./rotulos";
 import { atividadesSemCodigo, motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
+/** Sessão 6 (6.1.2, opção A): por que os gestos que iriam ao WhatsApp estão desligados. */
+const SEM_COMUNIDADES_NO_WHATSAPP = "A integração com o WhatsApp ainda não administra Comunidades: aqui só se arquiva, restaura ou manda à lixeira.";
+
 /**
  * O antes e o depois do Registro da Comunidade em palavras e no feminino (Fechamento · Frente D, portão): a
  * Sincronização ("nunca conferida", "órfã", `operations/ferramentas/comunidades.ts`) e o ciclo de vida que "Comunidade
@@ -131,8 +134,11 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   }
 
   const canal = canaisDoCrm.canalPorId(comunidade.canalId);
-  const externa = recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, comunidade, "administrador", crm));
-  const externaComoParticipante = recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, comunidade, "participante", crm));
+  // Sessão 6 (6.1.2, opção A): a Evolution ainda não administra Comunidades, e os gestos que iriam ao WhatsApp saíram da
+  // api. A ficha fica com o que é só da plataforma: arquivar, restaurar, lixeira, Captação e Notas.
+  const externa: string | undefined = SEM_COMUNIDADES_NO_WHATSAPP;
+  const externaComoParticipante: string | undefined = SEM_COMUNIDADES_NO_WHATSAPP;
+  void recusaExternaNaComunidade;
   const adm = motivoSemCodigo(recusaDeAdministracao(state, memberId));
   const naLixeira = comunidade.lifecycle === "naLixeira";
   const somenteLeitura = naLixeira ? "Uma Comunidade na lixeira é somente leitura." : undefined;
@@ -147,7 +153,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
   const gravar = (patch: Parameters<typeof editarComunidade>[3], mensagem: string) => report(run((data, me) => editarComunidade(data, me, comunidade.id, patch, crm)), mensagem);
 
   const menu = [
-    { label: "Sincronizar", onSelect: () => report(run((data, me) => sincronizarComunidade(data, me, comunidade.id, crm)), "Comunidade sincronizada."), ...(naLixeira ? { disabledReason: "Na lixeira." } : {}) },
+    { label: "Sincronizar", onSelect: () => report(run((data, me) => sincronizarComunidade(data, me, comunidade.id, crm)), "Comunidade sincronizada."), disabledReason: SEM_COMUNIDADES_NO_WHATSAPP },
     comunidade.lifecycle === "ativo"
       ? { label: "Arquivar", onSelect: () => report(run((data, me) => arquivarComunidade(data, me, comunidade.id)), "Comunidade arquivada. Os Grupos não mudam.") }
       : comunidade.lifecycle === "arquivado"
@@ -403,7 +409,7 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                       report={report}
                       nota="Enviar à Comunidade é falar no Grupo de avisos: todos os membros leem, ninguém responde lá."
                       enviar={(texto) => run((data, me) => enviarMensagemAComunidade(data, me, comunidade.id, { content: texto }, crm))}
-                      {...(naLixeira ? { recusaPorFora: "A Comunidade está na lixeira." } : {})}
+                      recusaPorFora={naLixeira ? "A Comunidade está na lixeira." : SEM_COMUNIDADES_NO_WHATSAPP}
                     />
                   ) : (
                     <EmptyState compact title="Sem Grupo de avisos." hint="Sincronize a Comunidade: sem o Grupo de avisos não há por onde falar com todos." />

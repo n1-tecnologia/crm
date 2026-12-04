@@ -176,6 +176,12 @@ export const CONFIGURACAO_DO_GRUPO_LABEL = {
   somenteAdministradoresAdicionamParticipantes: { titulo: "Somente administradores adicionam participantes", curto: "Só administradores adicionam", dica: "Um membro não traz outro; só quem administra." },
 } as const;
 
+/**
+ * Sessão 6 (6.1.2, opção A): as Configurações que o WhatsApp muda pela Evolution, na ordem da tela. A aprovação de
+ * entrada não tem rota lá e some do formulário e da ficha.
+ */
+export const CONFIGURACOES_NO_WHATSAPP = ["somenteAdministradoresEnviam", "somenteAdministradoresEditamDados", "somenteAdministradoresAdicionamParticipantes"] as const;
+
 export const CONFIGURACAO_DA_COMUNIDADE_LABEL = {
   somenteAdministradoresAdicionamGrupos: { titulo: "Somente administradores adicionam Grupos", curto: "Só administradores vinculam Grupos", dica: "Um membro não vincula o próprio grupo à Comunidade." },
   somenteAdministradoresAdicionamParticipantes: { titulo: "Somente administradores adicionam participantes", curto: "Só administradores adicionam", dica: "Vale para o Grupo de avisos e para a Comunidade em si." },
