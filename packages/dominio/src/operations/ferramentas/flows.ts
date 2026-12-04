@@ -856,7 +856,8 @@ export function enviarFlow(state: DataState, actingMemberId: Id, input: EnviarFl
   const conversa = state.conversations.find((c) => c.id === input.conversationId);
   if (!conversa) return fail("Conversa não encontrada.");
   if (conversa.channelId !== flow.canalId) return fail("A Conversa é de outro Canal: o Flow só sai pelo Canal publicador.");
-  if (conversa.groupIdentifier) return fail("Um Flow é enviado a um Contato, não a um Grupo (7.6).");
+  // Sessão 6: a Conversa de grupo saiu do estado; a que sobrou aqui é a 1:1 que Flow e Automação abrem.
+  if (!conversa.contactId) return fail("Um Flow é enviado a um Contato, não a um Grupo (7.6).");
   const canal = canalNoCrm(crm, conversa.channelId);
   if (canal && !CHANNEL_CAPABILITIES[canal.tipo].sendableMediaTypes.includes("flow")) return fail("Este Canal não envia formulários interativos.");
   const inicial = input.telaInicial ?? telaInicial(publicada)?.identificador ?? "";

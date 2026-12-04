@@ -48,13 +48,8 @@ describe("buildSeed() sem o CRM antigo (15-31, UCR-11)", () => {
     expect(Object.keys(buildSeed())).not.toEqual(expect.arrayContaining(["contacts"]));
   });
 
-  it("só sobram as Conversas de Grupo (F14-D-05), e nenhuma delas tem Contato", () => {
-    const conversas = colecao(buildSeed(), "conversations");
-    expect(conversas.map((c) => c.id).sort()).toEqual(["cnv_grp_avisos", "cnv_grp_turma_02"]);
-    for (const conversa of conversas) {
-      expect(conversa.groupIdentifier, String(conversa.id)).toBeDefined();
-      expect(conversa.contactId, String(conversa.id)).toBeUndefined();
-    }
+  it("não sobra Conversa nenhuma: a de Grupo também passou a plataforma.conversas (Sessão 6, 6.6.6)", () => {
+    expect(colecao(buildSeed(), "conversations")).toEqual([]);
   });
 
   it("a Pasta Meus negócios e as Listas espelho saem; o atalho Caixa de entrada do Comercial fica", () => {

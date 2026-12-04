@@ -49,6 +49,8 @@ function conversa(id: string, extra: Partial<ConversaNaLista> = {}): ConversaNaL
     id,
     canalId: "can_1",
     contatoId: `ctt_${id}`,
+    grupoId: null,
+    grupoNome: null,
     titulo: `Conversa ${id}`,
     tituloEditado: false,
     situacao: "aberta",
@@ -269,7 +271,6 @@ describe("widgetReading — Conversas e Contatos do CRM novo por argumento", () 
   });
 
   it("Conversas por situação (Aberta, Pendente, Resolvida), só as ativas", () => {
-    expect(state.conversations.length).toBeGreaterThan(0);
     const crm = crmCom({
       conversas: [conversa("c1"), conversa("c2", { situacao: "pendente" }), conversa("c3", { situacao: "resolvida" }), conversa("c4", { estado: "na_lixeira" })],
     });

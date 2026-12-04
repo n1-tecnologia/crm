@@ -24,7 +24,7 @@ import { criarServicoDeMensagens, formIdDaConversa } from "../servicos/crm/mensa
 import { criarArmazenamentoFalso } from "../testes/armazenamento-falso";
 import { describeComBanco, limparEspaco, novoEspacoDeTeste, prepararBancoCrm, semearCanal, semearMembro } from "../testes/banco-crm";
 import { FRASES_DA_SAIDA, criarEntregadorDeMensagens, criarWorkerDeSaida } from "./entregar-mensagem";
-import { CODIGO_DO_CANAL_DESCONECTADO, reenfileirarPendentesDoCanal } from "./fila-de-saida";
+import { CODIGO_DO_CANAL_DESCONECTADO, enfileirarEnvio, reenfileirarPendentesDoCanal } from "./fila-de-saida";
 import { criarProvedorDeTeste, provedorDeTeste } from "./provedores/teste";
 
 const chaves: ChavesDoCofre = { atual: { versao: 1, chave: randomBytes(32) } };
@@ -460,6 +460,89 @@ describeComBanco("entregador de mensagens: a política de tentativas que não du
 
     expect(provedorDeTeste.enviados).toHaveLength(1);
     expect(provedorDeTeste.enviados[0]!.destino.valor).toBe(c.numeroDoPrincipal);
+  });
+
+  /** Sessão 6 (6.6.5): uma Conversa de Grupo com uma Mensagem `enviada` pendente na fila, sem passar pela regra do Grupo. */
+  async function cenarioDeGrupo(opcoes: { readonly lifecycle?: string; readonly doOutroCanal?: boolean } = {}) {
+    sequencia += 1;
+    const novoCanal = (n: number) =>
+      semearCanal(ws, {
+        nome: `Canal ${n}`,
+        tipo: "whatsapp",
+        provedor: "whatsapp-nao-oficial",
+        identificadorExterno: `+55119888${String(n).padStart(5, "0")}`,
+        conexao: "conectada",
+        conexaoSimulada: true,
+        configuradoPor: "mem_ana",
+      });
+    const canalId = await novoCanal(sequencia);
+    const canalDoGrupo = opcoes.doOutroCanal ? await novoCanal(sequencia + 1000) : canalId;
+    const grupoId = `grp_entrega_${sequencia}`;
+    const jid = `1203630000000${String(sequencia).padStart(5, "0")}@g.us`;
+    await pool().query("insert into plataforma.registros (workspace_id, colecao, id, dados) values ($1, 'grupos', $2, $3::jsonb)", [
+      ws,
+      grupoId,
+      JSON.stringify({ id: grupoId, nome: "Turma", canalId: canalDoGrupo, identificadorExterno: jid, lifecycle: opcoes.lifecycle ?? "ativo" }),
+    ]);
+    const conversa = await criarRepositorioDeConversasPg(pool()).inserir(ws, {
+      canalId,
+      contatoId: null,
+      grupoId,
+      titulo: "Turma",
+      filaId: null,
+      atribuido: null,
+      participantes: [],
+      criadoPor: { tipo: "member", id: "mem_ana" },
+    });
+    const enviada = await criarRepositorioDeMensagensPg(pool()).inserir(ws, {
+      conversaId: conversa.id,
+      canalId,
+      direcao: "enviada",
+      ator: { tipo: "member", id: "mem_ana" },
+      conteudo: "bom dia, turma",
+      statusEntrega: "pendente",
+    });
+    const cliente = await pool().connect();
+    try {
+      await enfileirarEnvio(cliente, ws, enviada, { conexao: "conectada" });
+    } finally {
+      cliente.release();
+    }
+    return { canalId, conversaId: conversa.id, mensagemId: enviada.id, jid };
+  }
+
+  it("6.6.5: a Mensagem da Conversa de um Grupo sai para o identificador do grupo, nunca para um Contato", async () => {
+    const g = await cenarioDeGrupo();
+    provedorDeTeste.programarEnvio({ ok: true, idExterno: `grupo-${sequencia}` });
+
+    expect(await worker().processarUm()).toBe(true);
+
+    expect(provedorDeTeste.enviados).toHaveLength(1);
+    expect(provedorDeTeste.enviados[0]!.destino).toEqual({ tipo: "grupo", valor: g.jid });
+    expect(await mensagem(g.mensagemId)).toMatchObject({ status_entrega: "enviada", id_externo: `grupo-${sequencia}` });
+  });
+
+  it("6.6.5: o Grupo na lixeira, ou que agora é de outro Canal, não recebe: falhou com a frase, sem chamar o provedor", async () => {
+    for (const opcoes of [{ lifecycle: "naLixeira" }, { doOutroCanal: true }]) {
+      provedorDeTeste.limpar();
+      const g = await cenarioDeGrupo(opcoes);
+      expect(await worker().processarUm()).toBe(true);
+      expect(provedorDeTeste.enviados).toHaveLength(0);
+      expect(await mensagem(g.mensagemId)).toMatchObject({ status_entrega: "falhou", motivo_falha: FRASES_DA_SAIDA.grupoIndisponivel });
+      expect(await linha(g.mensagemId)).toMatchObject({ status: "failed", last_error_code: "GRUPO_INDISPONIVEL" });
+    }
+  });
+
+  it("6.6.5: POST /mensagens não manda Mensagem à Conversa de um Grupo (vai pela rota do Grupo); a nota interna continua", async () => {
+    const g = await cenarioDeGrupo();
+    // A Mensagem que o cenário enfileirou sai antes, para a fila ficar limpa.
+    provedorDeTeste.programarEnvio({ ok: true, idExterno: `grupo-limpa-${sequencia}` });
+    await worker().processarUm();
+
+    const enviada = await servico.enviar(membro, { conversaId: g.conversaId, direcao: "enviada", conteudo: "pelo atalho" });
+    expect(enviada).toMatchObject({ ok: false, status: 409, codigo: "CONVERSA_DE_GRUPO" });
+    const interna = await servico.enviar(membro, { conversaId: g.conversaId, direcao: "interna", conteudo: "anotação da equipe" });
+    expect(interna.ok).toBe(true);
   });
 
   it("motivo do provedor com apikey: nem a Mensagem nem a linha do outbox a carregam", async () => {

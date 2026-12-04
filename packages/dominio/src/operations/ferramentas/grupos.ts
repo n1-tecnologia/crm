@@ -2,8 +2,8 @@
  * As Ferramentas do Canal sobre Grupos (24): criar, importar, sincronizar,
  * editar o espelhado (com efeito no provedor — RN-GRP-03), Captação (só da
  * plataforma — RN-GRP-02), Participantes, Pedidos de Entrada, ciclo de vida
- * (que nunca sai do grupo — RN-GRP-04), sair do Grupo, e enviar Mensagem ao
- * Grupo pela Conversa de grupo (RN-GRP-13).
+ * (que nunca sai do grupo — RN-GRP-04), sair do Grupo, e conferir o envio de
+ * Mensagem ao Grupo (RN-GRP-13), que a api grava na Conversa de grupo das tabelas.
  *
  * Sessão 6 (6.3.1): o domínio não fala com o WhatsApp. Cada Ferramenta externa tem duas metades:
  *   - `conferir…` valida tudo e devolve o que pedir ao provedor, SEM mexer no estado;
@@ -16,10 +16,10 @@
 
 import { fail, ok, type DataState, type OperationResult } from "../../state";
 import type { Canal } from "../../crm/canais";
-import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Captacao, type ConfiguracoesDoGrupo, type ConversaDeGrupo, type CrmDasFerramentas, type Grupo, type GrupoDoProvedor, type Id, type MensagemDeGrupo, type ParticipacaoDeGrupo, type PedidoDeEntrada } from "../../types";
-import { conversaDoGrupo, participacoesVigentes, pedidosPendentes } from "../../derive-ferramentas";
+import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Captacao, type ConfiguracoesDoGrupo, type CrmDasFerramentas, type Grupo, type GrupoDoProvedor, type Id, type ParticipacaoDeGrupo, type PedidoDeEntrada } from "../../types";
+import { participacoesVigentes, pedidosPendentes } from "../../derive-ferramentas";
+import { LIMITES_CRM } from "../../crm/comum";
 import { memberActor, nextId, recordActivity, systemActor } from "../activity";
-import { sendMessage } from "./conversa-de-grupo";
 import { emitirEventoDeFerramentas } from "./automacoes";
 import { capacidadesDeAtivosDoCanal, LIMITE_DE_GRUPOS_POR_ESPACO } from "./capacidades";
 import { espelharParticipacoes, recusaDeContatosDoEspelho, sincronizacaoPeloPapel } from "./espelho";
@@ -79,15 +79,6 @@ const capacidadesDoGrupo = (grupo: Grupo, crm: CrmDasFerramentas | undefined) =>
   const canal = canalNoCrm(crm, grupo.canalId);
   return capacidadesDeAtivosDoCanal({ tipo: grupo.tipoDeCanal, provedor: canal?.provedor ?? null });
 };
-
-/** A Conversa de grupo espelha o nome (INV-GRP-05): o Identificador de grupo e o título seguem, salvo título editado à mão. */
-function espelharNomeNaConversa(state: DataState, grupo: Grupo): void {
-  const conversa = conversaDoGrupo(state, grupo);
-  if (!conversa) return;
-  if (conversa.groupIdentifier?.name === grupo.nome && (conversa.titleEdited || conversa.title === grupo.nome)) return;
-  const indice = state.conversations.indexOf(conversa);
-  state.conversations[indice] = { ...conversa, groupIdentifier: { externalId: conversa.groupIdentifier?.externalId ?? grupo.identificadorExterno ?? "", name: grupo.nome }, title: conversa.titleEdited ? conversa.title : grupo.nome };
-}
 
 // ── Criar e importar ───────────────────────────────────────────────────────
 
@@ -528,7 +519,6 @@ function aplicarEspelho(state: DataState, grupo: Grupo, canal: Canal, remoto: Gr
   if (nome && nome !== grupo.nome) {
     detalhe.push(`nome: “${grupo.nome}” → “${nome}”`);
     grupo.nome = nome;
-    espelharNomeNaConversa(state, grupo);
   }
   if (remoto.descricao.trim() !== grupo.descricao) {
     detalhe.push("descrição");
@@ -695,7 +685,6 @@ export function editarGrupo(state: DataState, actingMemberId: Id, grupoId: Id, i
   if (nome !== undefined) {
     mudancas.push(`nome: “${grupo.nome}” → “${nome}”`);
     grupo.nome = nome;
-    espelharNomeNaConversa(state, grupo);
   }
   if (descricao !== undefined) {
     mudancas.push("descrição");
@@ -1240,69 +1229,31 @@ export function mudarPapelPeloProvedor(
   return ok(p);
 }
 
-// ── Conversa de grupo e Mensagem (RN-GRP-13) ───────────────────────────────
+// ── Mensagem ao Grupo (RN-GRP-13) ──────────────────────────────────────────
 
-/** INV-GRP-05 — acha a Conversa de grupo; se não existe, cria (aberta ou resolvida conforme Grupos habilitados — 14, 20.18). */
-export function conversaDoGrupoOuCriar(state: DataState, ator: ActorRef, grupo: Grupo, crm?: CrmDasFerramentas): OperationResult<ConversaDeGrupo> {
-  const existente = conversaDoGrupo(state, grupo);
-  if (existente) return ok(existente);
-  const canal = canalNoCrm(crm, grupo.canalId);
-  if (!canal || !grupo.identificadorExterno) return fail("O Grupo está sem Canal ou sem Identificador externo.");
-  const momento = now();
-  const conversa: ConversaDeGrupo = {
-    id: nextId("cnv"),
-    workspaceId: state.workspace.id,
-    createdBy: ator,
-    createdAt: momento,
-    lifecycle: "ativo",
-    channelId: canal.id,
-    state: canal.gruposHabilitados ? "aberta" : "resolvida",
-    ...(canal.filaPadraoId ? { queueId: canal.filaPadraoId } : {}),
-    title: grupo.nome,
-    titleEdited: false,
-    drafts: [],
-    starredBy: [],
-    tagIds: [],
-    fieldValues: [],
-    groupIdentifier: { externalId: grupo.identificadorExterno, name: grupo.nome },
-    participants: [],
-    messages: [],
-    reopenCount: 0,
-    ...(canal.gruposHabilitados ? {} : { resolvedAt: momento }),
-  };
-  state.conversations.push(conversa);
-  recordActivity(state, { actor: ator, action: "Conversa de grupo criada", objectType: "conversation", objectId: conversa.id, objectName: conversa.title, detail: canal.gruposHabilitados ? "Grupos habilitados no Canal: nasce aberta." : "Grupos não habilitados no Canal: nasce resolvida (14, 20.18)." });
-  return ok(conversa);
-}
+/** O teto do texto de uma Mensagem ao Grupo: o mesmo da Mensagem da Caixa (`LIMITES_CRM.textoLongo`). */
+const TETO_DA_MENSAGEM_AO_GRUPO = LIMITES_CRM.textoLongo;
 
-/** RN-GRP-13 — enviar ao Grupo é enviar na Conversa de grupo; o Registro é por Grupo destino. */
-export function enviarMensagemAoGrupo(
+/**
+ * Sessão 6 (6.6.6): enviar ao Grupo é enviar na Conversa de grupo, que mora em `plataforma.conversas` (018) e não no estado.
+ * O domínio só confere: Membro ativo, Grupo existente e acessível pelo Canal (`recusaDeEnvioAoGrupo`), texto não vazio. A api
+ * acha ou abre a Conversa do Grupo, grava a Mensagem `pendente` e a põe na fila de saída, que a entrega ao grupo pela Evolution.
+ */
+export function conferirEnvioAoGrupo(
   state: DataState,
   actingMemberId: Id,
   grupoId: Id,
-  input: { readonly content: string; readonly templateProviderId?: string; readonly actor?: ActorRef; readonly delegate?: ActorRef },
+  input: { readonly conteudo: string },
   crm?: CrmDasFerramentas,
-): OperationResult<{ readonly conversa: ConversaDeGrupo; readonly mensagem: MensagemDeGrupo }> {
+): OperationResult<{ readonly grupo: Grupo; readonly canalId: Id; readonly identificadorExterno: string }> {
   const membro = recusaDeMembroAtivo(state, actingMemberId);
   if (membro) return fail(membro);
   const grupo = grupoPorId(state, grupoId);
   if (!grupo) return fail("Grupo não encontrado.");
   const recusa = recusaDeEnvioAoGrupo(state, grupo, crm);
   if (recusa) return fail(recusa);
-  if (!input.content.trim()) return fail("Escreva a mensagem antes de enviar.", "conteudo");
-  const ator = input.actor ?? memberActor(actingMemberId);
-  const conversa = conversaDoGrupoOuCriar(state, ator, grupo, crm);
-  if (!conversa.ok) return conversa;
-  // 1.2.2 — o ator já passou por `recusaDeMembroAtivo` acima; a `sendMessage` registrada confere a mesma regra.
-  const envio = sendMessage(state, actingMemberId, {
-    conversationId: conversa.value.id,
-    content: input.content,
-    ...(input.templateProviderId ? { templateProviderId: input.templateProviderId } : {}),
-    ...(input.actor ? { actor: input.actor } : {}),
-    ...(input.delegate ? { delegate: input.delegate } : {}),
-    ...(crm ? { crm } : {}),
-  });
-  if (!envio.ok) return envio;
-  registrarNoGrupo(state, grupo, { actor: ator, ...(input.delegate ? { delegate: input.delegate } : {}), action: "Mensagem enviada ao Grupo", detail: input.content.slice(0, 80) });
-  return ok({ conversa: conversa.value, mensagem: envio.value }, envio.value.id);
+  if (grupo.canalId === undefined || grupo.identificadorExterno === undefined) return fail("O Grupo está sem Canal ou sem Identificador externo.");
+  if (!input.conteudo.trim()) return fail("Escreva a mensagem antes de enviar.", "conteudo");
+  if (input.conteudo.length > TETO_DA_MENSAGEM_AO_GRUPO) return fail(`A Mensagem vai até ${TETO_DA_MENSAGEM_AO_GRUPO} caracteres.`, "conteudo");
+  return ok({ grupo, canalId: grupo.canalId, identificadorExterno: grupo.identificadorExterno });
 }

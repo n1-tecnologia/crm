@@ -1,14 +1,14 @@
 /**
- * A Conversa de GRUPO e as Mensagens do modelo antigo (F14-D-05): o que as Ferramentas — Grupo, Flow
- * e Automação — ainda chamam depois que as operações do CRM antigo saíram de `OPERACOES` (15-32,
- * 3.5.4). Grupo e Flow ficam no modelo antigo de Conversa até as Sessões 6 e 7; este arquivo é o
- * que sobrou de `operations/conversations.ts` e sai com elas.
+ * A Conversa e as Mensagens do modelo antigo (F14-D-05): o que Flow e Automação ainda chamam depois
+ * que as operações do CRM antigo saíram de `OPERACOES` (15-32, 3.5.4). O arquivo guarda o nome de
+ * quando também levava a Conversa de grupo; é o que sobrou de `operations/conversations.ts` e sai
+ * com a Sessão 7.
  *
- * Ficam registradas em `OPERACOES` só as cinco que a tela da Conversa de grupo na Caixa ainda
- * chama pelo store (`resolveConversation`, `reopenConversation`, `assignConversation`,
- * `trashConversation`, `toggleConversationStar`). `sendMessage`, `sendMessageSemConferencia`,
- * `receiveMessage` e `startConversation` são composições internas das Ferramentas: nenhuma rota as
- * alcança. Ver a linha `deviation` do 15-32 em `.planning/WINDOWS.md`.
+ * Sessão 6 (6.6.6): a Conversa de GRUPO saiu daqui. Ela mora em `plataforma.conversas` (018), com as Mensagens
+ * em `plataforma.mensagens`, e resolver, reabrir, atribuir, marcar e mandar à lixeira são as rotas da Caixa; as
+ * cinco operações que a tela antiga chamava pelo store saíram de `OPERACOES` e deste arquivo. O que sobra
+ * (`sendMessage`, `sendMessageSemConferencia`, `receiveMessage` e `startConversation`) é a Conversa 1:1 que
+ * Flow e Automação ainda abrem no estado, até a Sessão 7: composições internas, que nenhuma rota alcança.
  *
  * Ontology: documento 14, B12, B66, B68, B69, RN-CXE-*.
  */
@@ -231,66 +231,6 @@ export function sendMessageSemConferencia(
   return ok(message, message.id);
 }
 
-/** DO-CXE-07 — sending does not change the state by itself; resolving is an act. */
-export function resolveConversation(
-  state: DataState,
-  actingMemberId: Id,
-  conversationId: Id,
-): OperationResult<ConversaDeGrupo> {
-  // 1.2.2 — primeira conferência: quem escreve no CRM antigo é Membro ativo e não Convidado.
-  const recusa = recusaDeEscritaNoCrmAntigo(state, actingMemberId);
-  if (recusa) return fail(recusa);
-  const conversation = state.conversations.find((c) => c.id === conversationId);
-  if (!conversation) return fail("Conversa não encontrada.");
-  if (conversation.state === "resolvida") return ok(conversation);
-  const before = conversation.state;
-  conversation.state = "resolvida";
-  conversation.resolvedAt = now();
-  delete conversation.snooze;
-  recordActivity(state, {
-    actor: memberActor(actingMemberId),
-    action: "Conversa resolvida",
-    objectType: "conversation",
-    objectId: conversation.id,
-    objectName: conversation.title,
-    before,
-    after: "resolvida",
-  });
-  return ok(conversation, conversation.id);
-}
-
-/**
- * RN-CXE-09 — an incoming message within the reopen window reopens the SAME
- * conversation; beyond it, a new conversation is created. Manual reopening has
- * no deadline.
- */
-export function reopenConversation(
-  state: DataState,
-  actingMemberId: Id,
-  conversationId: Id,
-): OperationResult<ConversaDeGrupo> {
-  // 1.2.2 — primeira conferência: quem escreve no CRM antigo é Membro ativo e não Convidado.
-  const recusa = recusaDeEscritaNoCrmAntigo(state, actingMemberId);
-  if (recusa) return fail(recusa);
-  const conversation = state.conversations.find((c) => c.id === conversationId);
-  if (!conversation) return fail("Conversa não encontrada.");
-  if (conversation.state !== "resolvida") return ok(conversation);
-  conversation.state = "aberta";
-  conversation.reopenedAt = now();
-  conversation.reopenCount += 1;
-  delete conversation.resolvedAt;
-  recordActivity(state, {
-    actor: memberActor(actingMemberId),
-    action: "Conversa reaberta",
-    objectType: "conversation",
-    objectId: conversation.id,
-    objectName: conversation.title,
-    before: "resolvida",
-    after: "aberta",
-  });
-  return ok(conversation, conversation.id);
-}
-
 /**
  * Simulates an incoming message. RN-CXE-09 decides between entering the open
  * conversation, reopening the resolved one inside the window, or creating a new
@@ -397,65 +337,6 @@ export function receiveMessage(
   return ok(conversation, conversation.id);
 }
 
-/** RN-CXE-12 — no distribution rule assigns to an Agent; only an explicit act. */
-export function assignConversation(
-  state: DataState,
-  actingMemberId: Id,
-  conversationId: Id,
-  assignee: ActorRef | undefined,
-): OperationResult<ConversaDeGrupo> {
-  // 1.2.2 — primeira conferência: quem escreve no CRM antigo é Membro ativo e não Convidado.
-  const recusa = recusaDeEscritaNoCrmAntigo(state, actingMemberId);
-  if (recusa) return fail(recusa);
-  const conversation = state.conversations.find((c) => c.id === conversationId);
-  if (!conversation) return fail("Conversa não encontrada.");
-  if (assignee?.kind === "member") {
-    const member = state.members.find((m) => m.id === assignee.id);
-    if (!member || member.state !== "ativo") return fail("Só um Membro ativo pode ser Atribuído.");
-  }
-  if (assignee?.kind === "agent") {
-    const agent = state.agents.find((a) => a.id === assignee.id);
-    if (!agent || agent.lifecycle !== "ativo") return fail("Só um Agente ativo pode ser Atribuído.");
-  }
-  if (assignee) conversation.assignee = assignee;
-  else delete conversation.assignee;
-  recordActivity(state, {
-    actor: memberActor(actingMemberId),
-    action: assignee ? "Conversa atribuída" : "Conversa liberada",
-    objectType: "conversation",
-    objectId: conversation.id,
-    objectName: conversation.title,
-    after: assignee?.id,
-  });
-  return ok(conversation, conversation.id);
-}
-
-/** RN-CXE-33 — only a resolved conversation goes to the trash. */
-export function trashConversation(
-  state: DataState,
-  actingMemberId: Id,
-  conversationId: Id,
-): OperationResult<ConversaDeGrupo> {
-  // 1.2.2 — primeira conferência: quem escreve no CRM antigo é Membro ativo e não Convidado.
-  const recusa = recusaDeEscritaNoCrmAntigo(state, actingMemberId);
-  if (recusa) return fail(recusa);
-  const conversation = state.conversations.find((c) => c.id === conversationId);
-  if (!conversation) return fail("Conversa não encontrada.");
-  if (conversation.state !== "resolvida") {
-    return fail("Só uma Conversa resolvida pode ir para a lixeira.");
-  }
-  conversation.lifecycle = "naLixeira";
-  conversation.trashedAt = now();
-  recordActivity(state, {
-    actor: memberActor(actingMemberId),
-    action: "Conversa enviada à lixeira",
-    objectType: "conversation",
-    objectId: conversation.id,
-    objectName: conversation.title,
-  });
-  return ok(conversation);
-}
-
 /**
  * Abrir atendimento: a Conversa que o Membro começa, sem esperar o Contato
  * escrever primeiro.
@@ -551,38 +432,3 @@ export function startConversation(
   });
   return ok(conversation, conversation.id);
 }
-
-/**
- * Marcar e desmarcar a Conversa. A marcação é de quem marca: outro Atendente
- * abre a mesma Conversa e não vê a estrela dele aqui.
- */
-export function toggleConversationStar(
-  state: DataState,
-  actingMemberId: Id,
-  conversationId: Id,
-): OperationResult<ConversaDeGrupo> {
-  // 1.2.2 — primeira conferência: quem escreve no CRM antigo é Membro ativo e não Convidado.
-  const recusa = recusaDeEscritaNoCrmAntigo(state, actingMemberId);
-  if (recusa) return fail(recusa);
-  const member = state.members.find((m) => m.id === actingMemberId);
-  if (!member || member.state !== "ativo") return fail("Só um Membro ativo marca Conversa.");
-
-  const conversation = state.conversations.find((c) => c.id === conversationId);
-  if (!conversation) return fail("Conversa não encontrada.");
-  if (conversation.lifecycle !== "ativo") return fail("Esta Conversa está na lixeira.");
-
-  const marcada = conversation.starredBy.includes(actingMemberId);
-  conversation.starredBy = marcada
-    ? conversation.starredBy.filter((id) => id !== actingMemberId)
-    : [...conversation.starredBy, actingMemberId];
-
-  recordActivity(state, {
-    actor: memberActor(actingMemberId),
-    action: marcada ? "Conversa desmarcada" : "Conversa marcada",
-    objectType: "conversation",
-    objectId: conversation.id,
-    objectName: conversation.title,
-  });
-  return ok(conversation, conversation.id);
-}
-

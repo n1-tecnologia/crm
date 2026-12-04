@@ -231,6 +231,8 @@ function conversaNaLista(id: string, atribuidoA: string): ConversaNaLista {
     id,
     canalId: "can_1",
     contatoId: "ctt_1",
+    grupoId: null,
+    grupoNome: null,
     titulo: `Conversa ${id}`,
     tituloEditado: false,
     situacao: "aberta",

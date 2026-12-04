@@ -12,6 +12,7 @@
  */
 
 import type { EstadoDoContato, TipoIdentificadorContato } from "./contatos";
+import { situacaoDaConversaDeGrupoNova } from "./conversas";
 import type { AnexoDaMensagem, CorpoHtmlDaMensagem, EnderecoAdicional } from "./mensagens";
 
 /** O padrão do seed (`inbox.reopenWindowHours`) quando o Espaço não tem a linha `inbox`. */
@@ -59,6 +60,11 @@ export interface RecebidaDoProvedor {
   readonly anexosGuardados?: readonly AnexoDaMensagem[];
   /** E-mail (D-17-13): o corpo HTML já guardado no bucket; a Mensagem o referencia por `Mensagem.corpoHtml`. */
   readonly corpoHtml?: CorpoHtmlDaMensagem;
+  /**
+   * Sessão 6: a Mensagem foi escrita num Grupo do WhatsApp (o identificador `…@g.us`). Ela cai na Conversa do Grupo, não na
+   * de um Contato: `remetente` é o participante que escreveu e só identifica quem falou (nunca cria nem reativa Contato).
+   */
+  readonly grupo?: { readonly identificadorExterno: string };
 }
 
 export type DestinoDaRecebida =
@@ -110,6 +116,30 @@ export function destinoDaDigitadaNoAparelho(entrada: EntradaDoDestino): DestinoD
     }
   }
   return { acao: "abrir" };
+}
+
+export type DestinoNoGrupo =
+  | { readonly acao: "usar"; readonly conversaId: string; readonly voltaParaAberta: boolean }
+  | { readonly acao: "reabrir"; readonly conversaId: string }
+  | { readonly acao: "abrir"; readonly situacao: "aberta" | "resolvida" };
+
+/**
+ * Sessão 6 (6.6.5): onde cai a Mensagem escrita num Grupo. Há uma Conversa por (Grupo, Canal) fora da lixeira, sem janela de
+ * reabertura: o grupo é um fio só. Sem ela, abre-se uma, aberta quando o Canal atende Grupos na Caixa (`gruposHabilitados`) e
+ * resolvida quando não atende (14, 20.18: o histórico fica, mas ninguém é chamado). A pendente volta a aberta e a resolvida
+ * reabre só quando o Canal atende Grupos; a Mensagem digitada no celular do Canal nunca muda o estado (como em 4.4.2).
+ */
+export function destinoDaMensagemNoGrupo(entrada: {
+  readonly conversa: { readonly id: string; readonly situacao: "aberta" | "pendente" | "resolvida" } | null;
+  readonly gruposHabilitados: boolean;
+  readonly digitadaNoAparelho: boolean;
+}): DestinoNoGrupo {
+  const { conversa, gruposHabilitados, digitadaNoAparelho } = entrada;
+  if (!conversa) return { acao: "abrir", situacao: situacaoDaConversaDeGrupoNova(gruposHabilitados) };
+  if (conversa.situacao === "resolvida") {
+    return gruposHabilitados && !digitadaNoAparelho ? { acao: "reabrir", conversaId: conversa.id } : { acao: "usar", conversaId: conversa.id, voltaParaAberta: false };
+  }
+  return { acao: "usar", conversaId: conversa.id, voltaParaAberta: conversa.situacao === "pendente" && !digitadaNoAparelho };
 }
 
 export type AcaoSobreOContato = { readonly acao: "manter" } | { readonly acao: "reativar" } | { readonly acao: "recusar" };

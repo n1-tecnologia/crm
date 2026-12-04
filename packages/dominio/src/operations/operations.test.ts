@@ -14,7 +14,6 @@ import { checklistProgress, containerAdminRefusal, effectiveContainerConfig, eff
 import type { DataState } from "../state";
 import { colecaoPelaChave } from "../testes/crm-de-teste";
 import { addTaskComment, assignTask, changeTaskStatus, convertChecklistItem, createTask, moveTask, resolveTaskComment, restoreTask, setTaskFieldValue, setTaskTags, startMeeting, trashTask, updateTask, watchTask } from "./tasks";
-import { resolveConversation } from "./ferramentas/conversa-de-grupo";
 import { deleteRole, grantGovernanceAccess, inviteMember, previewSuccession, removeMember, roleHolders } from "./members";
 import { configureChatSession, createChatSession, decideApproval, publishAutomation, restoreAgent, sendChatMessage } from "./ai";
 import { createChatFolder, deleteChatFolder, moveChatSessionToFolder, renameChatFolder } from "./chat-folders";
@@ -201,23 +200,6 @@ describe("Lixeira e restauração (B43, RN-TAR-28)", () => {
 
     expect(effectiveLifecycleOfTask(state, "tsk_seed_3")).toBe("arquivado");
     expect(state.tasks.find((t) => t.id === "tsk_seed_3")?.lifecycle).toBe("ativo");
-  });
-});
-
-describe("Conversa na lixeira (RN-CXE-33)", () => {
-  it("só aceita Conversa resolvida", async () => {
-    const { trashConversation } = await import("./ferramentas/conversa-de-grupo");
-    const open = state.conversations.find((c) => c.state === "aberta");
-    if (!open) throw new Error("seed sem Conversa aberta");
-
-    const result = trashConversation(state, THIAGO, open.id);
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toContain("resolvida");
-
-    resolveConversation(state, THIAGO, open.id);
-    expect(trashConversation(state, THIAGO, open.id).ok).toBe(true);
   });
 });
 
@@ -630,7 +612,7 @@ describe("Volumes do seed (PRD II.7)", () => {
     // O CRM de demonstração é o `bootstrap:crm-demo`: o seed não cria mais Contato, Empresa, Funil, Negócio, Canal nem Conversa (15-31).
     for (const colecao of ["contacts", "companies", "deals", "funnels", "channels"]) expect(colecaoPelaChave(state, colecao), colecao).toHaveLength(0);
     expect(state.queues).toHaveLength(2);
-    expect(state.conversations).toHaveLength(2); // só as duas Conversas de grupo (Ferramentas, F14-D-05)
+    expect(state.conversations).toHaveLength(0); // a Conversa de grupo passou a plataforma.conversas (Sessão 6, 6.6.6)
     expect(state.agents).toHaveLength(7); // + Enriquecedor, Classificador de conexão, Agente de lançamento e o Assistente de onboarding em rascunho
     expect(state.skills).toHaveLength(9); // + as três do processo SDR
     expect(state.automations).toHaveLength(27); // + Boas-vindas nos Grupos (Ferramentas) · 3 herdadas + o rascunho de Lista (Avisar ao criar Tarefa) + 7 do SDR + 3 do Closer + 6 de Contas a pagar (A2–A6, A9; A7 saiu no 1.5) + 6 de Contas a receber (R2, R2b, R3–R6)

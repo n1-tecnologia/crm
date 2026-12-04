@@ -13,7 +13,7 @@ import { GRUPOS } from "./grupos";
 const viaJson = (args: unknown[]): unknown[] => JSON.parse(JSON.stringify(args)) as unknown[];
 
 describe("esquemas/grupos — a forma dos args de ferramentas/grupos.ts", () => {
-  it("(a) cobertura — as 10 chaves de ferramentas/grupos.ts que seguem em registro.ts", () => {
+  it("(a) cobertura — as 9 chaves de ferramentas/grupos.ts que seguem em registro.ts", () => {
     const esperadas = [
       "definirCanalDoGrupo",
       "editarCaptacaoDoGrupo",
@@ -24,7 +24,6 @@ describe("esquemas/grupos — a forma dos args de ferramentas/grupos.ts", () => 
       "restaurarGrupo",
       "enviarGrupoALixeira",
       "restaurarGrupoDaLixeira",
-      "enviarMensagemAoGrupo",
     ].sort();
     expect(Object.keys(GRUPOS).sort()).toEqual(esperadas);
   });
@@ -40,24 +39,17 @@ describe("esquemas/grupos — a forma dos args de ferramentas/grupos.ts", () => 
     expect(GRUPOS.restaurarGrupo.safeParse(viaJson(["grp_1"])).success).toBe(true);
     expect(GRUPOS.enviarGrupoALixeira.safeParse(viaJson(["grp_1"])).success).toBe(true);
     expect(GRUPOS.restaurarGrupoDaLixeira.safeParse(viaJson(["grp_1"])).success).toBe(true);
-    expect(GRUPOS.enviarMensagemAoGrupo.safeParse(viaJson(["grp_1", { content: "oi" }])).success).toBe(true);
-    expect(
-      GRUPOS.enviarMensagemAoGrupo.safeParse(
-        viaJson(["grp_1", { content: "oi", templateProviderId: "tpl_1", actor: { kind: "agent", id: "agt_1" }, delegate: { kind: "member", id: "mem_1" } }]),
-      ).success,
-    ).toBe(true);
   });
 
   it("(c) formas hostis caem", () => {
     expect(GRUPOS.editarCaptacaoDoGrupo.safeParse(viaJson(["grp_1"])).success).toBe(false);
     expect(GRUPOS.editarCaptacaoDoGrupo.safeParse(viaJson(["grp_1", { estado: "pendente" }])).success).toBe(false);
-    expect(GRUPOS.enviarMensagemAoGrupo.safeParse(viaJson(["grp_1", { content: 1 }])).success).toBe(false);
-    expect(GRUPOS.enviarMensagemAoGrupo.safeParse(viaJson(["grp_1", { content: "oi", actor: { kind: "robo", id: "x" } }])).success).toBe(false);
     expect(GRUPOS.definirCanalDoGrupo.safeParse(viaJson(["grp_1"])).success).toBe(false);
   });
 
   it("(d) Sessão 6 — o que mexe no WhatsApp não tem esquema aqui: `POST /operacoes` não o alcança", () => {
-    for (const nome of ["criarGrupo", "importarGruposDoCanal", "sincronizarGrupo", "editarGrupo", "regenerarLinkDeConvite", "enviarLinkDeConvite", "adicionarParticipantes", "removerParticipante", "promoverParticipante", "rebaixarParticipante", "sairDoGrupo", "aprovarPedidoDeEntrada", "recusarPedidoDeEntrada"]) {
+    // 6.6.6: a Mensagem ao Grupo também saiu (vai por `POST /ferramentas/grupos/:id/mensagens`).
+    for (const nome of ["enviarMensagemAoGrupo", "criarGrupo", "importarGruposDoCanal", "sincronizarGrupo", "editarGrupo", "regenerarLinkDeConvite", "enviarLinkDeConvite", "adicionarParticipantes", "removerParticipante", "promoverParticipante", "rebaixarParticipante", "sairDoGrupo", "aprovarPedidoDeEntrada", "recusarPedidoDeEntrada"]) {
       expect(Object.keys(GRUPOS)).not.toContain(nome);
     }
   });

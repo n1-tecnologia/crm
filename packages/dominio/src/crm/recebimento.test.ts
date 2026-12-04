@@ -9,6 +9,7 @@ import {
   contatoDaRecebida,
   destinoDaDigitadaNoAparelho,
   destinoDaRecebida,
+  destinoDaMensagemNoGrupo,
   destinoDoFio,
 } from "./recebimento";
 
@@ -173,5 +174,25 @@ describe("destinoDoFio (D-17-15)", () => {
   it("a Conversa na lixeira nunca reabre: cai na regra do par", () => {
     expect(destinoDoFio({ id: "c1", situacao: "resolvida", estado: "na_lixeira" })).toEqual({ acao: "seguir_regra_do_par" });
     expect(destinoDoFio({ id: "c1", situacao: "aberta", estado: "na_lixeira" })).toEqual({ acao: "seguir_regra_do_par" });
+  });
+});
+
+describe("destinoDaMensagemNoGrupo (Sessão 6, 6.6.5: uma Conversa por Grupo e Canal)", () => {
+  it("sem Conversa do Grupo, abre uma: aberta quando o Canal atende Grupos, resolvida quando não atende", () => {
+    expect(destinoDaMensagemNoGrupo({ conversa: null, gruposHabilitados: true, digitadaNoAparelho: false })).toEqual({ acao: "abrir", situacao: "aberta" });
+    expect(destinoDaMensagemNoGrupo({ conversa: null, gruposHabilitados: false, digitadaNoAparelho: false })).toEqual({ acao: "abrir", situacao: "resolvida" });
+    expect(destinoDaMensagemNoGrupo({ conversa: null, gruposHabilitados: true, digitadaNoAparelho: true })).toEqual({ acao: "abrir", situacao: "aberta" });
+  });
+
+  it("a aberta recebe sem mudar; a pendente volta a aberta, menos pela Mensagem digitada no celular", () => {
+    expect(destinoDaMensagemNoGrupo({ conversa: { id: "g1", situacao: "aberta" }, gruposHabilitados: true, digitadaNoAparelho: false })).toEqual({ acao: "usar", conversaId: "g1", voltaParaAberta: false });
+    expect(destinoDaMensagemNoGrupo({ conversa: { id: "g1", situacao: "pendente" }, gruposHabilitados: true, digitadaNoAparelho: false })).toEqual({ acao: "usar", conversaId: "g1", voltaParaAberta: true });
+    expect(destinoDaMensagemNoGrupo({ conversa: { id: "g1", situacao: "pendente" }, gruposHabilitados: true, digitadaNoAparelho: true })).toEqual({ acao: "usar", conversaId: "g1", voltaParaAberta: false });
+  });
+
+  it("a resolvida reabre só quando o Canal atende Grupos e a Mensagem veio de um participante; sem janela de reabertura", () => {
+    expect(destinoDaMensagemNoGrupo({ conversa: { id: "g1", situacao: "resolvida" }, gruposHabilitados: true, digitadaNoAparelho: false })).toEqual({ acao: "reabrir", conversaId: "g1" });
+    expect(destinoDaMensagemNoGrupo({ conversa: { id: "g1", situacao: "resolvida" }, gruposHabilitados: false, digitadaNoAparelho: false })).toEqual({ acao: "usar", conversaId: "g1", voltaParaAberta: false });
+    expect(destinoDaMensagemNoGrupo({ conversa: { id: "g1", situacao: "resolvida" }, gruposHabilitados: true, digitadaNoAparelho: true })).toEqual({ acao: "usar", conversaId: "g1", voltaParaAberta: false });
   });
 });

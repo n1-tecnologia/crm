@@ -138,7 +138,17 @@ describeComBanco("atualizarWebhooks — Postgres local e Evolution falsa", () =>
         headers: { "x-n1-webhook-segredo": SEGREDO },
         byEvents: false,
         base64: false,
-        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED"],
+        // Sessão 6 (6.6.1): os três avisos de grupo entram na lista que a instância já ligada passa a assinar.
+        events: [
+          "MESSAGES_UPSERT",
+          "CONNECTION_UPDATE",
+          "MESSAGES_UPDATE",
+          "MESSAGES_DELETE",
+          "MESSAGES_EDITED",
+          "GROUPS_UPSERT",
+          "GROUP_UPDATE",
+          "GROUP_PARTICIPANTS_UPDATE",
+        ],
       },
     });
   });

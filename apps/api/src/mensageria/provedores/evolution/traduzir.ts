@@ -2,8 +2,14 @@
  * O tradutor do `MESSAGES_UPSERT` da Evolution v2.3.7 (16-12, D-16-04, MSG-06): o corpo do webhook vira os eventos
  * do provedor (`EventoDoProvedor`). Função pura: sem rede, sem banco, sem relógio.
  *
- * Só o que é mensagem de uma pessoa entra. O mesmo evento traz grupos, `status@broadcast`, reações e edições: tudo isso
- * vira `ignorado` com o motivo, nunca Contato nem Conversa fantasma (Pitfall 7).
+ * Só o que é mensagem de uma pessoa entra. O mesmo evento traz `status@broadcast`, reações e edições: tudo isso vira `ignorado`
+ * com o motivo, nunca Contato nem Conversa fantasma (Pitfall 7).
+ *
+ * A mensagem escrita num grupo (`…@g.us`, Sessão 6, 6.6.5) entra com `grupo: { identificadorExterno }` e o PARTICIPANTE como
+ * remetente (`key.participant`, ou o Alt/Pn quando ele vem como `@lid`); a digitada no celular do Canal pode vir sem participante,
+ * e aí o número é o do próprio Canal (`sender` do corpo). Sem número de quem escreveu, `ignorado:grupo_sem_remetente`. É o
+ * recebimento que decide se o grupo foi importado; a Reação num grupo fica de fora (cada participante reage, e a Reação do CRM só
+ * conhece um autor do outro lado). O tique, a apagada e a editada de um grupo passam: são achadas pelo id externo no Canal.
  *
  * `fromMe` (Sessão 4, 4.4.2): a Mensagem que a pessoa digitou no celular entra como `digitadaNoAparelho`, com o Contato (o
  * `remoteJid`) como `remetente`. O `pushName` dela é o do DONO do número e nunca vira o nome do Contato. O socket da Evolution
@@ -128,14 +134,13 @@ const STATUS_DA_EVOLUTION: Readonly<Record<string, "enviada" | "entregue" | "lid
   ERROR: "falhou",
 };
 
-/** `messages.update` (4.4.5): o tique de uma Mensagem que NÓS mandamos. Grupo e `status@broadcast` não entram (Sessão 6). */
+/** `messages.update` (4.4.5): o tique de uma Mensagem que NÓS mandamos (também ao grupo, Sessão 6). `status@broadcast` não entra. */
 function traduzirStatus(dados: unknown): readonly EventoDoProvedor[] {
   if (!ehObjeto(dados)) return ignorado("formato_invalido");
   const idExterno = typeof dados.keyId === "string" && dados.keyId !== "" ? dados.keyId : undefined;
   if (idExterno === undefined) return ignorado("status_sem_id");
   const jid = typeof dados.remoteJid === "string" ? dados.remoteJid : "";
   if (jid === "status@broadcast") return ignorado("status", idExterno);
-  if (jid.endsWith("@g.us")) return ignorado("grupo", idExterno);
   // A edição chega aqui com um status de enfeite (`SERVER_ACK`): quem trata a edição é `messages.edited`.
   if (ehObjeto(dados.message) && ehObjeto(dados.message.editedMessage)) return ignorado("edicao_no_status", idExterno);
   // `fromMe` falso é o recibo de uma Mensagem que o Contato mandou (o nosso celular a leu): o CRM não tem status dela.
@@ -154,7 +159,6 @@ function traduzirExclusao(dados: unknown): readonly EventoDoProvedor[] {
   if (idExterno === undefined) return ignorado("exclusao_sem_id");
   const jid = typeof dados.remoteJid === "string" ? dados.remoteJid : typeof chave.remoteJid === "string" ? chave.remoteJid : "";
   if (jid === "status@broadcast") return ignorado("status", idExterno);
-  if (jid.endsWith("@g.us")) return ignorado("grupo", idExterno);
   const fromMe = typeof dados.fromMe === "boolean" ? dados.fromMe : chave.fromMe === true;
   return [{ tipo: "exclusao", idExterno, porQuem: fromMe ? "celular_do_canal" : "remetente_externo", em: new Date().toISOString() }];
 }
@@ -183,8 +187,6 @@ function traduzirEdicao(dados: unknown): readonly EventoDoProvedor[] {
   const idExterno = typeof chave?.id === "string" && chave.id !== "" ? chave.id : undefined;
   if (idExterno === undefined) return ignorado("edicao_sem_id");
   if (ehRevogacao(dados.type)) return ignorado("revogacao", idExterno);
-  const jid = typeof chave?.remoteJid === "string" ? chave.remoteJid : "";
-  if (jid.endsWith("@g.us")) return ignorado("grupo", idExterno);
   const conteudo = textoDaEdicao(dados.editedMessage);
   if (conteudo === undefined) return ignorado("edicao_sem_texto", idExterno);
   return [{ tipo: "edicao", idExterno, conteudo, em: instanteEmMilissegundos(dados.timestampMs) ?? new Date().toISOString() }];
@@ -204,6 +206,18 @@ function numeroDoJid(jid: unknown): string | undefined {
   if (typeof jid !== "string" || !jid.endsWith(SUFIXO_DE_NUMERO)) return undefined;
   const digitos = jid.slice(0, -SUFIXO_DE_NUMERO.length);
   return /^\d{8,15}$/.test(digitos) ? digitos : undefined;
+}
+
+/**
+ * Sessão 6 (6.6.5): o número de quem escreveu no grupo. O `participant` pode vir como `@lid` (o grupo esconde o telefone);
+ * aí vale o Alt ou o Pn, quando a Evolution os manda. `reserva` é o número do próprio Canal, para a digitada no celular dele.
+ */
+function numeroDoParticipante(chave: Record<string, unknown>, reserva: unknown): string | undefined {
+  for (const candidato of [chave.participant, chave.participantAlt, chave.participantPn, reserva]) {
+    const digitos = numeroDoJid(candidato);
+    if (digitos !== undefined) return digitos;
+  }
+  return undefined;
 }
 
 /** O embrulho de legenda do documento (`documentWithCaptionMessage`): o que vale está em `message.message`. */
@@ -303,8 +317,8 @@ export function traduzirChamadaDaEvolution(corpo: unknown, instancia: string): r
   if (ehEvento(corpo.event, "messages.update")) return traduzirStatus(corpo.data);
   if (ehEvento(corpo.event, "messages.delete")) return traduzirExclusao(corpo.data);
   if (ehEvento(corpo.event, "messages.edited")) return traduzirEdicao(corpo.data);
-  const deGrupo = traduzirAvisoDeGrupo(corpo.event, corpo.data);
-  if (deGrupo !== undefined) return deGrupo;
+  const avisoDeGrupo = traduzirAvisoDeGrupo(corpo.event, corpo.data);
+  if (avisoDeGrupo !== undefined) return avisoDeGrupo;
   if (corpo.event !== EVENTO_DE_MENSAGEM) return [];
   const dados = corpo.data;
   if (!ehObjeto(dados) || !ehObjeto(dados.key)) return ignorado("formato_invalido");
@@ -314,16 +328,20 @@ export function traduzirChamadaDaEvolution(corpo: unknown, instancia: string): r
   const digitadaNoAparelho = chave.fromMe === true;
   const jid = typeof chave.remoteJid === "string" ? chave.remoteJid : "";
   if (jid === "status@broadcast") return ignorado("status", idExterno);
-  if (jid.endsWith("@g.us")) return ignorado("grupo", idExterno);
+  const deGrupo = jid.endsWith("@g.us");
   if (idExterno === undefined) return ignorado("sem_id");
 
-  // A Evolution já troca o `@lid` pelo Alt antes de emitir; se vier os dois, o Alt numérico é o número.
-  const digitos = numeroDoJid(jid) ?? (jid.endsWith("@lid") ? numeroDoJid(chave.remoteJidAlt) : undefined);
-  if (digitos === undefined) return ignorado("sem_numero", idExterno);
+  // A Evolution já troca o `@lid` pelo Alt antes de emitir; se vier os dois, o Alt numérico é o número. No grupo, quem escreveu é
+  // o participante (Sessão 6), e a digitada no celular do Canal sem participante é do próprio Canal (`sender`).
+  const digitos = deGrupo
+    ? numeroDoParticipante(chave, digitadaNoAparelho ? corpo.sender : undefined)
+    : (numeroDoJid(jid) ?? (jid.endsWith("@lid") ? numeroDoJid(chave.remoteJidAlt) : undefined));
+  if (digitos === undefined) return ignorado(deGrupo ? "grupo_sem_remetente" : "sem_numero", idExterno);
 
   const mensagem = desembrulhar(ehObjeto(dados.message) ? dados.message : {});
   const tipoDoCorpo = typeof dados.messageType === "string" ? dados.messageType : undefined;
   if (ehObjeto(mensagem.reactionMessage)) {
+    if (deGrupo) return ignorado("reacao_em_grupo", idExterno);
     // A Reação não é Mensagem: `reactionMessage.key.id` é a Mensagem reagida e o `key.fromMe` de fora diz quem reagiu.
     const reagida = ehObjeto(mensagem.reactionMessage.key) && typeof mensagem.reactionMessage.key.id === "string" ? mensagem.reactionMessage.key.id : "";
     if (reagida === "") return ignorado("reacao_sem_alvo", idExterno);
@@ -351,6 +369,7 @@ export function traduzirChamadaDaEvolution(corpo: unknown, instancia: string): r
     cargaBruta: semApikey(corpo),
     ...(digitadaNoAparelho ? { digitadaNoAparelho: true } : {}),
     ...(citada === undefined ? {} : { emRespostaAIdExterno: citada }),
+    ...(deGrupo ? { grupo: { identificadorExterno: jid } } : {}),
   };
 
   const estendida = ehObjeto(mensagem.extendedTextMessage) ? mensagem.extendedTextMessage : undefined;

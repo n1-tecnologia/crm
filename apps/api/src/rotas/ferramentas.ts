@@ -15,10 +15,14 @@
  *   POST   /ferramentas/grupos/:id/link/regenerar                                novo Link de convite
  *   POST   /ferramentas/grupos/:id/convites                                      mandar o Link a Contatos (pela Caixa)
  *   POST   /ferramentas/grupos/:id/sair                                          o número sai do grupo
+ *   POST   /ferramentas/grupos/:id/mensagens                                     Mensagem ao Grupo, pela fila de saída (201)
  *
  * O envelope é o do CRM (`./crm/comum.ts`): `{ ok: true, dados }`, e a recusa nunca viaja em 200. `dados` traz a
  * gravação recortada para o Membro (o mesmo recorte de `POST /operacoes`) e `avisos`, o que o WhatsApp não fez quando
  * fez só parte. Registradas na raiz de `app.ts`: herdam o JWT de Membro, e o suspenso não escreve.
+ *
+ * A Mensagem ao Grupo (6.6.5) é a exceção: não espera o WhatsApp. Ela grava a Mensagem `pendente` na Conversa do Grupo
+ * (`plataforma.conversas`) e o evento do outbox, e `dados` é `{ conversa, mensagem }`, como `POST /mensagens`.
  */
 
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
@@ -32,6 +36,7 @@ import { criarAcessoAoCrmPg, type AcessoAoCrm } from "../servicos/crm/acesso";
 import { criarServicoDeConversas } from "../servicos/crm/conversas";
 import { criarServicoDeMensagens } from "../servicos/crm/mensagens";
 import { criarEnvioDeTextoPelaCaixa, criarServicoDeGrupos, type ServicoDeGrupos } from "../servicos/ferramentas/grupos";
+import { criarServicoDeMensagemAoGrupo, type ServicoDeMensagemAoGrupo } from "../servicos/ferramentas/mensagem-ao-grupo";
 import type { ObterProvedorDeGrupos } from "../servicos/ferramentas/provedor-de-grupos";
 import { responder } from "./crm/comum";
 
@@ -98,6 +103,8 @@ const EDICAO = z
 const IMPORTACAO = z.object({ grupos: z.array(JID_DE_GRUPO).min(1).max(50) }).strict();
 const ADICAO = z.object({ contactIds: CONTATOS.min(1), comoAdministrador: z.boolean().optional() }).strict();
 const CONVITES = z.object({ contactIds: z.array(ID).min(1).max(100) }).strict();
+/** O texto da Mensagem ao Grupo; o domínio confere o vazio e o teto de novo (`conferirEnvioAoGrupo`). */
+const MENSAGEM_AO_GRUPO = z.object({ conteudo: z.string().max(10_000) }).strict();
 /** Sem corpo vale `{}`: só o Grupo em que o Canal é o único administrador exige a confirmação. */
 const SAIDA = z.object({ entendiIrreversivel: z.boolean().optional() }).strict().optional();
 
@@ -110,6 +117,8 @@ export interface OpcoesDeFerramentas {
   readonly provedorDoCanal?: ObterProvedorDeGrupos;
   /** Padrão: lê Papel e Membro de `plataforma.registros`. */
   readonly acesso?: AcessoAoCrm;
+  /** Injeção só para teste: troca o serviço da Mensagem ao Grupo por um falso. */
+  readonly mensagemAoGrupo?: ServicoDeMensagemAoGrupo;
 }
 
 export async function rotasDeFerramentas(app: FastifyInstance, opcoes: OpcoesDeFerramentas = {}): Promise<void> {
@@ -131,6 +140,8 @@ export async function rotasDeFerramentas(app: FastifyInstance, opcoes: OpcoesDeF
         registrar: (nivel, mensagem, dados) => app.log[nivel](dados ?? {}, mensagem),
       });
     })();
+  const mensagemAoGrupo =
+    opcoes.mensagemAoGrupo ?? criarServicoDeMensagemAoGrupo({ pool: obterPool, acesso: opcoes.acesso ?? criarAcessoAoCrmPg(obterPool) });
   const rotas = app.withTypeProvider<ZodTypeProvider>();
 
   // A foto e a capa viajam como data URL: o teto do corpo acompanha o das duas imagens (5 MB cada, em base64).
@@ -180,5 +191,9 @@ export async function rotasDeFerramentas(app: FastifyInstance, opcoes: OpcoesDeF
 
   rotas.post("/ferramentas/grupos/:id/sair", { schema: { params: PARAMS_GRUPO, body: SAIDA } }, async (request, reply) =>
     responder(reply, await grupos.sair(request.membro, request.params.id, request.body ?? {})),
+  );
+
+  rotas.post("/ferramentas/grupos/:id/mensagens", { schema: { params: PARAMS_GRUPO, body: MENSAGEM_AO_GRUPO } }, async (request, reply) =>
+    responder(reply, await mensagemAoGrupo.enviar(request.membro, request.params.id, request.body), 201),
   );
 }

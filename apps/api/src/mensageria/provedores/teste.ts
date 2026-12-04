@@ -63,6 +63,8 @@ const mensagem = z
     emRespostaAIdExterno: z.string().min(1).optional(),
     assunto: z.string().optional(),
     criadoEm: instante.optional(),
+    /** Sessão 6 (6.6.5): a Mensagem escrita num grupo, como o tradutor da Evolution a entrega. */
+    grupo: z.object({ identificadorExterno: z.string().regex(/@g\.us$/) }).strict().optional(),
   })
   .strict();
 

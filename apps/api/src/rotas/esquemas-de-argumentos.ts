@@ -67,7 +67,6 @@ import { COLABORACAO } from "./esquemas/colaboracao";
 import { COMUNIDADES } from "./esquemas/comunidades";
 import { CONFIGURACAO } from "./esquemas/configuracao";
 import { CONSTRUTOR_DE_AGENTES } from "./esquemas/construtor-de-agentes";
-import { CONVERSAS } from "./esquemas/conversas";
 import { DOCS } from "./esquemas/docs";
 import { ESCALA } from "./esquemas/escala";
 import { ESTRUTURA } from "./esquemas/estrutura";
@@ -104,7 +103,6 @@ export const ESQUEMAS = {
   ...TAREFAS,
   ...AUTOMACOES,
   ...FINANCEIRO,
-  ...CONVERSAS,
   ...IA,
   ...PASTAS_DE_CHAT,
   ...CONSTRUTOR_DE_AGENTES,

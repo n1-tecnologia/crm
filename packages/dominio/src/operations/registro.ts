@@ -171,15 +171,9 @@ import { archiveContainer, createFolder, createList, createSpace, moveContainer,
 import { archiveDoc, createDoc, moveDoc, reorderDocs, restoreDoc, trashDoc, updateDoc } from "./docs";
 
 // ── ferramentas/conversa-de-grupo.ts ────────────────────────────────────
-// Só as cinco que a Conversa de grupo na Caixa ainda chama (F14-D-05); o resto do módulo é
-// composição interna das Ferramentas e não entra aqui.
-import {
-  assignConversation,
-  reopenConversation,
-  resolveConversation,
-  toggleConversationStar,
-  trashConversation,
-} from "./ferramentas/conversa-de-grupo";
+// Nenhuma (Sessão 6, 6.6.6): a Conversa de grupo passou a `plataforma.conversas` e se resolve, reabre,
+// atribui e vai à lixeira pelas rotas da Caixa. O que sobrou do módulo é composição interna de Flow e
+// Automação (Sessão 7) e nunca entrou aqui.
 
 // ── ferramentas/notas.ts ───────────────────────────────────────────────
 import { adicionarNotaNoAtivo } from "./ferramentas/notas";
@@ -191,23 +185,20 @@ import { adicionarNotaNoAtivo } from "./ferramentas/notas";
 import { criarLinkDeCaptacao, editarLinkDeCaptacao, enviarLinkALixeira, restaurarLinkDaLixeira } from "./ferramentas/captacao";
 
 // ── ferramentas/grupos.ts ───────────────────────────────────────────────
-// Só as Ferramentas que não mexem no WhatsApp (Captação, Canal administrador, ciclo de vida) e o envio ao
-// Grupo (até a Conversa de grupo passar às tabelas, 6.6). As que mexem no WhatsApp (criar, importar,
+// Só as Ferramentas que não mexem no WhatsApp (Captação, Canal administrador, ciclo de vida). O envio ao Grupo
+// saiu na 6.6.6: a Mensagem mora em `plataforma.mensagens` e sai por `POST /ferramentas/grupos/:id/mensagens`.
+// As que mexem no WhatsApp (criar, importar,
 // sincronizar, editar, Link de convite, Participantes, sair) gravam o que o provedor RESPONDEU (`doProvedor`):
 // passam por `apps/api/src/rotas/ferramentas.ts`, que chama a Evolution antes. Aqui um cliente poderia forjar a
 // resposta do provedor. Pedidos de Entrada saem pelo mesmo motivo e porque a Evolution 2.4.0 não os tem (6.1.2).
 // receberPedidoDeEntrada, registrarEntradaNoGrupo, registrarSaidaDoGrupo e mudarPapelPeloProvedor ficam de
 // fora — Eventos do provedor, sem actingMemberId.
-// conversaDoGrupoOuCriar fica de fora — o 2º parâmetro é ActorRef, não
-// Id (não é um caso de uso de Membro: é chamada por outras operações com
-// o Ator já resolvido, inclusive `systemActor`).
 import {
   arquivarGrupo,
   ativarCaptacao,
   definirCanalDoGrupo,
   editarCaptacaoDoGrupo,
   enviarGrupoALixeira,
-  enviarMensagemAoGrupo,
   inativarCaptacao,
   restaurarGrupo,
   restaurarGrupoDaLixeira,
@@ -378,12 +369,6 @@ export const OPERACOES = {
   resolveTaskComment,
   setTaskTags,
   watchTask,
-  // ferramentas/conversa-de-grupo.ts
-  resolveConversation,
-  reopenConversation,
-  assignConversation,
-  trashConversation,
-  toggleConversationStar,
   // ai.ts
   decideApproval,
   decideProcessApproval,
@@ -525,7 +510,6 @@ export const OPERACOES = {
   restaurarGrupo,
   enviarGrupoALixeira,
   restaurarGrupoDaLixeira,
-  enviarMensagemAoGrupo,
   // ferramentas/flows.ts
   criarFlow,
   editarFlow,

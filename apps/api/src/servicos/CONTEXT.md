@@ -235,6 +235,13 @@ hora em hora, cada Grupo ativo de um número não oficial real, ativo e conectad
 não responde deixa o Grupo para a próxima rodada; outro erro encerra a rodada. Uma instância por vez (`pg_try_advisory_lock`) e
 só com `GRUPOS_CONFERENCIA_ATIVA=true` em `index.ts`; o registro leva só contagens.
 
+`ferramentas/mensagem-ao-grupo.ts` — `criarServicoDeMensagemAoGrupo(deps)` (6.6.5), por trás de
+`POST /ferramentas/grupos/:id/mensagens`: confere a regra (`conferirEnvioAoGrupo`, sobre o estado e o CRM lidos sem transação) e,
+numa transação do CRM, acha ou cria a Conversa do Grupo no Canal dele (`conversas.doGrupo` com trava; nasce na situação de
+`situacaoDaConversaDeGrupoNova`), grava a Mensagem `enviada` com o status inicial do Canal, enfileira `mensagem.enviar.v1` e avisa
+o tempo real, tudo no mesmo commit. O WhatsApp não é chamado aqui (é a fila de saída). A Mensagem que CHEGA de um grupo é do
+`processarNoGrupo` de `crm/recebimento.ts` (ver `../mensageria/CONTEXT.md`, "A Mensagem do grupo").
+
 `ferramentas/provedor-de-grupos.ts` — a porta `ProvedorDeGrupos` e o provedor SIMULADO, que vale só para Canal com
 `conexaoSimulada` (a regra do provedor de teste da mensageria, D-16-03) e guarda os grupos na memória do processo. A
 implementação real é a da Evolution (`mensageria/provedores/evolution/grupos.ts`, com o token da instância tirado do

@@ -1010,4 +1010,119 @@ describeComBanco("ServicoDeRecebimento — Postgres local", () => {
       expect(rows[0]!.estado).toBe("ativo");
     });
   });
+
+  describe("a Mensagem escrita num grupo (Sessão 6, 6.6.5)", () => {
+    const JID = "120363000000000001@g.us";
+    const PARTICIPANTE = "+5511987650001";
+
+    /** O Grupo como `plataforma.registros` o guarda (6.6.4): só o que o recebimento lê. */
+    async function semearGrupo(ws: string, dados: { readonly id: string; readonly canalId: string; readonly identificadorExterno?: string; readonly lifecycle?: string; readonly nome?: string }) {
+      await pool().query("insert into plataforma.registros (workspace_id, colecao, id, dados) values ($1, 'grupos', $2, $3::jsonb)", [
+        ws,
+        dados.id,
+        JSON.stringify({ id: dados.id, nome: dados.nome ?? "Turma de Março", canalId: dados.canalId, identificadorExterno: dados.identificadorExterno ?? JID, lifecycle: dados.lifecycle ?? "ativo" }),
+      ]);
+    }
+
+    async function espacoComGrupo(rotulo: string, opcoes: { readonly gruposHabilitados?: boolean } = {}) {
+      const c = await espaco(rotulo);
+      if (opcoes.gruposHabilitados) await pool().query("update plataforma.canais set grupos_habilitados = true where workspace_id = $1 and id = $2", [c.ws, c.canalId]);
+      await semearGrupo(c.ws, { id: "grp_turma", canalId: c.canalId });
+      return c;
+    }
+
+    const noGrupo = (extras: Partial<RecebidaDoProvedor> = {}) =>
+      evento({ idExterno: "grp-1", remetente: { tipo: "whatsapp", valor: PARTICIPANTE, nomeExibido: "Bia" }, grupo: { identificadorExterno: JID }, ...extras });
+
+    it("entra na Conversa do Grupo, sem Contato: nenhum Contato nasce e o participante fica em remetente_externo", async () => {
+      const c = await espacoComGrupo("grupo-novo");
+      const r = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+
+      expect(r).toMatchObject({ contatoId: null, contatoNovo: false, conversaNova: true, repetida: false });
+      expect(r.conversa).toMatchObject({ grupoId: "grp_turma", contatoId: null, titulo: "Turma de Março", canalId: c.canalId, filaId: "fila_vendas", participantes: [] });
+      expect(r.mensagem).toMatchObject({ direcao: "recebida", remetenteExterno: PARTICIPANTE, identificadorId: null, conteudo: "oi" });
+      expect(await contar(c.ws, "contatos")).toBe(0);
+    });
+
+    it("o Canal que não atende Grupos na Caixa guarda o histórico numa Conversa resolvida, que não reabre", async () => {
+      const c = await espacoComGrupo("grupo-sem-caixa");
+      const a = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+      expect(a.conversa.situacao).toBe("resolvida");
+
+      const b = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo({ idExterno: "grp-2" })));
+      expect(b).toMatchObject({ conversaNova: false, conversaReaberta: false });
+      expect(b.conversa).toMatchObject({ id: a.conversa.id, situacao: "resolvida" });
+      expect(await contar(c.ws, "conversas")).toBe(1);
+    });
+
+    it("o Canal que atende Grupos abre a Conversa, e a resolvida reabre com a Mensagem seguinte (sem janela)", async () => {
+      const c = await espacoComGrupo("grupo-com-caixa", { gruposHabilitados: true });
+      const a = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+      expect(a.conversa.situacao).toBe("aberta");
+
+      await pool().query("update plataforma.conversas set situacao = 'resolvida', resolvida_em = now() - interval '30 days' where workspace_id = $1 and id = $2", [c.ws, a.conversa.id]);
+      const b = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo({ idExterno: "grp-2" })));
+      expect(b).toMatchObject({ conversaNova: false, conversaReaberta: true });
+      expect(b.conversa).toMatchObject({ id: a.conversa.id, situacao: "aberta" });
+    });
+
+    it("a digitada no celular do Canal entra enviada e não reabre a Conversa resolvida", async () => {
+      const c = await espacoComGrupo("grupo-aparelho", { gruposHabilitados: true });
+      const a = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+      await pool().query("update plataforma.conversas set situacao = 'resolvida', resolvida_em = now() where workspace_id = $1 and id = $2", [c.ws, a.conversa.id]);
+
+      const b = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo({ idExterno: "grp-cel", digitadaNoAparelho: true, remetente: { tipo: "whatsapp", valor: "+5511977770001" } })));
+      expect(b.mensagem).toMatchObject({ direcao: "enviada", statusEntrega: "enviada", remetenteExterno: null });
+      expect(b.conversa).toMatchObject({ id: a.conversa.id, situacao: "resolvida" });
+    });
+
+    it("o participante que já é Contato liga a Mensagem ao Identificador dele, e o Contato arquivado continua arquivado", async () => {
+      const c = await espacoComGrupo("grupo-contato");
+      const contatos = criarRepositorioDeContatosPg(pool());
+      const contato = await contatos.inserir(c.ws, { nome: "Bia", modoCriacao: "manual", proprietarioId: "mem_dona", criadoPor: "mem_dona" });
+      const identificador = await contatos.inserirIdentificador(c.ws, contato.id, { tipo: "whatsapp", valor: PARTICIPANTE, principal: true });
+      await pool().query("update plataforma.contatos set estado = 'arquivado' where workspace_id = $1 and id = $2", [c.ws, contato.id]);
+
+      const r = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+      expect(r.mensagem.identificadorId).toBe(identificador.id);
+      expect(r.contatoId).toBeNull();
+      const { rows } = await pool().query<{ estado: string }>("select estado from plataforma.contatos where workspace_id = $1 and id = $2", [c.ws, contato.id]);
+      expect(rows[0]!.estado).toBe("arquivado");
+    });
+
+    it("o grupo que ninguém importou, o da lixeira e o de outro Canal com o mesmo identificador não recebem: GRUPO_NAO_IMPORTADO, nada gravado", async () => {
+      const c = await espaco("grupo-fora");
+      const outroCanal = await semearCanal(c.ws, { nome: "Outro", tipo: "whatsapp", provedor: "whatsapp-nao-oficial", identificadorExterno: "+5511977770002", conexao: "conectada", configuradoPor: "mem_dona" });
+      await semearGrupo(c.ws, { id: "grp_lixeira", canalId: c.canalId, identificadorExterno: "120363000000000009@g.us", lifecycle: "naLixeira" });
+      await semearGrupo(c.ws, { id: "grp_do_outro", canalId: outroCanal });
+
+      for (const identificadorExterno of [JID, "120363000000000009@g.us", "120363000000000404@g.us"]) {
+        const r = recusado(await servico.receberMensagem(c.ws, c.canalId, noGrupo({ idExterno: `fora-${identificadorExterno}`, grupo: { identificadorExterno } })));
+        expect(r).toMatchObject({ status: 404, codigo: "GRUPO_NAO_IMPORTADO" });
+      }
+      expect(await contar(c.ws, "conversas")).toBe(0);
+      expect(await contar(c.ws, "mensagens")).toBe(0);
+      expect(await contar(c.ws, "contatos")).toBe(0);
+    });
+
+    it("a repetida devolve a mesma Mensagem, sem Contato", async () => {
+      const c = await espacoComGrupo("grupo-repetida");
+      const a = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+      const b = valor(await servico.receberMensagem(c.ws, c.canalId, noGrupo()));
+      expect(b).toMatchObject({ repetida: true, contatoId: null });
+      expect(b.mensagem.id).toBe(a.mensagem.id);
+      expect(await contar(c.ws, "mensagens")).toBe(1);
+    });
+
+    it("duas primeiras Mensagens ao mesmo tempo terminam numa Conversa só (a corrida em conversas_do_grupo_uq é refeita)", async () => {
+      const c = await espacoComGrupo("grupo-corrida", { gruposHabilitados: true });
+      const [a, b] = await Promise.all([
+        servico.receberMensagem(c.ws, c.canalId, noGrupo({ idExterno: "corrida-a" })),
+        servico.receberMensagem(c.ws, c.canalId, noGrupo({ idExterno: "corrida-b" })),
+      ]);
+      expect(valor(a).conversa.id).toBe(valor(b).conversa.id);
+      expect(await contar(c.ws, "conversas")).toBe(1);
+      expect(await contar(c.ws, "mensagens")).toBe(2);
+    });
+  });
 });

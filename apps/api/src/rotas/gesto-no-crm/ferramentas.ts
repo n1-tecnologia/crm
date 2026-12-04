@@ -124,7 +124,6 @@ export const LER_DO_CRM_FERRAMENTAS: TabelaDeLeituras = {
   // as outras (criar, importar, sincronizar, editar, convite, Participantes, sair) são rotas de `rotas/ferramentas.ts`
   // desde a Sessão 6 (6.4.1), e as externas da Comunidade saíram de `OPERACOES` (6.1.2).
   definirCanalDoGrupo: leituraDasFerramentas(2),
-  enviarMensagemAoGrupo: leituraDasFerramentas(2),
   // Flow
   criarFlow: leituraDasFerramentas(1),
   editarFlow: leituraDasFerramentas(2),

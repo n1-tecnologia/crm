@@ -471,4 +471,82 @@ describeComBanco("rotas de Grupo (/ferramentas) contra a Evolution falsa (Sessã
       expect(falso.recebidas).toHaveLength(0);
     });
   });
+
+  describe("a Mensagem ao Grupo (6.6.5)", () => {
+    type Enviada = { conversa: { id: string; grupoId: string | null; contatoId: string | null; situacao: string; titulo: string }; mensagem: { id: string; direcao: string; statusEntrega: string | null; conteudo: string } };
+
+    it("grava a enviada pendente na Conversa do Grupo e o evento do outbox, sem chamar o WhatsApp na hora; a segunda usa a mesma Conversa", async () => {
+      const grupo = "120363999000000611@g.us";
+      const grupoId = await criarGrupoPelaRota(grupo, "Turma do aviso", ["ana"]);
+      const desde = falso.recebidas.length;
+
+      const primeira = await pedir("POST", `/ferramentas/grupos/${grupoId}/mensagens`, { conteudo: "bom dia, turma" });
+      const a = corpo(primeira);
+      expect(primeira.statusCode, a.error).toBe(201);
+      const enviada = a.dados as unknown as Enviada;
+      // O Canal não atende Grupos na Caixa: a Conversa guarda o histórico, resolvida.
+      expect(enviada.conversa).toMatchObject({ grupoId, contatoId: null, situacao: "resolvida", titulo: "Turma do aviso" });
+      expect(enviada.mensagem).toMatchObject({ direcao: "enviada", statusEntrega: "pendente", conteudo: "bom dia, turma" });
+      expect(recebidasDesde(desde)).toHaveLength(0);
+      const fila = await pool().query<{ event_type: string }>("select event_type from plataforma.integration_outbox where workspace_id = $1 and aggregate_id = $2", [espaco.workspaceId, enviada.mensagem.id]);
+      expect(fila.rows).toEqual([{ event_type: "mensagem.enviar.v1" }]);
+
+      const segunda = await pedir("POST", `/ferramentas/grupos/${grupoId}/mensagens`, { conteudo: "lembrete" });
+      expect(segunda.statusCode).toBe(201);
+      expect((corpo(segunda).dados as unknown as Enviada).conversa.id).toBe(enviada.conversa.id);
+
+      // A aba de conversa do Grupo acha a Conversa dele por `grupoId`, com o nome atual do Grupo.
+      const lista = await pedir("GET", `/conversas?grupoId=${grupoId}&estado=ativo`);
+      expect(lista.statusCode).toBe(200);
+      const itens = (lista.json() as { itens: Array<{ id: string; grupoNome: string | null; contatoId: string | null }> }).itens;
+      expect(itens).toEqual([expect.objectContaining({ id: enviada.conversa.id, grupoNome: "Turma do aviso", contatoId: null })]);
+
+      await pool().query("delete from plataforma.integration_outbox where workspace_id = $1", [espaco.workspaceId]);
+    });
+
+    it("a regra do Grupo recusa antes de gravar: texto vazio (409), Grupo que não existe (404) e corpo fora do esquema (400)", async () => {
+      const grupoId = await criarGrupoPelaRota("120363999000000602@g.us", "Turma vazia", ["ana"]);
+      const vazia = await pedir("POST", `/ferramentas/grupos/${grupoId}/mensagens`, { conteudo: "   " });
+      expect(vazia.statusCode).toBe(409);
+      expect(corpo(vazia)).toMatchObject({ codigo: "RECUSA_DO_DOMINIO", error: "Escreva a mensagem antes de enviar." });
+
+      const inexistente = await pedir("POST", "/ferramentas/grupos/grp_inexistente/mensagens", { conteudo: "oi" });
+      expect(inexistente.statusCode).toBe(404);
+      expect(corpo(inexistente).codigo).toBe("GRUPO_NAO_ENCONTRADO");
+
+      const foraDoEsquema = await pedir("POST", `/ferramentas/grupos/${grupoId}/mensagens`, { conteudo: "oi", anexos: [] });
+      expect(foraDoEsquema.statusCode).toBe(400);
+
+      const { rows } = await pool().query<{ n: number }>("select count(*)::int as n from plataforma.conversas where workspace_id = $1 and grupo_id = $2", [espaco.workspaceId, grupoId]);
+      expect(rows[0]!.n).toBe(0);
+    });
+
+    it("a Conversa do Grupo nas rotas da Caixa: reabre e resolve, não muda de Contato, e restaurar com outra viva do mesmo Grupo recusa", async () => {
+      const grupoId = await criarGrupoPelaRota("120363999000000621@g.us", "Turma da Caixa", ["ana"]);
+      const primeira = corpo(await pedir("POST", `/ferramentas/grupos/${grupoId}/mensagens`, { conteudo: "bom dia" })).dados as unknown as Enviada;
+      const id = primeira.conversa.id;
+      expect(primeira.conversa.situacao).toBe("resolvida");
+
+      const reaberta = await pedir("POST", `/conversas/${id}/reabrir`);
+      expect(reaberta.statusCode, corpo(reaberta).error).toBe(200);
+      expect((corpo(reaberta).dados as unknown as { conversa: { situacao: string } }).conversa.situacao).toBe("aberta");
+
+      // Sem Contato, "Mover" não tem o que trocar.
+      const mover = await pedir("POST", `/conversas/${id}/mover`, { contatoId: "ctt_qualquer" });
+      expect(mover.statusCode).toBe(409);
+      expect(corpo(mover).codigo).toBe("MOVER_INVALIDO");
+
+      expect((await pedir("POST", `/conversas/${id}/resolver`)).statusCode).toBe(200);
+      expect((await pedir("POST", `/conversas/${id}/lixeira`)).statusCode).toBe(200);
+
+      // A próxima Mensagem ao Grupo abre outra Conversa; a da lixeira não volta por cima dela.
+      const segunda = corpo(await pedir("POST", `/ferramentas/grupos/${grupoId}/mensagens`, { conteudo: "nova semana" })).dados as unknown as Enviada;
+      expect(segunda.conversa.id).not.toBe(id);
+      const restaurar = await pedir("POST", `/conversas/${id}/restaurar`);
+      expect(restaurar.statusCode).toBe(409);
+      expect(corpo(restaurar)).toMatchObject({ codigo: "CONVERSA_DO_GRUPO_JA_EXISTE", error: "Este Grupo já tem outra Conversa fora da lixeira neste Canal." });
+
+      await pool().query("delete from plataforma.integration_outbox where workspace_id = $1", [espaco.workspaceId]);
+    });
+  });
 });

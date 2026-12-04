@@ -345,15 +345,52 @@ describe("Grupos no CRM novo (15-22)", () => {
     await waitFor(() => expect(screen.getAllByText("Canal do CRM novo").length).toBeGreaterThan(0));
   });
 
-  it("(i) a Conversa do Grupo continua lida de state.conversations (F14-D-05) e a caixa de envio confere o Canal da api", async () => {
-    await montar(<ConversaDoGrupo grupoId="grp_turma_02" report={vi.fn()} />);
-    // As Mensagens vêm de `state.conversations`: o store do teste não tem Canais nem Contatos.
-    expect(screen.getByText(/Turma #02, sejam bem-vindos/)).toBeTruthy();
+  it("(i) a Conversa do Grupo vem de GET /conversas?grupoId= e GET /mensagens, e enviar vai por POST /ferramentas/grupos/:id/mensagens", async () => {
+    // Sessão 6 (6.6.5): a Conversa de grupo mora em `plataforma.conversas`; o estado antigo não tem mais nenhuma.
+    const conversa = { id: "cnv_turma_02", canalId: CANAL_DO_SEED, contatoId: null, grupoId: "grp_turma_02", situacao: "aberta", naoLidas: 0 };
+    const mensagem = {
+      id: "msg_1",
+      conversaId: conversa.id,
+      canalId: CANAL_DO_SEED,
+      direcao: "recebida",
+      ator: { tipo: "integration", id: CANAL_DO_SEED },
+      remetenteExterno: "+5511900000001",
+      conteudo: "Turma #02, sejam bem-vindos!",
+      anexos: [],
+      marcacaoExclusao: null,
+      criadoEm: "2026-10-02T10:00:00.000Z",
+    };
+    const corpos: unknown[] = [];
+    const padrao = fetchMock.getMockImplementation() as (url: string, init?: { body?: string; method?: string }) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: { body?: string; method?: string }) => {
+      const alvo = new URL(String(url));
+      if (alvo.pathname === "/conversas") return resposta({ ok: true, itens: alvo.searchParams.get("grupoId") === "grp_turma_02" ? [conversa] : [], total: 1 });
+      if (alvo.pathname === "/mensagens") return resposta({ ok: true, itens: alvo.searchParams.get("conversaId") === conversa.id ? [mensagem] : [], total: 1 });
+      if (alvo.pathname === "/ferramentas/grupos/grp_turma_02/mensagens" && init?.method === "POST") {
+        corpos.push(JSON.parse(init.body ?? "{}"));
+        return resposta({ ok: true, dados: { conversa, mensagem: { ...mensagem, id: "msg_2", direcao: "enviada" } } });
+      }
+      return padrao(url, init);
+    });
+    const report = vi.fn();
+    await montar(<ConversaDoGrupo grupoId="grp_turma_02" report={report} />);
+
+    await waitFor(() => expect(screen.getByText("Turma #02, sejam bem-vindos!")).toBeTruthy());
+    expect(chamadasA(/\/conversas\?.*grupoId=grp_turma_02/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Abrir na Caixa de Entrada" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/cnv_turma_02");
+
     const caixa = screen.getByLabelText("Mensagem ao Grupo") as HTMLTextAreaElement;
     // Enquanto os Canais não chegam a recusa fica quieta; depois disso o Canal da api (`chn_wpp`) libera a caixa.
     await waitFor(() => expect(chamadasA(/\/canais\?/).length).toBeGreaterThan(0));
     await act(async () => undefined);
     expect(caixa.readOnly).toBe(false);
+    fireEvent.change(caixa, { target: { value: "Aula amanhã às 9h." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    });
+    await waitFor(() => expect(report).toHaveBeenCalledWith({ ok: true }, "Mensagem enviada ao Grupo."));
+    expect(corpos).toEqual([{ conteudo: "Aula amanhã às 9h." }]);
+    expect(gravados).toHaveLength(0);
   });
 });
 

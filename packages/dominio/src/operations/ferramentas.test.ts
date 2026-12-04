@@ -13,7 +13,6 @@ import type { CrmDasFerramentas, Flow, Grupo, GrupoDoProvedor, VersaoDeFlow } fr
 import {
   camposDeFlow,
   cliquesContabilizados,
-  conversaDoGrupo,
   grupoDeAvisos,
   membrosDaComunidade,
   membrosDoGrupo,
@@ -60,8 +59,8 @@ import {
   enviarFlow,
   enviarComunidadeALixeira,
   enviarGrupoALixeira,
-  enviarMensagemAComunidade,
-  enviarMensagemAoGrupo,
+  conferirEnvioAoGrupo,
+  grupoDeAvisosParaEnviar,
   importarGruposDoCanal,
   numeroExibido,
   numerosAResolver,
@@ -377,22 +376,22 @@ describe("Grupos — Participações e Captação", () => {
     expect(state.activity.length).toBe(atividades);
   });
 
-  it("RN-GRP-13 / INV-GRP-05 — enviar cria a Conversa de grupo uma vez, sem Contato, aberta com Grupos habilitados; resolvida sem", () => {
+  it("RN-GRP-13 (6.6.6) — conferir o envio ao Grupo não grava nada e devolve por onde sai: o Canal e o identificador do grupo", () => {
     const t1 = grupo("grp_turma_01");
-    expect(conversaDoGrupo(state, t1)).toBeUndefined();
-    const a = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t1.id, { content: "Aula amanhã!" }, crmDoSeed(state)));
-    expect(a.conversa.contactId).toBeUndefined();
-    expect(a.conversa.groupIdentifier?.externalId).toBe(t1.identificadorExterno);
-    expect(a.conversa.state).toBe("aberta");
-    expect(a.mensagem.direction).toBe("enviada");
-    const b = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t1.id, { content: "Trazer dúvidas." }, crmDoSeed(state)));
-    expect(b.conversa.id).toBe(a.conversa.id);
-    expect(state.conversations.filter((c) => c.groupIdentifier?.externalId === t1.identificadorExterno)).toHaveLength(1);
-    expect(state.activity.filter((x) => x.action === "Mensagem enviada ao Grupo" && x.objectId === t1.id)).toHaveLength(2);
-    const semGrupos: CrmDasFerramentas = { ...crmDoSeed(state), canais: crmDoSeed(state).canais.map((c) => (c.id === "chn_wpp" ? { ...c, gruposHabilitados: false } : c)) };
-    const t3 = grupo("grp_turma_03");
-    const c = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t3.id, { content: "Oi" }, semGrupos));
-    expect(c.conversa.state).toBe("resolvida");
+    const conversas = state.conversations.length;
+    const atividades = state.activity.length;
+    const r = unwrap(conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "Aula amanhã!" }, crmDoSeed(state)));
+    expect(r.grupo.id).toBe(t1.id);
+    expect(r.canalId).toBe(t1.canalId);
+    expect(r.identificadorExterno).toBe(t1.identificadorExterno);
+    expect(state.conversations).toHaveLength(conversas);
+    expect(state.activity).toHaveLength(atividades);
+    const vazio = conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "   " }, crmDoSeed(state));
+    expect(vazio.ok).toBe(false);
+    if (!vazio.ok) expect(vazio.field).toBe("conteudo");
+    const longo = conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "x".repeat(10_001) }, crmDoSeed(state));
+    expect(longo.ok).toBe(false);
+    expect(conferirEnvioAoGrupo(state, "mem_julia", "grp_nao_existe", { conteudo: "Oi" }, crmDoSeed(state)).ok).toBe(false);
   });
 
   it("sair do Grupo — só administrar; único administrador exige confirmação; fica inacessível e o Link de convite some; não arquiva", () => {
@@ -615,18 +614,14 @@ describe("Comunidades", () => {
     expect(membrosDoGrupo(avisos).filter((p) => p.contactId === "cnt_16")).toHaveLength(1);
   });
 
-  it("RN-COM-05 — enviar à Comunidade é enviar ao Grupo de avisos, com Registro na Comunidade", () => {
-    const r = unwrap(enviarMensagemAComunidade(state, "mem_julia", COMUNIDADE_ALUNOS_ID, { content: "Aviso geral" }, crmDoSeed(state)));
-    expect(r.grupoDeAvisos.id).toBe("grp_avisos_ff");
-    expect(r.conversa.id).toBe("cnv_grp_avisos");
-    expect(state.activity.find((a) => a.action === "Mensagem enviada à Comunidade" && a.objectId === COMUNIDADE_ALUNOS_ID && a.detail?.includes("Aviso geral"))).toBeTruthy();
-    expect(state.activity.find((a) => a.action === "Mensagem enviada ao Grupo" && a.objectId === "grp_avisos_ff" && a.detail?.includes("Aviso geral"))).toBeTruthy();
+  it("RN-COM-05 — enviar à Comunidade é enviar ao Grupo de avisos dela", () => {
+    expect(unwrap(grupoDeAvisosParaEnviar(state, COMUNIDADE_ALUNOS_ID)).id).toBe("grp_avisos_ff");
   });
 
   it("Comunidade na lixeira — enviar à Comunidade recusa pela Comunidade, mesmo com o Grupo de avisos ativo (INV-COM-01)", () => {
     unwrap(enviarComunidadeALixeira(state, "mem_thiago", COMUNIDADE_ALUNOS_ID));
     expect(grupo("grp_avisos_ff").lifecycle).toBe("ativo");
-    const r = enviarMensagemAComunidade(state, "mem_julia", COMUNIDADE_ALUNOS_ID, { content: "Oi" }, crmDoSeed(state));
+    const r = grupoDeAvisosParaEnviar(state, COMUNIDADE_ALUNOS_ID);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("A Comunidade está na lixeira.");
   });
@@ -841,16 +836,13 @@ describe("Flows — Versões, envio e resposta", () => {
   });
 });
 
-/** Realce (movimento §4.4): criar nomeia o Ativo; enviar ao Grupo nomeia a Mensagem — é ela que surge. */
+/** Realce (movimento §4.4): criar nomeia o Ativo — é ele que surge. */
 describe("Realce — o resultado nomeia o registro tocado", () => {
-  it("criarGrupo devolve o id do Grupo; enviarMensagemAoGrupo, o da Mensagem", () => {
+  it("criarGrupo devolve o id do Grupo", () => {
     const g = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Turma Realce", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] }), crmDoSeed(state));
     expect(g.ok).toBe(true);
     if (!g.ok) return;
     expect(g.id).toBe(g.value.grupo.id);
-    const m = enviarMensagemAoGrupo(state, "mem_julia", g.value.grupo.id, { content: "Acendeu?" }, crmDoSeed(state));
-    expect(m.ok).toBe(true);
-    if (m.ok) expect(m.id).toBe(m.value.mensagem.id);
   });
 });
 
@@ -925,12 +917,11 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
     if (!fora.ok) expect(fora.error).toMatch(/não está ativo/);
   });
 
-  it("Grupo — enviar ao Grupo confere o Canal em crm.canais, e a Conversa do Grupo continua em state.conversations (F14-D-05)", () => {
-    const sem = enviarMensagemAoGrupo(state, "mem_julia", "grp_turma_01", { content: "Oi" }, vazio);
+  it("Grupo — enviar ao Grupo confere o Canal em crm.canais (a Conversa do Grupo mora nas tabelas desde a 6.6.6)", () => {
+    const sem = conferirEnvioAoGrupo(state, "mem_julia", "grp_turma_01", { conteudo: "Oi" }, vazio);
     expect(sem.ok).toBe(false);
-    const r = unwrap(enviarMensagemAoGrupo(state, "mem_julia", "grp_turma_01", { content: "Aula amanhã!" }, crmDoSeed(state)));
-    expect(state.conversations.some((c) => c.id === r.conversa.id)).toBe(true);
-    expect(r.conversa.groupIdentifier?.externalId).toBe(grupo("grp_turma_01").identificadorExterno);
+    const r = unwrap(conferirEnvioAoGrupo(state, "mem_julia", "grp_turma_01", { conteudo: "Aula amanhã!" }, crmDoSeed(state)));
+    expect(r.identificadorExterno).toBe(grupo("grp_turma_01").identificadorExterno);
   });
 
   it("Grupo — o nome do Canal e do Contato no Registro vêm de crm", () => {
@@ -988,12 +979,10 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
 // O Canal do Grupo e do Flow existe só em `crm.canais` (o que o servidor lê da tabela): o envio, a abertura
 // de atendimento e a Resposta de Flow o acham ali (15-42: o estado nem é consultado).
 describe("Ferramentas — o Canal vem só de crm.canais (15-33, 15-42)", () => {
-  it("enviarMensagemAoGrupo envia pelo Canal que só existe em crm.canais", () => {
+  it("conferirEnvioAoGrupo aceita o Canal que só existe em crm.canais", () => {
     const crm = crmDoSeed(state);
     const t1 = grupo("grp_turma_01");
-    const r = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t1.id, { content: "Aula amanhã!" }, crm));
-    expect(r.mensagem.direction).toBe("enviada");
-    expect(r.conversa.messages.at(-1)?.id).toBe(r.mensagem.id);
+    expect(unwrap(conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "Aula amanhã!" }, crm)).canalId).toBe(t1.canalId);
   });
 
   it("enviarFlow envia pelo Canal publicador que só existe em crm.canais", () => {
@@ -1017,7 +1006,7 @@ describe("Ferramentas — o Canal vem só de crm.canais (15-33, 15-42)", () => {
   });
 
   it("um Canal que crm.canais não tem continua recusado", () => {
-    const r = enviarMensagemAoGrupo(state, "mem_julia", grupo("grp_turma_01").id, { content: "x" }, { canais: [], contatos: [] });
+    const r = conferirEnvioAoGrupo(state, "mem_julia", grupo("grp_turma_01").id, { conteudo: "x" }, { canais: [], contatos: [] });
     expect(r.ok).toBe(false);
   });
 });

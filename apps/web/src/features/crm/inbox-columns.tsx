@@ -43,13 +43,11 @@ import {
   useTemRespostaDaChave,
   type FiltroDeConversasNaTela,
 } from "@/dados/crm/conversas";
-import { useData, useRun, useSession } from "@/dados/store";
+import { useData, useSession } from "@/dados/store";
 import { marcarSeMuda } from "@/features/shell/navegacao";
 import { useRecente } from "@/features/shell/recente";
 // "Não lida" e a última atividade moram no domínio: o resumo do Início conta as mesmas mensagens novas.
-import { naoLidas, ultimaAtividade as lastActivity } from "@n1/dominio/derive-resumo";
 import { rotuloDoCanal } from "@n1/dominio/derive-conversacional";
-import { toggleConversationStar } from "@n1/dominio/operations";
 import { capacidadesDoCanal } from "@n1/dominio/crm/capacidades";
 import { PROVEDORES } from "@n1/dominio/provedores-de-canal";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
@@ -76,7 +74,6 @@ import {
 import type { Canal } from "@n1/dominio/crm/canais";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import type { ConversaNaLista, SituacaoDaConversa } from "@n1/dominio/crm/conversas";
-import type { ConversaDeGrupo } from "@n1/dominio/types";
 import { NINGUEM_ATRIBUIDO } from "@/features/crm/ninguem-atribuido";
 
 const SCOPES = [
@@ -699,15 +696,9 @@ export function explicacaoDaJanela(canal: Pick<Canal, "tipo" | "provedor">): str
   return `Passaram ${horas} h desde a última Mensagem do Contato: ${regra}.`;
 }
 
-/** A Conversa de Grupo (F14-D-05) só existe no estado antigo: não tem linha em `plataforma.conversas`. */
-export function ehConversaDeGrupo(conversa: ConversaDeGrupo): boolean {
-  return conversa.lifecycle === "ativo" && conversa.groupIdentifier !== undefined;
-}
-
-/** Um item da lista, venha de `plataforma.conversas` ou do Grupo do estado antigo. */
+/** Um item da lista: uma linha de `plataforma.conversas`, com Contato ou, desde a Sessão 6, de um Grupo. */
 interface ItemDaCaixa {
   readonly id: string;
-  readonly origem: "crm" | "grupo";
   readonly nome: string;
   readonly rosto: "contato" | "grupo" | "desconhecido";
   readonly previa: string;
@@ -722,9 +713,26 @@ interface ItemDaCaixa {
 }
 
 function itemDoCrm(conversa: ConversaNaLista): ItemDaCaixa {
+  // Sessão 6 (6.6.5): a Conversa de um Grupo não tem Contato; o nome é o do Grupo agora (o título é o de quando ela nasceu).
+  if (conversa.grupoId !== null) {
+    const nome = conversa.grupoNome ?? conversa.titulo;
+    return {
+      id: conversa.id,
+      nome,
+      rosto: "grupo",
+      previa: conversa.titulo !== nome ? conversa.titulo : "",
+      atividadeEm: conversa.atualizadoEm,
+      naoLidas: conversa.naoLidas,
+      estrela: conversa.estrela,
+      canalId: conversa.canalId,
+      situacao: conversa.situacao,
+      adiada: conversa.adiadaAte !== null,
+      semContatoResolvido: false,
+      ultimaRecebidaEm: conversa.ultimaRecebidaEm,
+    };
+  }
   return {
     id: conversa.id,
-    origem: "crm",
     nome: conversa.contatoNome ?? "Contato não resolvido",
     rosto: conversa.contatoNome === null ? "desconhecido" : "contato",
     // O título nasce como o nome do Contato: repeti-lo na segunda linha seria ruído.
@@ -740,50 +748,11 @@ function itemDoCrm(conversa: ConversaNaLista): ItemDaCaixa {
   };
 }
 
-function itemDoGrupo(conversa: ConversaDeGrupo, membroId: string): ItemDaCaixa {
-  const ultimaRecebida = [...conversa.messages]
-    .filter((m) => m.direction === "recebida")
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .at(-1);
-  const ultima = [...conversa.messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
-  return {
-    id: conversa.id,
-    origem: "grupo",
-    nome: conversa.groupIdentifier?.name ?? conversa.title,
-    rosto: "grupo",
-    previa: ultima ? (ultima.deletionMark ? "Mensagem apagada" : ultima.content) : conversa.title,
-    atividadeEm: lastActivity(conversa),
-    naoLidas: naoLidas(conversa, membroId),
-    estrela: conversa.starredBy.includes(membroId),
-    canalId: conversa.channelId,
-    situacao: conversa.state,
-    adiada: conversa.snooze !== undefined,
-    semContatoResolvido: false,
-    ultimaRecebidaEm: ultimaRecebida?.createdAt ?? null,
-  };
-}
-
 function ordenarItens(itens: readonly ItemDaCaixa[], ordem: Ordem): ItemDaCaixa[] {
   const maisRecentes = (a: ItemDaCaixa, b: ItemDaCaixa) => b.atividadeEm.localeCompare(a.atividadeEm);
   if (ordem === "antigos") return [...itens].sort((a, b) => maisRecentes(b, a));
   if (ordem === "naoLidas") return [...itens].sort((a, b) => b.naoLidas - a.naoLidas || maisRecentes(a, b));
   return [...itens].sort(maisRecentes);
-}
-
-/** O Grupo entra no recorte da Caixa pelas mesmas regras de escopo, estado, Canal, Fila e aba. */
-function grupoNoRecorte(
-  conversa: ConversaDeGrupo,
-  recorte: { readonly escopo: string; readonly situacao: string; readonly canalId: string; readonly filaId: string },
-  membroId: string,
-): boolean {
-  return (
-    ehConversaDeGrupo(conversa) &&
-    matchesScope(conversa, recorte.escopo, membroId) &&
-    (recorte.situacao === "todos" || conversa.state === recorte.situacao) &&
-    (recorte.canalId === "todos" || conversa.channelId === recorte.canalId) &&
-    (recorte.filaId === "todas" ||
-      (recorte.filaId === "semFila" ? conversa.queueId === undefined : conversa.queueId === recorte.filaId))
-  );
 }
 
 /** "1 Conversa", "18 Conversas", "1.234 Conversas", "0 Conversas": o plural e o milhar da contagem pt-BR, nunca "Conversa(s)". */
@@ -879,7 +848,7 @@ function VazioDaCaixa({
 
 /**
  * A lista da Caixa: as Conversas de `plataforma.conversas`, por `GET /conversas`
- * (`useConversas`), mais as de Grupo, que seguem no estado antigo (F14-D-05). O
+ * (`useConversas`), as de Grupo inclusive (Sessão 6, 6.6.6). O
  * escopo, a aba, a situação, o Canal e a Fila viram filtros da api; a ordem é
  * aplicada à página carregada e os contadores são o `total` da api. O Canal vem
  * de `useCanais` e a janela de resposta do que a lista já traz
@@ -904,7 +873,6 @@ function ListaDaCaixa({
   aoMudarErro,
 }: PropsDaLista) {
   const { memberId } = useSession();
-  const run = useRun();
   const recente = useRecente();
   const fmt = useFormat();
   const idBase = useId();
@@ -914,7 +882,6 @@ function ListaDaCaixa({
   const [marcadas, setMarcadas] = useState<Readonly<Record<string, boolean>>>({});
   const filaDeGravacao = useRef<Record<string, Promise<unknown>>>({});
 
-  const conversasAntigas = useData((data) => data.conversations);
   const canais = useCanais({ limite: LIMITES_CRM.paginaMaxima });
 
   const noCliente = recorteNoCliente(escopo, filaId);
@@ -935,23 +902,8 @@ function ListaDaCaixa({
   const naoLidosNoRecorte = useRecorte({ ...doRecorte, naoLidas: true, limite: 1 }, noCliente);
   const marcadosNoRecorte = useRecorte({ ...doRecorte, comEstrela: true, limite: 1 }, noCliente);
 
-  const recorteDoGrupo = { escopo, situacao, canalId, filaId };
-  // O Grupo segue no estado antigo: a busca o recorta aqui, pelo nome, como a api recorta a Conversa pelo título.
-  const termo = busca.toLocaleLowerCase("pt-BR");
-  const gruposDoRecorte = conversasAntigas.filter(
-    (c) =>
-      grupoNoRecorte(c, recorteDoGrupo, memberId) &&
-      (termo === "" || (c.groupIdentifier?.name ?? c.title).toLocaleLowerCase("pt-BR").includes(termo)),
-  );
-  const gruposDaAba = gruposDoRecorte.filter((c) =>
-    aba === "naoLidos" ? naoLidas(c, memberId) > 0 : aba === "marcados" ? c.starredBy.includes(memberId) : true,
-  );
-
-  const itens = ordenarItens(
-    [...lista.itens.map(itemDoCrm), ...gruposDaAba.map((c) => itemDoGrupo(c, memberId))],
-    ordem,
-  );
-  const total = lista.total + gruposDaAba.length;
+  const itens = ordenarItens(lista.itens.map(itemDoCrm), ordem);
+  const total = lista.total;
   /*
     crm-09: com a lista em erro, nenhum número dela fica à vista — um contador
     velho ao lado de "não conseguimos carregar" afirma o que a tela não sabe.
@@ -969,22 +921,17 @@ function ListaDaCaixa({
     if (emErro) return undefined;
     const contagem = qual === "naoLidos" ? naoLidosNoRecorte : qual === "marcados" ? marcadosNoRecorte : undefined;
     if (!contagem || contagem.erro !== undefined) return undefined;
-    const grupos = qual === "naoLidos" ? gruposDoRecorte.filter((c) => naoLidas(c, memberId) > 0).length : gruposDoRecorte.filter((c) => c.starredBy.includes(memberId)).length;
-    return contagem.total + grupos;
+    return contagem.total;
   };
   const haMais = !noCliente && lista.itens.length < lista.total && limite < LIMITES_CRM.paginaMaxima;
 
   /**
-   * Estrela do Membro. Conversa do CRM: `PUT /conversas/:id/marcacao`, uma de cada
-   * vez por Conversa (a ordem dos cliques é a ordem gravada) e cada clique parte
-   * do valor que o anterior deixou; a recusa desfaz o que a tela mostrava. O
-   * Grupo não tem Conversa nas tabelas e segue pela operação antiga.
+   * Estrela do Membro: `PUT /conversas/:id/marcacao`, uma de cada vez por Conversa
+   * (a ordem dos cliques é a ordem gravada) e cada clique parte do valor que o
+   * anterior deixou; a recusa desfaz o que a tela mostrava. Vale também para a
+   * Conversa de um Grupo, que mora na mesma tabela (Sessão 6).
    */
   const alternarEstrela = (item: ItemDaCaixa) => {
-    if (item.origem === "grupo") {
-      run((data, id) => toggleConversationStar(data, id, item.id));
-      return;
-    }
     const novo = !(marcadas[item.id] ?? item.estrela);
     const sem = (atual: Readonly<Record<string, boolean>>) =>
       Object.fromEntries(Object.entries(atual).filter(([id]) => id !== item.id));
@@ -1116,7 +1063,7 @@ function ListaDaCaixa({
                 : undefined;
               const aberta = item.id === abertaId;
               const porLer = item.naoLidas;
-              const marcada = item.origem === "crm" ? (marcadas[item.id] ?? item.estrela) : item.estrela;
+              const marcada = marcadas[item.id] ?? item.estrela;
               // A janela fechada só importa a quem ainda vai responder: na Conversa resolvida o marcador seria ruído.
               const janelaExpirada = item.situacao !== "resolvida" && foraDaJanela(canal, item.ultimaRecebidaEm, agora);
               const idDaJanela = `${idBase}-janela-${item.id}`;
@@ -1263,14 +1210,4 @@ export function scopeTitle(scope: string): string {
   if (scope === "semFila") return "Conversas sem Fila";
   if (scope === "adiadas") return "Conversas adiadas";
   return "Caixa de Entrada da equipe";
-}
-
-export function matchesScope(conversation: ConversaDeGrupo, scope: string, memberId: string): boolean {
-  if (scope === "minhas") {
-    return conversation.assignee?.kind === "member" && conversation.assignee.id === memberId;
-  }
-  if (scope === "semAtribuido") return conversation.assignee === undefined;
-  if (scope === "semFila") return conversation.queueId === undefined;
-  if (scope === "adiadas") return conversation.snooze !== undefined;
-  return true;
 }

@@ -1005,17 +1005,18 @@ describeComBanco("POST /operacoes — resposta recortada pelo que o Membro enxer
     expect(corpo.diferenca?.removidos ?? []).toHaveLength(0);
   });
 
-  it("1.2.1 — o Membro suspenso chama toggleConversationStar e recebe 403; depois, a Conversa continua sem estrela no banco", async () => {
-    const conversa = espaco.estado.conversations.find((c) => c.lifecycle === "ativo");
-    expect(conversa, "o seed precisa de uma Conversa de grupo ativa").toBeDefined();
-    const resposta = await chamar(TOKENS_DE_VAZAMENTO.suspenso, "toggleConversationStar", [conversa!.id]);
+  it("1.2.1 — o Membro suspenso chama updateTag e recebe 403; depois, a Tag continua com o nome no banco", async () => {
+    // Sessão 6: a operação de antes (toggleConversationStar) saiu com a Conversa de grupo antiga.
+    const tag = espaco.estado.tags[0];
+    expect(tag, "o seed precisa de uma Tag").toBeDefined();
+    const resposta = await chamar(TOKENS_DE_VAZAMENTO.suspenso, "updateTag", [tag!.id, { name: "Renomeada pelo suspenso" }]);
     expect(resposta.statusCode, resposta.body.slice(0, 200)).toBe(403);
     expect(resposta.json()).toEqual({ ok: false, error: FRASE_DE_SUSPENSO, codigo: "SUSPENSO" });
 
     const cliente = await pool().connect();
     try {
       const { state } = await hidratar(cliente, espaco.workspaceId);
-      expect(state.conversations.find((c) => c.id === conversa!.id)?.starredBy).toEqual(conversa!.starredBy);
+      expect(state.tags.find((t) => t.id === tag!.id)?.name).toBe(tag!.name);
     } finally {
       cliente.release();
     }

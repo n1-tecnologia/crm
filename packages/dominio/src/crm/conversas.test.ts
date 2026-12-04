@@ -16,6 +16,9 @@ import {
   tituloDaConversa,
   validarAtribuicao,
   validarLixeira,
+  ehConversaComContato,
+  ehConversaDeGrupo,
+  situacaoDaConversaDeGrupoNova,
   validarMover,
   validarMarcacao,
   validarNovaConversa,
@@ -295,5 +298,27 @@ describe("validarNovaConversa com modelo (7.3)", () => {
 
   it("sem modelo a primeira Mensagem continua obrigatória", () => {
     expect(validarNovaConversa({ canalId: "k1", contatoId: "p1", mensagem: { conteudo: "  " } })).toMatchObject({ ok: false, field: "conteudo" });
+  });
+});
+
+describe("Conversa de grupo (Sessão 6, 6.6.5: sem Contato, com Grupo)", () => {
+  const deGrupo = { contatoId: null, grupoId: "grp_1" } as const;
+  const comContato = { contatoId: "c1", grupoId: null } as const;
+
+  it("ehConversaDeGrupo e ehConversaComContato separam as duas pelo campo que existe", () => {
+    expect(ehConversaDeGrupo(deGrupo)).toBe(true);
+    expect(ehConversaComContato(deGrupo)).toBe(false);
+    expect(ehConversaDeGrupo(comContato)).toBe(false);
+    expect(ehConversaComContato(comContato)).toBe(true);
+  });
+
+  it("a Conversa de grupo nasce aberta quando o Canal atende Grupos e resolvida quando não atende", () => {
+    expect(situacaoDaConversaDeGrupoNova(true)).toBe("aberta");
+    expect(situacaoDaConversaDeGrupoNova(false)).toBe("resolvida");
+  });
+
+  it("a Conversa de grupo não muda de Contato e volta da lixeira sem Contato para conferir", () => {
+    expect(validarMover({ estado: "ativo", contatoId: null }, { id: "c2", estado: "ativo" })).toEqual({ ok: false, error: "A Conversa de um Grupo não tem Contato para trocar." });
+    expect(validarRestauracao({ estado: "na_lixeira" }, null)).toEqual({ ok: true, value: undefined });
   });
 });

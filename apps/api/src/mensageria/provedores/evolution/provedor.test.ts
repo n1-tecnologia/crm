@@ -291,3 +291,42 @@ describe("provedor da Evolution: a resposta citada (4.4.4)", () => {
     expect(corpo).toEqual({ number: "5511987654321", text: "certo, combinado" });
   });
 });
+
+describe("provedor da Evolution: a Mensagem ao Grupo (Sessão 6, 6.6.5)", () => {
+  const GRUPO = "120363000000000001@g.us";
+  async function enviarAoGrupo(envio: Partial<Parameters<ReturnType<typeof criarProvedorEvolution>["enviar"]>[1]>) {
+    const falso = await criarServidorFalso();
+    try {
+      const provedor = criarProvedorEvolution({ url: falso.url, timeoutMs: 2_000 });
+      falso.enfileirar({ kind: "ok", status: 201, corpo: { key: { remoteJid: GRUPO, fromMe: true, id: "3EB0GR" }, status: "PENDING" } });
+      const r = await provedor.enviar(canalDaEvolution(), { mensagemId: "m1", destino: { tipo: "grupo", valor: GRUPO }, conteudo: "bom dia, turma", ...envio });
+      return { r, recebidas: [...falso.recebidas] };
+    } finally {
+      await falso.fechar();
+    }
+  }
+
+  it("o texto vai ao identificador do grupo como ele é (`…@g.us`), sem virar só dígitos", async () => {
+    const { r, recebidas } = await enviarAoGrupo({});
+    expect(r).toMatchObject({ ok: true, idExterno: "3EB0GR" });
+    expect(recebidas[0]!.corpo).toEqual({ number: GRUPO, text: "bom dia, turma" });
+  });
+
+  it("a citação num grupo aponta para o chat do grupo", async () => {
+    const { recebidas } = await enviarAoGrupo({ emRespostaAIdExterno: "3EB0QQ", emRespostaADetalhes: { nossa: false, texto: "quem vem?" } });
+    expect(recebidas[0]!.corpo).toMatchObject({ number: GRUPO, quoted: { key: { id: "3EB0QQ", remoteJid: GRUPO, fromMe: false } } });
+  });
+
+  it("um identificador que não é de grupo é recusado sem chamar a Evolution", async () => {
+    for (const valor of ["5511987654321", "5511987654321@s.whatsapp.net", "abc@g.us", "120363000000000001@g.us/../x"]) {
+      const { r, recebidas } = await enviarAoGrupo({ destino: { tipo: "grupo", valor } });
+      expect(r).toMatchObject({ ok: false, codigo: "DESTINO_INVALIDO" });
+      expect(recebidas).toHaveLength(0);
+    }
+  });
+
+  it("um destino que não é número de WhatsApp nem grupo continua recusado", async () => {
+    const { r } = await enviarAoGrupo({ destino: { tipo: "email", valor: GRUPO } });
+    expect(r).toMatchObject({ ok: false, codigo: "DESTINO_INVALIDO" });
+  });
+});

@@ -10,9 +10,10 @@
  * permitido é a api (`podeNoCrm`); a tela só desliga o item, com a mesma função do
  * domínio, e mostra a recusa dela. O fio está em `ConversationThread` (15-20).
  *
- * F14-D-05: Grupo e Flow ficam no modelo antigo. Um id que a api não conhece (404) e
- * que o store conhece como Conversa de grupo abre `ConversaDeGrupoNaCaixa`; qualquer
- * outro 404 é "Conversa não encontrada." — sem ponte de id antigo para novo (F14-D-01).
+ * Sessão 6 (6.6.5): a Conversa de um Grupo também mora em `plataforma.conversas` e chega
+ * pelo mesmo `GET /conversas/:id`; com `grupoId` preenchido (sem Contato) a página abre
+ * `ConversaDeGrupoNaCaixa`. Um 404 é "Conversa não encontrada." — sem ponte de id antigo
+ * para novo (F14-D-01): o id de uma Conversa de grupo do modelo antigo não abre mais.
  *
  * B67 — uma nota interna é uma Mensagem com `direction: "interna"`; ela nunca chega ao
  * Contato, e a tela precisa tornar impossível confundir as duas.
@@ -88,7 +89,7 @@ import {
 import { actorLabel } from "@n1/dominio/derive";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import { nomeDeExibicaoDoContato } from "@n1/dominio/crm/contatos";
-import type { Atribuicao, ConversaDetalhada } from "@n1/dominio/crm/conversas";
+import { ehConversaComContato, type Atribuicao, type ConversaComContato, type ConversaDetalhada } from "@n1/dominio/crm/conversas";
 import type { Agent, Id, Member } from "@n1/dominio/types";
 
 /*
@@ -114,9 +115,12 @@ function lerAvisoAoAbrir(conversaId: string): { readonly texto: string; readonly
 export default function ConversaPage({ params }: { params: Promise<{ conversa: string }> }) {
   const { conversa } = use(params);
   const lida = useConversa(conversa);
-  const eDeGrupo = useData((data) => data.conversations.some((c) => c.id === conversa && c.groupIdentifier !== undefined));
 
-  if (lida.data) return <ConversaAberta key={conversa} detalhe={lida.data} />;
+  if (lida.data) {
+    const { conversa: aberta, canal } = lida.data;
+    if (ehConversaComContato(aberta)) return <ConversaAberta key={conversa} detalhe={{ conversa: aberta, canal }} />;
+    return <ConversaDeGrupoNaCaixa key={conversa} detalhe={lida.data} />;
+  }
 
   // A lista vem do layout da Caixa: aqui só a terceira coluna.
   if (lida.error === undefined) {
@@ -132,9 +136,8 @@ export default function ConversaPage({ params }: { params: Promise<{ conversa: s
     );
   }
 
-  // Só o 404 recua para o Grupo: uma recusa de permissão ou de rede não é "não existe".
+  // Só o 404 é "não existe": uma recusa de permissão ou de rede não é.
   const naoExiste = lida.error instanceof ErroDeApi && lida.error.status === 404;
-  if (naoExiste && eDeGrupo) return <ConversaDeGrupoNaCaixa key={conversa} conversaId={conversa} />;
 
   return (
     <>
@@ -208,7 +211,7 @@ function opcaoDoAtribuidoFora(
   };
 }
 
-function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
+function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada & { readonly conversa: ConversaComContato } }) {
   const { conversa: conversation, canal: channel } = detalhe;
   const router = useRouter();
   const consulta = useSearchParams().toString();

@@ -8,11 +8,10 @@
  */
 
 import { fail, ok, type DataState, type OperationResult } from "../../state";
-import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Comunidade, type ConfiguracoesDaComunidade, type ConversaDeGrupo, type CrmDasFerramentas, type Grupo, type Id, type MensagemDeGrupo } from "../../types";
+import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Comunidade, type ConfiguracoesDaComunidade, type CrmDasFerramentas, type Grupo, type Id } from "../../types";
 import { grupoDeAvisos, gruposComuns, gruposDaComunidade, membrosDoGrupo, participacoesVigentes } from "../../derive-ferramentas";
 import { memberActor, nextId, recordActivity } from "../activity";
 import { capacidadesDeAtivosDoCanal, LIMITE_DE_GRUPOS_POR_ESPACO } from "./capacidades";
-import { enviarMensagemAoGrupo } from "./grupos";
 import { abrirParticipacao, encerrarParticipacao, reconciliarGrupoDeAvisos } from "./participacoes";
 import { canalNoCrm, recusaDeAdministracao, recusaDeMembroAtivo, recusaDoCanal, recusaExternaNaComunidade, recusaExternaNoGrupo } from "./permissoes";
 
@@ -258,25 +257,18 @@ export function desvincularGrupoDaComunidade(state: DataState, actingMemberId: I
   return ok(grupo, grupo.id);
 }
 
-/** RN-COM-05 — enviar à Comunidade é enviar à Conversa de grupo do Grupo de avisos; Registro na Comunidade e na Mensagem. */
-export function enviarMensagemAComunidade(
-  state: DataState,
-  actingMemberId: Id,
-  comunidadeId: Id,
-  input: { readonly content: string; readonly templateProviderId?: string },
-  crm?: CrmDasFerramentas,
-): OperationResult<{ readonly conversa: ConversaDeGrupo; readonly mensagem: MensagemDeGrupo; readonly grupoDeAvisos: Grupo }> {
-  const membro = recusaDeMembroAtivo(state, actingMemberId);
-  if (membro) return fail(membro);
+/**
+ * RN-COM-05 — enviar à Comunidade é enviar ao Grupo de avisos dela. Sessão 6 (6.6.6): a Mensagem mora em
+ * `plataforma.mensagens` e quem grava é a api (`POST /ferramentas/grupos/:id/mensagens`); a tela manda ao Grupo de avisos
+ * que esta função devolve, com a recusa da Comunidade na mesma frase que o botão desligado mostra.
+ */
+export function grupoDeAvisosParaEnviar(state: DataState, comunidadeId: Id): OperationResult<Grupo> {
   const comunidade = comunidadePorId(state, comunidadeId);
   if (!comunidade) return fail("Comunidade não encontrada.");
   if (comunidade.lifecycle === "naLixeira") return fail("A Comunidade está na lixeira.");
   const avisos = grupoDeAvisos(state, comunidade.id);
   if (!avisos) return fail("A Comunidade está sem Grupo de avisos: sincronize antes (INV-COM-02).");
-  const envio = enviarMensagemAoGrupo(state, actingMemberId, avisos.id, input, crm);
-  if (!envio.ok) return envio;
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Mensagem enviada à Comunidade", detail: `no Grupo de avisos · ${input.content.slice(0, 80)}` });
-  return ok({ ...envio.value, grupoDeAvisos: avisos }, envio.value.mensagem.id);
+  return ok(avisos);
 }
 
 /** Por que "enviar a todos os Grupos" não existe como Ferramenta (25, 20.4). */

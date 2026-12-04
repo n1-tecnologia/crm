@@ -2,8 +2,8 @@
  * A FORMA dos `args` das operações de
  * `packages/dominio/src/operations/ferramentas/grupos.ts` que seguem em
  * `OPERACOES`: as que não saem da plataforma (Captação, Canal administrador,
- * ciclo de vida) e a Mensagem ao Grupo, que ainda grava em `state.conversations`
- * até a Conversa de Grupo passar às tabelas (6.6). As que mexem no WhatsApp
+ * ciclo de vida). A Mensagem ao Grupo saiu na 6.6.6: a Conversa de grupo mora em
+ * `plataforma.conversas` e tem rota própria em `../ferramentas.ts`. As que mexem no WhatsApp
  * (criar, importar, sincronizar, editar, Link de convite, Participantes, sair)
  * saíram na Sessão 6 (6.3.1) e têm rota própria em `../ferramentas.ts`; os
  * Pedidos de Entrada saíram junto (a Evolution 2.4 não os tem, 6.1.2).
@@ -13,7 +13,7 @@
  * porquê da validação ser de transporte, não de regra de negócio.
  */
 
-import { ACTOR_REF, CRM_DO_NAVEGADOR, ID, opcional, type Esquemas } from "./fragmentos";
+import { CRM_DO_NAVEGADOR, ID, opcional, type Esquemas } from "./fragmentos";
 import { z } from "zod";
 
 /** Re-exportado aqui por ser o `crm` do módulo de Grupos; o fragmento vive em `fragmentos.ts` (usado também por Flows). */
@@ -25,15 +25,6 @@ const CAPTACAO = z
     limiteDeCliques: z.number().optional(),
     tetoDeCaptacao: z.number().optional(),
     cliquesZeradosEm: z.string().optional(),
-  })
-  .strict();
-
-const ENVIAR_MENSAGEM_AO_GRUPO_INPUT = z
-  .object({
-    content: z.string(),
-    templateProviderId: z.string().optional(),
-    actor: ACTOR_REF.optional(),
-    delegate: ACTOR_REF.optional(),
   })
   .strict();
 
@@ -54,5 +45,4 @@ export const GRUPOS = {
   restaurarGrupo: z.tuple([ID]),
   enviarGrupoALixeira: z.tuple([ID]),
   restaurarGrupoDaLixeira: z.tuple([ID]),
-  enviarMensagemAoGrupo: z.tuple([ID, ENVIAR_MENSAGEM_AO_GRUPO_INPUT, opcional(CRM_DO_NAVEGADOR)]),
 } satisfies Esquemas;

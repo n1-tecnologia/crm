@@ -6,11 +6,16 @@
  *
  * O envelope é o do CRM (`{ ok: true, dados }`, a recusa em `ErroDeApi`). `dados.avisos` traz o que o WhatsApp não fez
  * quando fez só parte (a foto, um administrador, uma configuração).
+ *
+ * A Mensagem ao Grupo (6.6.5) é a exceção: a Conversa de grupo mora em `plataforma.conversas`, então depois de enviar a tela
+ * invalida as chaves de Conversas e de Mensagens do CRM, não o estado.
  */
 
 import type { ConfiguracoesDoGrupo, Id, PapelDoCanal } from "@n1/dominio";
 import type { ImagemDoGrupo } from "@n1/dominio/operations";
-import { chamarCrm } from "./crm/cliente-crm";
+import type { Conversa } from "@n1/dominio/crm/conversas";
+import type { Mensagem } from "@n1/dominio/crm/mensagens";
+import { chamarCrm, invalidarCrm } from "./crm/cliente-crm";
 
 interface Envelope<T> {
   readonly ok: true;
@@ -111,4 +116,16 @@ export function enviarConvitesDoGrupo(
 
 export function sairDoGrupoNoWhatsapp(grupoId: Id, entendiIrreversivel: boolean): Promise<RespostaDoGestoDeGrupo<unknown>> {
   return dadosDe(chamarCrm(`${doGrupo(grupoId)}/sair`, { method: "POST", corpo: entendiIrreversivel ? { entendiIrreversivel: true } : {} }));
+}
+
+/**
+ * `POST /ferramentas/grupos/:id/mensagens`: a api confere a regra do Grupo, grava a Mensagem pendente na Conversa do Grupo
+ * (a primeira Mensagem a cria) e a põe na fila de saída, que a entrega ao grupo no WhatsApp.
+ */
+export async function enviarMensagemAoGrupo(grupoId: Id, conteudo: string): Promise<{ readonly conversa: Conversa; readonly mensagem: Mensagem }> {
+  const dados = await dadosDe(
+    chamarCrm<Envelope<{ readonly conversa: Conversa; readonly mensagem: Mensagem }>>(`${doGrupo(grupoId)}/mensagens`, { method: "POST", corpo: { conteudo } }),
+  );
+  await Promise.all([invalidarCrm("/mensagens"), invalidarCrm("/conversas")]);
+  return dados;
 }

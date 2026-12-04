@@ -445,6 +445,7 @@ de Membro e o suspenso não escreve (`recusarSuspensoNaEscrita`, 403). O envelop
 | `POST /ferramentas/grupos/:id/link/regenerar` | Invalida o convite e grava o novo. |
 | `POST /ferramentas/grupos/:id/convites` | Manda o Link a Contatos pela Caixa (uma Mensagem por Contato, pela fila de saída). |
 | `POST /ferramentas/grupos/:id/sair` | O número sai do grupo; o único administrador precisa de `{ entendiIrreversivel: true }`. |
+| `POST /ferramentas/grupos/:id/mensagens` | A Mensagem ao Grupo (6.6.5, `{ conteudo }`, só texto): grava a Mensagem `pendente` na Conversa do Grupo (a primeira a cria) e a põe na fila de saída (201, `{ conversa, mensagem }`). Não chama o WhatsApp na hora: quem entrega é o worker de saída. |
 
 Cada gesto CONFERE pela regra do domínio, PEDE ao WhatsApp e só então GRAVA (ver `servicos/CONTEXT.md`). A falha do
 WhatsApp vira 502 (`WHATSAPP_INDISPONIVEL`, `CREDENCIAL_RECUSADA`, `WHATSAPP_SEM_CONFIRMACAO`; criar é
@@ -452,6 +453,11 @@ WhatsApp vira 502 (`WHATSAPP_INDISPONIVEL`, `CREDENCIAL_RECUSADA`, `WHATSAPP_SEM
 Canal que não é WhatsApp não oficial responde 409 "Este número não administra grupos.". Provado em `ferramentas.test.ts`
 contra um Postgres local e a Evolution falsa (`testes/servidor-falso.ts`); `opcoes.provedorDoCanal` e `opcoes.grupos`
 existem só para teste.
+
+**A Conversa de Grupo nas rotas do CRM (6.6.5).** Ela é uma Conversa como as outras: `GET /conversas` aceita `grupoId` e devolve
+`grupoNome` em cada item (a busca `q` também acha pelo nome do Grupo), e `GET /conversas/:id`, resolver, reabrir, atribuir, lixeira,
+restaurar e marcar valem para ela. `contatoId` vem `null`. `POST /mensagens` recusa `enviada` nela (409 `CONVERSA_DE_GRUPO`): a
+Mensagem ao Grupo só sai pela rota acima.
 
 **O endereço público do Link de Captação (6.6.3).** `captacao-publica.ts` registra `GET /v1/public/captacao/:slug`, sem
 `Authorization` (`config: { publica: true }`, como o Formulário e a Tarefa públicos, no Espaço da instância): grava o Clique por

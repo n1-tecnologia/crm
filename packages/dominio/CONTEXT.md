@@ -109,13 +109,18 @@ para o que ainda se usa:
 - `ChannelType`, `ProvedorDeCanal`, `ChannelCapabilities`, `CHANNEL_CAPABILITIES` e `capacidadesDoCanal`
   moram em `crm/capacidades.ts` (o que um Canal pode fazer, por Tipo e provedor). `types/crm.ts` os reexporta
   para quem importa de `@n1/dominio/types` (a web e a api).
-- Grupo, Flow e Automação (F14-D-05) ainda chamam `startConversation`, `sendMessage`,
-  `sendMessageSemConferencia` e `receiveMessage`, e a Conversa de grupo na Caixa ainda resolve, reabre,
-  atribui, estrela e manda para a lixeira pelo store. Isso ficou em `operations/ferramentas/conversa-de-grupo.ts`
-  (com `recusaDeEscritaNoCrmAntigo`): só `resolveConversation`, `reopenConversation`, `assignConversation`,
-  `trashConversation` e `toggleConversationStar` continuam em `OPERACOES` e no barril; o resto é composição
-  interna, sem rota. `canonicalIdentifier` (comparar números de WhatsApp) foi para `ferramentas/permissoes.ts`.
-  Tudo isso sai com Grupo e Flow (Sessões 6 e 7); linha `deviation` aberta em `.planning/WINDOWS.md`.
+- Flow e Automação (F14-D-05) ainda chamam `startConversation`, `sendMessage`, `sendMessageSemConferencia` e
+  `receiveMessage`, que ficaram em `operations/ferramentas/conversa-de-grupo.ts` (com `recusaDeEscritaNoCrmAntigo`):
+  composição interna, sem rota. `canonicalIdentifier` (comparar números de WhatsApp) foi para
+  `ferramentas/permissoes.ts`. Isso sai com Flow (Sessão 7); linha `deviation` aberta em `.planning/WINDOWS.md`.
+- Sessão 6 (6.6.6): a Conversa de grupo saiu do estado. Ela mora em `plataforma.conversas` (migração 018), com
+  `grupoId` e sem Contato (`Conversa.contatoId` é `null` só nela; `ehConversaDeGrupo` e `ehConversaComContato`
+  separam as duas), e as Mensagens em `plataforma.mensagens`. `resolveConversation`, `reopenConversation`,
+  `assignConversation`, `trashConversation`, `toggleConversationStar` e `enviarMensagemAoGrupo` saíram de
+  `OPERACOES` e do barril; `conversaDoGrupo`, `conversaDoGrupoOuCriar` e `enviarMensagemAComunidade` saíram do
+  domínio. O que sobra é regra pura: `conferirEnvioAoGrupo` (quem pode, Grupo acessível, texto),
+  `grupoDeAvisosParaEnviar` (a Comunidade fala pelo Grupo de avisos), `destinoDaMensagemNoGrupo` (onde cai a
+  Mensagem escrita no grupo) e `situacaoDaConversaDeGrupoNova` (aberta quando o Canal atende Grupos).
 - Os testes de leitura do CRM antigo e de Mensageria que moraram em `operations/sobre-o-crm-antigo.test.ts` foram
   reescritos no 15-42 (ver abaixo).
 
@@ -226,11 +231,6 @@ O que cada nome de recusa quer dizer, em uma linha:
 | `resolveTaskComment` | `operations/tasks.ts` | `taskWriteRefusal` | via `mayWriteTask`; resolver o fio de outra pessoa exige ser Administrador ou Proprietário (`isWorkspaceAdmin`) ou, no fio do Resumo, o aprovador ou revisor da Conferência vigente |
 | `setTaskTags` | `operations/tasks.ts` | `taskWriteRefusal` | via `mayWriteTask` |
 | `watchTask` | `operations/tasks.ts` | `memberSeesTask`, `taskWriteRefusal` | observar a si mesmo exige ver a Tarefa; pôr outro Membro como Observador exige `mayWriteTask` |
-| `resolveConversation` | `operations/ferramentas/conversa-de-grupo.ts` | `recusaDeEscritaNoCrmAntigo` | a Conversa de grupo na Caixa (F14-D-05); sai com ela |
-| `reopenConversation` | `operations/ferramentas/conversa-de-grupo.ts` | `recusaDeEscritaNoCrmAntigo` | a Conversa de grupo na Caixa (F14-D-05); sai com ela |
-| `assignConversation` | `operations/ferramentas/conversa-de-grupo.ts` | `recusaDeEscritaNoCrmAntigo` | a Conversa de grupo na Caixa (F14-D-05); sai com ela |
-| `trashConversation` | `operations/ferramentas/conversa-de-grupo.ts` | `recusaDeEscritaNoCrmAntigo` | a Conversa de grupo na Caixa (F14-D-05); sai com ela |
-| `toggleConversationStar` | `operations/ferramentas/conversa-de-grupo.ts` | `recusaDeEscritaNoCrmAntigo` | a Conversa de grupo na Caixa (F14-D-05); sai com ela |
 | `decideApproval` | `operations/ai.ts` | `mayDecideApproval` | o aprovador designado, o dono do Agente ou um Administrador ou Proprietário ativo |
 | `decideProcessApproval` | `operations/ai.ts` | `mayDecideApproval` | o aprovador designado ou um Administrador ou Proprietário ativo; o alcance da Tarefa vem da resposta no fio (`addTaskComment`) |
 | `solicitarAprovacao` | `operations/ai.ts` | `taskWriteRefusal` | o ator é conferido ao mover a Tarefa para 'em aprovação' (`changeTaskStatus`, via `mayWriteTaskStatus`), antes de qualquer gravação |
@@ -354,7 +354,6 @@ O que cada nome de recusa quer dizer, em uma linha:
 | `restaurarGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
 | `enviarGrupoALixeira` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
 | `restaurarGrupoDaLixeira` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
-| `enviarMensagemAoGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaDeEnvioAoGrupo` olha o estado do Grupo e do Canal |
 | `criarFlow` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo` |  |
 | `editarFlow` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo`, `recusaDeAdministracao` | `recusaDeAdministracao` só entra quando a edição troca o Canal de um Flow com Versão publicada |
 | `definirPontoDeTrocaDeDados` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo` | via `rascunhoEditavel` |
@@ -450,7 +449,8 @@ Participantes, sair, Pedidos de Entrada e todas as externas da Comunidade) saír
 gravam o que o provedor RESPONDEU (`doProvedor`), e por `POST /operacoes/:nome` o cliente forjaria essa resposta. As
 de Grupo vão pelas rotas de `apps/api` (`/ferramentas/...`), que conferem pela metade `conferir…` da operação, chamam a
 Evolution e só então rodam a operação; as da Comunidade não têm rota (a Evolution 2.4.0 não as tem, 6.1.2). Quem pode
-é conferido como antes, na própria operação.
+é conferido como antes, na própria operação. O envio ao Grupo saiu na 6.6.6: `POST /ferramentas/grupos/:id/mensagens`
+confere por `conferirEnvioAoGrupo` e grava a Mensagem na Conversa de grupo das tabelas.
 
 ## Aprovação: duas origens, uma decisão por origem (D-06/D-09/D-11)
 

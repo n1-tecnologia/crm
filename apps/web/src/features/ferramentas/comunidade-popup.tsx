@@ -16,7 +16,6 @@ import { useData, useRun } from "@/dados/store";
 import {
   MOTIVO_SEM_ENVIO_A_TODOS,
   adicionarNotaNoAtivo,
-  enviarMensagemAComunidade,
   alterarConfiguracoesDaComunidade,
   arquivarComunidade,
   desvincularGrupoDaComunidade,
@@ -408,7 +407,6 @@ export function ComunidadeCompleta({ comunidadeId, modo, onClose }: { readonly c
                       grupoId={avisos.id}
                       report={report}
                       nota="Enviar à Comunidade é falar no Grupo de avisos: todos os membros leem, ninguém responde lá."
-                      enviar={(texto) => run((data, me) => enviarMensagemAComunidade(data, me, comunidade.id, { content: texto }, crm))}
                       recusaPorFora={naLixeira ? "A Comunidade está na lixeira." : SEM_COMUNIDADES_NO_WHATSAPP}
                     />
                   ) : (

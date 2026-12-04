@@ -79,14 +79,6 @@ export const resolveTaskComment = instrumentar("resolveTaskComment");
 export const setTaskTags = instrumentar("setTaskTags");
 export const watchTask = instrumentar("watchTask");
 
-// ferramentas/conversa-de-grupo.ts
-// Só as cinco que a Conversa de grupo na Caixa ainda chama pelo store (F14-D-05).
-export const resolveConversation = instrumentar("resolveConversation");
-export const reopenConversation = instrumentar("reopenConversation");
-export const assignConversation = instrumentar("assignConversation");
-export const trashConversation = instrumentar("trashConversation");
-export const toggleConversationStar = instrumentar("toggleConversationStar");
-
 // ai.ts
 export const decideApproval = instrumentar("decideApproval");
 export const decideProcessApproval = instrumentar("decideProcessApproval");
@@ -251,7 +243,6 @@ export const arquivarGrupo = instrumentar("arquivarGrupo");
 export const restaurarGrupo = instrumentar("restaurarGrupo");
 export const enviarGrupoALixeira = instrumentar("enviarGrupoALixeira");
 export const restaurarGrupoDaLixeira = instrumentar("restaurarGrupoDaLixeira");
-export const enviarMensagemAoGrupo = instrumentar("enviarMensagemAoGrupo");
 
 // ferramentas/flows.ts
 export const criarFlow = instrumentar("criarFlow");

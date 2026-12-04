@@ -15,6 +15,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildSeed } from "../seed";
 import type { DataState } from "../state";
+import { conversaDeTeste } from "../testes/crm-de-teste";
 import { alterarPapelDoMembro, previewSuccession, removeMember } from "./members";
 
 const PROPRIETARIO = "mem_thiago";
@@ -113,7 +114,13 @@ describe("removeMember — quem chama (09-21)", () => {
  * 15-36 (D-15-08, F14-D-05) — a Conversa de Grupo do modelo antigo segue a mesma regra do CRM novo:
  * quem remove o Membro passa o Atribuído ao Sucessor, não o libera. Uma regra só, sem exceção no contrato.
  */
-describe("removeMember — Conversa de Grupo passa ao Sucessor (D-15-08)", () => {
+// Sessão 6 (6.6.6): a Conversa de grupo passou a `plataforma.conversas` (a sucessão dela é a do CRM, na api); as do estado
+// são as 1:1 que Flow e Automação abrem, e é com elas que a regra continua valendo aqui.
+describe("removeMember — a Conversa do estado passa ao Sucessor (D-15-08)", () => {
+  beforeEach(() => {
+    state.conversations.push(conversaDeTeste("cnv_flow_1", "chn_wpp", "cnt_1"), conversaDeTeste("cnv_flow_2", "chn_wpp", "cnt_2"));
+  });
+
   function conversaDoAlvo() {
     const conversa = state.conversations[0];
     if (!conversa) throw new Error("o seed precisa de uma Conversa");

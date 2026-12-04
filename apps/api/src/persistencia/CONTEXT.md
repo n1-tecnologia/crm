@@ -259,7 +259,8 @@ serviço, não de constraint), `contato_consentimentos` (só inserção),
 `atribuido_id` e `fila_id`. **Não** cria coluna de Grupo na Conversa nem de Flow na
 Mensagem (D-05), nem campo de Funil na Lista (D-06), nem `webhooks_recebidos`
 (Fase 16); `migracao-011.test.ts` e `sem-listas-espelho.test.ts` seguram isso.
-`crm_de_para` e `registros_crm_antigo` são **só do script de migração da Fase 15**:
+`crm_de_para` e `registros_crm_antigo` são **só do script de migração da Fase 15** (e,
+desde a Sessão 6, da `018`, que guarda lá as Conversas de grupo antigas):
 nenhuma rota e nenhum `hidratar()` as lê, e guardam dado pessoal das coleções
 antigas (por isso nunca vão a log). A 011 não apaga nem altera linha de
 `plataforma.registros` (D-03). Depois de aplicá-la, rode `npm run banco:conceder`
@@ -330,6 +331,18 @@ com backup manual do schema `plataforma` antes, `npm run migrar -w @n1/api -- --
   com a chave de `entrada/` (`workspace/<ws>/entrada/<canalId>/<uuid>`). `completarAnexos` é a única mudança de
   anexo depois da gravação e só vale na Mensagem `recebida` (a mídia que baixou numa passada seguinte).
 - A recebida (`receberMensagem`) **não sobe a revisão do Espaço**: quem avisa a tela é o SSE.
+
+**A `018` (Sessão 6, `018-conversas-de-grupo.sql`).** A Conversa de um Grupo passa às tabelas (6.6.5, opção A):
+`plataforma.conversas.contato_id` aceita nulo e entra `grupo_id` (o id do Grupo da coleção `grupos` de `registros`, sem FK,
+porque o Grupo não tem tabela própria, 6.6.4). Exatamente um dos dois existe (`conversas_contato_ou_grupo_ck`), e
+`conversas_do_grupo_uq` deixa uma Conversa por (Grupo, Canal) fora da lixeira, em qualquer situação. Os dados (6.6.6), na mesma
+transação: toda Conversa de grupo antiga vai inteira para `plataforma.registros_crm_antigo`; a que ainda tem Canal em
+`plataforma.canais` e Grupo vivo (mesmo Canal e mesmo identificador do WhatsApp) vira linha de `conversas`, e as Mensagens dela
+de `mensagens`, com os ids antigos; e as linhas antigas saem de `registros`. Anexos, rascunhos, Tags, Campos, estrela e leitura
+da Conversa antiga não passam (ficam na cópia). Idempotente; rodar de novo não acha mais nada. **Vai a produção só pelo
+`publicar.sh` do dono, com backup manual do schema `plataforma` antes** (ela apaga linhas de `registros`), e
+`npm run migrar -w @n1/api -- --seco` primeiro. `migracao-018.test.ts` prova as restrições, a passagem dos dados, a cópia, o que
+fica só na cópia e a idempotência.
 
 ## Colunas geradas e índices de `002`
 

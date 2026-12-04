@@ -124,7 +124,8 @@ HTTP (`apps/web/src/dados/crm/`), e o modelo antigo em inglês saiu do código. 
 `DataState` perdeu as oito coleções (`contacts`, `companies`, `deals`,
 `funnels`, os três tipos de Vínculo e `channels`); `conversations` ficou,
 restrita a `ConversaDeGrupo[]`, porque Grupo e Flow só passam às tabelas nas
-Sessões 6 e 7 (F14-D-05) e são os únicos leitores do que sobrou. Quarenta
+Sessões 6 e 7 (F14-D-05) e são os únicos leitores do que sobrou (o Grupo passou
+na Sessão 6, ver adiante: hoje só o Flow a lê). Quarenta
 operações antigas (Contato, Empresa, Negócio, Conversa 1:1, iniciar conversa,
 criar e configurar Canal) saíram de `OPERACOES` e respondem 404 em
 `POST /operacoes/:nome`; cinco da Conversa de Grupo seguem lá. A projeção dos
@@ -261,8 +262,15 @@ celular chega pelos avisos de grupo da Evolution (`GROUPS_UPSERT`, `GROUP_UPDATE
 a api relê o grupo na fonte e o espelha, e o grupo que o próprio número criou entra sozinho (ver `apps/api/src/mensageria/CONTEXT.md`,
 "Avisos de grupo"); a instância já ligada precisa de `canal:atualizar-webhook-evolution` depois de publicar. A conferência diária
 (`GRUPOS_CONFERENCIA_ATIVA=true`) corrige o aviso que se perdeu. O Link de Captação tem endereço de verdade: `/l/<slug>` da web leva a
-`GET /v1/public/captacao/:slug` da api, que grava o clique e redireciona ao convite do grupo. Nada foi publicado e
-nenhum celular foi usado: a api foi provada contra um Postgres local e uma Evolution falsa.
+`GET /v1/public/captacao/:slug` da api, que grava o clique e redireciona ao convite do grupo. A Conversa de um Grupo saiu do
+modelo antigo (6.6.5, opção A, e 6.6.6): é uma linha de `plataforma.conversas` com `grupo_id` e sem Contato (migração `018`), a
+mesma da Caixa (lista, fio, tempo real, resolver, atribuir, lixeira), e `DataState.conversations` não guarda mais nenhuma. A
+Mensagem escrita num grupo importado entra pela fila de entrada sem criar Contato (quem escreveu fica pelo número), a de um grupo
+que não foi importado é ignorada antes de baixar mídia, e a Mensagem ao Grupo sai por `POST /ferramentas/grupos/:id/mensagens` e
+pela fila de saída até o grupo (ver `apps/api/src/mensageria/CONTEXT.md`, "A Mensagem do grupo"). A `018` copia as Conversas de
+grupo antigas para `plataforma.registros_crm_antigo`, leva às tabelas as que ainda têm Canal e Grupo e as apaga de `registros`;
+**só o `publicar.sh` do dono a aplica, depois de backup do schema `plataforma`** (ver `apps/api/deploy/CONTEXT.md`). Nada foi
+publicado e nenhum celular foi usado: a api foi provada contra um Postgres local e uma Evolution falsa.
 
 A Sessão 7 (em andamento) liga o WhatsApp oficial, a Cloud API da Meta, como terceiro provedor real da mensageria
 (`apps/api/src/mensageria/provedores/whatsapp-cloud/`, ver o `CONTEXT.md` de lá), no desenho do Instagram: o webhook da Meta

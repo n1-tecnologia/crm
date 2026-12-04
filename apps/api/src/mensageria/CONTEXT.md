@@ -76,6 +76,33 @@ A Evolution fora do ar faz a linha voltar à fila, e reaplicar é inofensivo. A 
 `npm run canal:atualizar-webhook-evolution` para assinar os três eventos novos. O aviso que se perdeu é corrigido pela
 conferência diária dos Grupos (`servicos/ferramentas/conferencia-de-grupos.ts`, `GRUPOS_CONFERENCIA_ATIVA=true`).
 
+## A Mensagem do grupo (Sessão 6, 6.6.5)
+
+A Conversa de um Grupo é uma linha de `plataforma.conversas` com `grupo_id` e `contato_id` nulo (migração `018`): uma por
+(Grupo, Canal) fora da lixeira (`conversas_do_grupo_uq`), com o fio, o tempo real, a mídia e a fila de saída da Conversa com
+Contato.
+
+- **Entrada.** O tradutor da Evolution entrega a mensagem de um `…@g.us` com `grupo: { identificadorExterno }` e o número de
+  quem escreveu em `remetente` (de `participant`, ou de `participantAlt`/`participantPn` quando ele vem como `@lid`; a digitada no
+  celular do Canal leva o número do próprio Canal). Sem número, `grupo_sem_remetente`; a Reação num grupo é ignorada
+  (`reacao_em_grupo`); o tique, a apagada e a editada passam como em qualquer Conversa. O processador confere, ANTES de baixar
+  mídia, se o grupo está importado naquele Canal e fora da lixeira (`grupoQueRecebe`): não estando, a chamada fica
+  `ignorado:grupo_nao_importado`. `receberMensagem` passa a `processarNoGrupo` (`servicos/crm/recebimento.ts`), que nunca cria nem
+  reativa Contato: quem escreveu fica em `remetente_externo`, e `identificador_id` só quando um Contato já tem aquele número (com
+  as variantes do nono dígito). Sem Conversa, ela nasce `aberta` quando o Canal atende Grupos (`gruposHabilitados`) e `resolvida`
+  quando não; a recebida volta a pendente para aberta e reabre a resolvida só com `gruposHabilitados`; a digitada no celular nunca
+  muda a situação (`destinoDaMensagemNoGrupo`, no domínio). Não há janela de reabertura: o grupo é um fio só. A citação só vale
+  dentro da mesma Conversa. A Tarefa conversacional (Sessão 5) não nasce de Mensagem de grupo. Duas primeiras Mensagens do mesmo
+  grupo ao mesmo tempo caem no índice único, e a segunda tenta de novo (`CONSTRAINTS_DA_CORRIDA`).
+- **Saída.** Só `POST /ferramentas/grupos/:id/mensagens` envia ao grupo (texto, `servicos/ferramentas/mensagem-ao-grupo.ts`): a
+  regra do Grupo (`conferirEnvioAoGrupo`), a Mensagem `pendente` e o `mensagem.enviar.v1` no mesmo commit; a primeira cria a
+  Conversa. `POST /mensagens` recusa `enviada` numa Conversa de grupo (409 `CONVERSA_DE_GRUPO`), e a nota `interna` vale. O
+  entregador manda ao destino `{ tipo: "grupo", valor: "<…@g.us>" }`, lido do Grupo na hora do envio; o Grupo que foi à lixeira
+  ou trocou de Canal faz a Mensagem `falhou` (`GRUPO_INDISPONIVEL`). Só a Evolution aceita esse destino (`JID_DE_GRUPO`); os outros
+  provedores já recusam o destino que não é do tipo deles.
+- **Ainda não:** anexo e Reação na Mensagem ao Grupo, citar pela tela a Mensagem de um participante e o nome que o participante usa
+  no WhatsApp (a tela mostra o Contato da Participação que tem o número, ou o número). Nada disso passou por um celular.
+
 ## A Mensagem digitada no celular (Sessão 4, 4.4.2)
 
 O webhook que o "Conectar" configura já assina `MESSAGES_UPSERT`, e o que a pessoa digita no WhatsApp do celular chega ali

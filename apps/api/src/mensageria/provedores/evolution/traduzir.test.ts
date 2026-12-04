@@ -246,9 +246,8 @@ describe("traduzirChamadaDaEvolution: a Mensagem digitada no celular (fromMe, 4.
     expect(umaMensagem(falso)).not.toHaveProperty("digitadaNoAparelho");
   });
 
-  it("o que o dono mandou em grupo, no status, como reação, edição ou sem id continua ignorado (só a conversa 1:1 entra)", () => {
+  it("o que o dono mandou no status, como reação, edição ou sem id continua ignorado", () => {
     const deCelular = (key: object, message?: object) => ({ ...textoDoCelular, data: { ...textoDoCelular.data, key: { ...textoDoCelular.data.key, ...key }, ...(message ? { message } : {}) } });
-    expect(traduzirChamadaDaEvolution(deCelular({ remoteJid: "120363000000000000@g.us" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "grupo" }]);
     expect(traduzirChamadaDaEvolution(deCelular({ remoteJid: "status@broadcast" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "status" }]);
     expect(traduzirChamadaDaEvolution(deCelular({}, { reactionMessage: { text: "👍" } }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "reacao_sem_alvo" }]);
     expect(traduzirChamadaDaEvolution(deCelular({}, { protocolMessage: { type: 14 } }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "edicao" }]);
@@ -257,6 +256,52 @@ describe("traduzirChamadaDaEvolution: a Mensagem digitada no celular (fromMe, 4.
 
   it("o fromMe de um corpo de outra instância continua sem evento nenhum", () => {
     expect(traduzirChamadaDaEvolution({ ...textoDoCelular, instance: "outra" }, INSTANCIA)).toEqual([]);
+  });
+});
+
+describe("traduzirChamadaDaEvolution: a Mensagem escrita num grupo (Sessão 6, 6.6.5)", () => {
+  const GRUPO = "120363000000000001@g.us";
+  const noGrupo = (key: Record<string, unknown>, extras: Record<string, unknown> = {}) => ({
+    ...texto,
+    data: { ...texto.data, key: { remoteJid: GRUPO, fromMe: false, id: "3EB0GRUPO0001", ...key }, ...extras },
+  });
+
+  it("entra com o grupo e o PARTICIPANTE como remetente (o pushName é o dele), nunca o grupo", () => {
+    const evento = umaMensagem(noGrupo({ participant: "5511987654322@s.whatsapp.net" }));
+    expect(evento).toMatchObject({
+      idExterno: "3EB0GRUPO0001",
+      grupo: { identificadorExterno: GRUPO },
+      remetente: { tipo: "whatsapp", valor: "+5511987654322", nomeExibido: texto.data.pushName },
+      conteudo: texto.data.message.conversation,
+    });
+    expect(evento).not.toHaveProperty("digitadaNoAparelho");
+  });
+
+  it("o participante escondido (`@lid`) vale pelo participantAlt ou pelo participantPn; sem nenhum dos dois, ignorado", () => {
+    expect(umaMensagem(noGrupo({ participant: "271828182845904@lid", participantAlt: "5511987654323@s.whatsapp.net" })).remetente.valor).toBe("+5511987654323");
+    expect(umaMensagem(noGrupo({ participant: "271828182845904@lid", participantPn: "5511987654324@s.whatsapp.net" })).remetente.valor).toBe("+5511987654324");
+    expect(traduzirChamadaDaEvolution(noGrupo({ participant: "271828182845904@lid" }), INSTANCIA)).toEqual([
+      { tipo: "ignorado", motivo: "grupo_sem_remetente", idExterno: "3EB0GRUPO0001" },
+    ]);
+  });
+
+  it("a digitada no celular do Canal entra marcada; sem participante, o número é o do próprio Canal (sender)", () => {
+    const comParticipante = umaMensagem(noGrupo({ fromMe: true, participant: "5511977770001@s.whatsapp.net" }));
+    expect(comParticipante).toMatchObject({ digitadaNoAparelho: true, grupo: { identificadorExterno: GRUPO }, remetente: { valor: "+5511977770001" } });
+    expect(comParticipante.remetente).not.toHaveProperty("nomeExibido");
+    const semParticipante = umaMensagem({ ...noGrupo({ fromMe: true }), sender: "5511977770001@s.whatsapp.net" });
+    expect(semParticipante).toMatchObject({ digitadaNoAparelho: true, remetente: { valor: "+5511977770001" } });
+    // O `sender` só vale para a digitada no celular: a Mensagem de outra pessoa sem participante não vira do Canal.
+    expect(traduzirChamadaDaEvolution({ ...noGrupo({}), sender: "5511977770001@s.whatsapp.net" }, INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "grupo_sem_remetente" }]);
+  });
+
+  it("a mídia e a citação no grupo seguem como fora dele, com o grupo junto", () => {
+    const foto = { ...imagem, data: { ...imagem.data, key: { ...imagem.data.key, remoteJid: GRUPO, participant: "5511987654322@s.whatsapp.net" } } };
+    const evento = umaMensagem(foto);
+    expect(evento).toMatchObject({ grupo: { identificadorExterno: GRUPO }, remetente: { valor: "+5511987654322" } });
+    expect(evento.anexos).toHaveLength(1);
+    const citou = noGrupo({ participant: "5511987654322@s.whatsapp.net" }, { message: { extendedTextMessage: { text: "respondendo", contextInfo: { stanzaId: "3EB0CITADA" } } } });
+    expect(umaMensagem(citou)).toMatchObject({ grupo: { identificadorExterno: GRUPO }, emRespostaAIdExterno: "3EB0CITADA", conteudo: "respondendo" });
   });
 });
 
@@ -341,8 +386,11 @@ describe("traduzirChamadaDaEvolution: messages.update, o tique (4.4.5)", () => {
     expect(traduzirChamadaDaEvolution(editada, INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "edicao_no_status", idExterno: ID }]);
   });
 
-  it("grupo, status@broadcast, sem keyId e corpo sem objeto nunca viram status", () => {
-    expect(traduzirChamadaDaEvolution(atualizacao("READ", { remoteJid: "120363000000000000@g.us" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "grupo" }]);
+  it("o tique da Mensagem que mandamos a um grupo também vale (Sessão 6): ela é achada pelo id no Canal", () => {
+    expect(traduzirChamadaDaEvolution(atualizacao("SERVER_ACK", { remoteJid: "120363000000000000@g.us" }), INSTANCIA)).toMatchObject([{ tipo: "status", idExterno: ID, status: "enviada" }]);
+  });
+
+  it("status@broadcast, sem keyId e corpo sem objeto nunca viram status", () => {
     expect(traduzirChamadaDaEvolution(atualizacao("READ", { remoteJid: "status@broadcast" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "status" }]);
     expect(traduzirChamadaDaEvolution(atualizacao("READ", { keyId: "" }), INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "status_sem_id" }]);
     expect(traduzirChamadaDaEvolution(evento("messages.update", "texto"), INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "formato_invalido" }]);
@@ -369,8 +417,11 @@ describe("traduzirChamadaDaEvolution: messages.delete, a Mensagem apagada (4.4.5
     expect(traduzirChamadaDaEvolution(corpo, INSTANCIA)).toMatchObject([{ tipo: "exclusao", idExterno: ID, porQuem: "celular_do_canal" }]);
   });
 
-  it("grupo, status@broadcast e sem id são ignorados", () => {
-    expect(traduzirChamadaDaEvolution(apagada({ remoteJid: "120363000000000000@g.us" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "grupo" }]);
+  it("a apagada num grupo também vale (Sessão 6): a Mensagem é achada pelo id no Canal", () => {
+    expect(traduzirChamadaDaEvolution(apagada({ remoteJid: "120363000000000000@g.us" }), INSTANCIA)).toMatchObject([{ tipo: "exclusao", idExterno: ID, porQuem: "remetente_externo" }]);
+  });
+
+  it("status@broadcast e sem id são ignorados", () => {
     expect(traduzirChamadaDaEvolution(apagada({ remoteJid: "status@broadcast" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "status" }]);
     expect(traduzirChamadaDaEvolution(apagada({ id: undefined }), INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "exclusao_sem_id" }]);
   });
@@ -403,10 +454,10 @@ describe("traduzirChamadaDaEvolution: messages.edited, a edição (4.4.5)", () =
     expect(traduzirChamadaDaEvolution(editada({ type: 0, editedMessage: undefined }), INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "revogacao", idExterno: ID }]);
   });
 
-  it("edição sem texto (legenda de mídia, tipo sem suporte), sem id ou em grupo é ignorada", () => {
+  it("edição sem texto (legenda de mídia, tipo sem suporte) ou sem id é ignorada; a de um grupo vale (Sessão 6)", () => {
     expect(traduzirChamadaDaEvolution(editada({ editedMessage: { imageMessage: {} } }), INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "edicao_sem_texto", idExterno: ID }]);
     expect(traduzirChamadaDaEvolution(editada({ key: {} }), INSTANCIA)).toEqual([{ tipo: "ignorado", motivo: "edicao_sem_id" }]);
-    expect(traduzirChamadaDaEvolution(editada({ key: { remoteJid: "120363000000000000@g.us", id: ID } }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "grupo" }]);
+    expect(traduzirChamadaDaEvolution(editada({ key: { remoteJid: "120363000000000000@g.us", id: ID } }), INSTANCIA)).toMatchObject([{ tipo: "edicao", idExterno: ID, conteudo: "texto novo" }]);
   });
 });
 
@@ -444,8 +495,10 @@ describe("traduzirChamadaDaEvolution: a Reação dentro do messages.upsert (4.4.
     expect(traduzirChamadaDaEvolution(reagiu({ text: "👍", key: {} }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "reacao_sem_alvo" }]);
   });
 
-  it("a reação em grupo continua ignorada", () => {
-    expect(traduzirChamadaDaEvolution(reagiu({ text: "👍" }, { remoteJid: "120363000000000000@g.us" }), INSTANCIA)).toMatchObject([{ tipo: "ignorado", motivo: "grupo" }]);
+  it("a reação em grupo continua ignorada (cada participante reage, e a Reação do CRM só conhece um autor do outro lado)", () => {
+    expect(traduzirChamadaDaEvolution(reagiu({ text: "👍" }, { remoteJid: "120363000000000000@g.us", participant: JID }), INSTANCIA)).toMatchObject([
+      { tipo: "ignorado", motivo: "reacao_em_grupo" },
+    ]);
   });
 });
 

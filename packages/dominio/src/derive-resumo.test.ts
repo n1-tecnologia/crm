@@ -63,6 +63,8 @@ function daLista(id: string, extra: Partial<ConversaNaLista> = {}): ConversaNaLi
     id,
     canalId: "can_1",
     contatoId: `ctt_${id}`,
+    grupoId: null,
+    grupoNome: null,
     titulo: `Conversa ${id}`,
     tituloEditado: false,
     situacao: "aberta",

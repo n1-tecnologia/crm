@@ -11,12 +11,10 @@
  */
 
 import { useSearchParams } from "next/navigation";
-import { useData, useSession } from "@/dados/store";
+import { useSession } from "@/dados/store";
 import {
   contagemDeConversas,
-  ehConversaDeGrupo,
   filtroDoEscopo,
-  matchesScope,
   recorteNoCliente,
   scopeTitle,
   useListaDaCaixaEmErro,
@@ -28,19 +26,12 @@ export default function CaixaDeEntradaPage() {
   const scope = useSearchParams().get("escopo") ?? "todas";
   const { memberId } = useSession();
   // O mesmo recorte da coluna: "Minhas" conta só as minhas. As aguardando resposta são as abertas e as
-  // pendentes (o total da api, uma consulta de uma linha cada) mais as Conversas de Grupo, que seguem no
-  // estado antigo (F14-D-05) e não têm linha em `plataforma.conversas`.
+  // pendentes (o total da api, uma consulta de uma linha cada), as de Grupo inclusive (Sessão 6).
   const doEscopo = filtroDoEscopo(scope, memberId);
   const noCliente = recorteNoCliente(scope, "todas");
   const abertas = useRecorte({ ...doEscopo, situacao: "aberta", limite: 1 }, noCliente);
   const pendentes = useRecorte({ ...doEscopo, situacao: "pendente", limite: 1 }, noCliente);
-  const grupos = useData(
-    (data) =>
-      data.conversations.filter(
-        (conversation) => ehConversaDeGrupo(conversation) && conversation.state !== "resolvida" && matchesScope(conversation, scope, memberId),
-      ).length,
-  );
-  const unresolved = abertas.total + pendentes.total + grupos;
+  const unresolved = abertas.total + pendentes.total;
   const carregada = abertas.carregada && pendentes.carregada;
   // Uma contagem que não chegou (erro da api) não vira número: o título fica só com o recorte.
   // Terceira passada · P3-3 (U-099): a lista ao lado em erro também não (as contagens daqui só levam o escopo, e davam

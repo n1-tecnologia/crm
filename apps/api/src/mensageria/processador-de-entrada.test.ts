@@ -692,4 +692,60 @@ describeComBanco("processador da fila de entrada — Postgres local", () => {
     const texto = JSON.stringify(etapas);
     for (const proibido of [WHATSAPP_DA_ANA, "audio.ogg", "ref-e1", "Ana"]) expect(texto).not.toContain(proibido);
   });
+
+  // --- Sessão 6 (6.6.5): a Mensagem escrita num grupo ---
+
+  const JID = "120363000000000001@g.us";
+  const doGrupo = (idExterno: string, extras: Record<string, unknown> = {}) => ({
+    eventos: [{ tipo: "mensagem", idExterno, remetente: { tipo: "whatsapp", valor: WHATSAPP_DA_ANA }, conteudo: "oi, turma", grupo: { identificadorExterno: JID }, ...extras }],
+  });
+  /** O serviço da Tarefa que só conta as chamadas: a Conversa de um Grupo não tem Contato e nunca chega a ele. */
+  const tarefaQueConta = () => {
+    const chamadas: unknown[] = [];
+    return { chamadas, servico: { aplicar: async (entrada: unknown) => (chamadas.push(entrada), { tipo: "nada" as const }) } };
+  };
+
+  it("6.6.5: a Mensagem de um grupo que ninguém importou fica ignorada, sem baixar a mídia dele nem gravar nada", async () => {
+    provedorDeTeste.limpar();
+    const c = await cenario("grupo-fora");
+    const armazenamento = criarArmazenamentoFalso();
+    const baixou = { n: 0 };
+    provedorDeTeste.guardarMidia("ref-grupo", { bytes: ogg(2048), tipoDeMidia: "audio/ogg" });
+    const processador = criarProcessadorDeEntrada({ workerId: "w1", chaves, armazenamento, registro: registroComAnexosGuardados(undefined, baixou) });
+    const id = await semearLinha(c, doGrupo("grupo-fora-1", { conteudo: undefined, anexos: [{ referenciaNoProvedor: "ref-grupo", tipoDeMidia: "audio/ogg", nome: "audio.ogg" }] }));
+
+    expect(await processador.processarUm()).toBe(true);
+
+    expect(await lerLinha(id)).toMatchObject({ estado: "processado", resultado: "ignorado:grupo_nao_importado" });
+    expect(baixou.n).toBe(0);
+    expect(armazenamento.chavesGuardadas()).toEqual([]);
+    expect(await contarMensagens(c.ws)).toBe(0);
+  });
+
+  it("6.6.5: a Mensagem de um grupo importado entra na Conversa do Grupo e não passa pela Tarefa da Lista conversacional", async () => {
+    provedorDeTeste.limpar();
+    const c = await cenario("grupo-dentro");
+    await pool().query("insert into plataforma.registros (workspace_id, colecao, id, dados) values ($1, 'grupos', 'grp_turma', $2::jsonb)", [
+      c.ws,
+      JSON.stringify({ id: "grp_turma", nome: "Turma", canalId: c.canalId, identificadorExterno: JID, lifecycle: "ativo" }),
+    ]);
+    const tarefa = tarefaQueConta();
+    const processador = criarProcessadorDeEntrada({ workerId: "w1", chaves, tarefaDaMensagem: tarefa.servico });
+    const id = await semearLinha(c, doGrupo("grupo-dentro-1"));
+
+    expect(await processador.processarUm()).toBe(true);
+
+    expect(await lerLinha(id)).toMatchObject({ estado: "processado", resultado: null });
+    const { rows } = await pool().query<{ grupo_id: string | null; contato_id: string | null }>(
+      "select c.grupo_id, c.contato_id from plataforma.mensagens m join plataforma.conversas c on c.workspace_id = m.workspace_id and c.id = m.conversa_id where m.workspace_id = $1",
+      [c.ws],
+    );
+    expect(rows).toEqual([{ grupo_id: "grp_turma", contato_id: null }]);
+    expect(tarefa.chamadas).toEqual([]);
+
+    // A Mensagem 1:1 do mesmo Canal continua passando pela Tarefa.
+    await semearLinha(c, corpoDeMensagem("um-a-um-1"));
+    expect(await processador.processarUm()).toBe(true);
+    expect(tarefa.chamadas).toHaveLength(1);
+  });
 });

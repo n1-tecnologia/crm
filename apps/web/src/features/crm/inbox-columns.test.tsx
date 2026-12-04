@@ -24,7 +24,6 @@ import { buildSeed } from "@n1/dominio/seed";
 import type { Canal } from "@n1/dominio/crm/canais";
 import type { ConversaNaLista } from "@n1/dominio/crm/conversas";
 import type { DataState } from "@n1/dominio/state";
-import type { ConversaDeGrupo } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
 import { transporteEmMemoria } from "@/dados/transporte";
 import CaixaDeEntradaPage from "@/app/(shell)/crm/caixa-de-entrada/page";
@@ -109,6 +108,7 @@ function conversaDoCrm(id: string, extras: Partial<ConversaNaLista> = {}): Conve
     id,
     canalId: "k_comercial",
     contatoId: `c_${id}`,
+    grupoId: null,
     titulo: `Conversa ${id}`,
     tituloEditado: false,
     situacao: "aberta",
@@ -126,6 +126,7 @@ function conversaDoCrm(id: string, extras: Partial<ConversaNaLista> = {}): Conve
     criadoEm: "2026-10-01T10:00:00.000Z",
     atualizadoEm: horasAtras(1),
     contatoNome: `Contato ${id}`,
+    grupoNome: null,
     estrela: false,
     naoLidas: 0,
     ultimaRecebidaEm: null,
@@ -133,27 +134,9 @@ function conversaDoCrm(id: string, extras: Partial<ConversaNaLista> = {}): Conve
   };
 }
 
-/** Uma Conversa de Grupo do estado antigo (F14-D-05): não tem tabela, só `groupIdentifier`. */
-function conversaDeGrupo(id: string, nome: string): ConversaDeGrupo {
-  const modelo = estado.conversations[0] ?? buildSeed().conversations.find((c) => c.messages.length > 0);
-  if (!modelo) throw new Error("o seed precisa de uma Conversa com Mensagem");
-  const base = structuredClone(modelo);
-  delete base.contactId;
-  return {
-    ...base,
-    id,
-    channelId: "k_comercial",
-    lifecycle: "ativo",
-    state: "aberta",
-    title: nome,
-    groupIdentifier: { externalId: `g_${id}`, name: nome },
-    assignee: undefined,
-    queueId: undefined,
-    snooze: undefined,
-    starredBy: [],
-    drafts: [],
-    messages: [],
-  } as ConversaDeGrupo;
+/** Uma Conversa de Grupo de `plataforma.conversas` (Sessão 6): sem Contato, com o Grupo e o nome dele agora. */
+function conversaDoGrupo(id: string, grupoNome: string, extras: Partial<ConversaNaLista> = {}): ConversaNaLista {
+  return conversaDoCrm(id, { contatoId: null, contatoNome: null, grupoId: `grp_${id}`, grupoNome, titulo: `${grupoNome} (quando nasceu)`, ...extras });
 }
 
 type Rota = (url: string, init?: RequestInit) => Promise<Response>;
@@ -508,38 +491,30 @@ describe("InboxColumns — a estrela vai pela api (UCR-05)", () => {
   });
 });
 
-describe("InboxColumns — o Grupo segue na lista (F14-D-05)", () => {
-  it("(17) a Conversa de Grupo do estado antigo aparece junto das Conversas da api, e uma Conversa antiga sem Grupo não", async () => {
-    conversasDaApi = [conversaDoCrm("g0")];
-    const antiga = conversaDeGrupo("cnv_antiga", "Conversa antiga");
-    const semGrupo = structuredClone(antiga);
-    delete semGrupo.groupIdentifier;
-    estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas"), semGrupo];
+describe("InboxColumns — a Conversa de Grupo vem da api (Sessão 6, 6.6.6)", () => {
+  it("(17) a Conversa de Grupo aparece junto das outras pelo nome do Grupo de agora, sem virar \"Contato não resolvido\"", async () => {
+    conversasDaApi = [conversaDoCrm("g0"), conversaDoGrupo("cnv_grupo", "Grupo Vendas")];
     montar();
 
     await itemApareceu("g0");
-    expect(within(await itemApareceu("cnv_grupo")).getAllByText("Grupo Vendas").length).toBeGreaterThan(0);
-    expect(() => itemDe("cnv_antiga")).toThrow();
+    const item = await itemApareceu("cnv_grupo");
+    expect(within(item).getAllByText("Grupo Vendas").length).toBeGreaterThan(0);
+    expect(within(item).queryByText("Contato não resolvido")).toBeNull();
+    // A lista não lê mais Conversa nenhuma do estado antigo.
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/operacoes/"))).toBe(false);
   });
 
-  it("(18) o filtro do escopo vale para o Grupo também: em Minhas, o Grupo sem Atribuído não entra", async () => {
-    navegacao.busca = "aba=todos&escopo=minhas";
-    conversasDaApi = [conversaDoCrm("g1")];
-    estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas")];
-    montar();
-
-    await itemApareceu("g1");
-    expect(() => itemDe("cnv_grupo")).toThrow();
-  });
-
-  it("(19) a estrela do Grupo segue pela operação antiga: o Grupo não tem Conversa nas tabelas", async () => {
-    estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas")];
+  it("(18) a estrela da Conversa de Grupo vai pela api, como a de qualquer Conversa", async () => {
+    conversasDaApi = [conversaDoGrupo("cnv_grupo", "Grupo Vendas")];
     montar();
     await itemApareceu("cnv_grupo");
     fireEvent.click(screen.getByRole("button", { name: "Marcar a Conversa com Grupo Vendas" }));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar a Conversa com Grupo Vendas" }).getAttribute("aria-pressed")).toBe("true"));
-    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === "PUT")).toBe(false);
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PUT");
+      expect(String(put?.[0])).toBe("http://api/conversas/cnv_grupo/marcacao");
+    });
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/operacoes/"))).toBe(false);
   });
 });
 
@@ -574,19 +549,6 @@ describe("Caixa de entrada sem Conversa aberta — a contagem do topo", () => {
     // Um título principal por tela (PADRÕES §21), mesmo sem cabeçalho à vista.
     expect(screen.getByRole("heading", { level: 1, name: "Caixa de Entrada" })).toBeTruthy();
     expect(chamadas().some((u) => u.pathname === "/conversas" && u.searchParams.get("situacao") === "aberta" && u.searchParams.get("limite") === "1")).toBe(true);
-  });
-
-  it("(22) as Conversas de Grupo do estado antigo entram na contagem", async () => {
-    const original = rotaPadrao;
-    rotaPadrao = async (url, init) => {
-      const alvo = new URL(url);
-      if (alvo.pathname === "/conversas") return resposta(200, { ok: true, itens: [], total: alvo.searchParams.get("situacao") === "aberta" ? 1 : 0 });
-      return original(url, init);
-    };
-    estado.conversations = [conversaDeGrupo("cnv_grupo", "Grupo Vendas")];
-    montar(true);
-
-    await waitFor(() => expect(screen.getByText("Caixa de Entrada da equipe: 2 Conversas aguardando resposta.")).toBeTruthy());
   });
 
   it("(22b) uma Conversa só fica no singular; com a contagem em erro, o título não afirma número nenhum", async () => {

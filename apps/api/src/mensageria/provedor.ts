@@ -89,7 +89,12 @@ export interface AnexoDoEnvio {
 
 export interface EnvioAoProvedor {
   readonly mensagemId: string;
-  readonly destino: { readonly tipo: TipoIdentificadorContato; readonly valor: string };
+  /**
+   * Para onde a Mensagem vai: um Identificador do Contato da Conversa ou, na Conversa de um Grupo (Sessão 6, 6.6.5), o grupo no
+   * WhatsApp (`tipo: "grupo"`, `valor` = o identificador externo do Grupo, `…@g.us`). Só a Evolution envia a grupo; os outros
+   * provedores recusam o destino que não é do tipo deles.
+   */
+  readonly destino: { readonly tipo: TipoIdentificadorContato | "grupo"; readonly valor: string };
   readonly conteudo?: string;
   readonly anexos?: readonly AnexoDoEnvio[];
   readonly emRespostaAIdExterno?: string;

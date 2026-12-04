@@ -56,7 +56,7 @@ import { backoff, sanitizarErro } from "../persistencia/outbox-worker";
 import { criarRepositorioDeCanaisPg } from "../repositorios/crm/canais";
 import { criarRepositorioDeMensagensPg } from "../repositorios/crm/mensagens";
 import { lerChavesDoCofre, type ChavesDoCofre } from "../servicos/cofre";
-import { criarServicoDeRecebimento, type ServicoDeRecebimento } from "../servicos/crm/recebimento";
+import { GRUPO_NAO_IMPORTADO, criarServicoDeRecebimento, grupoQueRecebe, type ServicoDeRecebimento } from "../servicos/crm/recebimento";
 import { criarServicoDaTarefaDaMensagem, type ServicoDaTarefaDaMensagem } from "../servicos/crm/tarefa-da-mensagem";
 import { criarAvisosDeGrupo, type AvisosDeGrupo } from "../servicos/ferramentas/avisos-do-whatsapp";
 import type { Relogio } from "../testes/relogio";
@@ -307,6 +307,12 @@ export function criarProcessadorDeEntrada(opcoes: OpcoesDoProcessadorDeEntrada):
         // Sessão 8: o provedor que só conhece um id opaco de quem escreveu (o IGSID do Instagram) o troca pelo
         // Identificador do Contato aqui, fora da transação. Uma exceção sobe: a linha volta à fila (`marcarTransitoria`).
         const recebida = provedor.resolverRemetente ? await provedor.resolverRemetente(paraOProvedor, doProvedor) : doProvedor;
+        // Sessão 6 (6.6.5): a Mensagem de um grupo que ninguém importou não entra (importar é escolher, 6.2). A conferência vem
+        // antes da mídia, para não baixar nem guardar o arquivo de um grupo que não entra.
+        if (recebida.grupo && !(await grupoQueRecebe(pool(), linha.workspace_id, linha.canal_id, recebida.grupo.identificadorExterno))) {
+          resultados.add("ignorado:grupo_nao_importado");
+          continue;
+        }
         // 16-10 / 3.9.4: a mídia é baixada e guardada ANTES da transação, para a conexão do banco não esperar o provedor.
         // 17-06 (F4): o e-mail chega com os arquivos já no bucket (o leitor os guardou pela mesma guarda, com tipo, teto e assinatura
         // conferidos): `anexosGuardados` vão direto à Mensagem e o processador não baixa nem sobe nada.
@@ -328,11 +334,13 @@ export function criarProcessadorDeEntrada(opcoes: OpcoesDoProcessadorDeEntrada):
         if (r.ok) {
           mensagens += 1;
           // 5.1.5: só a Mensagem que o Contato escreveu mexe em Tarefa; a repetida também passa (o passo é idempotente).
-          if (r.valor.mensagem.direcao === "recebida") {
+          // A Conversa de um Grupo (Sessão 6) não tem Contato e não cria Tarefa.
+          const contatoDaConversa = r.valor.contatoId;
+          if (r.valor.mensagem.direcao === "recebida" && contatoDaConversa !== null) {
             const tarefa = await tarefaDaMensagem.aplicar({
               workspaceId: linha.workspace_id,
               canalId: linha.canal_id,
-              contatoId: r.valor.contatoId,
+              contatoId: contatoDaConversa,
               conversaId: r.valor.conversa.id,
             });
             if (tarefa.tipo === "criada" || tarefa.tipo === "reaberta") resultados.add(`tarefa:${tarefa.tipo}`);
@@ -341,6 +349,9 @@ export function criarProcessadorDeEntrada(opcoes: OpcoesDoProcessadorDeEntrada):
               registrar("warn", "a Mensagem recebida não gerou Tarefa na Lista conversacional", { id: linha.id, motivo: tarefa.motivo });
             }
           }
+        } else if (r.codigo === GRUPO_NAO_IMPORTADO) {
+          // O Grupo saiu (ou foi à lixeira) entre a conferência acima e a transação.
+          resultados.add("ignorado:grupo_nao_importado");
         } else recusa ??= r.codigo ?? `RECUSADA_${r.status}`;
       } else if (evento.tipo === "ignorado") {
         resultados.add(`ignorado:${evento.motivo}`);

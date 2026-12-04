@@ -155,7 +155,7 @@ export function recusaDoWhatsapp(erro: unknown, gesto: "criar" | "outro"): Resul
 }
 
 /** A recusa da regra (o `conferir…` ou a operação) em resposta: "não encontrado" é 404, o resto é 409. */
-function recusaDoDominio(resultado: Extract<OperationResult<unknown>, { ok: false }>): ResultadoCrm<never> {
+export function recusaDoDominio(resultado: Extract<OperationResult<unknown>, { ok: false }>): ResultadoCrm<never> {
   if (resultado.error === "Grupo não encontrado.") return recusa(404, resultado.error, { codigo: "GRUPO_NAO_ENCONTRADO" });
   return recusa(409, resultado.error, { codigo: "RECUSA_DO_DOMINIO", ...(resultado.field === undefined ? {} : { campo: resultado.field }) });
 }

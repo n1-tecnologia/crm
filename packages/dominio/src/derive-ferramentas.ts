@@ -140,17 +140,6 @@ export function proximoGrupoDoLink(state: DataState, link: LinkDeCaptacao): Grup
   return [...elegiveis].sort((a, b) => (contagem.get(a.id) ?? 0) - (contagem.get(b.id) ?? 0))[0];
 }
 
-/** INV-GRP-05 — a única Conversa não eliminada com o Identificador de grupo no Canal administrador. */
-export const conversaDoGrupo = (state: DataState, grupo: Grupo): ConversaDeGrupo | undefined =>
-  grupo.identificadorExterno === undefined
-    ? undefined
-    : state.conversations.find(
-        (c) =>
-          c.lifecycle === "ativo" &&
-          c.channelId === grupo.canalId &&
-          c.groupIdentifier?.externalId === grupo.identificadorExterno,
-      );
-
 export const pedidosPendentes = (grupo: Grupo): PedidoDeEntrada[] =>
   grupo.pedidosDeEntrada.filter((p) => p.estado === "pendente");
 

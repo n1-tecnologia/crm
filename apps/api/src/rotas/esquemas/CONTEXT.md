@@ -44,8 +44,10 @@ Flows, Links de Captação, Notas) para `OPERACOES` sem schema — ver
 operações do CRM antigo que eles descreviam. A Sessão 6 (6.3.1) tirou de
 `grupos.ts` e `comunidades.ts` os esquemas das 17 operações que mexem no
 WhatsApp (elas saíram de `OPERACOES`; os gestos são rotas de
-`../ferramentas.ts`): ficaram o ciclo de vida, a Captação, o Canal do Grupo e a
-mensagem ao Grupo.
+`../ferramentas.ts`): ficaram o ciclo de vida, a Captação e o Canal do Grupo. A
+6.6.6 apagou `conversas.ts` (as cinco operações da Conversa de grupo antiga) e a
+mensagem ao Grupo de `grupos.ts`: a Conversa de grupo mora em
+`plataforma.conversas` e a Mensagem sai por `POST /ferramentas/grupos/:id/mensagens`.
 
 | Arquivo | Módulo do domínio |
 |---|---|
@@ -53,7 +55,6 @@ mensagem ao Grupo.
 | `tarefas.ts` | `tasks.ts` |
 | `automacoes.ts` | `automations.ts` |
 | `financeiro.ts` | `financeiro.ts` |
-| `conversas.ts` | `ferramentas/conversa-de-grupo.ts` (só as cinco operações da Conversa de grupo, F14-D-05) |
 | `ia.ts` | `ai.ts` |
 | `pastas-de-chat.ts` | `chat-folders.ts` |
 | `construtor-de-agentes.ts` | `agent-builder.ts` |

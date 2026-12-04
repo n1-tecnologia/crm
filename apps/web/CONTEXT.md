@@ -246,6 +246,13 @@ continuam em `run()`. O endereço do Link de Captação que se compartilha é `/
 (`app/(publico)/l/[slug]/route.ts`, "Copiar endereço" no menu do Link): ele só manda o navegador a
 `GET /v1/public/captacao/:slug` da api, que grava o clique com o IP de quem clicou e redireciona ao convite. O `proxy.ts` não roda
 em `/l/` (fica fora do `matcher`).
+A Conversa de grupo (6.6.5 e 6.6.6) não está mais no estado: a Caixa a lista por `GET /conversas` como qualquer Conversa (o nome é
+o `grupoNome`, a estrela e os contadores são os da api), e a página `[conversa]` abre `ConversaDeGrupoNaCaixa` quando a Conversa
+vem com `grupoId` (resolver, reabrir, atribuir e lixeira pelas rotas de `/conversas/:id/*`). `features/ferramentas/conversa-do-grupo.tsx`
+é o fio do Grupo, na ficha do Grupo, na da Comunidade e na Caixa: lê `GET /conversas?grupoId=` e `GET /mensagens`, marca como lida
+como o fio do Contato (`features/crm/ler-e-abrir.ts`) e envia por `enviarMensagemAoGrupo` (`POST /ferramentas/grupos/:id/mensagens`),
+que invalida as chaves de Conversas e Mensagens. Quem escreveu aparece pelo Contato da Participação que tem o número, ou pelo
+número. A Comunidade não envia mais (a Mensagem à Comunidade era do modelo antigo): o compositor fica desligado com o motivo.
 Os números do Início do CRM novo vêm de `dados/crm/inicio.ts` (15-18): `usePanoramaDoCrm()`,
 `useLeadsAAtender(qualificacoes)` e `useEstatisticasDoCrm(janela, fuso)` leem `GET /crm/inicio/*`, que soma
 no servidor (nunca listas paginadas somadas no navegador, `paginaMaxima` é 200). "Meu" é o Membro da sessão:
