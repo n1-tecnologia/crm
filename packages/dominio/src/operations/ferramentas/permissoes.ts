@@ -15,7 +15,8 @@ import type { DataState } from "../../state";
 import type { Canal } from "../../crm/canais";
 import { CRM_DAS_FERRAMENTAS_VAZIO, type ChannelType, type Comunidade, type ContactIdentifierType, type ContatoDaFerramenta, type CrmDasFerramentas, type Flow, type Grupo, type Id, type ParticipacaoDeGrupo } from "../../types";
 import { versaoPublicada } from "../../derive-ferramentas";
-import { CAPACIDADES_DE_ATIVOS } from "./capacidades";
+import { capacidadesDeAtivosDoCanal } from "./capacidades";
+import { mesmoNumero } from "./participantes-do-provedor";
 
 /**
  * A forma canônica do Identificador de Contato do modelo antigo: a chave de unicidade é (tipo, valor
@@ -41,13 +42,14 @@ export const canalNoCrm = (crm: CrmDasFerramentas | undefined, canalId: Id | und
 interface CanalConferido {
   readonly nome: string;
   readonly tipo: ChannelType;
+  readonly provedor: Canal["provedor"];
   readonly ativo: boolean;
   readonly conexao: "conectada" | "desconectada" | "comErro";
 }
 
 function canalConferido(canalId: Id | undefined, crm: CrmDasFerramentas | undefined): CanalConferido | undefined {
   const c = canalNoCrm(crm, canalId);
-  return c && { nome: c.nome, tipo: c.tipo, ativo: c.estado === "ativo", conexao: c.conexao === "com_erro" ? "comErro" : c.conexao };
+  return c && { nome: c.nome, tipo: c.tipo, provedor: c.provedor, ativo: c.estado === "ativo", conexao: c.conexao === "com_erro" ? "comErro" : c.conexao };
 }
 
 /** O Contato que a operação cita, lido do CRM novo (ausente = vazio). */
@@ -56,9 +58,7 @@ export const contatoNoCrm = (crm: CrmDasFerramentas | undefined, contatoId: Id |
 
 /** RN-GRP-11 — o número é de um Canal do Espaço de Trabalho? Então nunca vira Contato. */
 export const canalPeloNumeroNoCrm = (crm: CrmDasFerramentas | undefined, numero: string): Canal | undefined =>
-  (crm ?? CRM_DAS_FERRAMENTAS_VAZIO).canais.find(
-    (c) => c.tipo === "whatsapp" && canonicalIdentifier("identidadeDeWhatsApp", c.identificadorExterno) === canonicalIdentifier("identidadeDeWhatsApp", numero),
-  );
+  (crm ?? CRM_DAS_FERRAMENTAS_VAZIO).canais.find((c) => c.tipo === "whatsapp" && mesmoNumero(c.identificadorExterno, numero));
 
 /** O nome que o Registro mostra de quem participa: o Canal ou o Contato do CRM novo, senão o número. */
 export function nomeDoParticipanteNoCrm(crm: CrmDasFerramentas | undefined, p: ParticipacaoDeGrupo): string {
@@ -93,12 +93,20 @@ export function recusaDoCanal(state: DataState, canalId: Id | undefined, capacid
   const canal = canalConferido(canalId, crm);
   if (!canal) return "Canal não encontrado.";
   if (!canal.ativo) return `O Canal ${canal.nome} está arquivado.`;
-  if (!CAPACIDADES_DE_ATIVOS[canal.tipo][capacidade]) {
-    const nome = capacidade === "gruposAdministraveis" ? "grupos administráveis" : capacidade === "comunidades" ? "comunidades" : "formulários interativos";
-    return `O Tipo de Canal ${canal.tipo} não tem a Capacidade “${nome}”.`;
-  }
+  if (!capacidadesDeAtivosDoCanal(canal)[capacidade]) return recusaDeCapacidade(canal.tipo, capacidade);
   if (canal.conexao !== "conectada") return `O Canal ${canal.nome} está ${canal.conexao === "comErro" ? "com erro" : "desconectado"}: a Ferramenta não chega ao provedor.`;
   return undefined;
+}
+
+/**
+ * 6.2.1 — a frase de quando o Canal não faz o que a Ferramenta pede. Num WhatsApp quem escolhe é o número (o oficial
+ * não administra grupos; o não oficial não publica Flows); nos outros Tipos, o Canal.
+ */
+export function recusaDeCapacidade(tipo: ChannelType, capacidade: "gruposAdministraveis" | "comunidades" | "formulariosInterativos"): string {
+  const quem = tipo === "whatsapp" ? "Este número" : "Este Canal";
+  if (capacidade === "gruposAdministraveis") return `${quem} não administra grupos.`;
+  if (capacidade === "comunidades") return `${quem} não administra comunidades.`;
+  return `${quem} não publica Flows.`;
 }
 
 export type ExigenciaDePapel = "administrador" | "participante";

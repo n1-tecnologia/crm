@@ -345,28 +345,15 @@ O que cada nome de recusa quer dizer, em uma linha:
 | `editarLinkDeCaptacao` | `operations/ferramentas/captacao.ts` | `recusaDeMembroAtivo` |  |
 | `enviarLinkALixeira` | `operations/ferramentas/captacao.ts` | `recusaDeMembroAtivo` |  |
 | `restaurarLinkDaLixeira` | `operations/ferramentas/captacao.ts` | `recusaDeMembroAtivo` |  |
-| `criarGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaDoCanal` olha o Canal (ativo, conectado, Capacidade); `recusaExternaNaComunidade` olha o Papel do Canal na Comunidade, não o do Membro |
-| `importarGruposDoCanal` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaDoCanal` olha o Canal (ativo, conectado, Capacidade) |
-| `sincronizarGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
-| `editarGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
 | `definirCanalDoGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeAdministracao` |  |
 | `editarCaptacaoDoGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
 | `ativarCaptacao` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | via `editarCaptacaoDoGrupo` |
 | `inativarCaptacao` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | via `editarCaptacaoDoGrupo` |
 | `zerarCliques` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
-| `regenerarLinkDeConvite` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
-| `enviarLinkDeConvite` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaDoCanal` olha o Canal (ativo, conectado, Capacidade) |
-| `adicionarParticipantes` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
-| `removerParticipante` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
-| `promoverParticipante` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | via `mudarPapel` |
-| `rebaixarParticipante` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | via `mudarPapel` |
-| `sairDoGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeAdministracao` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
 | `arquivarGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
 | `restaurarGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
 | `enviarGrupoALixeira` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
 | `restaurarGrupoDaLixeira` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` |  |
-| `aprovarPedidoDeEntrada` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
-| `recusarPedidoDeEntrada` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro |
 | `enviarMensagemAoGrupo` | `operations/ferramentas/grupos.ts` | `recusaDeMembroAtivo` | `recusaDeEnvioAoGrupo` olha o estado do Grupo e do Canal |
 | `criarFlow` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo` |  |
 | `editarFlow` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo`, `recusaDeAdministracao` | `recusaDeAdministracao` só entra quando a edição troca o Canal de um Flow com Versão publicada |
@@ -394,14 +381,6 @@ O que cada nome de recusa quer dizer, em uma linha:
 | `restaurarFlowDaLixeira` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo` |  |
 | `sincronizarFlow` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo` | `recusaDoCanal` olha o Canal (ativo, conectado, Capacidade) |
 | `enviarFlow` | `operations/ferramentas/flows.ts` | `recusaDeMembroAtivo` | `recusaDeEnvioDeFlow` olha o estado do Flow e do Canal |
-| `criarComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` | `recusaDoCanal` olha o Canal (ativo, conectado, Capacidade) |
-| `sincronizarComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` |  |
-| `editarComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` | `recusaExternaNaComunidade` olha o Papel do Canal na Comunidade, não o do Membro |
-| `alterarConfiguracoesDaComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` | `recusaExternaNaComunidade` olha o Papel do Canal na Comunidade, não o do Membro |
-| `vincularGrupoAComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeAdministracao` | `recusaExternaNaComunidade` olha o Papel do Canal na Comunidade, não o do Membro; `recusaExternaNoGrupo` olha o Papel do Canal no Grupo, não o do Membro; `recusaDeVinculo` olha o par Grupo-Comunidade |
-| `desvincularGrupoDaComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeAdministracao` | `recusaExternaNaComunidade` olha o Papel do Canal na Comunidade, não o do Membro |
-| `enviarMensagemAComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` |  |
-| `sairDaComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeAdministracao` | `recusaExternaNaComunidade` olha o Papel do Canal na Comunidade, não o do Membro |
 | `arquivarComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` |  |
 | `restaurarComunidade` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` |  |
 | `enviarComunidadeALixeira` | `operations/ferramentas/comunidades.ts` | `recusaDeMembroAtivo` |  |
@@ -465,6 +444,13 @@ O que cada nome de recusa quer dizer, em uma linha:
 | `revogarHabilidade` | `operations/ia/habilidades.ts` | `recusaDeGovernarAgente`, `recusaDeMembroAtivo` | `editar` o Agente da Concessão; `recusaDeMembroAtivo` aqui é a da IA (só Membro ativo) |
 | `conectarIntegracao` | `operations/ia/integracoes.ts` | `recusaDeAdministrarIntegracao` |  |
 | `desconectarIntegracao` | `operations/ia/integracoes.ts` | `recusaDeAdministrarIntegracao` |  |
+
+As Ferramentas de Grupo e Comunidade que mexem no WhatsApp (criar, importar, sincronizar, editar, Link de convite,
+Participantes, sair, Pedidos de Entrada e todas as externas da Comunidade) saíram de `OPERACOES` na Sessão 6 (6.3.1):
+gravam o que o provedor RESPONDEU (`doProvedor`), e por `POST /operacoes/:nome` o cliente forjaria essa resposta. As
+de Grupo vão pelas rotas de `apps/api` (`/ferramentas/...`), que conferem pela metade `conferir…` da operação, chamam a
+Evolution e só então rodam a operação; as da Comunidade não têm rota (a Evolution 2.4.0 não as tem, 6.1.2). Quem pode
+é conferido como antes, na própria operação.
 
 ## Aprovação: duas origens, uma decisão por origem (D-06/D-09/D-11)
 

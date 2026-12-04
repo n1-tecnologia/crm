@@ -12,7 +12,7 @@ import type { DataState } from "../../state";
 import type { ConversaDeGrupo, Id, Member } from "../../types";
 import { canalDeTeste, contatoDeTeste, conversaDeTeste, crmDeTeste } from "../../testes/crm-de-teste";
 import { ehNomeDeOperacao, OPERACOES } from "../registro";
-import { enviarLinkDeConvite } from "../ferramentas";
+import { conferirEnvioDeConvite } from "../ferramentas";
 import {
   assignConversation,
   receiveMessage,
@@ -189,17 +189,18 @@ describe("o Contato só existe no CRM novo (crm.contatos)", () => {
     expect(receiveMessage(state, canal.id, "cnt_inexistente", "x", crm)).toMatchObject({ ok: false, error: "Contato não encontrado." });
   });
 
-  it("enviarLinkDeConvite manda o link ao Contato que só está no CRM novo (o Novo Grupo)", () => {
-    const grupo = state.grupos.find((g) => g.linkDeConvite && g.lifecycle === "ativo");
+  it("o convite do Grupo acha o Contato que só está no CRM novo (o Novo Grupo) e leva o link no texto", () => {
+    const grupo = state.grupos.find((g) => g.linkDeConvite && g.lifecycle === "ativo" && g.sincronizacao.papelDoCanal === "administrador");
     if (!grupo) throw new Error("o seed precisa de um Grupo com link de convite");
     grupo.canalId = canal.id;
-    const r = enviarLinkDeConvite(state, MEMBRO, grupo.id, [marina.id], crm);
+    // Sessão 6 (6.2.1): quem administra Grupos é o WhatsApp não oficial; a mensagem sai pela mensageria, na api.
+    const r = conferirEnvioDeConvite(state, MEMBRO, grupo.id, [marina.id], crmDeTeste([{ ...canal, provedor: "whatsapp-nao-oficial" }], [marina]));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value.falhas).toEqual([]);
-    expect(r.value.enviados).toEqual([marina.id]);
-    const conversa = state.conversations.find((c) => c.contactId === marina.id && c.channelId === canal.id);
-    expect(conversa?.messages.at(-1)?.content).toContain(grupo.linkDeConvite?.endereco ?? "sem link");
+    expect(r.value.convites.map((c) => c.contactId)).toEqual([marina.id]);
+    expect(r.value.convites[0]?.texto).toContain(grupo.linkDeConvite?.endereco ?? "sem link");
+    expect(r.value.convites[0]?.texto).toContain("Olá, Marina!");
   });
 });
 

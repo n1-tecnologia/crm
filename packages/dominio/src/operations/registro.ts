@@ -191,34 +191,26 @@ import { adicionarNotaNoAtivo } from "./ferramentas/notas";
 import { criarLinkDeCaptacao, editarLinkDeCaptacao, enviarLinkALixeira, restaurarLinkDaLixeira } from "./ferramentas/captacao";
 
 // ── ferramentas/grupos.ts ───────────────────────────────────────────────
-// receberPedidoDeEntrada, registrarEntradaNoGrupo e registrarSaidaDoGrupo
-// ficam de fora — Eventos do provedor, sem actingMemberId.
+// Só as Ferramentas que não mexem no WhatsApp (Captação, Canal administrador, ciclo de vida) e o envio ao
+// Grupo (até a Conversa de grupo passar às tabelas, 6.6). As que mexem no WhatsApp (criar, importar,
+// sincronizar, editar, Link de convite, Participantes, sair) gravam o que o provedor RESPONDEU (`doProvedor`):
+// passam por `apps/api/src/rotas/ferramentas.ts`, que chama a Evolution antes. Aqui um cliente poderia forjar a
+// resposta do provedor. Pedidos de Entrada saem pelo mesmo motivo e porque a Evolution 2.4.0 não os tem (6.1.2).
+// receberPedidoDeEntrada, registrarEntradaNoGrupo, registrarSaidaDoGrupo e mudarPapelPeloProvedor ficam de
+// fora — Eventos do provedor, sem actingMemberId.
 // conversaDoGrupoOuCriar fica de fora — o 2º parâmetro é ActorRef, não
 // Id (não é um caso de uso de Membro: é chamada por outras operações com
 // o Ator já resolvido, inclusive `systemActor`).
 import {
-  adicionarParticipantes,
-  aprovarPedidoDeEntrada,
   arquivarGrupo,
   ativarCaptacao,
-  criarGrupo,
   definirCanalDoGrupo,
   editarCaptacaoDoGrupo,
-  editarGrupo,
   enviarGrupoALixeira,
-  enviarLinkDeConvite,
   enviarMensagemAoGrupo,
-  importarGruposDoCanal,
   inativarCaptacao,
-  promoverParticipante,
-  rebaixarParticipante,
-  recusarPedidoDeEntrada,
-  regenerarLinkDeConvite,
-  removerParticipante,
   restaurarGrupo,
   restaurarGrupoDaLixeira,
-  sairDoGrupo,
-  sincronizarGrupo,
   zerarCliques,
 } from "./ferramentas/grupos";
 
@@ -256,21 +248,15 @@ import {
 } from "./ferramentas/flows";
 
 // ── ferramentas/comunidades.ts ──────────────────────────────────────────
+// Só o ciclo de vida, que não mexe no WhatsApp. As Ferramentas externas da Comunidade ficam fora: a Evolution
+// 2.4.0 não tem rota para comunidades (Sessão 6, 6.1.2, opção A) e a tela as esconde.
 // recusaDeVinculo (recusa pré-calculada) e resumoDaComunidade (leitura) ficam
 // de fora — mesmo critério do cabeçalho.
 import {
-  alterarConfiguracoesDaComunidade,
   arquivarComunidade,
-  criarComunidade,
-  desvincularGrupoDaComunidade,
   enviarComunidadeALixeira,
-  enviarMensagemAComunidade,
-  editarComunidade,
   restaurarComunidade,
   restaurarComunidadeDaLixeira,
-  sairDaComunidade,
-  sincronizarComunidade,
-  vincularGrupoAComunidade,
 } from "./ferramentas/comunidades";
 
 // ── tarefas-conversacionais.ts ───────────────────────────────────────────
@@ -530,28 +516,15 @@ export const OPERACOES = {
   enviarLinkALixeira,
   restaurarLinkDaLixeira,
   // ferramentas/grupos.ts
-  criarGrupo,
-  importarGruposDoCanal,
-  sincronizarGrupo,
-  editarGrupo,
   definirCanalDoGrupo,
   editarCaptacaoDoGrupo,
   ativarCaptacao,
   inativarCaptacao,
   zerarCliques,
-  regenerarLinkDeConvite,
-  enviarLinkDeConvite,
-  adicionarParticipantes,
-  removerParticipante,
-  promoverParticipante,
-  rebaixarParticipante,
-  sairDoGrupo,
   arquivarGrupo,
   restaurarGrupo,
   enviarGrupoALixeira,
   restaurarGrupoDaLixeira,
-  aprovarPedidoDeEntrada,
-  recusarPedidoDeEntrada,
   enviarMensagemAoGrupo,
   // ferramentas/flows.ts
   criarFlow,
@@ -581,14 +554,6 @@ export const OPERACOES = {
   sincronizarFlow,
   enviarFlow,
   // ferramentas/comunidades.ts
-  criarComunidade,
-  sincronizarComunidade,
-  editarComunidade,
-  alterarConfiguracoesDaComunidade,
-  vincularGrupoAComunidade,
-  desvincularGrupoDaComunidade,
-  enviarMensagemAComunidade,
-  sairDaComunidade,
   arquivarComunidade,
   restaurarComunidade,
   enviarComunidadeALixeira,

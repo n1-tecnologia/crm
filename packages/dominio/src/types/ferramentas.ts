@@ -178,6 +178,34 @@ export interface Grupo extends AtivoDeCanal {
   capaFileId?: Id;
 }
 
+// ── O que o provedor respondeu (Sessão 6, 6.3.1) ───────────────────────────
+
+/**
+ * Um participante como o WhatsApp o mostra. `identificador` é o que o provedor usa (o número em `…@s.whatsapp.net` ou o
+ * identificador interno `…@lid`); `numero` só vem quando o WhatsApp revela o telefone. Sem `numero` não há Contato a
+ * resolver: a Participação fica só com o identificador (os grupos novos escondem o telefone dos participantes).
+ */
+export interface ParticipanteDoProvedor {
+  readonly identificador: string;
+  readonly numero?: string;
+  readonly papel: PapelNaParticipacao;
+}
+
+/**
+ * O Grupo como o provedor o descreve ao criar, listar ou conferir. As operações GRAVAM isto: nunca inventam o
+ * Identificador externo nem o Link de convite (6.3.1). `papelDoCanal`, quando o provedor o diz, vence a busca do número
+ * do Canal entre os participantes; `linkDeConvite` só vem quando o Canal administra o grupo.
+ */
+export interface GrupoDoProvedor {
+  readonly identificadorExterno: string;
+  readonly nome: string;
+  readonly descricao: string;
+  readonly configuracoes?: Partial<ConfiguracoesDoGrupo>;
+  readonly participantes: readonly ParticipanteDoProvedor[];
+  readonly papelDoCanal?: PapelDoCanal;
+  readonly linkDeConvite?: string;
+}
+
 // ── Comunidade (25) ────────────────────────────────────────────────────────
 
 export interface ConfiguracoesDaComunidade {

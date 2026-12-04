@@ -11,11 +11,10 @@ import { fail, ok, type DataState, type OperationResult } from "../../state";
 import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Comunidade, type ConfiguracoesDaComunidade, type ConversaDeGrupo, type CrmDasFerramentas, type Grupo, type Id, type MensagemDeGrupo } from "../../types";
 import { grupoDeAvisos, gruposComuns, gruposDaComunidade, membrosDoGrupo, participacoesVigentes } from "../../derive-ferramentas";
 import { memberActor, nextId, recordActivity } from "../activity";
-import { CAPACIDADES_DE_ATIVOS, LIMITE_DE_GRUPOS_POR_ESPACO } from "./capacidades";
+import { capacidadesDeAtivosDoCanal, LIMITE_DE_GRUPOS_POR_ESPACO } from "./capacidades";
 import { enviarMensagemAoGrupo } from "./grupos";
 import { abrirParticipacao, encerrarParticipacao, reconciliarGrupoDeAvisos } from "./participacoes";
 import { canalNoCrm, recusaDeAdministracao, recusaDeMembroAtivo, recusaDoCanal, recusaExternaNaComunidade, recusaExternaNoGrupo } from "./permissoes";
-import { gerarJid } from "./provedor-simulado";
 
 const now = (): string => new Date().toISOString();
 
@@ -39,6 +38,11 @@ export interface CriarComunidadeInput {
   readonly descricao?: string;
   readonly canalId: Id;
   readonly configuracoes?: Partial<ConfiguracoesDaComunidade>;
+  /**
+   * Sessão 6 (6.3.1) — os identificadores que o provedor DEVOLVEU ao criar a comunidade e o grupo de avisos: a plataforma
+   * nunca os inventa. A Evolution 2.4.0 não cria comunidades (6.1.2, opção A): a api não expõe esta Ferramenta.
+   */
+  readonly doProvedor: { readonly identificadorDaComunidade: string; readonly identificadorDoGrupoDeAvisos: string };
 }
 
 /** 25, 12.1 — o provedor cria a comunidade e o grupo de avisos; a plataforma grava os dois. */
@@ -50,13 +54,17 @@ export function criarComunidade(state: DataState, actingMemberId: Id, input: Cri
   if (canalRecusa) return fail(canalRecusa, "canal");
   const canal = canalNoCrm(noCrm, input.canalId);
   if (!canal) return fail("Canal não encontrado.", "canal");
-  const capacidades = CAPACIDADES_DE_ATIVOS[canal.tipo];
+  const capacidades = capacidadesDeAtivosDoCanal(canal);
   const nome = input.nome.trim();
   if (!nome) return fail("Dê um nome à Comunidade.", "nome");
   if (nome.length > capacidades.limiteDoNome) return fail(`O nome passa do limite do provedor (${capacidades.limiteDoNome} caracteres).`, "nome");
   if ((input.descricao?.length ?? 0) > capacidades.limiteDaDescricao) return fail(`A descrição passa do limite do provedor (${capacidades.limiteDaDescricao} caracteres).`, "descricao");
   const vivos = state.grupos.filter((g) => g.lifecycle !== "naLixeira").length;
   if (vivos + 1 > LIMITE_DE_GRUPOS_POR_ESPACO) return fail(`O Grupo de avisos excederia o Limite de ${LIMITE_DE_GRUPOS_POR_ESPACO} Grupos do Espaço de Trabalho.`);
+  const identificadorDaComunidade = input.doProvedor?.identificadorDaComunidade?.trim();
+  const identificadorDoGrupoDeAvisos = input.doProvedor?.identificadorDoGrupoDeAvisos?.trim();
+  if (!identificadorDaComunidade || !identificadorDoGrupoDeAvisos) return fail("O WhatsApp não devolveu os identificadores da comunidade.");
+  if (state.comunidades.some((c) => c.identificadorExterno === identificadorDaComunidade && c.lifecycle !== "naLixeira")) return fail("Esta comunidade do WhatsApp já está na plataforma.");
 
   const momento = now();
   const ator = memberActor(actingMemberId);
@@ -68,7 +76,7 @@ export function criarComunidade(state: DataState, actingMemberId: Id, input: Cri
     lifecycle: "ativo",
     nome,
     tipoDeCanal: canal.tipo,
-    identificadorExterno: gerarJid(state),
+    identificadorExterno: identificadorDaComunidade,
     canalId: canal.id,
     sincronizacao: { estado: "sincronizado", conferidoEm: momento, papelDoCanal: "administrador" },
     origemDeCriacao: "criadoPelaPlataforma",
@@ -87,7 +95,7 @@ export function criarComunidade(state: DataState, actingMemberId: Id, input: Cri
     lifecycle: "ativo",
     nome: `${nome} · Avisos`,
     tipoDeCanal: canal.tipo,
-    identificadorExterno: gerarJid(state),
+    identificadorExterno: identificadorDoGrupoDeAvisos,
     canalId: canal.id,
     sincronizacao: { estado: "sincronizado", conferidoEm: momento, papelDoCanal: "administrador" },
     origemDeCriacao: "criadoPelaPlataforma",
@@ -155,7 +163,7 @@ export function editarComunidade(state: DataState, actingMemberId: Id, comunidad
   if (!comunidade) return fail("Comunidade não encontrada.");
   const externa = recusaExternaNaComunidade(state, comunidade, "administrador", crm);
   if (externa) return fail(externa);
-  const capacidades = CAPACIDADES_DE_ATIVOS[comunidade.tipoDeCanal];
+  const capacidades = capacidadesDeAtivosDoCanal({ tipo: comunidade.tipoDeCanal, provedor: canalNoCrm(crm, comunidade.canalId)?.provedor ?? null });
   const mudancas: string[] = [];
   if (input.nome !== undefined && input.nome.trim() !== comunidade.nome) {
     const n = input.nome.trim();

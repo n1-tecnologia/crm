@@ -74,7 +74,8 @@ describe("OPERACOES sem o CRM antigo (15-32, UCR-12)", () => {
   });
 
   it("as operações de Grupo, Flow e Automações seguem no registro", () => {
-    for (const nome of ["criarGrupo", "enviarLinkDeConvite", "enviarMensagemAoGrupo", "criarFlow", "enviarFlow", "criarAutomacao"]) {
+    // Sessão 6 (6.3.1): as de Grupo que mexem no WhatsApp (criar, convite…) saíram para as rotas da api; as da plataforma ficam.
+    for (const nome of ["arquivarGrupo", "ativarCaptacao", "enviarMensagemAoGrupo", "criarFlow", "enviarFlow", "criarAutomacao"]) {
       expect(ehNomeDeOperacao(nome)).toBe(true);
     }
   });

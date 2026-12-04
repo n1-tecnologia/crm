@@ -37,7 +37,6 @@ const DE_GRUPO_E_FLOW: readonly string[] = [
   "operations/ferramentas/conversa-de-grupo.ts",
   "operations/ferramentas/flows.ts",
   "operations/ferramentas/grupos.ts",
-  "operations/ferramentas/provedor-simulado.ts",
   "operations/ia/agentes.ts",
   "operations/members.ts",
   "seed-ferramentas.ts",

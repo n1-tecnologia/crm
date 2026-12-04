@@ -34,10 +34,10 @@ import { memberActor, nextId, recordActivity, systemActor } from "../activity";
 import { CHANNEL_CAPABILITIES } from "../../crm/capacidades";
 import { receiveMessage, sendMessage } from "./conversa-de-grupo";
 import { emitirEventoDeFerramentas } from "./automacoes";
-import { CAPACIDADES_DE_ATIVOS, VERSAO_DE_ESQUEMA_CORRENTE } from "./capacidades";
+import { capacidadesDeAtivosDoCanal, VERSAO_DE_ESQUEMA_CORRENTE } from "./capacidades";
 import { CATALOGO_DE_COMPONENTES } from "./flows-catalogo";
 import { IDENTIFICADOR_DE_TELA, definicaoPublicavel, validarVersao, type ProblemaDeValidacao } from "./flows-validacao";
-import { canalNoCrm, contatoNoCrm, recusaDeAdministracao, recusaDeEnvioDeFlow, recusaDeMembroAtivo, recusaDePublicacao, recusaDoCanal } from "./permissoes";
+import { canalNoCrm, contatoNoCrm, recusaDeAdministracao, recusaDeCapacidade, recusaDeEnvioDeFlow, recusaDeMembroAtivo, recusaDePublicacao, recusaDoCanal } from "./permissoes";
 import { gerarChavePublica, gerarIdentificadorDeFlow, gerarIdentificadorDeResposta } from "./provedor-simulado";
 
 const now = (): string => new Date().toISOString();
@@ -132,7 +132,7 @@ export function criarFlow(state: DataState, actingMemberId: Id, input: CriarFlow
   if (input.canalId !== undefined) {
     const canal = canalNoCrm(crm, input.canalId);
     if (!canal || canal.estado !== "ativo") return fail("Escolha um Canal ativo.", "canal");
-    if (!CAPACIDADES_DE_ATIVOS[canal.tipo].formulariosInterativos) return fail(`O Tipo de Canal ${canal.tipo} não tem formulários interativos.`, "canal");
+    if (!capacidadesDeAtivosDoCanal(canal).formulariosInterativos) return fail(recusaDeCapacidade(canal.tipo, "formulariosInterativos"), "canal");
     tipoDeCanal = canal.tipo;
   }
   const momento = now();
@@ -201,7 +201,8 @@ export function editarFlow(state: DataState, actingMemberId: Id, flowId: Id, inp
     if (input.canalId !== null) {
       const canal = canalNoCrm(crm, input.canalId);
       if (!canal || canal.estado !== "ativo") return fail("Escolha um Canal ativo.", "canal");
-      if (!CAPACIDADES_DE_ATIVOS[canal.tipo].formulariosInterativos || canal.tipo !== flow.tipoDeCanal) return fail("O Canal publicador precisa ser do mesmo Tipo do Flow, com formulários interativos.", "canal");
+      if (canal.tipo !== flow.tipoDeCanal) return fail("O Canal publicador precisa ser do mesmo Tipo do Flow, com formulários interativos.", "canal");
+      if (!capacidadesDeAtivosDoCanal(canal).formulariosInterativos) return fail(recusaDeCapacidade(canal.tipo, "formulariosInterativos"), "canal");
     }
     const antes = canalNoCrm(crm, flow.canalId)?.nome ?? "—";
     if (input.canalId === null) delete flow.canalId;
