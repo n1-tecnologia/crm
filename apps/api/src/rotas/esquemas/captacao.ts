@@ -1,9 +1,9 @@
 /**
  * A FORMA dos `args` das operações de
  * `packages/dominio/src/operations/ferramentas/captacao.ts` — 4 operações.
- * `registrarClique` e `simularEntradaPorClique` não entram em `OPERACOES`
- * (Evento do clique público, sem `actingMemberId`) e por isso não têm schema
- * aqui. Ver `../esquemas/CONTEXT.md` para a regra da pasta e
+ * `registrarClique` não entra em `OPERACOES` (Evento do clique público, sem
+ * `actingMemberId`, chamado pela rota pública da captação) e por isso não tem
+ * schema aqui. Ver `../esquemas/CONTEXT.md` para a regra da pasta e
  * `./fragmentos.ts` para o porquê da validação ser de transporte, não de
  * regra de negócio.
  */

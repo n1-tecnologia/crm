@@ -171,15 +171,17 @@ describe("a Comunidade concorda no feminino", () => {
 
 // ── Revisão: o texto que o domínio GRAVA no estado e a ficha lê direto ────────────────────────────
 
+// Desde a Sessão 6 (6.7.2) o domínio grava a frase já sem o código; a ficha continua limpando o que já estava gravado
+// antes (o último caso injeta uma frase antiga, como as que seguem em `plataforma.registros`).
 describe("o detalhe da Sincronização chega à ficha sem o código da regra", () => {
   const GRUPO = "grp_turma_01";
   const FLOW = "flw_triagem";
 
-  it("o Grupo restaurado da lixeira diz para sincronizar, sem o \"(RN-ATV-08)\" que o domínio grava", async () => {
+  it("o Grupo restaurado da lixeira diz para sincronizar, sem o \"(RN-ATV-08)\"", async () => {
     expect(enviarGrupoALixeira(state, THIAGO, GRUPO).ok).toBe(true);
     expect(restaurarGrupoDaLixeira(state, THIAGO, GRUPO).ok).toBe(true);
-    // É a frase de `operations/ferramentas/grupos.ts` que a ficha recebe, com o código.
-    expect(state.grupos.find((g) => g.id === GRUPO)?.sincronizacao.detalhe).toContain("(RN-ATV-08)");
+    // É a frase de `operations/ferramentas/grupos.ts` que a ficha recebe, já sem o código.
+    expect(state.grupos.find((g) => g.id === GRUPO)?.sincronizacao.detalhe).toBe("Restaurado da lixeira: sincronize antes de qualquer Ferramenta externa.");
     await montar(<GrupoPopup grupoId={GRUPO} onClose={() => undefined} />);
     expect(screen.getByText("· Restaurado da lixeira: sincronize antes de qualquer Ferramenta externa.")).toBeTruthy();
     semCodigoNaTela();
@@ -190,7 +192,7 @@ describe("o detalhe da Sincronização chega à ficha sem o código da regra", (
     if (!comunidade) throw new Error("o seed mudou: nenhuma Comunidade");
     expect(enviarComunidadeALixeira(state, THIAGO, comunidade.id).ok).toBe(true);
     expect(restaurarComunidadeDaLixeira(state, THIAGO, comunidade.id).ok).toBe(true);
-    expect(comunidade.sincronizacao.detalhe).toContain("(RN-ATV-08)");
+    expect(comunidade.sincronizacao.detalhe).toBe("Restaurada da lixeira: sincronize antes de qualquer Ferramenta externa.");
     await montar(<ComunidadePopup comunidadeId={comunidade.id} onClose={() => undefined} />);
     expect(screen.getByText("· Restaurada da lixeira: sincronize antes de qualquer Ferramenta externa.")).toBeTruthy();
     semCodigoNaTela();
@@ -199,7 +201,7 @@ describe("o detalhe da Sincronização chega à ficha sem o código da regra", (
   it("o Flow sem o Canal publicador diz que ele foi arquivado, sem a seção \"(20.3)\"", async () => {
     // Publicado e sem o Canal no CRM: a Sincronização grava o Flow como órfão, com a frase de `flows.ts`.
     expect(sincronizarFlow(state, THIAGO, FLOW).ok).toBe(true);
-    expect(state.flows.find((f) => f.id === FLOW)?.sincronizacao.detalhe).toBe("O Canal publicador foi arquivado (20.3).");
+    expect(state.flows.find((f) => f.id === FLOW)?.sincronizacao.detalhe).toBe("O Canal publicador foi arquivado.");
     await montar(<FlowPopup flowId={FLOW} onClose={() => undefined} onAbrirConstrutor={() => undefined} />);
     expect(screen.getByText("· O Canal publicador foi arquivado.")).toBeTruthy();
     semCodigoNaTela();

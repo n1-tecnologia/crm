@@ -29,8 +29,10 @@ import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { ComunidadeCompleta } from "./comunidade-popup";
 import { CriarFlowDialog } from "./criar-flow-dialog";
 import { CriarGrupoDialog } from "./criar-grupo-dialog";
-import { EnviarFlowDialog } from "./flow-popup";
+import { EnviarFlowDialog, FlowCompleto } from "./flow-popup";
+import { GrupoCompleto } from "./grupo-popup";
 import { ImportarGruposDialog } from "./importar-grupos-dialog";
+import { CriarLinkDialog } from "./links-de-captacao";
 import { SecaoDeParticipacoes } from "./participacoes";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
@@ -440,5 +442,45 @@ describe("Comunidades e Flows no CRM novo (15-22)", () => {
     await waitFor(() => expect(nomesPedidos().length).toBeGreaterThan(0));
     fireEvent.click(screen.getByLabelText(/^Conversa/));
     await waitFor(() => expect(screen.getByRole("option", { name: /Marina Alves/ })).toBeTruthy());
+  });
+});
+
+// ── Sessão 6 (6.7.2): nenhuma tela das Ferramentas mostra código de regra ─────────────────────────────
+
+describe("Ferramentas sem código de regra (6.7.2)", () => {
+  /** O código interno da regra: "RN-FLW-01", "INV-COM-02", "DO-FLW-03". */
+  const CODIGO = /\b(RN|INV|DO)-[A-Z]+-[0-9]+/;
+  /** O texto da tela, mais o que só aparece no `title` (o motivo de um controle desligado), no leitor de tela e no campo vazio. */
+  const textoDaTela = () =>
+    [
+      document.body.textContent ?? "",
+      ...[...document.querySelectorAll("[title],[aria-label],[placeholder]")].flatMap((el) => ["title", "aria-label", "placeholder"].map((a) => el.getAttribute(a) ?? "")),
+    ].join("\n");
+
+  const fichaDoGrupo = (id: string): [string, () => ReactNode] => [`a ficha do Grupo ${id}`, () => <GrupoCompleto grupoId={id} modo="pagina" />];
+  const telas: Array<[string, () => ReactNode]> = [
+    ["a aba Grupos", () => <AbaGrupos report={vi.fn()} />],
+    ["a aba Comunidades", () => <AbaComunidades />],
+    ["a aba Flows", () => <AbaFlows onAbrirConstrutor={() => undefined} />],
+    ...["grp_turma_01", "grp_turma_02", "grp_turma_03", "grp_avisos_ff", "grp_parceiros"].map(fichaDoGrupo),
+    ["a ficha da Comunidade", () => <ComunidadeCompleta comunidadeId="com_alunos_ff" modo="pagina" />],
+    ["a ficha do Flow", () => <FlowCompleto flowId="flw_triagem" onAbrirConstrutor={() => undefined} />],
+    ["o Novo Grupo", () => <CriarGrupoDialog open onClose={() => undefined} onCreated={() => undefined} />],
+    ["o Importar grupos", () => <ImportarGruposDialog open onClose={() => undefined} report={vi.fn()} />],
+    ["o Novo Link de Captação", () => <CriarLinkDialog open onClose={() => undefined} report={vi.fn()} />],
+    ["o Novo Flow", () => <CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />],
+  ];
+
+  it.each(telas)("%s não mostra RN-, INV- nem DO-", async (_nome, tela) => {
+    await montar(tela());
+    // Os Canais e os nomes do CRM chegam depois do primeiro quadro (a api falsa responde na hora): as recusas que
+    // dependem deles também. Três voltas bastam para as leituras encadeadas (Canais, depois os nomes).
+    for (let volta = 0; volta < 3; volta++) {
+      await act(async () => {
+        await new Promise((pronto) => setTimeout(pronto, 0));
+      });
+    }
+    expect(document.body.textContent?.length ?? 0).toBeGreaterThan(0);
+    expect(textoDaTela()).not.toMatch(CODIGO);
   });
 });

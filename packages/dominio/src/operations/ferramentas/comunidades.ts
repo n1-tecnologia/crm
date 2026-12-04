@@ -145,7 +145,7 @@ export function sincronizarComunidade(state: DataState, actingMemberId: Id, comu
   registrarNaComunidade(state, comunidade, {
     actor: memberActor(actingMemberId),
     action: semAvisos ? "Grupo de avisos ausente" : "Comunidade sincronizada",
-    ...(semAvisos ? { result: "failed" as const, detail: "A Sincronização não encontrou o Grupo de avisos: espelho inconsistente (INV-COM-02)." } : { before: antes, after: comunidade.sincronizacao.estado }),
+    ...(semAvisos ? { result: "failed" as const, detail: "A Sincronização não encontrou o Grupo de avisos: espelho inconsistente." } : { before: antes, after: comunidade.sincronizacao.estado }),
   });
   return ok(comunidade, comunidade.id);
 }
@@ -202,11 +202,11 @@ export function alterarConfiguracoesDaComunidade(state: DataState, actingMemberI
 export function recusaDeVinculo(state: DataState, comunidade: Comunidade, grupo: Grupo): string | undefined {
   if (grupo.lifecycle !== "ativo") return "O Grupo não está ativo.";
   if (grupo.comunidadeId === comunidade.id) return "Já está nesta Comunidade.";
-  if (grupo.comunidadeId !== undefined) return "O Grupo já pertence a outra Comunidade (RN-COM-03).";
-  if (grupo.tipoDeCanal !== comunidade.tipoDeCanal) return "O Grupo é de outro Tipo de Canal (INV-COM-03).";
+  if (grupo.comunidadeId !== undefined) return "O Grupo já pertence a outra Comunidade.";
+  if (grupo.tipoDeCanal !== comunidade.tipoDeCanal) return "O Grupo é de outro Tipo de Canal.";
   if (grupo.canalId !== comunidade.canalId) return "O Grupo é administrado por outro Canal.";
   if (grupo.sincronizacao.papelDoCanal !== "administrador") return "O Canal não administra este Grupo.";
-  if (gruposDaComunidade(state, comunidade.id).length >= comunidade.limiteDeGruposDoProvedor) return `A Comunidade está no limite de ${comunidade.limiteDeGruposDoProvedor} Grupos (INV-COM-05).`;
+  if (gruposDaComunidade(state, comunidade.id).length >= comunidade.limiteDeGruposDoProvedor) return `A Comunidade está no limite de ${comunidade.limiteDeGruposDoProvedor} Grupos.`;
   return undefined;
 }
 
@@ -245,7 +245,7 @@ export function desvincularGrupoDaComunidade(state: DataState, actingMemberId: I
   if (externa) return fail(externa);
   const grupo = state.grupos.find((g) => g.id === grupoId);
   if (!grupo || grupo.comunidadeId !== comunidade.id) return fail("O Grupo não está nesta Comunidade.");
-  if (grupo.papelNaComunidade === "avisos") return fail("O Grupo de avisos não é desvinculável: ele nasce e morre com a Comunidade (INV-COM-02).");
+  if (grupo.papelNaComunidade === "avisos") return fail("O Grupo de avisos não é desvinculável: ele nasce e morre com a Comunidade.");
   const momento = now();
   delete grupo.comunidadeId;
   delete grupo.papelNaComunidade;
@@ -267,12 +267,12 @@ export function grupoDeAvisosParaEnviar(state: DataState, comunidadeId: Id): Ope
   if (!comunidade) return fail("Comunidade não encontrada.");
   if (comunidade.lifecycle === "naLixeira") return fail("A Comunidade está na lixeira.");
   const avisos = grupoDeAvisos(state, comunidade.id);
-  if (!avisos) return fail("A Comunidade está sem Grupo de avisos: sincronize antes (INV-COM-02).");
+  if (!avisos) return fail("A Comunidade está sem Grupo de avisos: sincronize antes.");
   return ok(avisos);
 }
 
 /** Por que "enviar a todos os Grupos" não existe como Ferramenta (25, 20.4). */
-export const MOTIVO_SEM_ENVIO_A_TODOS = "Enviar a cada Grupo comum é uma Automação com N Mensagens, não uma Ferramenta da Comunidade (DO-COM-05). Enviar à Comunidade fala no Grupo de avisos, que todos leem.";
+export const MOTIVO_SEM_ENVIO_A_TODOS = "Enviar a cada Grupo comum é uma Automação com N Mensagens, não uma Ferramenta da Comunidade. Enviar à Comunidade fala no Grupo de avisos, que todos leem.";
 
 /**
  * 25, 12.4 — o Canal sai da comunidade E do Grupo de avisos; os Grupos
@@ -299,7 +299,7 @@ export function sairDaComunidade(state: DataState, actingMemberId: Id, comunidad
   }
   comunidade.sincronizacao = { estado: "inacessivel", conferidoEm: momento, papelDoCanal: "ausente", detalhe: "O Canal saiu da comunidade." };
   const comuns = gruposComuns(state, comunidade.id).length;
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Canal saiu da Comunidade", detail: `${irreversivel ? "Era administrador: irreversível. " : ""}${comuns} Grupo${comuns === 1 ? "" : "s"} comu${comuns === 1 ? "m" : "ns"} continua${comuns === 1 ? "" : "m"} com o Canal (RN-COM-08).` });
+  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Canal saiu da Comunidade", detail: `${irreversivel ? "Era administrador: irreversível. " : ""}${comuns} Grupo${comuns === 1 ? "" : "s"} comu${comuns === 1 ? "m" : "ns"} continua${comuns === 1 ? "" : "m"} com o Canal.` });
   return ok(comunidade, comunidade.id);
 }
 
@@ -313,7 +313,7 @@ export function arquivarComunidade(state: DataState, actingMemberId: Id, comunid
   if (comunidade.lifecycle !== "ativo") return fail("Só uma Comunidade ativa é arquivada.");
   comunidade.lifecycle = "arquivado";
   comunidade.archivedAt = now();
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade arquivada", detail: "Os Grupos continuam ativos, com a referência mantida (INV-COM-01); Captação e elegibilidade não mudam (RN-COM-12)." });
+  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade arquivada", detail: "Os Grupos continuam ativos, com a referência mantida; Captação e elegibilidade não mudam." });
   return ok(comunidade, comunidade.id);
 }
 
@@ -338,7 +338,7 @@ export function enviarComunidadeALixeira(state: DataState, actingMemberId: Id, c
   comunidade.lifecycleBeforeTrash = comunidade.lifecycle;
   comunidade.lifecycle = "naLixeira";
   comunidade.trashedAt = now();
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade enviada à lixeira", detail: "Nada muda no provedor nem nos Grupos (INV-ATV-05, INV-COM-01)." });
+  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade enviada à lixeira", detail: "Nada muda no provedor nem nos Grupos." });
   return ok(comunidade);
 }
 
@@ -351,7 +351,7 @@ export function restaurarComunidadeDaLixeira(state: DataState, actingMemberId: I
   comunidade.lifecycle = comunidade.lifecycleBeforeTrash ?? "ativo";
   delete comunidade.lifecycleBeforeTrash;
   delete comunidade.trashedAt;
-  comunidade.sincronizacao = { ...comunidade.sincronizacao, estado: "nuncaConferido", detalhe: "Restaurada da lixeira: sincronize antes de qualquer Ferramenta externa (RN-ATV-08)." };
+  comunidade.sincronizacao = { ...comunidade.sincronizacao, estado: "nuncaConferido", detalhe: "Restaurada da lixeira: sincronize antes de qualquer Ferramenta externa." };
   registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade restaurada da lixeira", after: comunidade.lifecycle });
   return ok(comunidade, comunidade.id);
 }

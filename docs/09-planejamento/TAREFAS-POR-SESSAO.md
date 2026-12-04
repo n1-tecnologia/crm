@@ -1611,7 +1611,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Existe a tabela operação do domínio → chamada da Evolution, e a decisão sobre o que falta está tomada.
 
-- [ ] **6.1.1 Montar a tabela operação → chamada da Evolution** `api`
+- [ ] **6.1.1 Montar a tabela operação → chamada da Evolution** `api` · *em parte*
+  - **Andamento:** plano commit 24a03a2c e Sessão 6 (6.7) — A tabela está em `apps/api/src/mensageria/CONTEXT.md` ("Os Grupos na Evolution"), com existe, não existe ou existe com diferença para cada gesto de Grupo do domínio. Saiu da pesquisa da 6.1 sobre a Evolution 2.4.0-rc2 e está no cliente (`provedores/evolution/cliente.ts`). Falta o passo 3: nenhuma chamada foi testada contra um número de homologação; o cliente foi provado só contra a Evolution falsa.
   - **Hoje:** O plano supunha que a Evolution faz tudo o que o domínio prevê.
   - **O que fazer:**
     1. Na documentação da versão instalada, achar a chamada de cada gesto: criar grupo (`POST /group/create`), listar grupos com participantes (`GET /group/fetchAllGroups`), participantes (`GET /group/participants`), adicionar, remover, promover e rebaixar (`POST /group/updateParticipant` com `add`, `remove`, `promote` e `demote`), nome (`POST /group/updateGroupSubject`), descrição (`POST /group/updateGroupDescription`), foto (`POST /group/updateGroupPicture`), configurações (`POST /group/updateSetting` com `announcement` ou `not_announcement` e `locked` ou `unlocked`), link de convite (`GET /group/inviteCode` e `POST /group/revokeInviteCode`) e sair (`DELETE /group/leaveGroup`).
@@ -1619,14 +1620,9 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
     3. Testar cada chamada uma vez contra um número de homologação e anotar o formato da resposta.
   - **Pronto quando:** A tabela está anexada a esta tarefa, com “existe”, “não existe” ou “existe com diferença” para cada operação exportada de `grupos.ts` e `comunidades.ts`.
   - **Atenção:** Os caminhos acima são os da Evolution API v2. A tarefa existe justamente para não supor.
-- [ ] **6.1.2 O que fazer com o que a Evolution não faz?** `decisão` `web` · *muda o produto*
-  - **Como é hoje:** O domínio tem 13 operações de Comunidade e o fluxo de Pedido de Entrada (`receberPedidoDeEntrada`, `aprovarPedidoDeEntrada` e `recusarPedidoDeEntrada`, `grupos.ts:704-760`), e as telas os mostram.
-  - **Você decide:**
-    - (A) Esconder na tela o que não existe no provedor e deixar o domínio parado até haver suporte
-    - (B) Deixar visível como “só na plataforma”, sem efeito no WhatsApp
-    - (C) Implementar direto na biblioteca que a Evolution usa por baixo (Baileys), fora da API dela
-  - **O que muda depois:** (A) é o mais honesto e só custa esconder. (B) engana: a pessoa aprova um pedido que não existe no WhatsApp. (C) exige manter uma versão própria da Evolution: vários dias, e quebra a cada versão nova.
-  - **Recomendo:** (A), revendo a cada versão nova da Evolution.
+- [x] **6.1.2 O que fazer com o que a Evolution não faz?** `decisão` `web` · *decidida*
+  - **Decidido:** Escolha A: esconder na tela o que a Evolution 2.4.0 não faz (Comunidade, Pedido de Entrada e "administradores aprovam a entrada") e deixar o domínio parado até haver suporte.
+  - **O que muda no plano:** (A) é o mais honesto e só custa esconder. (B) engana: a pessoa aprova um pedido que não existe no WhatsApp. (C) exige manter uma versão própria da Evolution: vários dias, e quebra a cada versão nova.
 
 ### 6.2 Capacidades por provedor
 
@@ -1634,7 +1630,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Criar Grupo num número oficial e publicar Flow num número não oficial são recusados pelo domínio.
 
-- [ ] **6.2.1 Fazer as capacidades de Ferramentas dependerem do provedor** `domínio`
+- [x] **6.2.1 Fazer as capacidades de Ferramentas dependerem do provedor** `domínio` · *feito*
+  - **Andamento:** plano commit 4e3f8896 — `capacidadesDeAtivosDoCanal` lê o tipo e o provedor do Canal: o WhatsApp não oficial administra Grupos e não publica Flows; o oficial publica Flows e não administra Grupos. A recusa diz "Este número não administra grupos." ou "Este número não publica Flows.". O teste de domínio prova criar e importar Grupo num número oficial e criar e publicar Flow num não oficial; a api responde 409 com a mesma frase.
   - **Hoje:** `CAPACIDADES_DE_ATIVOS` (`packages/dominio/src/operations/ferramentas/capacidades.ts:35`) é indexado por `ChannelType`, e `recusaDoCanal` (`permissoes.ts:42-53`) lê `CAPACIDADES_DE_ATIVOS[canal.channelType]`. Há 9 leituras desse objeto no domínio e na tela.
   - **O que fazer:**
     1. Criar `capacidadesDeAtivosDoCanal(canal)` em `capacidades.ts`, no mesmo molde de `capacidadesDoCanal` (`operations/conversations.ts:115`): parte do tipo e sobrepõe por provedor.
@@ -1649,7 +1646,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Nenhuma operação de `packages/dominio/src/operations/ferramentas/` importa `provedor-simulado.ts` fora dos testes e do seed.
 
-- [ ] **6.3.1 Separar a conferência do efeito em cada operação externa** `domínio`
+- [x] **6.3.1 Separar a conferência do efeito em cada operação externa** `domínio` · *feito*
+  - **Andamento:** plano commit 4e3f8896 — Cada operação de Grupo que mexe no WhatsApp tem duas metades: `conferir…` valida sem tocar no estado e diz o que pedir ao provedor; a operação grava o que ele respondeu (`doProvedor`), e um teste prova que `criarGrupo` grava o identificador que veio dali. Criar devolve quem o WhatsApp não pôs no grupo; importar recebe só os grupos escolhidos; os eventos de fora aceitam o participante `@lid`, sem número, e comparam o número com e sem o nono dígito. As operações de Comunidade não ganharam as duas metades: ficaram paradas (6.1.2). Só os Flows ainda importam `provedor-simulado.ts` (o identificador e a chave do Flow), porque saíram da sessão e do menu; o critério da tarefa 6.3 vale para os Grupos.
   - **Hoje:** `criarGrupo` gera o identificador com `gerarJid` e o link com `gerarEnderecoDeConvite` (`grupos.ts:156` e `:165`); `importarGruposDoCanal` lê `GRUPOS_NO_PROVEDOR` (`:298`); `sincronizarGrupo` inventa um link (`:382`); `regenerarLinkDeConvite` também (`:528`); `criarComunidade` gera dois identificadores (`comunidades.ts:70` e `:89`).
   - **O que fazer:**
     1. Para cada operação com efeito no WhatsApp, criar uma função pura `conferir<Operacao>(state, membroId, entrada)` que só valida e devolve o que pedir ao provedor. A operação atual passa a receber na entrada um campo `doProvedor` com o que o WhatsApp respondeu (identificador do grupo, link, lista de grupos, participantes).
@@ -1664,7 +1662,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Criar um Grupo pela tela faz o grupo aparecer no celular do número escolhido, e `POST /operacoes/criarGrupo` não existe mais.
 
-- [ ] **6.4.1 Criar as rotas e o serviço de Grupos** `api` `domínio`
+- [x] **6.4.1 Criar as rotas e o serviço de Grupos** `api` `domínio` · *feito*
+  - **Andamento:** plano commit 24a03a2c — As 17 operações que mexem no grupo de verdade saíram de `POST /operacoes/:nome` (respondem 404) e viraram rotas `/ferramentas/grupos…`: cada gesto confere a regra, chama a Evolution com o token da instância do Canal (do cofre) e só então grava o que ela respondeu. Criar nunca é repetido, porque um 500 pode vir depois de o grupo existir; quando a gravação falha depois do aceite, a api relê o grupo e o espelha. Provado contra um Postgres local e a Evolution falsa: `POST /ferramentas/grupos` chama `/group/create` e grava o identificador devolvido, e `POST /operacoes/criarGrupo` responde 404. Não publicado.
   - **Hoje:** Não há rota de Ferramentas: tudo passa por `POST /operacoes/:nome` (`apps/api/src/rotas/operacoes.ts`).
   - **O que fazer:**
     1. Criar `apps/api/src/rotas/ferramentas.ts`, registrada em `apps/api/src/app.ts`, e o serviço `apps/api/src/servicos/ferramentas/grupos.ts`.
@@ -1673,7 +1672,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
     4. Se a Evolution aceitou e a gravação falhou, registrar no log e marcar o Grupo para sincronizar: o WhatsApp não desfaz criar grupo.
     5. Tirar essas operações de `OPERACOES` em `packages/dominio/src/operations/registro.ts` (bloco de `ferramentas/grupos.ts`, linhas 237-261), para ninguém criar um Grupo sem passar pelo WhatsApp. Ficam lá as que não saem da plataforma: captação, notas, arquivar, restaurar e lixeira.
   - **Pronto quando:** Teste em `apps/api` com `criarServidorFalso` no lugar da Evolution: `POST /ferramentas/grupos` chama `/group/create` e grava o Grupo com o identificador devolvido; `POST /operacoes/criarGrupo` responde 404.
-- [ ] **6.4.2 Fazer as telas chamarem as rotas novas** `web`
+- [ ] **6.4.2 Fazer as telas chamarem as rotas novas** `web` · *em parte*
+  - **Andamento:** plano commit b3c552ec — Criar, importar, sincronizar, editar, adicionar, remover, promover e rebaixar participante, regenerar o link e sair do grupo vão às rotas (`apps/web/src/dados/ferramentas.ts`), e a tela só mostra o resultado depois que a api confirma. Enquanto o WhatsApp não responde, o botão mostra "Enviando ao WhatsApp…"; quem ele não adicionou volta com o motivo. Importar lista os grupos do número e só entram os escolhidos (sua escolha). Comunidades e Flows saíram do menu de Ferramentas (Flows por sua escolha). Falta o que a tarefa pede para ficar pronta: criar um Grupo pela tela e vê-lo aparecer no celular. Provado em testes de tela; ninguém abriu a tela num navegador.
   - **Hoje:** Os diálogos e popups chamam as operações pelo `run()` (`apps/web/src/dados/store.ts:373`), que aplica na tela na hora e depois manda para `POST /operacoes`.
   - **O que fazer:**
     1. Criar `apps/web/src/dados/ferramentas.ts`, no molde de `apps/web/src/dados/crm/canais.ts`: uma função por rota, e `rehidratar()` depois do sucesso.
@@ -1687,7 +1687,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Trocar o número no topo troca os Grupos e Comunidades mostrados, e nenhum diálogo pergunta o número.
 
-- [ ] **6.5.1 Pôr o seletor no topo de Ferramentas** `web`
+- [ ] **6.5.1 Pôr o seletor no topo de Ferramentas** `web` · *aguarda você*
+  - **Andamento:** plano dono — Não foi feito. Com Comunidades e Flows fora do menu, Ferramentas ficou com uma aba só (Grupos), e o filtro `?canal=` dela já escolhe o número e sobrevive ao F5. Falta o que a tarefa pede além disso: a última escolha guardada no navegador e o estado vazio com o link para conectar um número. Diga se ainda quer o seletor no topo ou se o filtro da aba basta.
   - **Hoje:** Cada aba tem o seu filtro `?canal=` (`aba-grupos.tsx:44`, `aba-comunidades.tsx:25`, `aba-flows.tsx:25`), com todo Canal `whatsapp` ativo, de qualquer provedor (`aba-grupos.tsx:42`).
   - **O que fazer:**
     1. Em `tela-de-ferramentas.tsx`, um `Select` no `PageHeader` com os Canais da aba: Grupos e Comunidades listam os `whatsapp-nao-oficial` conectados; Flows lista os `whatsapp-cloud` (Sessão 7).
@@ -1695,7 +1696,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
     3. Tirar os filtros de Canal das três abas: elas leem o `?canal=` do topo.
     4. Sem número conectado: estado vazio com o link para conectar um (`/crm/caixa-de-entrada/configuracoes/canais/conectar/whatsapp-nao-oficial`).
   - **Pronto quando:** Trocar o número no topo troca a lista de Grupos; recarregar a página mantém o número escolhido.
-- [ ] **6.5.2 Tirar os seletores de Canal dos diálogos** `web`
+- [ ] **6.5.2 Tirar os seletores de Canal dos diálogos** `web` · *dispensada*
+  - **Andamento:** plano padrão do início da S6 — Os diálogos continuam perguntando o número ("Número que cria o grupo" em Novo Grupo e "Número" em Importar grupos), como eu lhe disse ao começar; não foi uma escolha sua em palavras. Sem o seletor no topo (6.5.1), é o diálogo que diz por qual número o gesto vai. Se a 6.5.1 for feita, esta volta.
   - **Hoje:** `criar-grupo-dialog.tsx:203` (“Canal administrador”), `importar-grupos-dialog.tsx:54`, `criar-comunidade-dialog.tsx:60` e `criar-flow-dialog.tsx:59` (“Canal publicador”) pedem o Canal de novo.
   - **O que fazer:**
     1. Os quatro diálogos recebem o Canal do topo e mostram só o nome dele, sem campo.
@@ -1708,7 +1710,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Um grupo criado no celular do número conectado aparece em Ferramentas em até 10 s, sem clicar em importar.
 
-- [ ] **6.6.1 Receber os eventos de grupo da Evolution** `api`
+- [ ] **6.6.1 Receber os eventos de grupo da Evolution** `api` · *em parte*
+  - **Andamento:** plano commit 8ec9ba90 — O webhook da instância assina `GROUPS_UPSERT`, `GROUP_UPDATE` e `GROUP_PARTICIPANTS_UPDATE`, que entram pela fila de entrada. A api não confia no corpo do aviso: relê o grupo na Evolution e o espelha (nome, descrição, configurações, quem entrou, quem saiu, quem virou administrador). O grupo que o próprio número criou no celular entra sozinho; o grupo em que outra pessoa pôs o número espera alguém escolhê-lo em Importar (sua escolha). Provado com avisos de exemplo contra um Postgres local. Falta criar um grupo no celular e vê-lo na tela em até 10 s. Depois de publicar, a instância já ligada precisa de `npm run canal:atualizar-webhook-evolution`, senão os avisos não chegam.
   - **Hoje:** A Sessão 4 ignora tudo o que vem de `@g.us`.
   - **O que fazer:**
     1. Assinar no webhook da instância os eventos `GROUPS_UPSERT`, `GROUP_UPDATE` e `GROUP_PARTICIPANTS_UPDATE`.
@@ -1717,34 +1720,28 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
     4. `GROUP_PARTICIPANTS_UPDATE`: `add` chama `registrarEntradaNoGrupo`; `remove` chama `registrarSaidaDoGrupo`; `promote` e `demote` mudam o papel da participação.
     5. Tudo pela fila de entrada da Sessão 3, como as mensagens.
   - **Pronto quando:** Teste em `apps/api` com os três eventos de exemplo; e, com o celular, criar um grupo faz ele aparecer na tela em até 10 s.
-- [ ] **6.6.2 Importar tudo ao conectar e conferir uma vez por dia** `api`
+- [ ] **6.6.2 Importar tudo ao conectar e conferir uma vez por dia** `api` · *em parte*
+  - **Andamento:** plano commit 596c9ec1 — A conferência existe: de hora em hora, cada Grupo ativo de um número não oficial conectado que não foi conferido nas últimas 24 h é relido na Evolution e espelhado, um por vez, e a Evolution fora do ar deixa o Grupo para a próxima rodada. Só liga com `GRUPOS_CONFERENCIA_ATIVA=true`, que a unidade de produção não define. "Importar tudo ao conectar" não foi feito, por sua escolha: importar é escolher os grupos, e só o que o próprio número cria entra sozinho (6.6.1). Por isso o "Pronto quando" desta tarefa (os 5 grupos aparecendo sem clique) não vale mais. Falta ver a conferência rodar contra a Evolution de verdade.
   - **Hoje:** Importar é um botão (`importar-grupos-dialog.tsx`) que lê `GRUPOS_NO_PROVEDOR`.
   - **O que fazer:**
     1. Quando um Canal `whatsapp-nao-oficial` conecta (4.3), importar os grupos dele por `GET /group/fetchAllGroups` com participantes, respeitando `LIMITE_DE_GRUPOS_POR_ESPACO` (200, `capacidades.ts:53`).
     2. Uma rotina diária confere cada Grupo e corrige o que divergiu, porque um webhook pode se perder.
   - **Pronto quando:** Conectar um número que já está em 5 grupos faz os 5 aparecerem sem nenhum clique.
-- [ ] **6.6.3 Criar o endereço público do Link de captação** `api`
+- [ ] **6.6.3 Criar o endereço público do Link de captação** `api` · *em parte*
+  - **Andamento:** plano commit f75d7e2c — `GET /v1/public/captacao/:slug`, sem login, grava o Clique pela regra do domínio e responde 302 para o convite do grupo; só um endereço `chat.whatsapp.com` vira redirecionamento. Sem grupo que aceite, o Clique fica "sem destino" e a pessoa vê uma página curta; endereço que não existe e Link desativado mostram a mesma página. Limite de 60 por IP por minuto, além do nginx. O endereço que se compartilha é o da web, `/l/<slug>`, que só manda o navegador à api; a linha do Link tem "Copiar endereço". Quem entrou não é casado com o Clique, porque o aviso do WhatsApp não diz de qual Clique veio. Provado em teste; falta abrir o endereço num celular e ver o convite e o contador subir.
   - **Hoje:** Não existe página pública para o Link de captação: `apps/web/src/app/(publico)/` só tem `f/[segredo]` e `p/[segredo]`. `registrarClique` (`captacao.ts:165`) só roda pelo botão “Simular clique”.
   - **O que fazer:**
     1. Rota pública `GET /captacao/:slug` no `apps/api`, sem login, com o limite de taxa das rotas públicas (Sessão 1): roda `registrarClique` dentro de `executar` e responde 302 para o link de convite do Grupo escolhido.
     2. Quem clicou e entrou é casado depois pelo `GROUP_PARTICIPANTS_UPDATE` do item acima, e não por `simularEntradaPorClique`.
   - **Pronto quando:** Abrir o endereço do link num celular leva ao convite do grupo no WhatsApp, e o contador de cliques do link sobe.
-- [ ] **6.6.4 Tabelas próprias para Grupos e Comunidades?** `decisão` `banco` `api` · *arrumação: pode seguir a recomendação*
-  - **Como é hoje:** Grupos, Comunidades, Links de captação e Flows estão em `plataforma.registros` e vão inteiros em todo `GET /estado` e em cada `executar`.
-  - **Você decide:**
-    - (A) Tabelas próprias numa migração nova, com rotas REST, como o CRM na 007
-    - (B) Continuam em `plataforma.registros`
-  - **O que muda depois:** (A) soma de 2 a 3 dias (tabelas, repositório, rotas de leitura e trocar as telas de `state.grupos` para HTTP), mas Grupos com centenas de participações deixam de pesar no carregamento de toda tela. (B) não custa nada agora, mas cada Grupo importado engorda o estado que todo usuário baixa.
-  - **Recomendo:** (B) nesta sessão, medindo o tamanho do `GET /estado` depois de importar os grupos reais; (A) numa sessão própria se passar de 1 MB.
-- [ ] **6.6.5 Como guardar a Conversa de um Grupo nas tabelas novas?** `decisão` `banco` · *muda o produto*
-  - **Como é hoje:** A Conversa de grupo é do modelo antigo: `conversaDoGrupoOuCriar` (`grupos.ts:844`) cria uma `Conversation` com `groupIdentifier` em `state.conversations`. A tabela nova `plataforma.conversas` exige `contato_id` (008, linha 78) e não tem campo de grupo, e a Sessão 3 tira o modelo antigo.
-  - **Você decide:**
-    - (A) Migração nova: `contato_id` passa a aceitar vazio e entra `grupo_id`, com a regra de que um dos dois existe
-    - (B) Tabela própria para as mensagens de grupo
-    - (C) Não guardar mensagens de grupo: Ferramentas só administra o grupo, e enviar ao grupo é só saída
-  - **O que muda depois:** (A) reaproveita o fio, o tempo real e a mídia da Caixa de Entrada (cerca de 1 dia), mas mexe no índice `conversas_nao_resolvida_uq`. (B) duplica o fio. (C) é o mais rápido, mas `enviarMensagemAoGrupo` e a aba de conversa do Grupo (`conversa-do-grupo.tsx`) perdem o histórico.
-  - **Recomendo:** (A). Se a 3.1.3 ficar em (B), as Conversas de Grupo continuam no modelo antigo até esta sessão, e é aqui que elas passam para as tabelas novas.
-- [ ] **6.6.6 Levar a Conversa de Grupo para as tabelas novas e apagar o resto do modelo antigo de Grupos** `domínio` `api` `banco`
+- [x] **6.6.4 Tabelas próprias para Grupos e Comunidades?** `decisão` `banco` `api` · *decidida*
+  - **Decidido:** Escolha B: Grupos e Comunidades continuam em `plataforma.registros` nesta sessão; tabelas próprias numa sessão própria se o `GET /estado` passar de 1 MB depois de importar os grupos reais.
+  - **O que muda no plano:** (A) soma de 2 a 3 dias (tabelas, repositório, rotas de leitura e trocar as telas de `state.grupos` para HTTP), mas Grupos com centenas de participações deixam de pesar no carregamento de toda tela. (B) não custa nada agora, mas cada Grupo importado engorda o estado que todo usuário baixa.
+- [x] **6.6.5 Como guardar a Conversa de um Grupo nas tabelas novas?** `decisão` `banco` · *decidida*
+  - **Decidido:** Escolha A: migração nova (`018`). `contato_id` aceita vazio e entra `grupo_id`, com a regra de que exatamente um dos dois existe; a Conversa do Grupo usa o fio, o tempo real e a mídia da Caixa de Entrada.
+  - **O que muda no plano:** (A) reaproveita o fio, o tempo real e a mídia da Caixa de Entrada (cerca de 1 dia), mas mexe no índice `conversas_nao_resolvida_uq`. (B) duplica o fio. (C) é o mais rápido, mas `enviarMensagemAoGrupo` e a aba de conversa do Grupo (`conversa-do-grupo.tsx`) perdem o histórico.
+- [ ] **6.6.6 Levar a Conversa de Grupo para as tabelas novas e apagar o resto do modelo antigo de Grupos** `domínio` `api` `banco` · *em parte*
+  - **Andamento:** plano commit 7be969ac — A Conversa de um Grupo é uma linha de `plataforma.conversas` com `grupo_id` e sem Contato, uma por Grupo e Canal, e aparece na Caixa como as outras (lista, fio, tempo real, resolver, atribuir, lixeira). A Mensagem escrita num grupo importado entra sem criar Contato (quem escreveu fica pelo número); a de um grupo não importado é ignorada antes de baixar mídia; a Mensagem ao Grupo sai por `POST /ferramentas/grupos/:id/mensagens` e pela fila de saída. `DataState.conversations` não guarda mais nenhuma Conversa de grupo. A migração `018` copia as antigas para `plataforma.registros_crm_antigo`, leva às tabelas as que ainda têm Canal e Grupo e as apaga de `registros`; o teste dela mostra zero linhas com `groupIdentifier` depois. Falta o que só a publicação prova: a `018` só é aplicada pelo seu `publicar.sh`, depois de backup do schema `plataforma` (roteiro em `apps/api/deploy/CONTEXT.md`), e a consulta do "Pronto quando" ainda não rodou no banco de produção.
   - **Hoje:** `conversaDoGrupoOuCriar` (`packages/dominio/src/operations/ferramentas/grupos.ts:844`) cria uma `Conversation` antiga em `state.conversations`, e `conversaDoGrupo` (`packages/dominio/src/derive-ferramentas.ts:145`) a procura lá.
   - **O que fazer:**
     1. Aplicar a forma escolhida na decisão anterior (migração nova).
@@ -1758,7 +1755,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
 
 **Pronto quando:** Nenhum botão de simular e nenhum código de regra na tela de Ferramentas.
 
-- [ ] **6.7.1 Tirar os três botões de simulação** `web` `domínio`
+- [x] **6.7.1 Tirar os três botões de simulação** `web` `domínio` · *feito*
+  - **Andamento:** plano Sessão 6 (6.7) — "Simular pedido" saiu com os Pedidos de Entrada (6.1.2, commit b3c552ec); nesta parte saíram "Simular clique" e "Simular entrada" e, do domínio, `simularEntradaPorClique`. `registrarClique` ficou, usada pela rota pública (6.6.3). Nenhum "Simular" sobrou em `apps/web/src/features/ferramentas/` fora dos testes, e o teste de domínio que simulava a entrada agora a registra como o aviso do WhatsApp a registra (`registrarEntradaNoGrupo`). A linha do Link mostra "sem destino" quando nenhum Grupo aceita o Clique.
   - **Hoje:** “Simular pedido” (`apps/web/src/features/ferramentas/pedidos-de-entrada.tsx:44-45`, diálogo em `:120-137`), “Simular clique” (`links-de-captacao.tsx:95`) e “Simular entrada” (`links-de-captacao.tsx:126`) chamam `receberPedidoDeEntrada`, `registrarClique` e `simularEntradaPorClique` pelo `run()`. Essas funções estão fora do registro (`packages/dominio/src/operations/registro.ts:226-233`), então o servidor não as executa: a tela muda e volta no próximo carregamento. (O plano anterior falava em 5 botões; são 3.)
   - **O que fazer:**
     1. Apagar os três botões e o diálogo de pedido simulado.
@@ -1766,7 +1764,8 @@ Grupos e Comunidades de WhatsApp deixam de ser simulados e passam a ser os grupo
     3. Os Pedidos de Entrada passam a vir só do webhook, se a decisão de 6.1 os mantiver.
     4. Atualizar o comentário de `tela-de-ferramentas.tsx:8` (“O provedor é simulado.”).
   - **Pronto quando:** Nenhuma ocorrência de “Simular” em `apps/web/src/features/ferramentas/` fora dos testes, e os testes de tela que clicavam nesses botões foram apagados ou trocados.
-- [ ] **6.7.2 Tirar os códigos de regra dos textos** `web` `domínio`
+- [x] **6.7.2 Tirar os códigos de regra dos textos** `web` `domínio` · *feito*
+  - **Andamento:** plano Sessão 6 (6.7) — Saíram 55 códigos e referências de seção das frases do domínio de Ferramentas (as recusas, os motivos de controle desligado e o detalhe da Atividade); nos comentários eles ficaram. Dois testes novos: um no domínio, que lê as linhas de código de `operations/ferramentas/` e de `derive-ferramentas.ts` e falha se achar `(RN-`, `(INV-`, `(DO-` ou uma seção como `(12.3)`; e um na web, que monta 15 telas (as abas de Grupos, Comunidades e Flows, cinco fichas de Grupo, a da Comunidade, a do Flow e os quatro diálogos de criar e importar) e falha se achar `RN-`, `INV-` ou `DO-` no texto, no `title`, no `aria-label` ou no `placeholder`. A web já limpava na hora de mostrar (`limparTextoDoDominio`, desde 25/11); agora a frase nasce limpa.
   - **Hoje:** Cerca de 60 códigos (como `RN-FLW-01`, `INV-COM-02`, `RN-GRP-08`) aparecem nos textos de `apps/web/src/features/ferramentas/`, e outros cerca de 50 nas frases de recusa de `packages/dominio/src/operations/ferramentas/` (ex.: “… (INV-COM-02).” em `comunidades.ts`), que a tela mostra no aviso.
   - **O que fazer:**
     1. Apagar os códigos e as referências de seção, como “(20.3)”, dos textos visíveis nos dois lugares. Nos comentários do código eles ficam.

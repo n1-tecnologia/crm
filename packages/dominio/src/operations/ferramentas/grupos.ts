@@ -162,7 +162,7 @@ export function conferirCriacaoDeGrupo(state: DataState, actingMemberId: Id, inp
     // Nascer vinculado é vincular (25, 12.1 → 12.2): a Comunidade precisa estar acessível e administrada pelo Canal.
     const externaNaComunidade = recusaExternaNaComunidade(state, c, "administrador", noCrm);
     if (externaNaComunidade) return fail(externaNaComunidade, "comunidade");
-    if (c.canalId !== canal.id) return fail("A Comunidade é administrada por outro Canal (INV-COM-03).", "comunidade");
+    if (c.canalId !== canal.id) return fail("A Comunidade é administrada por outro Canal.", "comunidade");
     const vinculados = state.grupos.filter((g) => g.comunidadeId === c.id && g.lifecycle !== "naLixeira").length;
     if (vinculados >= c.limiteDeGruposDoProvedor) return fail(`A Comunidade ${c.nome} está no limite de ${c.limiteDeGruposDoProvedor} Grupos.`, "comunidade");
     comunidade = { id: c.id, nome: c.nome };
@@ -726,7 +726,7 @@ export function editarCaptacaoDoGrupo(state: DataState, actingMemberId: Id, grup
   const grupo = grupoPorId(state, grupoId);
   if (!grupo) return fail("Grupo não encontrado.");
   if (grupo.lifecycle === "naLixeira") return fail("O Grupo está na lixeira.");
-  if (input.estado === "ativa" && grupo.papelNaComunidade === "avisos") return fail("O Grupo de avisos de uma Comunidade não admite Captação ativa (RN-GRP-17).", "captacao");
+  if (input.estado === "ativa" && grupo.papelNaComunidade === "avisos") return fail("O Grupo de avisos de uma Comunidade não admite Captação ativa.", "captacao");
   if (input.limiteDeCliques !== undefined && (!Number.isInteger(input.limiteDeCliques) || input.limiteDeCliques < 0)) return fail("O Limite de cliques é um inteiro maior ou igual a zero (zero = sem limite).", "limiteDeCliques");
   if (input.tetoDeCaptacao !== undefined && (!Number.isInteger(input.tetoDeCaptacao) || input.tetoDeCaptacao < 1 || input.tetoDeCaptacao > grupo.capacidade)) return fail(`O Teto de captação fica entre 1 e a Capacidade (${grupo.capacidade}).`, "tetoDeCaptacao");
   const antes = grupo.captacao;
@@ -809,7 +809,7 @@ export function conferirAdicaoDeParticipantes(
   if (membro) return fail(membro);
   const grupo = grupoPorId(state, grupoId);
   if (!grupo) return fail("Grupo não encontrado.");
-  if (grupo.papelNaComunidade === "avisos") return fail("O provedor mantém os participantes do Grupo de avisos: ninguém é adicionado lá diretamente (RN-COM-04).");
+  if (grupo.papelNaComunidade === "avisos") return fail("O provedor mantém os participantes do Grupo de avisos: ninguém é adicionado lá diretamente.");
   const externa = recusaExternaNoGrupo(state, grupo, "administrador", crm);
   if (externa) return fail(externa);
   if (input.contactIds.length === 0) return fail("Escolha ao menos um Contato.", "contatos");
@@ -894,7 +894,7 @@ export function conferirRemocaoDeParticipante(state: DataState, actingMemberId: 
   if (membro) return fail(membro);
   const grupo = grupoPorId(state, grupoId);
   if (!grupo) return fail("Grupo não encontrado.");
-  if (grupo.papelNaComunidade === "avisos") return fail("O provedor mantém os participantes do Grupo de avisos (RN-COM-04).");
+  if (grupo.papelNaComunidade === "avisos") return fail("O provedor mantém os participantes do Grupo de avisos.");
   const externa = recusaExternaNoGrupo(state, grupo, "administrador", crm);
   if (externa) return fail(externa);
   const participacao = grupo.participacoes.find((x) => x.id === participacaoId);
@@ -990,7 +990,7 @@ export function arquivarGrupo(state: DataState, actingMemberId: Id, grupoId: Id)
   if (grupo.lifecycle !== "ativo") return fail("Só um Grupo ativo é arquivado.");
   grupo.lifecycle = "arquivado";
   grupo.archivedAt = now();
-  registrarNoGrupo(state, grupo, { actor: memberActor(actingMemberId), action: "Grupo arquivado", detail: "Sai dos Links de Captação; o grupo no provedor não muda (RN-GRP-04)." });
+  registrarNoGrupo(state, grupo, { actor: memberActor(actingMemberId), action: "Grupo arquivado", detail: "Sai dos Links de Captação; o grupo no provedor não muda." });
   return ok(grupo, grupo.id);
 }
 
@@ -1015,7 +1015,7 @@ export function enviarGrupoALixeira(state: DataState, actingMemberId: Id, grupoI
   grupo.lifecycleBeforeTrash = grupo.lifecycle;
   grupo.lifecycle = "naLixeira";
   grupo.trashedAt = now();
-  registrarNoGrupo(state, grupo, { actor: memberActor(actingMemberId), action: "Grupo enviado à lixeira", detail: "O grupo no provedor não muda (RN-GRP-04)." });
+  registrarNoGrupo(state, grupo, { actor: memberActor(actingMemberId), action: "Grupo enviado à lixeira", detail: "O grupo no provedor não muda." });
   return ok(grupo);
 }
 
@@ -1029,7 +1029,7 @@ export function restaurarGrupoDaLixeira(state: DataState, actingMemberId: Id, gr
   grupo.lifecycle = grupo.lifecycleBeforeTrash ?? "ativo";
   delete grupo.lifecycleBeforeTrash;
   delete grupo.trashedAt;
-  grupo.sincronizacao = { ...grupo.sincronizacao, estado: "nuncaConferido", detalhe: "Restaurado da lixeira: sincronize antes de qualquer Ferramenta externa (RN-ATV-08)." };
+  grupo.sincronizacao = { ...grupo.sincronizacao, estado: "nuncaConferido", detalhe: "Restaurado da lixeira: sincronize antes de qualquer Ferramenta externa." };
   registrarNoGrupo(state, grupo, { actor: memberActor(actingMemberId), action: "Grupo restaurado da lixeira", after: grupo.lifecycle });
   return ok(grupo, grupo.id);
 }
@@ -1040,10 +1040,10 @@ export function restaurarGrupoDaLixeira(state: DataState, actingMemberId: Id, gr
 export function receberPedidoDeEntrada(state: DataState, grupoId: Id, numero: string, input: { readonly linkDeCaptacaoId?: Id } = {}, crm?: CrmDasFerramentas): OperationResult<PedidoDeEntrada> {
   const grupo = grupoPorId(state, grupoId);
   if (!grupo) return fail("Grupo não encontrado.");
-  if (!grupo.configuracoes.administradoresAprovamEntrada) return fail("Este Grupo não aprova entradas: o provedor deixa entrar direto (RN-GRP-16).");
+  if (!grupo.configuracoes.administradoresAprovamEntrada) return fail("Este Grupo não aprova entradas: o provedor deixa entrar direto.");
   const canal = canalNoCrm(crm, grupo.canalId);
   if (!canal) return fail("O Grupo está sem Canal.");
-  if (canalPeloNumeroNoCrm(crm, numero)) return fail("O número é de um Canal do Espaço de Trabalho (RN-GRP-11).");
+  if (canalPeloNumeroNoCrm(crm, numero)) return fail("O número é de um Canal do Espaço de Trabalho.");
   const contato = resolverOuCriarContato(state, numero, `Pedido de entrada no Grupo ${grupo.nome}`, crm);
   if ("erro" in contato) return fail(contato.erro);
   const pendente = pedidosPendentes(grupo).find((p) => p.contactId === contato.id);

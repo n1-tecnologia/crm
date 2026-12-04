@@ -120,7 +120,7 @@ export function validarVersao(flow: Flow, versao: VersaoDeFlow, arquivos: readon
       }
       if (!NOME_DE_CAMPO.test(nome)) problemas.push(problema("7.5.2", `O Nome “${nome}” só admite letras minúsculas, dígitos e sublinhado, começando por letra.`, tela.id, c.id));
       const antes = nomes.get(nome);
-      if (antes) problemas.push(problema("7.5.2", `O Nome “${nome}” se repete na Versão (INV-FLW-04).`, tela.id, c.id));
+      if (antes) problemas.push(problema("7.5.2", `O Nome “${nome}” se repete na Versão.`, tela.id, c.id));
       else nomes.set(nome, { telaId: tela.id, componenteId: c.id });
     }
   }
@@ -140,7 +140,7 @@ export function validarVersao(flow: Flow, versao: VersaoDeFlow, arquivos: readon
           problemas.push(problema("7.5.3", `“Concluir” só cabe em Tela terminal; “${tela.titulo}” não é.`, tela.id, c.id));
         }
         if (acao.tipo === "trocaDeDados" && !flow.pontoDeTrocaDeDados) {
-          problemas.push(problema("7.5.3", "A Ação “troca de dados” exige um Ponto de troca de dados no Flow (RN-FLW-10).", tela.id, c.id));
+          problemas.push(problema("7.5.3", "A Ação “troca de dados” exige um Ponto de troca de dados no Flow.", tela.id, c.id));
         }
         if (acao.tipo === "abrirEndereco" && !acao.endereco) {
           problemas.push(problema("7.5.3", "A Ação “abrir endereço” está sem endereço.", tela.id, c.id));
@@ -209,7 +209,7 @@ export function validarVersao(flow: Flow, versao: VersaoDeFlow, arquivos: readon
         if (ids.length === 0) problemas.push(problema("7.5.5", `${def.rotulo}: escolha ao menos uma imagem.`, tela.id, c.id));
         for (const id of ids) {
           const bytes = tamanho(id);
-          if (bytes === undefined) problemas.push(problema("7.5.5", `${def.rotulo}: o Arquivo referenciado não existe mais (RN-FLW-16).`, tela.id, c.id));
+          if (bytes === undefined) problemas.push(problema("7.5.5", `${def.rotulo}: o Arquivo referenciado não existe mais.`, tela.id, c.id));
           else if (bytes > lim.imagemBytes) problemas.push(problema("7.5.5", `${def.rotulo}: a imagem passa de ${Math.round(lim.imagemBytes / 1024)} KB.`, tela.id, c.id));
         }
       }

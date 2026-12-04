@@ -121,9 +121,9 @@ export function recusaExternaNoGrupo(state: DataState, grupo: Grupo, exige: Exig
   if (grupo.canalId === undefined || grupo.sincronizacao.estado === "orfao") return "O Grupo está sem Canal administrador (órfão).";
   const canal = recusaDoCanal(state, grupo.canalId, "gruposAdministraveis", crm);
   if (canal) return canal;
-  if (grupo.sincronizacao.estado === "nuncaConferido") return "Sincronize o Grupo antes de qualquer Ferramenta externa (RN-ATV-08).";
+  if (grupo.sincronizacao.estado === "nuncaConferido") return "Sincronize o Grupo antes de qualquer Ferramenta externa.";
   if (grupo.sincronizacao.estado === "inacessivel" || grupo.sincronizacao.papelDoCanal === "ausente") return "O Grupo está inacessível: o Canal não está mais nele.";
-  if (exige === "administrador" && grupo.sincronizacao.papelDoCanal !== "administrador") return "O Canal é só participante deste Grupo: sem privilégio para administrá-lo (RN-GRP-05).";
+  if (exige === "administrador" && grupo.sincronizacao.papelDoCanal !== "administrador") return "O Canal é só participante deste Grupo: sem privilégio para administrá-lo.";
   return undefined;
 }
 
@@ -133,7 +133,7 @@ export function recusaExternaNaComunidade(state: DataState, comunidade: Comunida
   if (comunidade.canalId === undefined || comunidade.sincronizacao.estado === "orfao") return "A Comunidade está sem Canal administrador (órfã).";
   const canal = recusaDoCanal(state, comunidade.canalId, "comunidades", crm);
   if (canal) return canal;
-  if (comunidade.sincronizacao.estado === "nuncaConferido") return "Sincronize a Comunidade antes de qualquer Ferramenta externa (RN-ATV-08).";
+  if (comunidade.sincronizacao.estado === "nuncaConferido") return "Sincronize a Comunidade antes de qualquer Ferramenta externa.";
   if (comunidade.sincronizacao.estado === "inacessivel" || comunidade.sincronizacao.papelDoCanal === "ausente") return "A Comunidade está inacessível: o Canal não está mais nela.";
   if (exige === "administrador" && comunidade.sincronizacao.papelDoCanal !== "administrador") return "O Canal é só participante desta Comunidade: sem privilégio para administrá-la.";
   return undefined;
@@ -149,7 +149,7 @@ export function recusaDeEnvioAoGrupo(state: DataState, grupo: Grupo, crm?: CrmDa
   if (grupo.canalId === undefined || grupo.sincronizacao.estado === "orfao") return "O Grupo está sem Canal: não há por onde enviar.";
   const canal = canalConferido(grupo.canalId, crm);
   if (!canal?.ativo) return "O Canal do Grupo está arquivado.";
-  if (grupo.sincronizacao.estado === "nuncaConferido") return "Sincronize o Grupo antes de enviar (RN-ATV-08).";
+  if (grupo.sincronizacao.estado === "nuncaConferido") return "Sincronize o Grupo antes de enviar.";
   if (grupo.sincronizacao.estado === "inacessivel" || grupo.sincronizacao.papelDoCanal === "ausente") return "O Canal não está mais no Grupo.";
   if (grupo.configuracoes.somenteAdministradoresEnviam && grupo.sincronizacao.papelDoCanal !== "administrador") {
     return "Só administradores enviam neste Grupo, e o Canal é participante.";
@@ -160,7 +160,7 @@ export function recusaDeEnvioAoGrupo(state: DataState, grupo: Grupo, crm?: CrmDa
 /** RN-FLW-06 / RN-FLW-13 — publicar exige Flow ativo, Canal publicador do mesmo Tipo, ativo e conectado. */
 export function recusaDePublicacao(state: DataState, flow: Flow, crm?: CrmDasFerramentas): string | undefined {
   if (flow.lifecycle === "naLixeira") return "O Flow está na lixeira.";
-  if (flow.lifecycle === "arquivado") return "Um Flow arquivado não publica (RN-FLW-13).";
+  if (flow.lifecycle === "arquivado") return "Um Flow arquivado não publica.";
   if (flow.canalId === undefined) return "Escolha o Canal publicador antes de publicar.";
   const canal = recusaDoCanal(state, flow.canalId, "formulariosInterativos", crm);
   if (canal) return canal;
@@ -172,11 +172,11 @@ export function recusaDePublicacao(state: DataState, flow: Flow, crm?: CrmDasFer
 
 /** RN-FLW-01 / INV-FLW-02 / RN-FLW-13 — só uma Versão `publicada` de um Flow ativo é enviável. */
 export function recusaDeEnvioDeFlow(state: DataState, flow: Flow, crm?: CrmDasFerramentas): string | undefined {
-  if (flow.lifecycle !== "ativo") return "Um Flow arquivado ou na lixeira não é enviável (RN-FLW-13).";
-  if (!versaoPublicada(flow)) return "O Flow não tem Versão publicada: publique antes de enviar (RN-FLW-01).";
+  if (flow.lifecycle !== "ativo") return "Um Flow arquivado ou na lixeira não é enviável.";
+  if (!versaoPublicada(flow)) return "O Flow não tem Versão publicada: publique antes de enviar.";
   if (flow.canalId === undefined) return "O Flow está sem Canal publicador.";
   const canal = canalConferido(flow.canalId, crm);
-  if (!canal?.ativo) return "O Canal publicador está arquivado: o Flow ficou órfão (20.3).";
+  if (!canal?.ativo) return "O Canal publicador está arquivado: o Flow ficou órfão.";
   if (flow.estadoNoProvedor === "bloqueadoPeloProvedor") return "O provedor bloqueou este Flow: não enviável.";
   if (flow.estadoNoProvedor === "descontinuado") return "A Versão de esquema foi descontinuada pelo provedor: migre o rascunho e publique.";
   if (flow.estadoNoProvedor === "removido") return "O Flow foi removido no provedor.";

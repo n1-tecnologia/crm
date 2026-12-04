@@ -77,7 +77,6 @@ import {
   restaurarGrupoDaLixeira,
   sairDaComunidade,
   sairDoGrupo,
-  simularEntradaPorClique,
   sincronizarComunidade,
   sincronizarFlow,
   sincronizarGrupo,
@@ -476,30 +475,27 @@ describe("Grupos — Participações e Captação", () => {
     expect(state.files.length).toBe(arquivosAntes + 2);
   });
 
-  it("clique → entrada — a Participação nasce com origem linkDeCaptacao e o Contato desconhecido é criado", () => {
+  it("clique → entrada — o Clique cai no próximo Grupo elegível, e a entrada com o Clique nasce com origem linkDeCaptacao e cria o Contato desconhecido", () => {
     unwrap(inativarCaptacao(state, "mem_julia", "grp_turma_01"));
     const r = unwrap(registrarClique(state, "lancamento-setembro"));
     expect(r.grupo?.id).toBe("grp_turma_02");
-    const e = unwrap(simularEntradaPorClique(state, r.clique.id, "5511977770001", crmComContatosACriar(state, ["5511977770001"])));
-    expect(e.participacao?.origem).toBe("linkDeCaptacao");
-    expect(e.participacao?.cliqueId).toBe(r.clique.id);
+    const p = unwrap(
+      registrarEntradaNoGrupo(state, "grp_turma_02", { numero: "5511977770001", origem: "linkDeCaptacao", linkDeCaptacaoId: r.link.id, cliqueId: r.clique.id }, crmComContatosACriar(state, ["5511977770001"])),
+    );
+    expect(p.origem).toBe("linkDeCaptacao");
+    expect(p.cliqueId).toBe(r.clique.id);
     // o Contato é o que o servidor gerou (`contatosACriar`); a operação não o grava em lugar nenhum
-    expect(e.participacao?.contactId).toBe("cnt_novo_5511977770001");
+    expect(p.contactId).toBe("cnt_novo_5511977770001");
     expect(state.activity.some((a) => a.objectId === "cnt_novo_5511977770001" && a.action === "Contato criado por Participação em Grupo")).toBe(true);
-    // no Grupo que aprova entrada, o clique vira Pedido
+    // o próximo clique vai ao Grupo seguinte quando o primeiro sai da captação
     unwrap(inativarCaptacao(state, "mem_julia", "grp_turma_02"));
-    const r3 = unwrap(registrarClique(state, "lancamento-setembro"));
-    expect(r3.grupo?.id).toBe("grp_turma_03");
-    const e3 = unwrap(simularEntradaPorClique(state, r3.clique.id, "5511977770002", crmComContatosACriar(state, ["5511977770002"])));
-    expect(e3.pedidoId).toBeTruthy();
-    expect(e3.participacao).toBeUndefined();
+    expect(unwrap(registrarClique(state, "lancamento-setembro")).grupo?.id).toBe("grp_turma_03");
   });
 
   it("numerosAResolver — os eventos do provedor pedem o número do Participante, e o de um Canal do Espaço nunca entra", () => {
     const crm = crmDoSeed(state);
     expect(numerosAResolver("receberPedidoDeEntrada", state, ["grp_turma_03", "5511999990000"], crm)).toEqual(["5511999990000"]);
     expect(numerosAResolver("registrarEntradaNoGrupo", state, ["grp_turma_02", { numero: "5511999990001" }], crm)).toEqual(["5511999990001"]);
-    expect(numerosAResolver("simularEntradaPorClique", state, ["clq_1", "5511999990002"], crm)).toEqual(["5511999990002"]);
     expect(numerosAResolver("registrarEntradaNoGrupo", state, ["grp_turma_02", { numero: "+5511987654321" }], crm)).toEqual([]);
     expect(numerosAResolver("criarGrupo", state, [{ nome: "X", canalId: "chn_wpp" }], crm)).toEqual([]);
   });

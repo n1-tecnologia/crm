@@ -362,6 +362,30 @@ Adaptador mínimo da Evolution v2 para o Canal `whatsapp-nao-oficial` (D-16-04 a
 - O `e2e/mensageria-evolution.test.ts` prova a ida e a volta contra o servidor falso (`../testes/servidor-falso.ts`).
   **Nada rodou contra a Evolution real**: os pressupostos A1 a A4 e A10 são da prova ao vivo (16-15 e 16-16).
 
+### Os Grupos na Evolution (Sessão 6, 6.1.1)
+
+Cada gesto de Grupo do domínio e a chamada da Evolution 2.4.0-rc2 que o faz (`cliente.ts`, traduzido por `grupos.ts`).
+A tabela saiu da pesquisa da 6.1 e foi provada só contra o servidor falso: **nenhuma chamada rodou contra um número de
+verdade.**
+
+| Gesto do domínio | Chamada da Evolution | Situação |
+|---|---|---|
+| `criarGrupo` | `POST /group/create` | Existe com diferença: descarta em silêncio quem não tem WhatsApp, e um 500 pode vir depois de o grupo existir (nunca se repete). |
+| `importarGruposDoCanal` | `GET /group/fetchAllGroups?getParticipants=true` | Existe com diferença: não traz `memberAddMode` nem `joinApprovalMode`. Comunidade e Grupo de avisos ficam fora da lista. |
+| `sincronizarGrupo` (e o aviso de grupo) | `GET /group/findGroupInfos` e `GET /group/inviteCode` | Existe. 404 quer dizer que o número não vê mais o grupo; o convite dá 404 a quem não administra. |
+| `editarGrupo`: nome e descrição | `POST /group/updateGroupSubject` e `POST /group/updateGroupDescription` | Existe. |
+| `editarGrupo`: só administradores enviam ou editam os dados | `POST /group/updateSetting` (`announcement`/`not_announcement`, `locked`/`unlocked`) | Existe. |
+| `editarGrupo`: só administradores adicionam | `POST /group/updateMemberAddMode` | Existe (o plano não a listava). |
+| `editarGrupo`: foto | `POST /group/updateGroupPicture` | Existe: base64 sem o prefixo `data:`. |
+| `adicionarParticipantes`, `removerParticipante`, `promoverParticipante`, `rebaixarParticipante` | `POST /group/updateParticipant` (`add`, `remove`, `promote`, `demote`) | Existe com diferença: um status por pessoa (`200` entrou, `403` só aceita convite, `409` já estava, `408` saiu há pouco). O participante pode vir como `@lid`; remover, promover e rebaixar usam o id exato relido do grupo. |
+| `regenerarLinkDeConvite` | `POST /group/revokeInviteCode` | Existe: devolve o endereço novo. |
+| `sairDoGrupo` | `DELETE /group/leaveGroup` | Existe. |
+| `enviarLinkDeConvite` | Nenhuma de grupo | O Link vai a cada Contato como Mensagem da Caixa, pela saída de sempre. |
+| A Mensagem ao Grupo | As de envio (`/message/sendText` e as de mídia) com o identificador do grupo como destino | Existe (ver "A Mensagem do grupo"). |
+| Comunidade: criar, vincular Grupo, Grupo de avisos | Nenhuma | Não existe na 2.4.0-rc2. Escondido na tela (6.1.2, opção A). |
+| Pedido de Entrada: listar, aprovar, recusar | Nenhuma | Não existe. Escondido (6.1.2, opção A). |
+| `administradoresAprovamEntrada` | Só leitura (`joinApprovalMode`, que vem no `create`) | Não há chamada para mudar. Escondido (6.1.2, opção A). |
+
 ## O Instagram (`provedores/instagram/`)
 
 O `ProvedorDeMensageria` do Canal `instagram-graph` (Sessão 8), ligado pelo login do Instagram (OAuth) e não por linha

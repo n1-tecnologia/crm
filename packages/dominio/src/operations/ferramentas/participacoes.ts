@@ -86,7 +86,6 @@ export function numerosAResolver(nome: string, state: DataState, args: readonly 
     }
     // Eventos do provedor (não são operações de `POST /operacoes`): o servidor os lê com as mesmas funções.
     case "receberPedidoDeEntrada": // (grupoId, numero)
-    case "simularEntradaPorClique": // (cliqueId, numero)
       numeros = texto(args[1]);
       break;
     case "registrarEntradaNoGrupo": { // (grupoId, { numero?, identificador? }): sem número (só o identificador interno) não há Contato

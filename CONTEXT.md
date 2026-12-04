@@ -269,8 +269,11 @@ Mensagem escrita num grupo importado entra pela fila de entrada sem criar Contat
 que não foi importado é ignorada antes de baixar mídia, e a Mensagem ao Grupo sai por `POST /ferramentas/grupos/:id/mensagens` e
 pela fila de saída até o grupo (ver `apps/api/src/mensageria/CONTEXT.md`, "A Mensagem do grupo"). A `018` copia as Conversas de
 grupo antigas para `plataforma.registros_crm_antigo`, leva às tabelas as que ainda têm Canal e Grupo e as apaga de `registros`;
-**só o `publicar.sh` do dono a aplica, depois de backup do schema `plataforma`** (ver `apps/api/deploy/CONTEXT.md`). Nada foi
-publicado e nenhum celular foi usado: a api foi provada contra um Postgres local e uma Evolution falsa.
+**só o `publicar.sh` do dono a aplica, depois de backup do schema `plataforma`** (ver `apps/api/deploy/CONTEXT.md`). Os botões de simular
+saíram das Ferramentas (com `simularEntradaPorClique`), e as frases do domínio de Ferramentas não levam mais código de regra
+nem número de seção (6.7; dois testes guardam isso, um no domínio e um na web). A tabela gesto → chamada da Evolution está em
+`apps/api/src/mensageria/CONTEXT.md` ("Os Grupos na Evolution"). Nada foi publicado e nenhum celular foi usado: a api foi provada
+contra um Postgres local e uma Evolution falsa. O andamento de cada item está em `docs/09-planejamento/TAREFAS-POR-SESSAO.md`.
 
 A Sessão 7 (em andamento) liga o WhatsApp oficial, a Cloud API da Meta, como terceiro provedor real da mensageria
 (`apps/api/src/mensageria/provedores/whatsapp-cloud/`, ver o `CONTEXT.md` de lá), no desenho do Instagram: o webhook da Meta

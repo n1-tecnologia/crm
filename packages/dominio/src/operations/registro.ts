@@ -179,9 +179,9 @@ import { archiveDoc, createDoc, moveDoc, reorderDocs, restoreDoc, trashDoc, upda
 import { adicionarNotaNoAtivo } from "./ferramentas/notas";
 
 // ── ferramentas/captacao.ts ─────────────────────────────────────────────
-// registrarClique e simularEntradaPorClique ficam de fora: são Eventos do
-// provedor/do clique público, sem actingMemberId (mesmo critério que exclui
-// receberPedidoDeEntrada e registrarEntradaNoGrupo, ver ferramentas/grupos.ts).
+// registrarClique fica de fora: é o Evento do clique público, sem actingMemberId (mesmo critério que exclui
+// receberPedidoDeEntrada e registrarEntradaNoGrupo, ver ferramentas/grupos.ts). A rota pública da api a chama
+// (6.6.3); `simularEntradaPorClique` saiu na 6.7.1.
 import { criarLinkDeCaptacao, editarLinkDeCaptacao, enviarLinkALixeira, restaurarLinkDaLixeira } from "./ferramentas/captacao";
 
 // ── ferramentas/grupos.ts ───────────────────────────────────────────────

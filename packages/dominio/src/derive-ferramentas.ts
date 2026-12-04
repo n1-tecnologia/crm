@@ -98,7 +98,7 @@ export function marcadoresDoGrupo(state: DataState, grupo: Grupo): MarcadorDoGru
  */
 export function motivoDeInelegibilidade(state: DataState, grupo: Grupo): string | undefined {
   if (grupo.lifecycle !== "ativo") return "O Grupo não está ativo.";
-  if (grupo.papelNaComunidade === "avisos") return "O Grupo de avisos de uma Comunidade não admite entrada direta (INV-GRP-06).";
+  if (grupo.papelNaComunidade === "avisos") return "O Grupo de avisos de uma Comunidade não admite entrada direta.";
   if (grupo.captacao.estado === "inativa") return "A Captação deste Grupo está inativa.";
   if (grupo.canalId === undefined || grupo.sincronizacao.estado === "orfao") return "O Grupo está sem Canal administrador.";
   if (grupo.sincronizacao.estado === "inacessivel" || grupo.sincronizacao.papelDoCanal === "ausente") return "O Grupo está inacessível: o Canal não está nele.";
