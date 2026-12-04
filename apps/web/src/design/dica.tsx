@@ -82,8 +82,8 @@ export interface PropsDaDica {
    * Conversa, que mostra nela a tecla que leva o foco a ele). Abre só no foco
    * que chega pelo teclado: o Tab (com ou sem Shift) ou uma tecla de atalho
    * (com Alt, Ctrl ou Cmd). Nunca no hover, no clique, no toque nem no foco que
-   * um programa põe ou devolve (o diálogo de confirmação que fecha, a escolha no
-   * "Responder por"): o balão ficaria sobre o fim do fio enquanto a pessoa lê.
+   * um programa põe ou devolve (o diálogo de confirmação que fecha, a ação rápida
+   * do painel): o balão ficaria sobre o fim do fio enquanto a pessoa lê.
    * Sem camada do topo, também não põe o `title` (seria a mesma dica no hover).
    */
   readonly soPeloTeclado?: boolean;
@@ -316,7 +316,7 @@ export function Dica({
     Fechamento · Frente C (`soPeloTeclado`): o gesto de teclado que leva o foco. O Tab move o foco na ação padrão da
     tecla, logo depois do `keydown`; a tecla de atalho, dentro dele (ou no desenho que o React faz em seguida, antes da
     próxima tarefa). Ouvido na captura do documento, antes de quem trata o atalho, e esquecido na tarefa seguinte: o
-    foco que o diálogo devolve depois do Enter, ou que a escolha no "Responder por" põe no campo, não vem dele.
+    foco que o diálogo devolve depois do Enter, ou que a ação rápida do painel põe no campo, não vem dele.
   */
   useEffect(() => {
     if (!soPeloTeclado || !camada) return;

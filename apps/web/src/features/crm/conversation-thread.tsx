@@ -21,8 +21,9 @@
  * menu com os Canais do tipo (nome, número, oficial ou não, o ponto da conexão), e
  * o do Canal aberto fica verde, com o número embaixo, quando ele está conectado.
  * Escolher outro Canal é trocar de Conversa, como a aba fazia; o que não serve
- * agora fica no menu, desligado, dizendo por quê. O "Responder por" continua
- * escolhendo por qual Canal responder (D-15) e some quando não há o que escolher.
+ * agora fica no menu, desligado, dizendo por quê. É o ÚNICO lugar de escolher por qual Canal responder (D-15): o
+ * "Responder por" do compositor saiu (pedido do dono, 2026-12-04: "parece redundante, quero em um lugar só, na parte
+ * de cima"). Na ficha da Tarefa (5.2.1) a barra oferece os Canais da Lista e escolher outro pede à ficha a troca.
  * O separador "via …" marca a troca de Canal numa sequência de Mensagens (D-13).
  * Quais Canais existem e quem alcança o Contato mora no domínio
  * (`crm/canais-de-resposta`); agrupar por tipo é só desta tela.
@@ -39,8 +40,8 @@
  * O que se escreveu e ainda não saiu (a resposta de cada Canal, a nota, o Assunto
  * e as cópias do e-mail) mora FORA do componente (`rascunhos-do-fio.ts`): na Caixa
  * trocar de Canal ou de Conversa navega e remonta o fio, e o texto volta quando a
- * pessoa volta. O foco também atravessa a troca: a aba ativada pelo teclado, ou o
- * campo de escrever depois do "Responder por", o recebem no fio que monta. E
+ * pessoa volta. O foco também atravessa a troca: o seletor do tipo ativado pelo
+ * teclado, ou o campo de escrever da ação rápida do painel, o recebem no fio que monta. E
  * Alt+Shift+C leva o foco ao campo de escrever de qualquer lugar da tela
  * (`TECLAS_DO_COMPOSITOR`, Fechamento · Frente C).
  *
@@ -127,7 +128,6 @@ import {
   pedirFocoNoFio,
   tomarFocoNoFio,
 } from "@/features/crm/rascunhos-do-fio";
-import { SeletorDeCanalDeResposta } from "@/features/crm/seletor-de-canal";
 import { SeletorDeModelo, SEM_ESCOLHA, type EscolhaDeModelo, type ErroDoSeletor } from "@/features/crm/seletor-de-modelo";
 import { SeparadorDeCanal } from "@/features/crm/separador-de-canal";
 import { MarcaDeConexaoSimulada } from "@/features/crm/selo-do-provedor";
@@ -238,18 +238,19 @@ function ultimaRecebidaDoFio(mensagens: readonly { readonly direcao: string; rea
 /**
  * O campo de escrever do fio, para o foco pedido: o texto (se ligado), o seletor
  * de Mensagem de modelo (o WhatsApp oficial fora da janela) ou, sem nenhum dos
- * dois (o Canal em que só o Contato começa), o "Responder por". Fechamento ·
+ * dois (o Canal em que só o Contato começa), o seletor do Canal aberto na barra, para escolher outro. Fechamento ·
  * Frente C: no modo "Nota interna", o campo da nota (os pedidos de antes voltam a
  * "Mensagem" antes de focar, e nunca o encontram).
  */
 function campoDeEscrever(raiz: HTMLElement | null): HTMLElement | null {
-  return (
+  const campo =
     raiz?.querySelector<HTMLElement>("#nota-da-conversa") ??
     raiz?.querySelector<HTMLElement>("#compositor-ficha:not([disabled])") ??
-    raiz?.querySelector<HTMLElement>('[data-seletor-de-modelo] [role="combobox"]') ??
-    raiz?.querySelector<HTMLElement>('[data-responder-por] [role="combobox"]') ??
-    null
-  );
+    raiz?.querySelector<HTMLElement>('[data-seletor-de-modelo] [role="combobox"]');
+  if (campo) return campo;
+  // Só com o compositor à vista e o campo desligado: com um painel por cima do fio (a Reunião), a tecla fecha o painel.
+  if (!raiz?.querySelector("#compositor-ficha")) return null;
+  return raiz.querySelector<HTMLElement>('[data-barra-de-canais] [data-seletor-de-canal][data-ativo="true"] button[aria-haspopup="menu"]');
 }
 
 function focarCampoDeEscrever(raiz: HTMLElement | null): void {
@@ -317,17 +318,17 @@ export function ConversationThread({
   readonly onConversaAberta?: (conversaId: string, primeiraMensagemId: string) => void;
   /**
    * 5.2.1 — a Conversa da Tarefa (o Vínculo "conversa da Tarefa"), quando o fio é o da ficha da Tarefa. Com ela o fio fica
-   * PRESO àquela Conversa: a aba é a do Canal dela (as dos outros Canais saem da fileira), o envio vai por ela, e o
-   * "Responder por" deixa de ser só uma troca de aba (ver `aoTrocarCanalDaTarefa`). Sem ela (Caixa de Entrada, ficha do
+   * PRESO àquela Conversa: a barra abre no Canal dela, o envio vai por ela, e escolher outro Canal na barra deixa de
+   * ser só uma troca de Conversa (ver `aoTrocarCanalDaTarefa`). Sem ela (Caixa de Entrada, ficha do
    * Contato) nada muda. Se a api não achar a Conversa, o fio volta a se comportar como sem ela.
    */
   readonly conversaFixaId?: string;
-  /** 5.2.1 — os Canais de atendimento da Lista da Tarefa: com `conversaFixaId`, o "Responder por" só oferece estes. */
+  /** 5.2.1 — os Canais de atendimento da Lista da Tarefa: com `conversaFixaId` e `aoTrocarCanalDaTarefa`, a barra oferece estes. */
   readonly canaisDaListaIds?: readonly Id[];
   /**
-   * 5.2.1 — com `conversaFixaId`, escolher no "Responder por" um Canal que não é o da Tarefa NÃO muda de aba: pede à ficha
+   * 5.2.1 — com `conversaFixaId`, escolher na barra um Canal que não é o da Tarefa NÃO muda de Conversa: pede à ficha
    * que troque o Canal DA TAREFA (a ficha confirma, pede a primeira Mensagem se o par não tem Conversa e troca o
-   * Vínculo). Sem este callback o seletor só oferece o Canal que a Tarefa já usa.
+   * Vínculo). Sem este callback a barra só tem o Canal que a Tarefa já usa.
    */
   readonly aoTrocarCanalDaTarefa?: (canalId: Id) => void;
   /**
@@ -669,9 +670,8 @@ export function ConversationThread({
   }, [deveMarcarLida, idDaConversa, lidaAte, marcarComoLida]);
 
   /*
-    WP3 (revisão) — o foco que atravessa a troca de Canal: a aba ativada pelo
-    teclado, ou o campo de escrever depois do "Responder por" e da ação rápida do
-    painel. O fio PRONTO no Canal pedido o põe lá (`tomarFocoNoFio`): o fio que
+    WP3 (revisão) — o foco que atravessa a troca de Canal: o seletor do tipo ativado
+    pelo teclado, ou o campo de escrever depois da ação rápida do painel. O fio PRONTO no Canal pedido o põe lá (`tomarFocoNoFio`): o fio que
     acabou de montar depois de a tela navegar, ou este mesmo, quando a troca não
     navegou (um Canal sem Conversa, a ficha da Tarefa). Sem isto, o foco caía no
     <body> e quem usa teclado percorria a tela inteira para voltar ao fio.
@@ -893,11 +893,6 @@ export function ConversationThread({
                         : "Escreva a primeira Mensagem antes de enviar."
                       : undefined;
 
-  /*
-    D-15 — "Responder por": muda a aba. O Canal de nenhuma Conversa existente
-    muda (INV-CXE-04), e nada é gravado: a Conversa do outro Canal já existe, ou
-    nasce com a primeira Mensagem.
-  */
   /** Depois de enviar, ao trocar de Canal ou a tela mandar outro: o seletor volta ao começo e a recusa antiga some. */
   const reiniciarModelo = () => {
     setEscolhaDeModelo(SEM_ESCOLHA);
@@ -912,7 +907,7 @@ export function ConversationThread({
   };
 
   /**
-   * A troca de Canal pela aba ou pelo "Responder por": o que vale para UMA Mensagem (o arquivo, a citação, o modelo
+   * A troca de Canal pela barra: o que vale para UMA Mensagem (o arquivo, a citação, o modelo
    * escolhido) fica para trás; o rascunho e as cópias ficam guardados com o Canal e a Conversa deles, e voltam com eles.
    */
   const irParaOCanal = (canalId: Id) => {
@@ -929,24 +924,19 @@ export function ConversationThread({
     setErro(null);
   };
 
-  const trocarCanalDeResposta = (canalId: Id) => {
-    // 5.2.1: na ficha da Tarefa escolher outro Canal é trocar o Canal DA TAREFA (a ficha confirma e troca o Vínculo): a aba
-    // e o compositor ficam onde estão até a Conversa da Tarefa mudar de fato.
-    if (fixa && canalId !== canal?.id) {
-      aoTrocarCanalDaTarefa?.(canalId);
+  /*
+    D-15 — escolher o Canal na barra: o Canal atual fecha o painel por cima do fio; outro troca de Canal (e, na Caixa, de
+    Conversa). O Canal de nenhuma Conversa existente muda (INV-CXE-04), e nada é gravado: a Conversa do outro Canal já
+    existe, ou nasce com a primeira Mensagem. 5.2.1: na ficha da Tarefa, outro Canal é trocar o Canal DA TAREFA (a ficha
+    confirma e troca o Vínculo); a barra e o compositor ficam onde estão até a Conversa da Tarefa mudar de fato.
+  */
+  const trocarAba = (canalId: Id) => {
+    if (canalId === canal?.id) {
+      setRegistro(null);
       return;
     }
-    const escolhido = canais?.find((ch) => ch.id === canalId);
-    // Escolher por onde responder é ir escrever: o foco vai ao campo, aqui ou no fio da Conversa para onde a tela navegar.
-    pedirFocoNoFio(contatoId, canalId, "compositor");
-    irParaOCanal(canalId);
-    setAviso(`Respondendo por ${escolhido ? rotuloDoCanalNasTabelas(escolhido) : "outro Canal"}.`);
-  };
-
-  /** A aba: a do Canal atual fecha o painel por cima do fio; a de outro Canal troca de Canal (e, na Caixa, de Conversa). */
-  const trocarAba = (canalId: Id) => {
-    if (canalId === canal?.id || fixa) {
-      setRegistro(null);
+    if (fixa) {
+      aoTrocarCanalDaTarefa?.(canalId);
       return;
     }
     setAviso(null);
@@ -1253,9 +1243,9 @@ export function ConversationThread({
     semConsentimentoDeMarketing && modelosParaEscolher.length > 0 && registro !== "reuniao" && modoEfetivo === "mensagem";
   const rotuloDaReuniao = agenda.length > 1 ? `Reuniões (${fmt.number(agenda.length)})` : "Reunião";
   /*
-    No "Responder por", o Canal em que só o Contato começa a conversa (o Instagram)
-    e em que ele nunca escreveu fica desligado, com a frase do domínio, em vez de
-    levar a pessoa a um compositor que não envia.
+    Na barra, o Canal em que só o Contato começa a conversa (o Instagram) e em que
+    ele nunca escreveu fica desligado, com a frase do domínio, em vez de levar a
+    pessoa a um compositor que não envia.
   */
   const motivoDoCanalDeResposta = (opcao: Canal): string | undefined =>
     capacidadesDoCanal({ channelType: opcao.tipo, provider: opcao.provedor }).foraDaJanela === "bloqueado" &&
@@ -1267,10 +1257,13 @@ export function ConversationThread({
     plataforma. O que não serve agora fica no menu, desligado, dizendo por quê: o Contato sem o Identificador do tipo
     (mesmo com uma Conversa antiga ali), e, sem Conversa no Canal, a conexão caída ou o Instagram em que só o Contato
     começa. Com Conversa, o Canal fora do ar continua escolhível: o histórico é dele, e a linha de regra diz o resto.
-    5.2.1: presa à Conversa da Tarefa, só o Canal dela.
+    5.2.1: presa à Conversa da Tarefa, o Canal dela e, se a ficha sabe trocar o Canal da Tarefa, os outros Canais da
+    Lista. Ali escolher outro Canal muda a Tarefa, então só serve o conectado que alcança o Contato (a Conversa antiga
+    nele não basta).
   */
+  const trocaDaTarefa = fixa && aoTrocarCanalDaTarefa !== undefined && canaisDaListaIds !== undefined;
   const opcoesDaBarra: OpcaoDaBarraDeCanais[] = fio
-    .filter(({ canal: daFileira }) => !fixa || daFileira.id === canal?.id)
+    .filter(({ canal: daFileira }) => !fixa || daFileira.id === canal?.id || (trocaDaTarefa && canaisDaListaIds.includes(daFileira.id)))
     .map(({ canal: daFileira, alcancavel }) => {
       const doCanalNaFileira = conversasDoContato.filter((c) => c.canalId === daFileira.id);
       const conversasNoCanal = doCanalNaFileira.length;
@@ -1278,7 +1271,7 @@ export function ConversationThread({
       const naoLidas = doCanalNaFileira.reduce((soma, c) => (c.id === conversa?.id ? soma : soma + c.naoLidas), 0);
       const motivo = !alcancavel
         ? `Este Contato não tem ${ROTULO_DO_TIPO_DE_IDENTIFICADOR[TIPO_DE_IDENTIFICADOR_DO_CANAL[daFileira.tipo]]}.`
-        : conversasNoCanal > 0
+        : conversasNoCanal > 0 && !(fixa && daFileira.id !== canal?.id)
           ? undefined
           : daFileira.conexao === "com_erro"
             ? "Canal com erro de conexão: reconecte para começar uma Conversa por ele."
@@ -1913,35 +1906,14 @@ export function ConversationThread({
           <div className="shrink-0" style={{ borderTop: "1px solid var(--linha)" }}>
             <div className="px-3 pt-2 empty:hidden">
               {/*
-                Uma linha só para escolher o que se escreve e por onde: o modo
-                (Mensagem | Nota interna, só com Conversa: a nota é dela) e o
-                "Responder por" compacto, que some quando não há escolha.
+                O modo (Mensagem | Nota interna, só com Conversa: a nota é dela). Por onde a Mensagem sai é a barra de
+                Canais, em cima do fio: o "Responder por" que ficava aqui repetia a barra (pedido do dono, 2026-12-04).
               */}
               {conversa ? (
                 <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                   <Segmentos rotulo="Escrever como" opcoes={MODOS_DO_COMPOSITOR} valor={modoEfetivo} aoTrocar={trocarModo} />
-                  {modoEfetivo === "mensagem" ? (
-                    <SeletorDeCanalDeResposta
-                      canais={canais ?? []}
-                      identificadores={identificadores ?? []}
-                      canalId={canal?.id ?? null}
-                      onTrocar={trocarCanalDeResposta}
-                      motivoDoCanal={motivoDoCanalDeResposta}
-                      {...(fixa ? { apenas: aoTrocarCanalDaTarefa && canaisDaListaIds ? canaisDaListaIds : canal ? [canal.id] : [] } : {})}
-                    />
-                  ) : null}
                 </div>
-              ) : (
-                <SeletorDeCanalDeResposta
-                  className="mb-2"
-                  canais={canais ?? []}
-                  identificadores={identificadores ?? []}
-                  canalId={canal?.id ?? null}
-                  onTrocar={trocarCanalDeResposta}
-                  motivoDoCanal={motivoDoCanalDeResposta}
-                  {...(fixa ? { apenas: aoTrocarCanalDaTarefa && canaisDaListaIds ? canaisDaListaIds : canal ? [canal.id] : [] } : {})}
-                />
-              )}
+              ) : null}
               {aviso ? (
                 <p role="status" className="app-sm mb-2" style={{ color: "var(--sucesso)" }}>
                   {aviso}

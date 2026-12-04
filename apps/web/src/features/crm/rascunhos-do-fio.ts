@@ -1,7 +1,7 @@
 /**
  * O que se escreveu no fio e ainda não saiu, guardado FORA do componente (WP3
- * do pente fino, revisão). Na Caixa de Entrada trocar de Canal pela aba, pelo
- * "Responder por" ou pela ação rápida do painel NAVEGA até a Conversa daquele
+ * do pente fino, revisão). Na Caixa de Entrada trocar de Canal pela barra de
+ * Canais ou pela ação rápida do painel NAVEGA até a Conversa daquele
  * Canal, e a página é chaveada pela Conversa: o fio remonta. Sem isto, a
  * resposta pela metade, a nota, o Assunto editado e as cópias do e-mail sumiam
  * sem aviso ao olhar outra aba e voltar (C7, texto digitado perdido).
@@ -46,9 +46,8 @@ export function esquecerRascunhos(): void {
 }
 
 /*
- * O FOCO DEPOIS DA TROCA DE CANAL. Ativar a aba de outro Canal pelo teclado
- * (Enter, a ativação é manual), escolher no "Responder por" ou na ação rápida do
- * painel navega e remonta o fio: o foco cairia no <body>, e quem usa teclado
+ * O FOCO DEPOIS DA TROCA DE CANAL. Escolher outro Canal na barra pelo teclado
+ * ou na ação rápida do painel navega e remonta o fio: o foco cairia no <body>, e quem usa teclado
  * percorreria a tela inteira para voltar. Quem troca pede o foco antes de a tela
  * navegar ("aba": a aba ativa, o padrão das abas; "compositor": o campo de
  * escrever), e o fio que fica pronto no Canal pedido o põe lá. Sem navegação, o

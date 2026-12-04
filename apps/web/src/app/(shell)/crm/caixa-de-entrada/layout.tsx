@@ -6,8 +6,8 @@
  * A lista de Conversas (`InboxColumns`) mora aqui, no layout da Caixa, e não em
  * cada página: o layout não remonta entre `/crm/caixa-de-entrada` e
  * `/crm/caixa-de-entrada/<conversa>`, nem de uma Conversa para outra. Quando
- * cada página desenhava a sua, trocar de Conversa (pela lista, pela aba de outro
- * Canal, pelo "Responder por" ou pela ação rápida do painel) trocava a árvore
+ * cada página desenhava a sua, trocar de Conversa (pela lista, pela barra de
+ * Canais ou pela ação rápida do painel) trocava a árvore
  * inteira duas vezes (o "Carregando a conversa…" e depois a Conversa): a rolagem
  * da lista voltava ao topo, o "Mostrar mais" voltava às 50 primeiras, a estrela
  * que ainda gravava se perdia, a cascata tocava de novo e o foco do teclado caía

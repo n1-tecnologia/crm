@@ -41,7 +41,7 @@
  *    texto encosta no canto) também não ganha: o canto já está guardado, e as
  *    duas reservas se somavam (Fechamento · Frente C).
  *  - WP2 — um CONTROLE sob o robô (o "⋯" de uma linha no meio da lista, o
- *    "Mostrar mais" de uma tela que não rola, o "Responder por" da Conversa):
+ *    "Mostrar mais" de uma tela que não rola, o Enviar da Conversa):
  *    o robô SAI DA FRENTE (`data-sai-da-frente`: esmaece e deixa de receber o
  *    clique) até o canto ficar livre de novo — na rolagem, no fim da lista (a
  *    reserva), numa tela curta. A reserva sozinha só servia ao fim de uma tela

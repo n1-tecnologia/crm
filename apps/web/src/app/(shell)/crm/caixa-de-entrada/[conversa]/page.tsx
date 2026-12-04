@@ -347,7 +347,7 @@ function ConversaAberta({ detalhe }: { readonly detalhe: ConversaDetalhada }) {
        a mais recente);
     4. um Canal sem Conversa fica aqui, e o fio mostra o vazio com a primeira Mensagem.
     `focar`: a ação rápida do painel também leva o foco ao campo de escrever (aqui, ou
-    na página para onde navegou); a aba e o "Responder por" cuidam do foco deles.
+    na página para onde navegou); a barra de Canais cuida do foco dela.
   */
   const trocarCanal = (canalId: Id, focar: boolean) => {
     if (canalId === channel.id) {

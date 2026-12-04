@@ -59,7 +59,7 @@ vi.mock("@/features/crm/conversation-thread", async (original) => ({
       data-conversa-fixa-id={String(props.conversaFixaId ?? "")}
       data-canais-da-lista={Array.isArray(props.canaisDaListaIds) ? props.canaisDaListaIds.join(",") : ""}
     >
-      {/* 5.2.1: o "Responder por" do fio, ao escolher outro Canal, chama este callback da ficha. */}
+      {/* 5.2.1: a barra de Canais do fio, ao escolher outro Canal, chama este callback da ficha. */}
       {typeof props.aoTrocarCanalDaTarefa === "function" ? (
         <button type="button" onClick={() => (props.aoTrocarCanalDaTarefa as (canalId: string) => void)("ck_novo_2")}>
           escolher outro Canal no fio
@@ -460,7 +460,7 @@ describe("o fio e as três colunas pelos Vínculos do CRM novo", () => {
     comVinculos();
     montar();
     const fio = screen.getByTestId("fio-da-conversa");
-    // 5.2.1: o fio da Tarefa é o da Conversa dela (`conversaFixaId`), e o "Responder por" só oferece os Canais da Lista.
+    // 5.2.1: o fio da Tarefa é o da Conversa dela (`conversaFixaId`), e a barra de Canais só oferece os Canais da Lista.
     expect(fio.getAttribute("data-conversa-fixa-id")).toBe(CONVERSA);
     expect(fio.getAttribute("data-canais-da-lista")).toBe("ck_novo_1,ck_novo_2,ck_novo_3");
     expect(fio.getAttribute("data-contato-id")).toBe(CONTATO);
@@ -483,7 +483,7 @@ describe("o fio e as três colunas pelos Vínculos do CRM novo", () => {
     expect(fio.getAttribute("data-canal-selecionado")).toBe("");
   });
 
-  it("5.2.1: escolher outro Canal no “Responder por” do fio abre o diálogo de trocar o Canal DA TAREFA, e confirmar chama a rota", async () => {
+  it("5.2.1: escolher outro Canal na barra do fio abre o diálogo de trocar o Canal DA TAREFA, e confirmar chama a rota", async () => {
     comVinculos();
     trocar.mockResolvedValue({ task: {}, mudou: true, conversa: { id: "cv_2", aberta: false } });
     montar();

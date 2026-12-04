@@ -2919,7 +2919,7 @@ export function TarefaCompleta({
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @max-4xl:overflow-visible">
               <ConversationThread
                 /*
-                  5.2.1: o fio da Tarefa é o da Conversa dela. Preso a ela, o "Responder por" só oferece os Canais da
+                  5.2.1: o fio da Tarefa é o da Conversa dela. Preso a ela, a barra de Canais só oferece os Canais da
                   Lista e escolher outro abre o MESMO diálogo do seletor "Canal" da ficha (troca o Canal da Tarefa).
                 */
                 {...(conversaId

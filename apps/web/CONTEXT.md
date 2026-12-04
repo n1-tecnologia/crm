@@ -4824,3 +4824,21 @@ infinitos permitidos).
   venha na página seguinte abre outro cartão ali. Juntar de verdade pede a lista agrupada no servidor. Nada mudou na api.
 - Testes: `inbox-columns.test.tsx` ganhou (M1) a (M3) (agrupamento, ícones e números por Canal, destaque pela soma);
   `conversation-thread.test.tsx` ganhou (7e) (não lidas dos outros Canais na barra).
+
+### Ajuste pedido pelo dono · o Canal se escolhe num lugar só: saiu o "Responder por"
+
+- O dono (prints do "Responder por: Comercial · WhatsApp oficial" no compositor e do seletor verde do WhatsApp na barra):
+  "isso está parecendo redundante, quero em um lugar só, no caso na parte de cima". O `SeletorDeCanalDeResposta`
+  (`seletor-de-canal.tsx`) foi apagado, com o token `--caixa-responder-por-w`. O compositor fica só com o modo
+  (Mensagem | Nota interna); por onde a Mensagem sai é a barra de Canais, que já mostrava o Canal aberto e o número.
+- O que só o "Responder por" fazia foi para a barra:
+  - na ficha da Tarefa (5.2.1, `conversaFixaId` + `aoTrocarCanalDaTarefa` + `canaisDaListaIds`), a barra oferece os
+    Canais da Lista e escolher outro pede à ficha a troca do Canal da Tarefa (o mesmo diálogo de antes). Ali o Canal
+    da Lista fora do ar fica desligado mesmo com Conversa antiga nele, porque a escolha muda a Tarefa;
+  - a tecla do compositor (Alt+Shift+C) com o campo desligado (o Instagram em que só o Contato começa) leva o foco ao
+    seletor do Canal aberto na barra; com um painel por cima do fio (a Reunião), continua fechando o painel.
+- Saiu também o aviso "Respondendo por X." e o foco no campo depois da escolha: a barra devolve o foco ao seletor do
+  tipo, como a aba fazia.
+- Nada mudou na api. Testes: `conversation-thread.test.tsx` trocou o ajudante `respondePor` pela barra (`escolherCanal`),
+  reescreveu (9), (20) a (23), (72) e o caminho da primeira Mensagem, tirou (10) e (69), e ganhou (20b) e (F4b);
+  `caixa-css.test.ts` não confere mais o token apagado.

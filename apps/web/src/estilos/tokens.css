@@ -1005,21 +1005,19 @@ svg {
    Só medidas, e nos três degraus, como pede a regra dos degraus acima. O valor
    de base do `--caixa-lista-w` (24rem) continua o da raiz; aqui ele CRESCE com o
    texto (crm-49: com a tipografia subindo e a coluna parada, os nomes cortavam
-   mais nas telas maiores). Os dois seletores do fio e da Conversa ganham largura
-   própria: o Atribuído no cabeçalho e o "Responder por" no compositor. A lista
+   mais nas telas maiores). O Atribuído no cabeçalho da Conversa ganha largura
+   própria (o "Responder por" do compositor, que tinha a dele, saiu em 2026-12-04). A lista
    do Atribuído abre mais larga que o gatilho (`--caixa-atribuido-lista-w`): o
    gatilho é pequeno para caber na barra, e o nome longo de um Membro ou Agente
    cortava também nas opções. */
 :root {
   --caixa-atribuido-w: 13rem;     /* o seletor do Atribuído no cabeçalho da Conversa */
-  --caixa-responder-por-w: 18rem; /* o "Responder por" do compositor, que não chega ao canto do robô */
   --caixa-atribuido-lista-w: 18rem; /* a lista do Atribuído, mais larga que o gatilho */
 }
 @media (min-width: 1440px) {
   :root {
     --caixa-lista-w: 26rem;
     --caixa-atribuido-w: 14rem;
-    --caixa-responder-por-w: 20rem;
     --caixa-atribuido-lista-w: 19rem;
   }
 }
@@ -1027,7 +1025,6 @@ svg {
   :root {
     --caixa-lista-w: 28rem;
     --caixa-atribuido-w: 15rem;
-    --caixa-responder-por-w: 22rem;
     --caixa-atribuido-lista-w: 20rem;
   }
 }
@@ -1035,7 +1032,6 @@ svg {
   :root {
     --caixa-lista-w: 30rem;
     --caixa-atribuido-w: 16rem;
-    --caixa-responder-por-w: 24rem;
     --caixa-atribuido-lista-w: 22rem;
   }
 }

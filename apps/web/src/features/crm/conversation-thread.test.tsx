@@ -6,9 +6,10 @@
  * (`POST /mensagens`) e não manda operação nenhuma para `/operacoes/`.
  *
  * Mantém o que o fio provou na Fase 8 (D-13, D-14, D-15): uma aba por Canal, a
- * aba que abre no Canal da última recebida, o "Responder por" só com Canais
- * conectados que alcançam o Contato e o envio pelo Canal da aba — agora com dois
- * WhatsApps vindos de `GET /canais`, não do estado.
+ * barra que abre no Canal da última recebida e só deixa escolher os Canais
+ * conectados que alcançam o Contato, e o envio pelo Canal aberto — agora com dois
+ * WhatsApps vindos de `GET /canais`, não do estado. O Canal se escolhe só na barra:
+ * o "Responder por" do compositor saiu (pedido do dono, 2026-12-04).
  *
  * `StoreProvider` de verdade com o seed (Listas, Membros e Tarefas ainda moram no
  * estado); a api é um `fetch` roteado por URL e a sessão é falsa. Nenhuma rede.
@@ -395,7 +396,6 @@ const itemDoCanal = (tipo: TipoNaBarra, nome: string) => {
   return item;
 };
 const escolherCanal = (tipo: TipoNaBarra, nome: string) => fireEvent.click(itemDoCanal(tipo, nome));
-const respondePor = () => screen.getByRole("combobox", { name: "Responder por" });
 const compositor = () => screen.getByRole("textbox", { name: /Escrever para|Primeira Mensagem/ });
 
 /** O fio só desenha depois que Contato, Canais, Conversas e Mensagens chegaram. */
@@ -694,13 +694,12 @@ describe("ConversationThread — o fio por Canal", () => {
     expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
 
     cleanup();
-    // O Canal escolhido no "Responder por" sem Conversa nenhuma vira o Canal aberto da barra.
+    // O Canal escolhido na barra sem Conversa nenhuma nele vira o Canal aberto, pronto para a primeira Mensagem.
     conversasDaApi = conversasDaApi.filter((c) => c.id !== "cnv_comercial" && c.id !== "cnv_mail");
     montar();
     await fioPronto("cnv_suporte mensagem");
     expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
+    escolherCanal("WhatsApp", "Comercial");
     await waitFor(() => expect(canalAberto()).toContain("Comercial · WhatsApp oficial"));
   });
 
@@ -743,8 +742,10 @@ describe("ConversationThread — o fio por Canal", () => {
     expect(whatsapp.getAttribute("aria-label")).toMatch(/, 3 não lidas$/);
     expect(whatsapp.closest("[data-seletor-de-canal]")?.getAttribute("data-nao-lidas")).toBe("3");
     expect(whatsapp.querySelector("svg")?.getAttribute("style")).toContain("var(--canal-whatsapp)");
+    // O número numa bolinha chapada da cor do Canal, como no cartão da Caixa.
     const numero = [...whatsapp.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === "3");
-    expect(numero?.style.color).toBe("var(--canal-whatsapp)");
+    expect(numero?.style.background).toBe("var(--canal-whatsapp)");
+    expect(numero?.style.color).toBe("var(--canal-sobre)");
     // No menu, o Comercial diz quantas faltam ler; o Suporte (aberto, que se lê ao abrir) não diz nada.
     expect(itemDoCanal("WhatsApp", "Comercial").textContent).toContain("3 não lidas");
     expect(itemDoCanal("WhatsApp", "Suporte").textContent).not.toContain("não lida");
@@ -774,37 +775,24 @@ describe("ConversationThread — o fio por Canal", () => {
     expect(document.querySelector("[data-regra-do-canal]")).toBeNull();
   });
 
-  it("(9) o “Responder por” vale o Canal da última recebida e só oferece Canais conectados que alcançam o Contato", async () => {
+  it("(9) o Canal se escolhe num lugar só, a barra: ela abre no Canal da última recebida e só deixa escolher os conectados que alcançam o Contato", async () => {
     montar();
     await fioPronto("cnv_suporte mensagem");
-    expect(respondePor().textContent).toContain("Suporte · WhatsApp não oficial");
-    fireEvent.click(respondePor());
-    const opcoes = screen.getAllByRole("option").map((o) => o.textContent ?? "");
-    expect(opcoes.some((o) => o.includes("Comercial · WhatsApp oficial"))).toBe(true);
-    expect(opcoes.some((o) => o.includes("Comercial SP · WhatsApp oficial"))).toBe(true);
-    expect(opcoes.some((o) => o.includes("Suporte · WhatsApp não oficial"))).toBe(true);
-    // Desconectado, de outro tipo ou sem Identificador do Contato: não é opção.
-    expect(opcoes.some((o) => o.includes("Desligado"))).toBe(false);
-    expect(opcoes.some((o) => o.includes("E-mail"))).toBe(false);
-    expect(opcoes).toHaveLength(3);
-    // O "Responder por" é compacto, numa linha, com o rótulo ao lado (crm-18).
-    expect(respondePor().closest("[data-responder-por]")).not.toBeNull();
-  });
-
-  it("(10) trocar o “Responder por” muda a aba para a Conversa que já existe no outro Canal, sem gravar nada", async () => {
-    montar();
-    await fioPronto("cnv_suporte mensagem");
-    fireEvent.click(respondePor());
-    const opcao = screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial");
-    expect(opcao).toBeTruthy();
-    fireEvent.click(opcao as HTMLElement);
-
-    await waitFor(() => expect(canalAberto()).toContain("Comercial · WhatsApp oficial"));
-    expect(screen.getByRole("status").textContent).toContain("Respondendo por Comercial · WhatsApp oficial.");
-    // O fio passou a mostrar a Conversa de “Comercial”.
-    await waitFor(() => expect(screen.getByText("cnv_comercial mensagem 1")).toBeTruthy());
-    // INV-CXE-04: trocar de aba não move nem cria Conversa.
-    expect(gravacoes()).toEqual([]);
+    expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
+    // Pedido do dono (2026-12-04): o compositor não repete a escolha da barra.
+    expect(screen.queryByText("Responder por")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
+    expect(document.querySelector("[data-responder-por]")).toBeNull();
+    // Os WhatsApps conectados que alcançam o Contato se escolhem; o desconectado fica no menu, desligado.
+    const livres = canaisNoMenu("WhatsApp")
+      .filter((i) => i.getAttribute("aria-disabled") !== "true")
+      .map(nomeDoItem);
+    expect(livres).toEqual(["Comercial SP", "Comercial", "Suporte"]);
+    expect(itemDoCanal("WhatsApp", "Desligado").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(seletorDe("WhatsApp"));
+    // O E-mail: o Contato não tem endereço, então o tipo fica apagado.
+    expect(seletorDe("E-mail").getAttribute("aria-label")).toBe("E-mail: escolher o Canal");
+    expect(canaisNoMenu("E-mail").every((i) => i.getAttribute("aria-disabled") === "true")).toBe(true);
   });
 
   it("(11) numa aba por Canal a sequência é de um Canal só: nenhum separador “via …” no fio", async () => {
@@ -856,13 +844,13 @@ describe("ConversationThread — o fio por Canal", () => {
 
 /**
  * 5.2.1 — o fio da ficha da Tarefa fica PRESO à Conversa da Tarefa (`conversaFixaId`): a aba é a do Canal dela, a resposta
- * sai por ela, o "Responder por" só oferece os Canais da Lista e escolher outro Canal pede à ficha que troque o Canal DA
- * TAREFA (callback), em vez de só mudar a aba. Sem `conversaFixaId` nada disso vale (os casos (1) a (18) acima).
+ * sai por ela, a barra oferece os Canais da Lista e escolher outro Canal pede à ficha que troque o Canal DA TAREFA
+ * (callback), em vez de só mudar de Conversa. Sem `conversaFixaId` nada disso vale (os casos (1) a (18) acima).
  */
 describe("ConversationThread — preso à Conversa da Tarefa (5.2.1)", () => {
   const CANAIS_DA_LISTA = ["chn_suporte", "chn_comercial"];
 
-  /** Os Canais que a barra oferece: com a Conversa da Tarefa, só o dela (o seletor do tipo, com ele só no menu). */
+  /** Os Canais que a barra oferece: com a Conversa da Tarefa, o dela e, se a ficha sabe trocar, os outros da Lista. */
   const canaisDaBarra = () => {
     const nomes = canaisNoMenu("WhatsApp").map(nomeDoItem);
     fireEvent.click(seletorDe("WhatsApp"));
@@ -890,39 +878,50 @@ describe("ConversationThread — preso à Conversa da Tarefa (5.2.1)", () => {
     expect(gravacoes()[0]).toMatchObject({ caminho: "/mensagens", metodo: "POST", corpo: { conversaId: "cnv_suporte", conteudo: "pela Conversa da Tarefa" } });
   });
 
-  it("(20) a barra tem só o Canal da Tarefa, e o “Responder por” só os Canais da Lista, com o da Tarefa marcado", async () => {
+  it("(20) a barra tem só os Canais da Lista, com o da Tarefa marcado; o compositor não repete a escolha", async () => {
     montarDaTarefa();
     await fioPronto("cnv_suporte mensagem");
     expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
-    expect(canaisDaBarra()).toEqual({ tipos: ["whatsapp"], nomes: ["Suporte"] });
-
-    expect(respondePor().textContent).toContain("Suporte · WhatsApp não oficial");
-    fireEvent.click(respondePor());
-    const opcoes = screen.getAllByRole("option").map((o) => o.textContent ?? "");
     // “Comercial SP” é um WhatsApp conectado que alcança o Contato, mas não está na Lista.
-    expect(opcoes.sort()).toEqual(["Comercial · WhatsApp oficial", "Suporte · WhatsApp não oficial"]);
+    expect(canaisDaBarra()).toEqual({ tipos: ["whatsapp"], nomes: ["Comercial", "Suporte"] });
+    const itens = canaisNoMenu("WhatsApp");
+    expect(itens.map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    fireEvent.click(seletorDe("WhatsApp"));
+    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
+  });
+
+  it("(20b) na ficha da Tarefa, o Canal da Lista que caiu fica no menu desligado: com Conversa antiga ou não, mudar a Tarefa para ele não serve", async () => {
+    canaisDaApi = canaisDaApi.map((c) => (c.id === "chn_comercial" ? { ...c, conexao: "desconectada" as const } : c));
+    montarDaTarefa();
+    await fioPronto("cnv_suporte mensagem");
+    // O Contato tem Conversa no Comercial; no fio comum ele continuaria escolhível, aqui não.
+    const comercial = itemDoCanal("WhatsApp", "Comercial");
+    expect(comercial.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(comercial.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Canal desconectado: reconecte para começar uma Conversa por ele.",
+    );
   });
 
   it("(21) escolher outro Canal da Lista chama o callback da ficha e não muda de Canal nem grava nada", async () => {
     const aoTrocarCanalDaTarefa = montarDaTarefa();
     await fioPronto("cnv_suporte mensagem");
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
+    escolherCanal("WhatsApp", "Comercial");
 
     expect(aoTrocarCanalDaTarefa).toHaveBeenCalledTimes(1);
     expect(aoTrocarCanalDaTarefa).toHaveBeenCalledWith("chn_comercial");
     // O fio segue na Conversa da Tarefa até a ficha trocar o Vínculo; nada foi enviado nem aberto.
     expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
-    expect(canaisDaBarra()).toEqual({ tipos: ["whatsapp"], nomes: ["Suporte"] });
+    expect(canaisDaBarra()).toEqual({ tipos: ["whatsapp"], nomes: ["Comercial", "Suporte"] });
     expect(screen.getByText("cnv_suporte mensagem 1")).toBeTruthy();
-    expect(screen.queryByText(/Respondendo por/)).toBeNull();
+    // Escolher o Canal que a Tarefa já usa não pede nada à ficha.
+    escolherCanal("WhatsApp", "Suporte");
+    expect(aoTrocarCanalDaTarefa).toHaveBeenCalledTimes(1);
     expect(gravacoes()).toEqual([]);
   });
 
-  it("(22) sem o callback da ficha não há o que escolher: o seletor teria só o Canal que a Tarefa já usa, e some (WP3, crm-18)", async () => {
+  it("(22) sem o callback da ficha não há o que escolher: a barra tem só o Canal que a Tarefa já usa", async () => {
     montar({ conversaFixaId: "cnv_suporte", canaisDaListaIds: CANAIS_DA_LISTA });
     await fioPronto("cnv_suporte mensagem");
-    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
     // O fio continua preso à Conversa da Tarefa, com o Canal dela na barra.
     expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
     expect(canaisDaBarra()).toEqual({ tipos: ["whatsapp"], nomes: ["Suporte"] });
@@ -933,10 +932,8 @@ describe("ConversationThread — preso à Conversa da Tarefa (5.2.1)", () => {
     // A barra do fio comum: os dois tipos do Espaço, e os quatro WhatsApps no menu.
     await waitFor(() => expect(tiposNaBarra()).toEqual(["whatsapp", "email"]));
     expect(canaisDaBarra().nomes).toHaveLength(4);
-    fireEvent.click(respondePor());
-    expect(screen.getAllByRole("option")).toHaveLength(3);
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
-    // Sem Conversa fixa, escolher o Canal é só trocar a aba (INV-CXE-04): o callback da Tarefa não é chamado.
+    escolherCanal("WhatsApp", "Comercial");
+    // Sem Conversa fixa, escolher o Canal é só trocar de Conversa (INV-CXE-04): o callback da Tarefa não é chamado.
     await waitFor(() => expect(canalAberto()).toContain("Comercial · WhatsApp oficial"));
     expect(aoTrocarCanalDaTarefa).not.toHaveBeenCalled();
   });
@@ -954,9 +951,8 @@ describe("ConversationThread — abrir a Conversa pelo fio com a primeira Mensag
   }
 
   async function irParaComercial(rotulo = "Comercial · WhatsApp oficial") {
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responder por" })).toBeTruthy());
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === rotulo) as HTMLElement);
+    await waitFor(() => expect(seletorDe("WhatsApp")).toBeTruthy());
+    escolherCanal("WhatsApp", "Comercial");
     await waitFor(() => expect(canalAberto()).toContain(rotulo));
   }
 
@@ -1221,14 +1217,13 @@ describe("ConversationThread — Nota interna é Mensagem interna da Conversa, n
     expect(gravacoes()).toEqual([]);
   });
 
-  it("(24c) na nota, as regras do Canal (janela, consentimento) e o Responder por não aparecem; sem Conversa não há nota", async () => {
+  it("(24c) na nota, as regras do Canal (janela, consentimento) não aparecem; sem Conversa não há nota", async () => {
     // O Comercial (oficial) com a janela fechada: a linha de regra aparece no modo Mensagem.
     montar({ canalPreferidoId: "chn_comercial" });
     await waitFor(() => expect(screen.getByText("cnv_comercial mensagem 1")).toBeTruthy());
     expect(document.querySelector("[data-regra-do-canal]")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Nota interna" }));
     expect(document.querySelector("[data-regra-do-canal]")).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
     expect(document.querySelector("[data-modo-do-compositor='nota']")).not.toBeNull();
 
     cleanup();
@@ -1709,9 +1704,8 @@ describe("ConversationThread — Mensagem de modelo no WhatsApp oficial (7.3.5)"
     modelosDaApi.chn_comercial = [modelo("m1", "pedido_saiu")];
     const aberta = vi.fn();
     montar({ onConversaAberta: aberta });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responder por" })).toBeTruthy());
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
+    await waitFor(() => expect(seletorDe("WhatsApp")).toBeTruthy());
+    escolherCanal("WhatsApp", "Comercial");
     await waitFor(() => expect(seletor()).not.toBeNull());
     expect(screen.queryByRole("textbox", { name: "Primeira Mensagem" })).toBeNull();
 
@@ -1730,9 +1724,8 @@ describe("ConversationThread — Mensagem de modelo no WhatsApp oficial (7.3.5)"
     conversasDaApi = conversasDaApi.filter((c) => c.id !== "cnv_comercial");
     delete mensagensDaApi.cnv_comercial;
     montar();
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responder por" })).toBeTruthy());
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp oficial") as HTMLElement);
+    await waitFor(() => expect(seletorDe("WhatsApp")).toBeTruthy());
+    escolherCanal("WhatsApp", "Comercial");
     // U-064: Mensagem e Conversa com maiúscula, como no glossário.
     await waitFor(() => expect(document.body.textContent).toContain("O Contato ainda não mandou Mensagem por este Canal e ele não tem Mensagem de modelo aprovada: não dá para começar a Conversa."));
     expect(document.body.textContent).toContain("Sincronize os modelos na ficha do Canal ou aprove um na Meta.");
@@ -1820,8 +1813,6 @@ describe("ConversationThread — o e-mail leva assunto, cópia e cópia oculta a
     fireEvent.click(ccCco);
     expect(ccCco.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("textbox", { name: "Cópia" })).toBeTruthy();
-    // Só o e-mail: sem outro Canal que alcance o Contato, o "Responder por" não tem o que escolher e some.
-    expect(screen.queryByRole("combobox", { name: "Responder por" })).toBeNull();
   });
 
   it("(44) o envio leva assunto e enderecosAdicionais ao POST /mensagens; o sucesso limpa texto e cópias e mantém o assunto", async () => {
@@ -2470,19 +2461,6 @@ describe("ConversationThread — a revisão do WP3", () => {
     expect(canalAberto()).toContain("Comercial · WhatsApp oficial");
   });
 
-  it("(69) escolher no 'Responder por' leva o foco ao campo de escrever do Canal escolhido", async () => {
-    // Terceira passada · P3-3 (U-083): o Comercial é o não oficial aqui. No oficial com a janela fechada e sem modelo o
-    // campo se desliga (a tecla e o foco o pulam), e o caso provaria o foco num campo que não recebe texto.
-    canaisDaApi = canaisDaApi.map((c) => (c.id === "chn_comercial" ? { ...c, provedor: "whatsapp-nao-oficial" as const } : c));
-    montar();
-    await fioPronto("cnv_suporte mensagem");
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp não oficial") as HTMLElement);
-    await waitFor(() => expect(canalAberto()).toContain("Comercial · WhatsApp não oficial"));
-    await waitFor(() => expect(document.activeElement).toBe(compositor()));
-    expect(compositor().hasAttribute("disabled")).toBe(false);
-  });
-
   it("(70) o pedido de foco da tela (a ação rápida do Canal atual) volta da nota a Mensagem, fecha a Reunião e põe o foco no campo", async () => {
     // A call do seed (em andamento) ligada a um Negócio do Contato: a Reunião existe.
     const padrao = rotaPadrao;
@@ -2526,14 +2504,13 @@ describe("ConversationThread — a revisão do WP3", () => {
     expect(screen.queryByRole("button", { name: /^Imagem/ })).toBeNull();
   });
 
-  it("(72) no 'Responder por', o Instagram em que o Contato nunca escreveu fica desligado com a frase do domínio", async () => {
+  it("(72) na barra, o Instagram em que o Contato nunca escreveu fica desligado com a frase do domínio", async () => {
     instagramSemConversa();
     montar({ conversaId: "cnv_suporte" });
     await fioPronto("cnv_suporte mensagem");
-    fireEvent.click(respondePor());
-    const doInstagram = screen.getAllByRole("option").find((o) => o.textContent?.startsWith("Loja")) as HTMLElement;
+    const doInstagram = itemDoCanal("Instagram", "Loja");
     expect(doInstagram.getAttribute("aria-disabled")).toBe("true");
-    expect(doInstagram.getAttribute("title")).toBe(FRASE_SO_RESPONDE);
+    expect(document.getElementById(doInstagram.getAttribute("aria-describedby") ?? "")?.textContent).toBe(FRASE_SO_RESPONDE);
     fireEvent.click(doInstagram);
     expect(canalAberto()).toContain("Suporte · WhatsApp não oficial");
   });
@@ -2573,9 +2550,8 @@ describe("ConversationThread — a revisão do WP3", () => {
       noCache.push((sondaDoCache.cache?.get(chaveDaConversa(id))?.data as { conversa?: { id: string } } | undefined)?.conversa?.id);
     });
     montar({ onConversaAberta: aberta }, <LerOCache />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responder por" })).toBeTruthy());
-    fireEvent.click(respondePor());
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent === "Comercial · WhatsApp não oficial") as HTMLElement);
+    await waitFor(() => expect(seletorDe("WhatsApp")).toBeTruthy());
+    escolherCanal("WhatsApp", "Comercial");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Primeira Mensagem" })).toBeTruthy());
     fireEvent.change(compositor(), { target: { value: "oi, aqui é do Comercial" } });
     fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
@@ -2750,6 +2726,15 @@ describe("ConversationThread, Fechamento · Frente C: a barra de Canais e a tecl
     teclaDoCompositor(enviar);
     expect(document.activeElement).toBe(enviar);
     expect(gravacoes()).toEqual([]);
+  });
+
+  it("(F4b) com o campo desligado (o Instagram em que só o Contato começa), a tecla leva o foco ao seletor do Canal na barra, para escolher outro", async () => {
+    instagramSemConversa();
+    montar({ canalSelecionado: "chn_ig" });
+    await waitFor(() => expect(screen.getByText(/^Nenhuma Conversa em Loja/)).toBeTruthy());
+    expect(screen.getByRole("textbox", { name: "Primeira Mensagem" }).hasAttribute("disabled")).toBe(true);
+    teclaDoCompositor(document.body);
+    await waitFor(() => expect(document.activeElement).toBe(seletorDe("Instagram")));
   });
 
   it("(F5) a Dica do campo mostra a tecla, e fecha quando a pessoa digita", async () => {

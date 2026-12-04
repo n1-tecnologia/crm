@@ -88,7 +88,7 @@ describe("o CSS da Caixa de Entrada (WP3)", () => {
     expect(/--caixa-lista-w:\s*24rem;/.test(raiz)).toBe(true);
     const doBloco = tokens.slice(tokens.indexOf("WP3 · Caixa de Entrada"));
     expect(doBloco.match(/--caixa-lista-w:/g) ?? []).toHaveLength(3);
-    for (const nome of ["--caixa-atribuido-w", "--caixa-responder-por-w", "--caixa-atribuido-lista-w"]) {
+    for (const nome of ["--caixa-atribuido-w", "--caixa-atribuido-lista-w"]) {
       expect(doBloco.match(new RegExp(`${nome}:`, "g")) ?? []).toHaveLength(4);
     }
     for (const degrau of ["1440px", "1760px", "2200px"]) expect(doBloco).toContain(`@media (min-width: ${degrau})`);

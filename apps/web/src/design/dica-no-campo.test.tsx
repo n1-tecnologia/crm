@@ -157,7 +157,7 @@ describe("a Dica de um campo de escrever (soPeloTeclado) só abre no foco que ve
     expect(dica()).toBeNull();
     fireEvent.pointerLeave(campo, { pointerType: "mouse" });
 
-    // O foco que um programa põe (a escolha no "Responder por", o pedido da tela), sem gesto de teclado.
+    // O foco que um programa põe (a ação rápida do painel, o pedido da tela), sem gesto de teclado.
     act(() => campo.focus());
     esperar(2000);
     expect(dica()).toBeNull();

@@ -181,8 +181,8 @@ function SeletorDoTipo({
             {naoLidasDoTipo > 0 ? (
               <span
                 aria-hidden="true"
-                className="app-xs app-numero rounded-full px-1.5 font-semibold"
-                style={{ background: cores.lavado, color: cores.cor }}
+                className="app-xs app-numero rounded-full px-1.5 font-bold"
+                style={{ background: cores.cor, color: cores.sobre }}
               >
                 {naoLidasDoTipo.toLocaleString("pt-BR")}
               </span>
