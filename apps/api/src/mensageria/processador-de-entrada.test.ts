@@ -20,6 +20,7 @@ import { criarRepositorioDeMensagensPg } from "../repositorios/crm/mensagens";
 import { guardarCredencial, type ChavesDoCofre } from "../servicos/cofre";
 import { criarServicoDeRecebimento, type ServicoDeRecebimento } from "../servicos/crm/recebimento";
 import { recusa } from "../servicos/crm/resultado";
+import type { AvisosDeGrupo } from "../servicos/ferramentas/avisos-do-whatsapp";
 import { criarArmazenamentoFalso } from "../testes/armazenamento-falso";
 import { describeComBanco, limparEspaco, novoEspacoDeTeste, prepararBancoCrm, semearCanal, semearMembro } from "../testes/banco-crm";
 import { CANAL_DO_NOTIFY } from "./avisar";
@@ -249,6 +250,46 @@ describeComBanco("processador da fila de entrada — Postgres local", () => {
     expect(await processador.processarUm()).toBe(true);
     expect(await lerLinha(id)).toMatchObject({ estado: "falhou", tentativas: 8 });
     expect(await processador.processarUm()).toBe(false);
+  });
+
+  it("aviso de grupo (Sessão 6, 6.6.1): cada grupo vai ao serviço dos avisos com o Espaço e o Canal da linha, e o desfecho fica no resultado", async () => {
+    const c = await cenario("grupo");
+    const id = await semearLinha(c, {
+      eventos: [
+        { tipo: "grupo", identificadorExterno: "120363777000000001@g.us", aviso: "entrou" },
+        { tipo: "grupo", identificadorExterno: "120363777000000002@g.us", aviso: "lista" },
+      ],
+    });
+    const recebidos: unknown[] = [];
+    const avisosDeGrupo: AvisosDeGrupo = {
+      aplicar: async (aviso) => {
+        recebidos.push(aviso);
+        return aviso.aviso === "entrou" ? "grupo:importado" : "ignorado:grupo_nao_importado";
+      },
+    };
+    const processador = criarProcessadorDeEntrada({ workerId: "w1", chaves, avisosDeGrupo });
+
+    expect(await processador.processarUm()).toBe(true);
+    expect(recebidos).toEqual([
+      { workspaceId: c.ws, canalId: c.canalId, identificadorExterno: "120363777000000001@g.us", aviso: "entrou" },
+      { workspaceId: c.ws, canalId: c.canalId, identificadorExterno: "120363777000000002@g.us", aviso: "lista" },
+    ]);
+    expect(await lerLinha(id)).toMatchObject({ estado: "processado", resultado: "grupo:importado,ignorado:grupo_nao_importado" });
+    expect(await contarMensagens(c.ws)).toBe(0);
+  });
+
+  it("aviso de grupo com o WhatsApp fora do ar: a linha volta a pendente com espera, para tentar de novo", async () => {
+    const c = await cenario("grupocaiu");
+    const id = await semearLinha(c, { eventos: [{ tipo: "grupo", identificadorExterno: "120363777000000001@g.us", aviso: "mudou" }] });
+    const avisosDeGrupo: AvisosDeGrupo = {
+      aplicar: async () => {
+        throw new Error("a Evolution não respondeu");
+      },
+    };
+    const processador = criarProcessadorDeEntrada({ workerId: "w1", chaves, avisosDeGrupo });
+
+    expect(await processador.processarUm()).toBe(true);
+    expect(await lerLinha(id)).toMatchObject({ estado: "pendente", tentativas: 1, no_futuro: true });
   });
 
   it("recusa de regra do recebimento (409 CANAL_ARQUIVADO) é permanente: `falhou` com o código, sem nova tentativa", async () => {

@@ -162,7 +162,13 @@ function recusaDoDominio(resultado: Extract<OperationResult<unknown>, { ok: fals
 
 // ── O serviço ───────────────────────────────────────────────────────────────
 
-interface Gravacao<T> {
+/** Quem grava um gesto de Grupo: o Membro da sessão, ou só o Espaço quando é o Sistema (sem `id`). */
+export interface AutorDoGesto {
+  readonly workspaceId: string;
+  readonly id?: string;
+}
+
+export interface Gravacao<T> {
   /** Os Contatos que a operação cita (nomes no Registro, conferência de ativo e de WhatsApp). */
   readonly contatoIds?: (state: DataState) => readonly string[];
   /** Os números dos participantes que podem virar Contato (importar, sincronizar). */
@@ -172,48 +178,59 @@ interface Gravacao<T> {
   readonly operacao: (state: DataState, crm: CrmDasFerramentas) => OperationResult<T>;
 }
 
+/** O estado e o CRM para conferir ANTES de chamar o WhatsApp (sem transação, sem trava: só leitura). */
+export async function lerParaConferir(
+  pool: () => Pool,
+  workspaceId: string,
+  contatoIds: (state: DataState) => readonly string[] = () => [],
+): Promise<{ readonly state: DataState; readonly crm: CrmDasFerramentas }> {
+  const cliente = await pool().connect();
+  try {
+    const { estado } = await lerEspaco(cliente, workspaceId);
+    const ids = [...new Set(contatoIds(estado.state))];
+    const canais = await criarRepositorioDeCanaisPg(cliente).todos(workspaceId);
+    const contatos = ids.length > 0 ? await criarRepositorioDeContatosPg(cliente).resumidosPorIds(workspaceId, ids) : [];
+    return { state: estado.state, crm: { canais, contatos } };
+  } finally {
+    cliente.release();
+  }
+}
+
+/** O CRM relido na transação do gesto, com os Contatos dos números a resolver (ids gerados aqui, nunca pelo navegador). */
+async function lerCrmNaTransacao<T>(cliente: PoolClient, workspaceId: string, state: DataState, gravacao: Gravacao<T>): Promise<CrmDasFerramentas> {
+  const canais = await criarRepositorioDeCanaisPg(cliente).todos(workspaceId);
+  const ids = [...new Set(gravacao.contatoIds?.(state) ?? [])];
+  const contatos = ids.length > 0 ? await criarRepositorioDeContatosPg(cliente).resumidosPorIds(workspaceId, ids) : [];
+  if (!gravacao.numeros) return { canais, contatos };
+  const numeros = gravacao.numeros(state, { canais, contatos: [] });
+  const resolvidos = await lerContatosDosParticipantes(cliente, workspaceId, numeros);
+  return { canais, contatos: [...contatos, ...resolvidos.contatos], contatosACriar: resolvidos.contatosACriar };
+}
+
+/**
+ * Grava a operação do domínio na transação do Espaço (`executarGestoMisto`), com os Contatos novos dos participantes no
+ * mesmo commit. `autor` é o Membro da sessão, ou só o Espaço quando quem grava é o Sistema (o aviso do WhatsApp, 6.6.1):
+ * aí o Contato criado fica com o Proprietário padrão do Canal como autor, como na Mensagem recebida.
+ */
+export function gravarGestoDeGrupo<T>(autor: AutorDoGesto, gravacao: Gravacao<T>): Promise<ResultadoCrm<DesfechoDoGestoMisto<T>>> {
+  let depois: DataState | undefined;
+  return executarGestoMisto<CrmDasFerramentas, T>(autor.workspaceId, {
+    lerDoCrm: async (cliente, state) => sucesso(await lerCrmNaTransacao(cliente, autor.workspaceId, state, gravacao)),
+    operacao: (state, crm) => {
+      depois = state;
+      return gravacao.operacao(state, crm);
+    },
+    gravarNoCrm: async (cliente, _valor, crm) => {
+      if (!gravacao.numeros || !depois) return;
+      await confirmarContatosDosParticipantes(cliente, autor, depois, crm.canais.find((c) => c.id === gravacao.canalId), crm);
+    },
+  });
+}
+
 export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): ServicoDeGrupos {
   const registrar: Registrar = deps.registrar ?? (() => undefined);
-
-  /** O estado e o CRM para conferir ANTES de chamar o WhatsApp (sem transação, sem trava: só leitura). */
-  async function lerParaConferir(workspaceId: string, contatoIds: (state: DataState) => readonly string[] = () => []): Promise<{ readonly state: DataState; readonly crm: CrmDasFerramentas }> {
-    const cliente = await deps.pool().connect();
-    try {
-      const { estado } = await lerEspaco(cliente, workspaceId);
-      const ids = [...new Set(contatoIds(estado.state))];
-      const canais = await criarRepositorioDeCanaisPg(cliente).todos(workspaceId);
-      const contatos = ids.length > 0 ? await criarRepositorioDeContatosPg(cliente).resumidosPorIds(workspaceId, ids) : [];
-      return { state: estado.state, crm: { canais, contatos } };
-    } finally {
-      cliente.release();
-    }
-  }
-
-  /** O CRM relido na transação do gesto, com os Contatos dos números a resolver (ids gerados aqui, nunca pelo navegador). */
-  async function lerCrmNaTransacao<T>(cliente: PoolClient, workspaceId: string, state: DataState, gravacao: Gravacao<T>): Promise<CrmDasFerramentas> {
-    const canais = await criarRepositorioDeCanaisPg(cliente).todos(workspaceId);
-    const ids = [...new Set(gravacao.contatoIds?.(state) ?? [])];
-    const contatos = ids.length > 0 ? await criarRepositorioDeContatosPg(cliente).resumidosPorIds(workspaceId, ids) : [];
-    if (!gravacao.numeros) return { canais, contatos };
-    const numeros = gravacao.numeros(state, { canais, contatos: [] });
-    const resolvidos = await lerContatosDosParticipantes(cliente, workspaceId, numeros);
-    return { canais, contatos: [...contatos, ...resolvidos.contatos], contatosACriar: resolvidos.contatosACriar };
-  }
-
-  function gravar<T>(membro: MembroDaSessao, gravacao: Gravacao<T>): Promise<ResultadoCrm<DesfechoDoGestoMisto<T>>> {
-    let depois: DataState | undefined;
-    return executarGestoMisto<CrmDasFerramentas, T>(membro.workspaceId, {
-      lerDoCrm: async (cliente, state) => sucesso(await lerCrmNaTransacao(cliente, membro.workspaceId, state, gravacao)),
-      operacao: (state, crm) => {
-        depois = state;
-        return gravacao.operacao(state, crm);
-      },
-      gravarNoCrm: async (cliente, _valor, crm) => {
-        if (!gravacao.numeros || !depois) return;
-        await confirmarContatosDosParticipantes(cliente, membro, depois, crm.canais.find((c) => c.id === gravacao.canalId), crm);
-      },
-    });
-  }
+  const lerParaConferirNoEspaco = (workspaceId: string, contatoIds?: (state: DataState) => readonly string[]) => lerParaConferir(deps.pool, workspaceId, contatoIds);
+  const gravar = gravarGestoDeGrupo;
 
   function responder<T, Extra extends object>(membro: MembroDaSessao, desfecho: DesfechoDoGestoMisto<T>, avisos: readonly string[], extra: Extra): ResultadoCrm<RespostaDoGesto<T, Extra>> {
     return sucesso({ ...recortarResposta(desfecho.resultado, desfecho.depois, membro.id), avisos, ...extra });
@@ -248,7 +265,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
   return {
     async criar(membro, entrada) {
       const idsDoPedido = (): string[] => [...(entrada.participantesIniciaisContactIds ?? []), ...(entrada.administradoresContactIds ?? []), ...(entrada.contatoCriadorId ? [entrada.contatoCriadorId] : [])];
-      const { state, crm } = await lerParaConferir(membro.workspaceId, idsDoPedido);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId, idsDoPedido);
       const conferido = conferirCriacaoDeGrupo(state, membro.id, entrada, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const pedido = conferido.value;
@@ -294,7 +311,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async gruposNoWhatsapp(membro, canalId) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId);
       const negado = recusaDeMembroAtivo(state, membro.id) ?? recusaDoCanal(state, canalId, "gruposAdministraveis", crm);
       if (negado) return recusa(409, negado, { codigo: "RECUSA_DO_DOMINIO" });
       const provedor = await deps.provedorDoCanal(membro.workspaceId, crm.canais.find((c) => c.id === canalId)!);
@@ -322,7 +339,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async importar(membro, canalId, identificadores) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId);
       const negado = recusaDeMembroAtivo(state, membro.id) ?? recusaDoCanal(state, canalId, "gruposAdministraveis", crm);
       if (negado) return recusa(409, negado, { codigo: "RECUSA_DO_DOMINIO" });
       const unicos = [...new Set(identificadores)];
@@ -359,7 +376,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async sincronizar(membro, grupoId) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId);
       const conferido = conferirSincronizacaoDoGrupo(state, membro.id, grupoId, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { grupo, canal } = conferido.value;
@@ -383,7 +400,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async editar(membro, grupoId, entrada) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId);
       const conferido = conferirEdicaoDoGrupo(state, membro.id, grupoId, entrada, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { grupo, nome, descricao, configuracoes } = conferido.value;
@@ -419,7 +436,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async adicionarParticipantes(membro, grupoId, entrada) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId, () => entrada.contactIds);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId, () => entrada.contactIds);
       const conferido = conferirAdicaoDeParticipantes(state, membro.id, grupoId, entrada, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { grupo, aAdicionar } = conferido.value;
@@ -464,7 +481,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
         const p = s.grupos.find((g) => g.id === grupoId)?.participacoes.find((x) => x.id === participacaoId);
         return p?.contactId ? [p.contactId] : [];
       };
-      const { state, crm } = await lerParaConferir(membro.workspaceId, contatoDaParticipacao);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId, contatoDaParticipacao);
       const conferido = conferirRemocaoDeParticipante(state, membro.id, grupoId, participacaoId, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { grupo, participacao } = conferido.value;
@@ -489,7 +506,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
         const p = s.grupos.find((g) => g.id === grupoId)?.participacoes.find((x) => x.id === participacaoId);
         return p?.contactId ? [p.contactId] : [];
       };
-      const { state, crm } = await lerParaConferir(membro.workspaceId, contatoDaParticipacao);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId, contatoDaParticipacao);
       const conferido = conferirMudancaDePapel(state, membro.id, grupoId, participacaoId, papel, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { grupo, participacao, mudaAlgo } = conferido.value;
@@ -515,7 +532,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async regenerarLink(membro, grupoId) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId);
       const conferido = conferirRegeneracaoDoLink(state, membro.id, grupoId, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const grupo = conferido.value;
@@ -536,7 +553,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async enviarConvites(membro, grupoId, contactIds) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId, () => contactIds);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId, () => contactIds);
       const conferido = conferirEnvioDeConvite(state, membro.id, grupoId, contactIds, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { canalId, convites } = conferido.value;
@@ -557,7 +574,7 @@ export function criarServicoDeGrupos(deps: DependenciasDoServicoDeGrupos): Servi
     },
 
     async sair(membro, grupoId, entrada) {
-      const { state, crm } = await lerParaConferir(membro.workspaceId);
+      const { state, crm } = await lerParaConferirNoEspaco(membro.workspaceId);
       const conferido = conferirSaidaDoGrupo(state, membro.id, grupoId, entrada, crm);
       if (!conferido.ok) return recusaDoDominio(conferido);
       const { grupo } = conferido.value;

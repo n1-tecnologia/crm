@@ -204,6 +204,11 @@ export interface GrupoDoProvedor {
   readonly participantes: readonly ParticipanteDoProvedor[];
   readonly papelDoCanal?: PapelDoCanal;
   readonly linkDeConvite?: string;
+  /**
+   * Sessão 6 (6.6.1): o WhatsApp mostra que o número do Canal criou o grupo (é o dono ou o superadministrador). Só esse
+   * entra sozinho quando o WhatsApp avisa de um grupo novo; o grupo de outra pessoa espera alguém escolhê-lo em "Importar".
+   */
+  readonly criadoPeloCanal?: boolean;
 }
 
 // ── Comunidade (25) ────────────────────────────────────────────────────────

@@ -434,8 +434,8 @@ porque, depois de um `connect`, a Evolution 2.4.0 ainda lista a instância (`clo
 o passo confere por até ~10 s antes de reprovar. Para rodá-la na VM carregue o `api.env` antes
 (`set -a; . /opt/n1-crm/shared/api.env; set +a`): o comando lê `EVOLUTION_URL`, `EVOLUTION_API_KEY` e `API_URL_PUBLICA` do ambiente.
 
-**Depois de publicar uma versão que muda os eventos do webhook (4.4.5: tique, apagada e editada)**, a instância que já estava
-conectada continua com a lista velha. Reaplique-a, sem novo QR code e sem trocar o segredo:
+**Depois de publicar uma versão que muda os eventos do webhook (4.4.5: tique, apagada e editada; Sessão 6: os avisos de grupo
+`GROUPS_UPSERT`, `GROUP_UPDATE` e `GROUP_PARTICIPANTS_UPDATE`)**, a instância que já estava conectada continua com a lista velha. Reaplique-a, sem novo QR code e sem trocar o segredo:
 
 ```bash
 cd /opt/n1-crm/current && set -a && . /opt/n1-crm/shared/api.env && set +a \

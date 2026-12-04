@@ -33,7 +33,6 @@ import type { PoolClient } from "pg";
 import type { DataState } from "@n1/dominio";
 import type { Canal } from "@n1/dominio/crm/canais";
 import { numeroExibido, padroesDoContatoCriado } from "@n1/dominio/operations/ferramentas/participacoes";
-import type { MembroDaSessao } from "../../plugins/autenticacao";
 import { criarRepositorioDeCanaisPg } from "../../repositorios/crm/canais";
 import { criarRepositorioDeContatosPg } from "../../repositorios/crm/contatos";
 import { inserirContatosDeParticipantes, resolverContatosPorWhatsapp } from "../../repositorios/crm/contatos-de-participantes";
@@ -75,7 +74,17 @@ function contatosUsadosNosGrupos(state: DataState): Set<string> {
  * Participação ou Pedido de Entrada do estado de DEPOIS): Proprietário pela cadeia do Canal
  * (DO-CXE-05) e Origem padrão do Canal, como o Contato criado por Grupo sempre teve.
  */
-export async function confirmarContatosDosParticipantes(cliente: PoolClient, membro: MembroDaSessao, state: DataState, canal: Canal | undefined, lido: LidoDoCrm | undefined): Promise<number> {
+/**
+ * `autor` é o Membro que fez o gesto, ou só o Espaço quando quem grava é o Sistema (o aviso do WhatsApp, Sessão 6): sem
+ * `id`, o Contato criado tem o Proprietário padrão do Canal como autor, como o da Mensagem recebida.
+ */
+export async function confirmarContatosDosParticipantes(
+  cliente: PoolClient,
+  autor: { readonly workspaceId: string; readonly id?: string },
+  state: DataState,
+  canal: Canal | undefined,
+  lido: LidoDoCrm | undefined,
+): Promise<number> {
   const aCriar = lido?.contatosACriar ?? [];
   if (aCriar.length === 0) return 0;
   const usados = contatosUsadosNosGrupos(state);
@@ -85,8 +94,8 @@ export async function confirmarContatosDosParticipantes(cliente: PoolClient, mem
   const { proprietarioId, origem } = padroesDoContatoCriado(state, canal);
   return inserirContatosDeParticipantes(
     cliente,
-    membro.workspaceId,
-    membro.id,
+    autor.workspaceId,
+    autor.id ?? proprietarioId,
     doUso.map((c) => ({ id: c.id, numero: c.whatsapp, valorExibido: c.nome, proprietarioId, origem })),
   );
 }

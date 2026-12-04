@@ -58,6 +58,7 @@ import { criarRepositorioDeMensagensPg } from "../repositorios/crm/mensagens";
 import { lerChavesDoCofre, type ChavesDoCofre } from "../servicos/cofre";
 import { criarServicoDeRecebimento, type ServicoDeRecebimento } from "../servicos/crm/recebimento";
 import { criarServicoDaTarefaDaMensagem, type ServicoDaTarefaDaMensagem } from "../servicos/crm/tarefa-da-mensagem";
+import { criarAvisosDeGrupo, type AvisosDeGrupo } from "../servicos/ferramentas/avisos-do-whatsapp";
 import type { Relogio } from "../testes/relogio";
 import { relogioDoSistema } from "../testes/relogio";
 import type { ArmazenamentoDeAnexos } from "../servicos/armazenamento-de-anexos";
@@ -66,6 +67,7 @@ import { avisarCrm } from "./avisar";
 import { FRASES_DA_SAIDA } from "./entregar-mensagem";
 import { criarGuardaDeMidia } from "./midia";
 import type { EventoDoProvedor } from "./provedor";
+import { criarObterProvedorDeGrupos } from "./provedores/evolution/grupos";
 import { canalParaProvedor, provedorDoCanal, registroPadrao, type RegistroDeProvedores } from "./registro";
 
 export interface OpcoesDoProcessadorDeEntrada {
@@ -78,6 +80,8 @@ export interface OpcoesDoProcessadorDeEntrada {
   readonly recebimento?: ServicoDeRecebimento;
   /** 5.1.5: cria ou reabre a Tarefa da Lista conversacional do Canal depois de gravar a Mensagem recebida. */
   readonly tarefaDaMensagem?: ServicoDaTarefaDaMensagem;
+  /** Sessão 6 (6.6.1): relê na fonte o grupo de que o WhatsApp avisou e o espelha (ou o importa, se o número o criou). */
+  readonly avisosDeGrupo?: AvisosDeGrupo;
   readonly relogio?: Relogio;
   /** 16-10: o bucket onde a mídia recebida é guardada antes da transação. Padrão: o do Supabase; os testes injetam o falso. */
   readonly armazenamento?: ArmazenamentoDeAnexos;
@@ -153,6 +157,7 @@ export function criarProcessadorDeEntrada(opcoes: OpcoesDoProcessadorDeEntrada):
   const registro = opcoes.registro ?? registroPadrao();
   const recebimento = opcoes.recebimento ?? criarServicoDeRecebimento({ pool });
   const tarefaDaMensagem = opcoes.tarefaDaMensagem ?? criarServicoDaTarefaDaMensagem({ pool });
+  const avisosDeGrupo = opcoes.avisosDeGrupo ?? criarAvisosDeGrupo({ pool, provedorDoCanal: criarObterProvedorDeGrupos({ pool }) });
   const relogio = opcoes.relogio ?? relogioDoSistema;
   const guardaDeMidia = criarGuardaDeMidia(opcoes.armazenamento ? { armazenamento: opcoes.armazenamento } : {});
   const intervaloMs = opcoes.intervaloMs ?? 10_000;
@@ -364,6 +369,12 @@ export function criarProcessadorDeEntrada(opcoes: OpcoesDoProcessadorDeEntrada):
           const resultado = await aplicarConexao(linha, conexao, { tentativaFalhada });
           if (resultado !== undefined) resultados.add(resultado);
         }
+      } else if (evento.tipo === "grupo") {
+        // Sessão 6 (6.6.1): o aviso de grupo é relido na fonte e gravado pelo Sistema, numa transação própria por grupo, fora
+        // desta linha. Uma exceção (o WhatsApp não respondeu) sobe e a linha volta à fila: reaplicar é inofensivo.
+        resultados.add(
+          await avisosDeGrupo.aplicar({ workspaceId: linha.workspace_id, canalId: linha.canal_id, identificadorExterno: evento.identificadorExterno, aviso: evento.aviso }),
+        );
       } else {
         // Todos os tipos de `EventoDoProvedor` têm ramo: um tipo novo quebra a compilação aqui e obriga a tratá-lo.
         // Em tempo de execução, um tipo que o provedor inventou fica registrado e a linha segue processada.

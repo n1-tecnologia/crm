@@ -1146,8 +1146,13 @@ describe("Sessão 6 — o WhatsApp responde, a plataforma grava (6.2.1, 6.3.1)",
   });
 
   it("importar pelo provedor (grupo criado no celular depois de conectado) entra sozinho, uma vez", () => {
-    const [fornecedores] = gruposDoDemo();
-    if (!fornecedores) throw new Error("o demo precisa dos Fornecedores");
+    const [doDemo] = gruposDoDemo();
+    if (!doDemo) throw new Error("o demo precisa dos Fornecedores");
+    // O grupo em que outra pessoa pôs o número não entra sozinho: espera alguém escolhê-lo em "Importar".
+    const deOutro = importarGrupoPeloProvedor(state, "chn_wpp", doDemo, crmDaOperacao(state, "importarGrupoPeloProvedor", ["chn_wpp", doDemo]));
+    expect(deOutro.ok).toBe(false);
+    expect(state.grupos.some((g) => g.identificadorExterno === doDemo.identificadorExterno)).toBe(false);
+    const fornecedores = { ...doDemo, criadoPeloCanal: true };
     const crm = crmDaOperacao(state, "importarGrupoPeloProvedor", ["chn_wpp", fornecedores]);
     const g = unwrap(importarGrupoPeloProvedor(state, "chn_wpp", fornecedores, crm));
     expect(g?.origemDeCriacao).toBe("importado");

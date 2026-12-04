@@ -20,11 +20,13 @@
  *   - a Reação é um `MESSAGES_UPSERT` com `message.reactionMessage { key: { id }, text }`: `key.id` é a Mensagem reagida, e
  *     `text` vazio é a reação removida.
  *
+ * Os avisos de grupo (Sessão 6, 6.6.1) viram `{ tipo: "grupo" }` só com o identificador do grupo: ver `traduzirAvisoDeGrupo`.
+ *
  * O instante vem só de `messageTimestamp` (segundos Unix). O `date_time` do corpo é hora local com sufixo `Z` e nunca
  * é lido (Pitfall 16). O corpo nunca leva `url` de mídia seguida: a mídia sai de `getBase64FromMediaMessage`.
  */
 
-import type { EventoDoProvedor } from "../../provedor";
+import type { AvisoDeGrupo, EventoDoProvedor } from "../../provedor";
 
 const EVENTO_DE_MENSAGEM = "messages.upsert";
 const SUFIXO_DE_NUMERO = "@s.whatsapp.net";
@@ -253,6 +255,44 @@ function nomeDoAnexo(campo: string, midia: Record<string, unknown>, idExterno: s
   return `${rotulo}-${nomeSeguro(idExterno).replace(/[^A-Za-z0-9_-]/g, "") || "anexo"}.${extensao}`;
 }
 
+/** O nome de um evento de grupo sem diferença de grafia (`groups.upsert`, `GROUPS_UPSERT`, `group-participants.update`). */
+function nomeDoEventoDeGrupo(evento: unknown): "entrou" | "atualizou" | "participantes" | undefined {
+  if (typeof evento !== "string") return undefined;
+  const nome = evento.trim().toLowerCase().replace(/[_-]/g, ".");
+  if (nome === "groups.upsert") return "entrou";
+  if (nome === "groups.update" || nome === "group.update") return "atualizou";
+  if (nome === "group.participants.update") return "participantes";
+  return undefined;
+}
+
+const ehJidDeGrupo = (valor: unknown): valor is string => typeof valor === "string" && /^[\w.-]+@g\.us$/.test(valor);
+
+const FORCA_DO_AVISO: Readonly<Record<AvisoDeGrupo, number>> = { lista: 0, mudou: 1, entrou: 2 };
+
+/**
+ * Os avisos de grupo (Sessão 6, 6.6.1), conferidos no código da Evolution (`groupHandler` de `whatsapp.baileys.service.ts`):
+ *   - `groups.upsert`: a lista dos grupos em que o número entrou ou que criou → `entrou`;
+ *   - `groups.update`: a lista do que mudou. Com `participants`, é o `groupFetchAllParticipating` do Baileys, que relê TODOS
+ *     os grupos do número (a cada "Importar grupos" e quando o WhatsApp marca a lista como suja) → `lista`, que não diz que
+ *     algo mudou; sem eles, um campo do grupo mudou → `mudou`;
+ *   - `group-participants.update`: `{ id, participants, action, author }` de um grupo só → `mudou`.
+ * Só o identificador passa adiante: nome, participantes e autor nunca são lidos daqui (o processador relê o grupo na fonte).
+ * O mesmo grupo repetido num corpo vira um aviso só, o mais forte (`entrou` > `mudou` > `lista`). `undefined`: não é aviso de grupo.
+ */
+function traduzirAvisoDeGrupo(evento: unknown, dados: unknown): readonly EventoDoProvedor[] | undefined {
+  const nome = nomeDoEventoDeGrupo(evento);
+  if (nome === undefined) return undefined;
+  const avisos = new Map<string, AvisoDeGrupo>();
+  for (const item of Array.isArray(dados) ? dados : [dados]) {
+    if (!ehObjeto(item) || !ehJidDeGrupo(item.id)) continue;
+    const aviso: AvisoDeGrupo = nome === "entrou" ? "entrou" : nome === "atualizou" && Array.isArray(item.participants) ? "lista" : "mudou";
+    const antes = avisos.get(item.id);
+    if (antes === undefined || FORCA_DO_AVISO[aviso] > FORCA_DO_AVISO[antes]) avisos.set(item.id, aviso);
+  }
+  if (avisos.size === 0) return ignorado("grupo_sem_identificador");
+  return [...avisos].map(([identificadorExterno, aviso]) => ({ tipo: "grupo" as const, identificadorExterno, aviso }));
+}
+
 /**
  * `instancia` é a instância guardada na credencial do Canal: um corpo de outra instância não é deste Canal e não vira
  * evento nenhum (`[]`), assim como um `event` que não é `messages.upsert`.
@@ -263,6 +303,8 @@ export function traduzirChamadaDaEvolution(corpo: unknown, instancia: string): r
   if (ehEvento(corpo.event, "messages.update")) return traduzirStatus(corpo.data);
   if (ehEvento(corpo.event, "messages.delete")) return traduzirExclusao(corpo.data);
   if (ehEvento(corpo.event, "messages.edited")) return traduzirEdicao(corpo.data);
+  const deGrupo = traduzirAvisoDeGrupo(corpo.event, corpo.data);
+  if (deGrupo !== undefined) return deGrupo;
   if (corpo.event !== EVENTO_DE_MENSAGEM) return [];
   const dados = corpo.data;
   if (!ehObjeto(dados) || !ehObjeto(dados.key)) return ignorado("formato_invalido");

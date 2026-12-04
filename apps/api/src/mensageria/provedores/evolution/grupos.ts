@@ -54,7 +54,10 @@ export function configuracoesDe(g: GrupoDaEvolution): Partial<ConfiguracoesDoGru
 export const ehGrupoComum = (g: GrupoDaEvolution): boolean => g.isCommunity !== true && g.isCommunityAnnounce !== true;
 
 /** O grupo da Evolution como o domínio o grava. `papelDoCanal` só quando quem chama sabe (ao criar, o Canal administra). */
-export function grupoDoProvedorDe(g: GrupoDaEvolution, extras: { readonly linkDeConvite?: string; readonly papelDoCanal?: PapelDoCanal; readonly configuracoes?: Partial<ConfiguracoesDoGrupo> } = {}): GrupoDoProvedor {
+export function grupoDoProvedorDe(
+  g: GrupoDaEvolution,
+  extras: { readonly linkDeConvite?: string; readonly papelDoCanal?: PapelDoCanal; readonly configuracoes?: Partial<ConfiguracoesDoGrupo>; readonly criadoPeloCanal?: boolean } = {},
+): GrupoDoProvedor {
   return {
     identificadorExterno: g.id,
     nome: g.subject,
@@ -63,6 +66,7 @@ export function grupoDoProvedorDe(g: GrupoDaEvolution, extras: { readonly linkDe
     participantes: (g.participants ?? []).map(participanteDoProvedorDe),
     ...(extras.papelDoCanal === undefined ? {} : { papelDoCanal: extras.papelDoCanal }),
     ...(extras.linkDeConvite === undefined ? {} : { linkDeConvite: extras.linkDeConvite }),
+    ...(extras.criadoPeloCanal === true ? { criadoPeloCanal: true } : {}),
   };
 }
 
@@ -139,15 +143,27 @@ export function criarProvedorDeGruposDaEvolution(cliente: ClienteDaEvolution, cr
   };
 
   /**
+   * 6.6.1: o número do Canal criou o grupo. O dono (`ownerPn`, ou o `owner` quando é número) decide quando o WhatsApp o
+   * revela; quando o dono vem só como `@lid`, vale o participante do número ser o superadministrador (o criador). Sem
+   * nenhum dos dois, não: o grupo espera alguém escolhê-lo em "Importar".
+   */
+  const criadoPeloCanal = (g: GrupoDaEvolution): boolean => {
+    const dono = numeroDoJid(g.ownerPn) ?? numeroDoJid(g.owner);
+    if (dono !== undefined) return mesmoNumero(dono, canal.identificadorExterno);
+    return (g.participants ?? []).some((p) => doCanal(p) && p.admin === "superadmin");
+  };
+
+  /**
    * O grupo com o Papel do Canal e o link. `inviteCode` só responde a quem administra: quando o participante do número
    * vem só como `@lid`, a resposta dele é o que prova o Papel.
    */
   async function comPapelELink(g: GrupoDaEvolution): Promise<GrupoDoProvedor> {
     const dele = (g.participants ?? []).find(doCanal);
-    if (dele && dele.admin === null) return grupoDoProvedorDe(g, { papelDoCanal: "participante" });
+    const criado = criadoPeloCanal(g);
+    if (dele && dele.admin === null) return grupoDoProvedorDe(g, { papelDoCanal: "participante", criadoPeloCanal: criado });
     const link = await cliente.linkDeConvite(apikey, instancia, g.id).catch(() => undefined);
     const papelDoCanal: PapelDoCanal = dele ? "administrador" : link === undefined ? "participante" : "administrador";
-    return grupoDoProvedorDe(g, { papelDoCanal, ...(link === undefined ? {} : { linkDeConvite: link }) });
+    return grupoDoProvedorDe(g, { papelDoCanal, criadoPeloCanal: criado, ...(link === undefined ? {} : { linkDeConvite: link }) });
   }
 
   return {
@@ -160,7 +176,8 @@ export function criarProvedorDeGruposDaEvolution(cliente: ClienteDaEvolution, cr
 
     async ler(identificador) {
       const g = await cliente.lerGrupo(apikey, instancia, identificador);
-      return g ? comPapelELink(g) : null;
+      // A Comunidade e o Grupo de avisos dela não entram (6.1.2): para a plataforma, é como se o número não os visse.
+      return g && ehGrupoComum(g) ? comPapelELink(g) : null;
     },
 
     async criar(pedido) {

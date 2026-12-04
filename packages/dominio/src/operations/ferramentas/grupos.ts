@@ -483,8 +483,9 @@ export function importarGruposDoCanal(
 }
 
 /**
- * Sessão 6 (6.6) — o provedor avisou de um grupo novo do número e a api decidiu que ele entra sozinho (o número criou o
- * grupo depois de conectado). Sem Membro: é o Sistema que registra. Grupo que já existe não duplica (`undefined`).
+ * Sessão 6 (6.6.1) — o provedor avisou de um grupo novo do número. Só entra sozinho o grupo que o WhatsApp mostra como
+ * criado pelo número do Canal (`criadoPeloCanal`): o grupo em que outra pessoa pôs o número espera alguém escolhê-lo em
+ * "Importar". Sem Membro: é o Sistema que registra. Grupo que já existe não duplica (`undefined`).
  */
 export function importarGrupoPeloProvedor(state: DataState, canalId: Id, remoto: GrupoDoProvedor, crm?: CrmDasFerramentas): OperationResult<Grupo | undefined> {
   const noCrm = crm ?? CRM_DAS_FERRAMENTAS_VAZIO;
@@ -493,6 +494,7 @@ export function importarGrupoPeloProvedor(state: DataState, canalId: Id, remoto:
   if (!capacidadesDeAtivosDoCanal(canal).gruposAdministraveis) return fail(recusaDeCapacidade(canal.tipo, "gruposAdministraveis"));
   if (!remoto?.identificadorExterno) return fail("O WhatsApp não mandou o identificador do grupo.");
   if (grupoPeloIdentificador(state, remoto.identificadorExterno)) return ok(undefined);
+  if (remoto.criadoPeloCanal !== true) return fail("O grupo não foi criado pelo número: ele só entra se alguém o importar.");
   const limite = recusaDeLimiteDeGrupos(state);
   if (limite) return fail(limite);
   const recusa = recusaDeContatosDoEspelho(participantesAEntrar(undefined, remoto, canal), noCrm);

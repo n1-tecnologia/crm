@@ -62,6 +62,19 @@ isso para o `ProvedorDeGrupos` de `servicos/ferramentas/`. Isso não faz parte d
 celular (`fromMe`, 4.4.2, abaixo); desde a 4.4.5, o tique, a Mensagem apagada, a editada e a Reação (ver "O que muda uma
 Mensagem que já existe").
 
+## Avisos de grupo (Sessão 6, 6.6.1)
+
+O tradutor da Evolution transforma `groups.upsert`, `groups.update` e `group-participants.update` em
+`{ tipo: "grupo", identificadorExterno, aviso }`, só com o `…@g.us`: nome, participantes e autor do corpo nunca são lidos. O
+aviso é `entrou` (o número entrou num grupo ou o criou), `mudou` (um campo ou os participantes mudaram) ou `lista` (o
+`groups.update` com o grupo inteiro, que o Baileys manda para TODOS os grupos a cada leitura da lista, inclusive a do "Importar
+grupos": não diz que algo mudou). O processador o passa a `servicos/ferramentas/avisos-do-whatsapp.ts`, que relê o grupo na
+fonte com o token da instância e grava pelo Sistema, numa transação própria: espelha o grupo que já está na plataforma e importa
+sozinho só o grupo que o WhatsApp mostra como criado pelo número (o dono, ou o superadministrador quando o dono vem só como
+`@lid`). Um aviso de grupo que não está na plataforma não chama o WhatsApp, e `lista` não relê o grupo conferido na última hora.
+A Evolution fora do ar faz a linha voltar à fila, e reaplicar é inofensivo. A instância ligada antes desta versão precisa de
+`npm run canal:atualizar-webhook-evolution` para assinar os três eventos novos.
+
 ## A Mensagem digitada no celular (Sessão 4, 4.4.2)
 
 O webhook que o "Conectar" configura já assina `MESSAGES_UPSERT`, e o que a pessoa digita no WhatsApp do celular chega ali
@@ -116,10 +129,10 @@ antes da plataforma) e `ignorado:<...>_sem_efeito` (repetida, ou que não muda n
   do Canal e o texto, ou "📎 Anexo") e a Evolution recebe `quoted: { key: { id, remoteJid, fromMe }, message: { conversation } }` no
   topo do corpo, em texto, mídia e áudio. Sem `message`, a Evolution procuraria no banco dela e mandaria a resposta SEM citação e sem
   erro. A tela só oferece "Responder" no WhatsApp não oficial e em Mensagem com id do provedor.
-- **Os eventos assinados** (`EVENTOS_DO_WEBHOOK`) são `MESSAGES_UPSERT`, `CONNECTION_UPDATE`, `MESSAGES_UPDATE`, `MESSAGES_DELETE` e
-  `MESSAGES_EDITED`. Uma instância que já estava conectada guarda a lista de quando foi ligada: depois de publicar, rode
+- **Os eventos assinados** (`EVENTOS_DO_WEBHOOK`) são `MESSAGES_UPSERT`, `CONNECTION_UPDATE`, `MESSAGES_UPDATE`, `MESSAGES_DELETE`,
+  `MESSAGES_EDITED` e, desde a Sessão 6, `GROUPS_UPSERT`, `GROUP_UPDATE` e `GROUP_PARTICIPANTS_UPDATE` (ver "Avisos de grupo"). Uma instância que já estava conectada guarda a lista de quando foi ligada: depois de publicar, rode
   `npm run canal:atualizar-webhook-evolution` (em "Ligar um Canal real") para reaplicá-la, sem novo QR code e sem trocar o segredo.
-- **Não cobre:** reação, edição e apagada em grupo (Sessão 6); a Reação que um Membro dá pela tela (a tela só mostra); apagar "só para
+- **Não cobre:** reação, edição e apagada em grupo (as Mensagens de grupo ainda não entram); a Reação que um Membro dá pela tela (a tela só mostra); apagar "só para
   mim"; o Instagram (o tradutor dele ainda ignora `is_echo` e reações).
 
 ## O nono dígito do celular brasileiro (Sessão 4, 4.4.3)

@@ -106,8 +106,29 @@ describe("o provedor de Grupos da Evolution", () => {
     expect(sem?.papelDoCanal).toBe("participante");
   });
 
-  it("ler: o grupo que o WhatsApp não mostra é `null`", async () => {
+  it("ler: o grupo que o WhatsApp não mostra é `null`, e a Comunidade também (ela não entra, 6.1.2)", async () => {
     expect(await criarProvedorDeGruposDaEvolution(clienteDeTeste({ lerGrupo: async () => undefined }), CREDENCIAL, CANAL).ler(GRUPO)).toBeNull();
+    const comunidade: GrupoDaEvolution = { id: GRUPO, subject: "Comunidade", isCommunity: true, participants: [] };
+    expect(await criarProvedorDeGruposDaEvolution(clienteDeTeste({ lerGrupo: async () => comunidade }), CREDENCIAL, CANAL).ler(GRUPO)).toBeNull();
+    const avisos: GrupoDaEvolution = { id: GRUPO, subject: "Avisos", isCommunityAnnounce: true, participants: [] };
+    expect(await criarProvedorDeGruposDaEvolution(clienteDeTeste({ lerGrupo: async () => avisos }), CREDENCIAL, CANAL).ler(GRUPO)).toBeNull();
+  });
+
+  it("ler: `criadoPeloCanal` pelo dono quando ele é número; com o dono só `@lid`, pelo número ser o superadministrador (6.6.1)", async () => {
+    const ler = (g: GrupoDaEvolution) =>
+      criarProvedorDeGruposDaEvolution(clienteDeTeste({ lerGrupo: async () => g, linkDeConvite: async () => "https://chat.whatsapp.com/Convite1234567" }), CREDENCIAL, CANAL).ler(GRUPO);
+    const doCanal = "5511933340001@s.whatsapp.net";
+    const deOutro = "5511900000009@s.whatsapp.net";
+    // O dono é o número do Canal (pelo `ownerPn` quando o `owner` é `@lid`).
+    expect((await ler({ id: GRUPO, subject: "", owner: doCanal, participants: [{ id: doCanal, admin: "superadmin" }] }))?.criadoPeloCanal).toBe(true);
+    expect((await ler({ id: GRUPO, subject: "", owner: "123@lid", ownerPn: doCanal, participants: [{ id: doCanal, admin: "admin" }] }))?.criadoPeloCanal).toBe(true);
+    // O dono é outra pessoa: mesmo administrando, o número não criou o grupo.
+    expect((await ler({ id: GRUPO, subject: "", owner: deOutro, participants: [{ id: doCanal, admin: "admin" }, { id: deOutro, admin: "superadmin" }] }))?.criadoPeloCanal).toBeUndefined();
+    // O dono só como `@lid`: vale o número ser o superadministrador.
+    expect((await ler({ id: GRUPO, subject: "", owner: "123@lid", participants: [{ id: doCanal, admin: "superadmin" }] }))?.criadoPeloCanal).toBe(true);
+    expect((await ler({ id: GRUPO, subject: "", owner: "123@lid", participants: [{ id: doCanal, admin: "admin" }] }))?.criadoPeloCanal).toBeUndefined();
+    // Sem dono e sem o número entre os participantes (só `@lid`): não se sabe, então não.
+    expect((await ler(soLid))?.criadoPeloCanal).toBeUndefined();
   });
 
   it("listar deixa a Comunidade de fora e não pede convite a cada grupo", async () => {

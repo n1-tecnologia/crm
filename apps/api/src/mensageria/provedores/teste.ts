@@ -80,7 +80,12 @@ const conexao = z
   .object({ tipo: z.literal("conexao"), conexao: z.enum(CONEXOES_DO_CANAL), motivo: z.string().optional() })
   .strict();
 
-const corpoDoTeste = z.object({ eventos: z.array(z.discriminatedUnion("tipo", [mensagem, status, conexao])).min(1) }).strict();
+/** Sessão 6 (6.6.1): o aviso de um grupo do número, como o tradutor da Evolution o entrega. */
+const grupo = z
+  .object({ tipo: z.literal("grupo"), identificadorExterno: z.string().regex(/@g\.us$/), aviso: z.enum(["entrou", "mudou", "lista"]) })
+  .strict();
+
+const corpoDoTeste = z.object({ eventos: z.array(z.discriminatedUnion("tipo", [mensagem, status, conexao, grupo])).min(1) }).strict();
 
 function iguais(a: string, b: string): boolean {
   const ha = createHash("sha256").update(a).digest();

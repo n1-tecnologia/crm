@@ -62,7 +62,20 @@ export type EventoDoProvedor =
   /** 4.4.5: o remetente externo editou a Mensagem `idExterno`; `conteudo` é o texto NOVO. */
   | { readonly tipo: "edicao"; readonly idExterno: string; readonly conteudo: string; readonly em: string }
   | { readonly tipo: "conexao"; readonly conexao: ConexaoDoCanal; readonly motivo?: string }
+  /**
+   * Sessão 6 (6.6.1): o WhatsApp avisou de um grupo do número. É só um aviso: o processador relê o grupo na fonte antes de
+   * gravar, e o corpo do webhook nunca vira dado. `identificadorExterno` é o `…@g.us`.
+   */
+  | { readonly tipo: "grupo"; readonly identificadorExterno: string; readonly aviso: AvisoDeGrupo }
   | { readonly tipo: "ignorado"; readonly motivo: string; readonly idExterno?: string };
+
+/**
+ * O que o aviso de grupo diz (6.6.1): `entrou`, o número entrou num grupo ou o criou (`groups.upsert`); `mudou`, nome,
+ * descrição, configuração ou participantes mudaram (`groups.update` de um campo, `group-participants.update`); `lista`, o
+ * WhatsApp releu todos os grupos do número (o `groups.update` com o grupo inteiro, que sai a cada "Importar grupos") e
+ * não diz que algo mudou.
+ */
+export type AvisoDeGrupo = "entrou" | "mudou" | "lista";
 
 export interface AnexoDoEnvio {
   readonly urlAssinada: string;

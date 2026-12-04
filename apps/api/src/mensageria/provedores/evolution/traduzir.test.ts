@@ -29,6 +29,61 @@ function umaMensagem(corpo: unknown): Extract<EventoDoProvedor, { tipo: "mensage
 /** O corpo de um `connection.update` da Evolution: `data.state` e, no `close`, o `statusReason` numérico. */
 const conexao = (data: unknown, evento = "connection.update") => ({ event: evento, instance: INSTANCIA, data });
 
+describe("traduzirChamadaDaEvolution: avisos de grupo (Sessão 6, 6.6.1)", () => {
+  const GRUPO_A = "120363777000000001@g.us";
+  const GRUPO_B = "120363777000000002@g.us";
+  const aviso = (event: string, data: unknown) => traduzirChamadaDaEvolution({ event, instance: INSTANCIA, data, apikey: "segredo-da-instancia" }, INSTANCIA);
+
+  it("groups.upsert (o número entrou num grupo ou o criou): um aviso `entrou` por grupo, só com o identificador", () => {
+    const eventos = aviso("groups.upsert", [
+      { id: GRUPO_A, subject: "Nome que nunca é lido", owner: "5511900000001@s.whatsapp.net", participants: [{ id: "5511900000001@s.whatsapp.net", admin: "superadmin" }] },
+      { id: GRUPO_B, subject: "Outro" },
+    ]);
+    expect(eventos).toEqual([
+      { tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "entrou" },
+      { tipo: "grupo", identificadorExterno: GRUPO_B, aviso: "entrou" },
+    ]);
+  });
+
+  it("groups.update sem participantes (um campo mudou) é `mudou`; com participantes (a releitura de todos os grupos) é `lista`", () => {
+    expect(aviso("groups.update", [{ id: GRUPO_A, subject: "Novo nome" }])).toEqual([{ tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "mudou" }]);
+    expect(aviso("groups.update", [{ id: GRUPO_A, subject: "Nome", participants: [] }, { id: GRUPO_B, subject: "B", participants: [] }])).toEqual([
+      { tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "lista" },
+      { tipo: "grupo", identificadorExterno: GRUPO_B, aviso: "lista" },
+    ]);
+  });
+
+  it("group-participants.update (um objeto só, com action e author) é `mudou` do grupo", () => {
+    const eventos = aviso("group-participants.update", {
+      id: GRUPO_A,
+      participants: ["5511988880001@s.whatsapp.net"],
+      action: "add",
+      author: "5511900000001@s.whatsapp.net",
+      participantsData: [{ jid: "5511988880001@s.whatsapp.net", phoneNumber: "5511988880001", name: "Fulana" }],
+    });
+    expect(eventos).toEqual([{ tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "mudou" }]);
+  });
+
+  it("o nome do evento vale nas grafias da assinatura (GROUPS_UPSERT, GROUP_UPDATE, GROUP_PARTICIPANTS_UPDATE)", () => {
+    expect(aviso("GROUPS_UPSERT", [{ id: GRUPO_A }])).toEqual([{ tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "entrou" }]);
+    expect(aviso("GROUP_UPDATE", [{ id: GRUPO_A }])).toEqual([{ tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "mudou" }]);
+    expect(aviso("GROUP_PARTICIPANTS_UPDATE", { id: GRUPO_A, action: "remove" })).toEqual([{ tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "mudou" }]);
+  });
+
+  it("o mesmo grupo repetido num corpo vira um aviso só, o mais forte", () => {
+    expect(aviso("groups.update", [{ id: GRUPO_A, participants: [] }, { id: GRUPO_A, subject: "mudou" }])).toEqual([{ tipo: "grupo", identificadorExterno: GRUPO_A, aviso: "mudou" }]);
+  });
+
+  it("sem identificador de grupo (`@g.us`) não há aviso: vira ignorado, nunca exceção", () => {
+    expect(aviso("groups.upsert", [{ id: "5511900000001@s.whatsapp.net" }, { subject: "sem id" }, "lixo"])).toEqual([{ tipo: "ignorado", motivo: "grupo_sem_identificador" }]);
+    expect(aviso("group-participants.update", null)).toEqual([{ tipo: "ignorado", motivo: "grupo_sem_identificador" }]);
+  });
+
+  it("o corpo de outra instância não vira aviso nenhum", () => {
+    expect(traduzirChamadaDaEvolution({ event: "groups.upsert", instance: "outra", data: [{ id: GRUPO_A }] }, INSTANCIA)).toEqual([]);
+  });
+});
+
 describe("traduzirChamadaDaEvolution: connection.update (Sessão 4, 4.3.1)", () => {
   it("open: avisa que conectou (quem GRAVA conectada é a conferência na fonte, não o aviso)", () => {
     expect(traduzirChamadaDaEvolution(conexao({ instance: INSTANCIA, state: "open", statusReason: 200 }), INSTANCIA)).toEqual([

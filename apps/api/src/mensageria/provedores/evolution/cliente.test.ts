@@ -64,7 +64,7 @@ describe("cliente da Evolution: uma chamada por função, com apikey e o corpo e
     expect(await cliente().estadoDaConexao(APIKEY, INSTANCIA)).toBe("connecting");
   });
 
-  it("configurarWebhook: POST /webhook/set/<instancia> com enabled, url, headers com o segredo, byEvents false, base64 false e os eventos da mensagem, da conexão (4.3.1), do tique, da apagada e da editada (4.4.5)", async () => {
+  it("configurarWebhook: POST /webhook/set/<instancia> com enabled, url, headers com o segredo, byEvents false, base64 false e os eventos da mensagem, da conexão (4.3.1), do tique, da apagada e da editada (4.4.5) e os de grupo (6.6.1)", async () => {
     falso.enfileirar({ kind: "ok", status: 201, corpo: { enabled: true } });
     await cliente().configurarWebhook(APIKEY, INSTANCIA, { url: "https://api.exemplo.test/webhooks/mensageria/canal_1", segredo: SEGREDO_DO_WEBHOOK });
     expect(falso.recebidas[0]).toMatchObject({ metodo: "POST", caminho: `/webhook/set/${INSTANCIA}`, cabecalhos: { apikey: APIKEY } });
@@ -75,7 +75,7 @@ describe("cliente da Evolution: uma chamada por função, com apikey e o corpo e
         headers: { "x-n1-webhook-segredo": SEGREDO_DO_WEBHOOK },
         byEvents: false,
         base64: false,
-        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED"],
+        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED", "GROUPS_UPSERT", "GROUP_UPDATE", "GROUP_PARTICIPANTS_UPDATE"],
       },
     });
   });
@@ -219,7 +219,7 @@ describe("cliente da Evolution: conectar pelo CRM (Sessão 4, 4.2.2)", () => {
         headers: { "x-n1-webhook-segredo": SEGREDO_DO_WEBHOOK },
         byEvents: false,
         base64: false,
-        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED"],
+        events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "MESSAGES_UPDATE", "MESSAGES_DELETE", "MESSAGES_EDITED", "GROUPS_UPSERT", "GROUP_UPDATE", "GROUP_PARTICIPANTS_UPDATE"],
       },
     });
     expect(criada).toEqual({ qrcode: { imagem: QR_DATA_URL, codigoDePareamento: "WZYEH1YY" } });

@@ -220,6 +220,15 @@ Criar nunca é repetido sozinho: um 500 ou uma resposta perdida podem vir depois
 quem ele não promoveu é gravado como membro. Os convites saem pela Caixa (`criarEnvioDeTextoPelaCaixa`: a Conversa
 aberta do Contato com o Canal, ou uma nova), um por Contato, pela fila de saída.
 
+`ferramentas/avisos-do-whatsapp.ts` — `criarAvisosDeGrupo(deps)` (6.6.1): o processador de entrada chama `aplicar` para cada
+aviso de grupo da Evolution. O grupo é relido na fonte (`ProvedorDeGrupos.ler`) e gravado pelo Sistema por `gravarGestoDeGrupo`
+(o `gravar` do serviço de Grupos, exportado; sem Membro, o Contato novo de um participante tem o Proprietário padrão do Canal
+como autor). Espelha o grupo da plataforma no mesmo número (`espelharGrupoPeloProvedor`; o que o número não vê mais fica
+inacessível) e importa sozinho só o grupo com `criadoPeloCanal` (`importarGrupoPeloProvedor`, que também recusa sem ele). O
+grupo de outra pessoa, o grupo de outro número do Espaço e o aviso `lista` de um grupo conferido na última hora são ignorados
+sem chamar o WhatsApp. Devolve uma etiqueta para `webhooks_recebidos.resultado` (`grupo:importado`, `grupo:conferido`,
+`grupo:inacessivel`, `ignorado:…`), sem nome, número nem identificador.
+
 `ferramentas/provedor-de-grupos.ts` — a porta `ProvedorDeGrupos` e o provedor SIMULADO, que vale só para Canal com
 `conexaoSimulada` (a regra do provedor de teste da mensageria, D-16-03) e guarda os grupos na memória do processo. A
 implementação real é a da Evolution (`mensageria/provedores/evolution/grupos.ts`, com o token da instância tirado do
