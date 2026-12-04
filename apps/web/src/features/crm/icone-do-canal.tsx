@@ -41,12 +41,23 @@ const DA_MARCA: Partial<Record<ChannelType, (props: { readonly className?: strin
  * ícone acende nela quando há Mensagem não lida naquele Canal, e o número de não lidas usa o lavado de fundo. Os tipos
  * sem marca própria na plataforma usam o acento.
  */
-export const COR_DO_CANAL: Readonly<Record<ChannelType, { readonly cor: string; readonly lavado: string }>> = {
-  whatsapp: { cor: "var(--canal-whatsapp)", lavado: "var(--canal-whatsapp-lavado)" },
-  instagram: { cor: "var(--canal-instagram)", lavado: "var(--canal-instagram-lavado)" },
-  email: { cor: "var(--canal-email)", lavado: "var(--canal-email-lavado)" },
-  linkedin: { cor: "var(--acento)", lavado: "var(--acento-lavado)" },
-  chatDoSite: { cor: "var(--acento)", lavado: "var(--acento-lavado)" },
+export interface CoresDoCanal {
+  /** A cor do Canal: o ícone aceso e o fundo chapado do número. */
+  readonly cor: string;
+  /** O fundo do selo com Mensagem não lida. */
+  readonly lavado: string;
+  /** A borda do selo com Mensagem não lida. */
+  readonly borda: string;
+  /** A tinta do número sobre a cor chapada. */
+  readonly sobre: string;
+}
+
+export const COR_DO_CANAL: Readonly<Record<ChannelType, CoresDoCanal>> = {
+  whatsapp: { cor: "var(--canal-whatsapp)", lavado: "var(--canal-whatsapp-lavado)", borda: "var(--canal-whatsapp-borda)", sobre: "var(--canal-sobre)" },
+  instagram: { cor: "var(--canal-instagram)", lavado: "var(--canal-instagram-lavado)", borda: "var(--canal-instagram-borda)", sobre: "var(--canal-sobre)" },
+  email: { cor: "var(--canal-email)", lavado: "var(--canal-email-lavado)", borda: "var(--canal-email-borda)", sobre: "var(--canal-sobre)" },
+  linkedin: { cor: "var(--acento)", lavado: "var(--acento-lavado)", borda: "var(--linha-acento-forte)", sobre: "var(--sobre-acento)" },
+  chatDoSite: { cor: "var(--acento)", lavado: "var(--acento-lavado)", borda: "var(--linha-acento-forte)", sobre: "var(--sobre-acento)" },
 };
 
 /** A mesma medida do `<Icone>`: o token, que cresce nos degraus. */

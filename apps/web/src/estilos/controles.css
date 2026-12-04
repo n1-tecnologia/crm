@@ -1129,6 +1129,54 @@
     opacity: 1;
   }
 }
+/*
+  O selo de Canal do cartão da Caixa (pedido do dono, 2026-12-04): um por Canal em que a pessoa falou, na altura das
+  pílulas da mesma linha (situação, janela expirada). Sem nada novo é cinza; com Mensagem não lida ganha o fundo e a
+  borda da cor do Canal, o ícone aceso e o número numa bolinha chapada. As cores vêm do `style` (COR_DO_CANAL).
+*/
+.canal-do-cartao {
+  --canal-cor: var(--acento);
+  --canal-lavado: var(--acento-lavado);
+  --canal-borda: var(--linha-acento-forte);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-1);
+  height: var(--pilula-h);
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: var(--e-2);
+  border: 1px solid var(--linha);
+  border-radius: var(--r-pilula);
+  background: var(--superficie-2);
+  color: var(--texto-3);
+  font-size: var(--app-xs);
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.canal-do-cartao[data-nao-lidas="true"] {
+  border-color: var(--canal-borda);
+  background: var(--canal-lavado);
+  color: var(--texto);
+}
+.canal-do-cartao-numero {
+  display: inline-grid;
+  place-items: center;
+  min-width: calc(var(--pilula-h) - var(--e-1));
+  height: calc(var(--pilula-h) - var(--e-1));
+  padding-inline: var(--e-1);
+  margin-inline-end: calc(var(--e-1) * -1);
+  border-radius: var(--r-pilula);
+  background: var(--canal-cor);
+  color: var(--canal-sobre);
+  font-weight: 700;
+}
+/* A estrela do cartão fica no canto de baixo, na linha dos Canais: assim a hora encosta na direita. */
+.estrela-da-conversa[data-no-cartao] {
+  position: absolute;
+  right: var(--e-2);
+  bottom: calc(var(--e-2) - (var(--controle-h-sm) - var(--pilula-h)) / 2);
+}
 .estrela-da-conversa .btn-icone[aria-pressed="true"] {
   color: var(--acento);
 }

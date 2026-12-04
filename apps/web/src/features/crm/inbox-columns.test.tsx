@@ -332,6 +332,8 @@ describe("InboxColumns — um cartão por pessoa, um ícone por Canal", () => {
     expect(() => itemDe("m_ig")).toThrow();
     expect(within(cartao).getAllByText("Mariana")).toHaveLength(1);
     await itemApareceu("outra");
+    // A linha de cima conta as Conversas e as pessoas: 4 Conversas viraram 2 cartões.
+    expect(screen.getByText("4 Conversas de 2 pessoas")).toBeTruthy();
 
     const chips = Array.from(cartao.querySelectorAll<HTMLElement>("[data-canal-do-cartao]"));
     // Na ordem da plataforma: WhatsApp, Instagram, E-mail.
@@ -341,6 +343,10 @@ describe("InboxColumns — um cartão por pessoa, um ícone por Canal", () => {
     expect(within(email).getByText("1")).toBeTruthy();
     expect(ig.textContent).not.toMatch(/\d/);
     // Acende na cor do Canal só com Mensagem nova; sem nada novo, o ícone fica no cinza do texto.
+    expect(wpp.classList.contains("canal-do-cartao")).toBe(true);
+    expect(wpp.style.getPropertyValue("--canal-cor")).toBe("var(--canal-whatsapp)");
+    expect(wpp.querySelector(".canal-do-cartao-numero")?.textContent).toBe("2 não lidas");
+    expect(ig.querySelector(".canal-do-cartao-numero")).toBeNull();
     expect(wpp.dataset.naoLidas).toBe("true");
     expect(ig.dataset.naoLidas).toBeUndefined();
     expect(wpp.querySelector("svg")?.getAttribute("style")).toContain("var(--canal-whatsapp)");

@@ -33,7 +33,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowUpDown, Search, Settings, SlidersHorizontal, Star, Users } from "lucide-react";
 import { useCanais } from "@/dados/crm/canais";
 import {
@@ -1074,7 +1074,10 @@ function ListaDaCaixa({
   const totalDaLinha = aba === "naoLidos" ? (contagemDaAba("naoLidos") ?? total) : total;
   const naLinha = aba === "naoLidos" ? itens.filter((item) => item.naoLidas > 0).length : itens.length;
   const ordemNoResumo = ORDEM_NO_RESUMO[ordem];
-  const resumo = `${naLinha < totalDaLinha ? `Mostrando ${fmt.number(naLinha)} de ${fmt.number(totalDaLinha)}` : contagemDeConversas(totalDaLinha)}${
+  const cartoes = agruparPorContato(itens);
+  // Com a mesma pessoa em mais de um Canal, a lista tem menos cartões que Conversas: a linha diz os dois números.
+  const pessoas = cartoes.length < itens.length ? ` de ${contagem(cartoes.length, "pessoa", "pessoas")}` : "";
+  const resumo = `${naLinha < totalDaLinha ? `Mostrando ${fmt.number(naLinha)} de ${fmt.number(totalDaLinha)}` : contagemDeConversas(totalDaLinha)}${pessoas}${
     ordemNoResumo ? ` · ${ordemNoResumo}` : ""
   }`;
 
@@ -1176,7 +1179,7 @@ function ListaDaCaixa({
             </p>
           ) : null}
           <ul key={aba} className="cascata aparecer pilha-solta relative min-h-0 flex-1 overflow-y-auto p-2">
-            {agruparPorContato(itens).map((cartao) => {
+            {cartoes.map((cartao) => {
               /*
                 Um cartão por Contato (agruparPorContato). Ele abre a Conversa que já está aberta, se for deste Contato,
                 ou a principal; a prévia, a situação e os marcadores são dessa Conversa. As não lidas, a hora e a estrela
@@ -1206,7 +1209,7 @@ function ListaDaCaixa({
               return (
                 <li
                   key={cartao.chave}
-                  className="item-solto"
+                  className="item-solto relative"
                   data-alinhamento="topo"
                   data-destacado={aberta || porLer > 0 ? "true" : undefined}
                   data-recente={cartao.conversas.some((c) => c.id === recente) ? "true" : undefined}
@@ -1271,7 +1274,10 @@ function ListaDaCaixa({
                         vem escrito (D-16: dois WhatsApps têm o mesmo ícone, o nome é o que os separa); com vários, o nome
                         fica na dica e no texto para o leitor de tela.
                       */}
-                      <span className="app-meta mt-1 flex min-w-0 flex-wrap items-center gap-2" style={{ color: "var(--texto-3)" }}>
+                      <span
+                        className="app-meta mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5"
+                        style={{ color: "var(--texto-3)", paddingInlineEnd: "var(--controle-h-sm)" }}
+                      >
                         {canaisDoContato.map(({ canal: doContato, naoLidas: novas }) => {
                           const rotulo = rotuloDoCanal({ name: doContato.nome, channelType: doContato.tipo, provider: doContato.provedor });
                           const sozinho = canaisDoContato.length === 1;
@@ -1279,19 +1285,24 @@ function ListaDaCaixa({
                           return (
                             <span
                               key={doContato.id}
-                              className="inline-flex min-w-0 max-w-full items-center gap-1"
+                              className="canal-do-cartao"
                               title={rotulo}
                               data-canal-do-cartao={doContato.tipo}
                               data-nao-lidas={novas > 0 ? "true" : undefined}
+                              style={
+                                {
+                                  "--canal-cor": cores.cor,
+                                  "--canal-lavado": cores.lavado,
+                                  "--canal-borda": cores.borda,
+                                  "--canal-sobre": cores.sobre,
+                                } as CSSProperties
+                              }
                             >
                               <IconeDoCanal tipo={doContato.tipo} tamanho="xs" {...(novas > 0 ? { style: { color: cores.cor } } : {})} />
                               {sozinho ? <TextoTruncado titulo={rotulo}>{doContato.nome}</TextoTruncado> : null}
                               <span className="sr-only">{`${sozinho ? "" : ` ${doContato.nome}`}, ${PROVEDORES[doContato.provedor].rotulo}`}</span>
                               {novas > 0 ? (
-                                <span
-                                  className="app-numero rounded-full px-1.5 font-semibold"
-                                  style={{ background: cores.lavado, color: cores.cor, lineHeight: "var(--app-xs-lh)" }}
-                                >
+                                <span className="canal-do-cartao-numero app-numero">
                                   {fmt.number(novas)}
                                   <span className="sr-only">{novas === 1 ? " não lida" : " não lidas"}</span>
                                 </span>
@@ -1329,7 +1340,7 @@ function ListaDaCaixa({
                     vinte estrelas fora dos links), e o estado fica só no `aria-pressed`
                     ("Desmarcar, pressionado" era um sinal duplo).
                   */}
-                  <span className="estrela-da-conversa -mt-0.5 shrink-0">
+                  <span className="estrela-da-conversa" data-no-cartao="">
                     <BotaoDeIcone
                       rotulo={`Marcar a Conversa com ${item.nome}`}
                       icone={Star}

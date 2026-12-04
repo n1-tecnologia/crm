@@ -148,11 +148,15 @@
     número de não lidas.
   */
   --canal-whatsapp: #25d366;
-  --canal-whatsapp-lavado: rgb(37 211 102 / 0.14);
+  --canal-whatsapp-lavado: rgb(37 211 102 / 0.16);
+  --canal-whatsapp-borda: rgb(37 211 102 / 0.55);
   --canal-instagram: #f472b6;
-  --canal-instagram-lavado: rgb(244 114 182 / 0.14);
+  --canal-instagram-lavado: rgb(244 114 182 / 0.16);
+  --canal-instagram-borda: rgb(244 114 182 / 0.55);
   --canal-email: #60a5fa;
-  --canal-email-lavado: rgb(96 165 250 / 0.14);
+  --canal-email-lavado: rgb(96 165 250 / 0.16);
+  --canal-email-borda: rgb(96 165 250 / 0.55);
+  --canal-sobre: var(--cinza-900); /* a tinta do número sobre a cor chapada do Canal */
 
   /* `aguardandoAprovacao` em índigo: o único estado que exige um humano. */
   --cor-exe-pendente: #78716c;

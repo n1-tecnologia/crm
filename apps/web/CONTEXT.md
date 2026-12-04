@@ -4801,14 +4801,19 @@ infinitos permitidos).
   por pessoa, na posição da primeira Conversa dela na página. Conversa sem Contato (Grupo, sem Contato resolvido)
   fica sozinha. O cartão abre a Conversa que recebeu a não lida mais nova; sem não lida, a primeira na ordem da lista.
   Com uma Conversa da pessoa aberta, o cartão leva a ela (é dela a prévia, a situação e os marcadores).
-- Embaixo do nome, um ícone por Canal em que a pessoa falou, na ordem da plataforma (WhatsApp, Instagram, E-mail;
-  `ORDEM_DOS_TIPOS_NAS_TABELAS`). Com não lida, o ícone acende na cor do Canal e leva o número num fundo lavado da
-  mesma cor; sem nada novo, fica no `--texto-3`. Com um Canal só, o nome dele continua escrito (dois WhatsApps têm o
+- Embaixo do nome, um selo por Canal em que a pessoa falou, na ordem da plataforma (WhatsApp, Instagram, E-mail;
+  `ORDEM_DOS_TIPOS_NAS_TABELAS`), na altura das pílulas da mesma linha (`.canal-do-cartao` em `controles.css`). Sem
+  nada novo, o selo é cinza. Com não lida (2ª rodada, o dono achou a 1ª fraca: "cadê a cor"), ganha o fundo e a borda
+  da cor do Canal, o ícone aceso e o número numa bolinha chapada da cor (`.canal-do-cartao-numero`, tinta
+  `--canal-sobre`). Com um Canal só, o nome dele continua escrito (dois WhatsApps têm o
   mesmo ícone); com vários, o nome vai na dica e no texto do leitor de tela ("Comercial, WhatsApp oficial, 2 não
   lidas"). Saiu a pílula do total ao lado da hora: o número agora é por Canal. A hora é a da atividade mais recente da
-  pessoa, o negrito e o destaque valem a soma. A estrela do cartão: marcada se alguma Conversa da pessoa tem;
-  desmarcar tira de todas, marcar põe na que o cartão abre.
-- Cores novas em `tokens.css`: `--canal-whatsapp`, `--canal-instagram`, `--canal-email` e os `-lavado`, lidas por
+  pessoa e encosta na direita; o negrito e o destaque valem a soma. A linha de cima diz "8 Conversas de 6 pessoas"
+  quando o agrupamento junta alguma. A estrela do cartão: marcada se alguma Conversa da pessoa tem;
+  desmarcar tira de todas, marcar põe na que o cartão abre. Ela fica no canto de baixo, na linha dos selos
+  (`.estrela-da-conversa[data-no-cartao]`, absoluta), e não reserva mais uma coluna ao lado da hora.
+- Cores novas em `tokens.css`: `--canal-whatsapp`, `--canal-instagram`, `--canal-email`, os `-lavado`, os `-borda` e
+  `--canal-sobre`, lidas por
   `COR_DO_CANAL` (`icone-do-canal.tsx`; LinkedIn e Chat do site usam o acento). O WhatsApp ganhou ícone de marca
   (`WhatsappIcon` em `brand-icons.tsx`: o balão com o fone, contorno 1,5) no lugar do balão comum do lucide, em todo
   lugar que usa `IconeDoCanal`.
