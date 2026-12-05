@@ -62,7 +62,20 @@ export type EventoDoProvedor =
   /** 4.4.5: o remetente externo editou a Mensagem `idExterno`; `conteudo` é o texto NOVO. */
   | { readonly tipo: "edicao"; readonly idExterno: string; readonly conteudo: string; readonly em: string }
   | { readonly tipo: "conexao"; readonly conexao: ConexaoDoCanal; readonly motivo?: string }
+  /**
+   * Sessão 6 (6.6.1): o WhatsApp avisou de um grupo do número. É só um aviso: o processador relê o grupo na fonte antes de
+   * gravar, e o corpo do webhook nunca vira dado. `identificadorExterno` é o `…@g.us`.
+   */
+  | { readonly tipo: "grupo"; readonly identificadorExterno: string; readonly aviso: AvisoDeGrupo }
   | { readonly tipo: "ignorado"; readonly motivo: string; readonly idExterno?: string };
+
+/**
+ * O que o aviso de grupo diz (6.6.1): `entrou`, o número entrou num grupo ou o criou (`groups.upsert`); `mudou`, nome,
+ * descrição, configuração ou participantes mudaram (`groups.update` de um campo, `group-participants.update`); `lista`, o
+ * WhatsApp releu todos os grupos do número (o `groups.update` com o grupo inteiro, que sai a cada "Importar grupos") e
+ * não diz que algo mudou.
+ */
+export type AvisoDeGrupo = "entrou" | "mudou" | "lista";
 
 export interface AnexoDoEnvio {
   readonly urlAssinada: string;
@@ -76,7 +89,12 @@ export interface AnexoDoEnvio {
 
 export interface EnvioAoProvedor {
   readonly mensagemId: string;
-  readonly destino: { readonly tipo: TipoIdentificadorContato; readonly valor: string };
+  /**
+   * Para onde a Mensagem vai: um Identificador do Contato da Conversa ou, na Conversa de um Grupo (Sessão 6, 6.6.5), o grupo no
+   * WhatsApp (`tipo: "grupo"`, `valor` = o identificador externo do Grupo, `…@g.us`). Só a Evolution envia a grupo; os outros
+   * provedores recusam o destino que não é do tipo deles.
+   */
+  readonly destino: { readonly tipo: TipoIdentificadorContato | "grupo"; readonly valor: string };
   readonly conteudo?: string;
   readonly anexos?: readonly AnexoDoEnvio[];
   readonly emRespostaAIdExterno?: string;

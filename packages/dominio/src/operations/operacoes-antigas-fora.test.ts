@@ -1,7 +1,8 @@
 /**
  * 15-32, UCR-12 — o registro de operações (`OPERACOES`, a allowlist de `POST /operacoes/:nome`)
- * não tem mais as operações do CRM antigo. O CRM novo grava por rotas REST por recurso; o que
- * sobra do modelo antigo são as operações de que o Grupo ainda precisa (F14-D-05).
+ * não tem mais as operações do CRM antigo. O CRM novo grava por rotas REST por recurso. As cinco
+ * que a Conversa de grupo antiga ainda usava, e o envio ao Grupo, saíram na Sessão 6 (6.6.6), quando a
+ * Conversa de grupo passou a `plataforma.conversas`.
  */
 
 import { describe, expect, it } from "vitest";
@@ -53,11 +54,11 @@ const SAIRAM = [
 ] as const;
 
 /**
- * A Conversa de GRUPO aberta na Caixa (F14-D-05, WINDOWS #41) ainda resolve, reabre, atribui, vai à
- * lixeira e ganha estrela pelo store: o Grupo fica no modelo antigo até as Sessões 6 e 7. Estas
- * cinco ficam no registro, agora no módulo do Grupo, e saem junto com a Conversa de grupo antiga.
+ * Sessão 6 (6.6.6): a Conversa de grupo passou a `plataforma.conversas` e se resolve, reabre, atribui, marca e
+ * vai à lixeira pelas rotas da Caixa; a Mensagem ao Grupo sai por `POST /ferramentas/grupos/:id/mensagens`.
+ * Estas seis saíram do registro com ela.
  */
-const FICAM_PELO_GRUPO = ["resolveConversation", "reopenConversation", "assignConversation", "trashConversation", "toggleConversationStar"] as const;
+const SAIRAM_COM_O_GRUPO = ["resolveConversation", "reopenConversation", "assignConversation", "trashConversation", "toggleConversationStar", "enviarMensagemAoGrupo"] as const;
 
 describe("OPERACOES sem o CRM antigo (15-32, UCR-12)", () => {
   it.each(SAIRAM)("ehNomeDeOperacao(%s) é falso", (nome) => {
@@ -68,13 +69,14 @@ describe("OPERACOES sem o CRM antigo (15-32, UCR-12)", () => {
     expect(Object.hasOwn(barril, nome)).toBe(false);
   });
 
-  it.each(FICAM_PELO_GRUPO)("%s continua operação registrada: a Conversa de grupo ainda a usa (F14-D-05)", (nome) => {
-    expect(ehNomeDeOperacao(nome)).toBe(true);
-    expect(Object.hasOwn(barril, nome)).toBe(true);
+  it.each(SAIRAM_COM_O_GRUPO)("%s saiu do registro e do barril com a Conversa de grupo antiga (6.6.6)", (nome) => {
+    expect(ehNomeDeOperacao(nome)).toBe(false);
+    expect(Object.hasOwn(barril, nome)).toBe(false);
   });
 
   it("as operações de Grupo, Flow e Automações seguem no registro", () => {
-    for (const nome of ["criarGrupo", "enviarLinkDeConvite", "enviarMensagemAoGrupo", "criarFlow", "enviarFlow", "criarAutomacao"]) {
+    // Sessão 6 (6.3.1): as de Grupo que mexem no WhatsApp (criar, convite…) saíram para as rotas da api; as da plataforma ficam.
+    for (const nome of ["arquivarGrupo", "ativarCaptacao", "criarFlow", "enviarFlow", "criarAutomacao"]) {
       expect(ehNomeDeOperacao(nome)).toBe(true);
     }
   });

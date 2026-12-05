@@ -218,6 +218,11 @@ export function criarServicoDeMensagens(deps: {
           if (conversa.estado === "na_lixeira") {
             return recusa<never>(409, "Uma Conversa na lixeira não recebe Mensagem. Restaure-a antes.", { codigo: "CONVERSA_NA_LIXEIRA" });
           }
+          // Sessão 6 (6.6.5): a Mensagem ao Grupo sai por `POST /ferramentas/grupos/:id/mensagens`, que confere as regras do Grupo
+          // (Canal ainda no grupo, só administradores enviam). A nota interna, que não sai pelo Canal, continua aqui.
+          if (entrada.direcao === "enviada" && conversa.grupoId !== null) {
+            return recusa<never>(409, "A Mensagem ao Grupo sai pela conversa do Grupo.", { codigo: "CONVERSA_DE_GRUPO" });
+          }
 
           const canal = await criarRepositorioDeCanaisPg(cliente).obter(membro.workspaceId, conversa.canalId);
           if (!canal) return conversaNaoEncontrada();
@@ -249,7 +254,7 @@ export function criarServicoDeMensagens(deps: {
 
             // 3.2.4: o modelo de marketing só sai com consentimento vigente do Contato para o tipo do Canal.
             const categoria = modeloEscolhido?.categoria ?? (await deps.categoriaDoModelo?.(cliente, membro.workspaceId, conversa, entrada));
-            if (categoria !== undefined) {
+            if (categoria !== undefined && conversa.contatoId !== null) {
               const frase = recusaPorFaltaDeConsentimento({
                 categoriaDoModelo: categoria,
                 registros: await criarRepositorioDeConsentimentosPg(cliente).listarDoContato(membro.workspaceId, conversa.contatoId),

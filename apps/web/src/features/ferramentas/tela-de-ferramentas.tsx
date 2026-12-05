@@ -5,7 +5,11 @@
  * painel: Grupos, Comunidades e Flows (os Ativos de Canal, docs 23–25). Cada
  * tela é um gerenciador: lista no padrão das telas-índice, o registro aberto
  * num popup no formato da Tarefa e os diálogos de criação — tudo na URL
- * (`?grupo=`, `?comunidade=`, `?flow=`, `?criar=`). O provedor é simulado.
+ * (`?grupo=`, `?comunidade=`, `?flow=`, `?criar=`).
+ *
+ * Sessão 6: os Grupos são grupos reais do WhatsApp (pela api, que fala com a
+ * Evolution). Comunidades e Flows saíram do menu: a Evolution não tem
+ * Comunidades (6.1.2, opção A) e os Flows esperam a Sessão 7.
  *
  * Uma só casca para as três rotas: o cabeçalho, as ações e os avisos mudam
  * com a tela; o corpo é a aba correspondente. Os avisos (os do `report` e o
@@ -20,7 +24,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Layers, Users, Workflow } from "lucide-react";
 import { useData, useRun, useSession } from "@/dados/store";
-import { recusaDeMembroAtivo, restaurarFlowDaLixeira, sincronizarComunidade, sincronizarGrupo } from "@n1/dominio/operations";
+import { sincronizarGrupoNoWhatsapp } from "@/dados/ferramentas";
+import { recusaDeMembroAtivo, restaurarFlowDaLixeira } from "@n1/dominio/operations";
 import { useAvisosSemCodigo } from "@/features/ia/avisos";
 import { marcarChegada } from "@/features/shell/recente";
 import { ActionMenu, Button, concordar, Icone, limparMotivoDoDominio, PageHeader, Toast } from "@/features/shell/ui";
@@ -29,7 +34,7 @@ import type { FlowNaLixeira } from "./flow-popup";
 import { AbaComunidades } from "./aba-comunidades";
 import { AbaFlows } from "./aba-flows";
 import { AbaGrupos } from "./aba-grupos";
-import { useCanaisDasFerramentas, useCrmDasFerramentas } from "./crm-das-ferramentas";
+import { ENVIANDO_AO_WHATSAPP, useGestoNoWhatsapp } from "./gesto-no-whatsapp";
 import { useParametros, type AbaDeFerramentas } from "./url";
 import { LIXEIRA_DOS_FLOWS } from "./ver-na-lixeira";
 
@@ -44,8 +49,7 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   const { get, set, pathname } = useParametros();
   const { avisos, report } = useAvisosSemCodigo();
   const { memberId } = useSession();
-  // O Canal vem de GET /canais (3.4.8): as sincronizações levam o `crm` como as fichas.
-  const crm = useCrmDasFerramentas(useCanaisDasFerramentas());
+  const { executar, ocupado } = useGestoNoWhatsapp();
   // A mesma recusa que cada sincronização devolveria: o item já nasce desligado com ela.
   const recusaDeMembro = limparMotivoDoDominio(recusaDeMembroAtivo(state, memberId));
 
@@ -95,28 +99,25 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
   // Frente D3 (U-064): a contagem do cabeçalho pela Base ("1 Grupo", "1.234 Grupos", "0 Flows").
   const contagem = aba === "grupos" ? fmt.contagem(grupos, "Grupo", "Grupos") : aba === "comunidades" ? fmt.contagem(comunidades, "Comunidade", "Comunidades") : fmt.contagem(flows, "Flow", "Flows");
 
-  const sincronizarTudo = () => {
+  // Sessão 6: cada Grupo é relido do WhatsApp pela api, um por vez (a Evolution não gosta de rajada).
+  const sincronizarTudo = async () => {
     let ok = 0;
     let falhas = 0;
-    // As recusas que as operações devolveram, sem repetição: é o que a tela mostra, nunca um motivo próprio.
+    // As recusas que a api devolveu, sem repetição: é o que a tela mostra, nunca um motivo próprio.
     const erros = new Set<string>();
-    const contar = (r: { ok: boolean; error?: string }) => {
+    for (const g of state.grupos.filter((x) => x.lifecycle !== "naLixeira")) {
+      const r = await executar(() => sincronizarGrupoNoWhatsapp(g.id));
       if (r.ok) ok += 1;
       else {
         falhas += 1;
-        if (r.error) erros.add(r.error);
+        erros.add(r.error);
       }
-    };
-    if (aba === "grupos") {
-      for (const g of state.grupos.filter((x) => x.lifecycle !== "naLixeira")) contar(run((data, me) => sincronizarGrupo(data, me, g.id, crm)));
-    } else {
-      for (const c of state.comunidades.filter((x) => x.lifecycle !== "naLixeira")) contar(run((data, me) => sincronizarComunidade(data, me, c.id, crm)));
     }
     report(
       falhas === 0
         ? { ok: true }
-        : { ok: false, error: `${fmt.number(ok)} ${aba === "grupos" ? concordar(ok, "sincronizado", "sincronizados") : concordar(ok, "sincronizada", "sincronizadas")}, ${fmt.number(falhas)} não: ${[...erros].join(" ") || "Não foi possível concluir a operação."}` },
-      aba === "grupos" ? `${fmt.contagem(ok, "Grupo sincronizado", "Grupos sincronizados")}.` : `${fmt.contagem(ok, "Comunidade sincronizada", "Comunidades sincronizadas")}.`,
+        : { ok: false, error: `${fmt.number(ok)} ${concordar(ok, "sincronizado", "sincronizados")}, ${fmt.number(falhas)} não: ${[...erros].join(" ") || "Não foi possível concluir a operação."}` },
+      `${fmt.contagem(ok, "Grupo sincronizado", "Grupos sincronizados")}.`,
     );
   };
 
@@ -137,19 +138,16 @@ export function TelaDeFerramentas({ aba }: { readonly aba: AbaDeFerramentas }) {
             items={[
               { label: "Novo Link de Captação…", onSelect: () => set({ criar: "link" }), ...(semGrupoParaLink ? { disabledReason: semGrupoParaLink } : {}) },
               { label: "Importar do Canal…", onSelect: () => set({ criar: "importar" }) },
-              { label: "Sincronizar tudo", onSelect: sincronizarTudo, ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : {}) },
+              {
+                label: "Sincronizar tudo",
+                onSelect: () => void sincronizarTudo(),
+                ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : ocupado ? { disabledReason: ENVIANDO_AO_WHATSAPP } : {}),
+              },
             ]}
           />
         )}
       </>
-    ) : aba === "comunidades" ? (
-      <>
-        <Button variant="primary" size="sm" onClick={() => set({ criar: "comunidade" })}>
-          Nova Comunidade
-        </Button>
-        <ActionMenu items={[{ label: "Sincronizar tudo", onSelect: sincronizarTudo, ...(recusaDeMembro ? { disabledReason: recusaDeMembro } : {}) }]} />
-      </>
-    ) : (
+    ) : aba === "comunidades" ? null : (
       <Button ref={novoFlow} variant="primary" size="sm" onClick={() => set({ criar: "flow" })}>
         Novo Flow
       </Button>

@@ -16,7 +16,7 @@
  */
 
 import type { DataState } from "./state";
-import type { ActorRef, Comunidade, ConversaDeGrupo, Flow, Grupo, Id, LinkDeCaptacao, ParticipacaoDeGrupo, TelaDeFlow } from "./types";
+import type { ActorRef, Comunidade, Flow, Grupo, Id, LinkDeCaptacao, ParticipacaoDeGrupo, TelaDeFlow } from "./types";
 import { nextId, recordActivity } from "./operations/activity";
 import { definicaoPublicavel } from "./operations/ferramentas/flows-validacao";
 import { reconciliarGrupoDeAvisos } from "./operations/ferramentas/participacoes";
@@ -338,41 +338,7 @@ export function applyFerramentas(state: DataState, clock: Clock): void {
   flow.versoes.push(v1, v2);
   state.flows.push(flow);
 
-  // ── Conversas de grupo (INV-GRP-05) ─────────────────────────────────────
-  const conversaDeGrupo = (id: Id, grupo: Grupo, criadaEm: string): ConversaDeGrupo => {
-    const c: ConversaDeGrupo = {
-      id,
-      workspaceId,
-      createdBy: member("mem_julia"),
-      createdAt: criadaEm,
-      lifecycle: "ativo",
-      channelId: CANAL,
-      state: "aberta",
-      queueId: "fila_com",
-      title: grupo.nome,
-      titleEdited: false,
-      drafts: [],
-      starredBy: [],
-      tagIds: [],
-      fieldValues: [],
-      groupIdentifier: { externalId: grupo.identificadorExterno ?? "", name: grupo.nome },
-      participants: [],
-      messages: [],
-      reopenCount: 0,
-    };
-    state.conversations.push(c);
-    return c;
-  };
-  const enviadaNoGrupo = (c: ConversaDeGrupo, texto: string, quando: string): void => {
-    c.messages.push({ id: nextId("msg"), conversationId: c.id, direction: "enviada", actor: member("mem_julia"), content: texto, attachments: [], deliveryStatus: "entregue", internalReads: [], reactions: [], externalEdits: [], createdAt: quando });
-  };
-  const cnvAvisos = conversaDeGrupo("cnv_grp_avisos", avisos, at(118));
-  enviadaNoGrupo(cnvAvisos, "Bem-vindos à Comunidade Alunos Full Face! As aulas ao vivo são às terças, 20h. Dúvidas na sua Turma.", at(118, 10));
-  enviadaNoGrupo(cnvAvisos, "Lembrete: a aula desta terça é sobre rinomodelação. O material está na área do aluno.", at(2, 9));
-  const cnvTurma2 = conversaDeGrupo("cnv_grp_turma_02", turma2, at(74));
-  enviadaNoGrupo(cnvTurma2, "Turma #02, sejam bem-vindos! Eu sou a Júlia e acompanho vocês por aqui.", at(74, 10));
-  // A resposta do Contato `cnt_10` não aponta o Identificador (`viaIdentifierId`): ele mora na tabela do demo.
-  cnvTurma2.messages.push({ id: nextId("msg"), conversationId: cnvTurma2.id, direction: "recebida", actor: { kind: "integration", id: CANAL }, content: "Obrigado! Já fiz a primeira aula, ficou muito claro.", attachments: [], externalId: nextId("ext"), internalReads: [], reactions: [], externalEdits: [], createdAt: at(73, 9) });
+  // Sessão 6 (6.6.6): as Conversas de grupo moram em `plataforma.conversas`, não no estado: o seed não as cria.
 
   // ── Grupo de avisos = união das Turmas (RN-COM-04) ─────────────────────
   reconciliarGrupoDeAvisos(state, comunidade.id, at(0, 8));

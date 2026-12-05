@@ -5,15 +5,15 @@
  * o Link referencia Grupos, nunca endereços (RN-GRP-06), e nunca a Comunidade
  * nem o Grupo de avisos (RN-COM-07).
  *
- * O clique é público: não há Membro. A entrada no grupo que o clique gera é
- * um Evento do provedor, simulado por `simularEntradaPorClique`.
+ * O clique é público: não há Membro. Desde a Sessão 6 ele chega pela rota pública da api
+ * (`GET /v1/public/captacao/:slug`, que chama `registrarClique`), e a entrada no grupo chega
+ * pelo aviso de grupo do WhatsApp, que não diz de qual Clique veio (6.7.1: a simulação saiu).
  */
 
 import { fail, ok, type DataState, type OperationResult } from "../../state";
-import type { ActorRef, CliqueDeLink, CriterioDeCaptacao, CrmDasFerramentas, Grupo, Id, LinkDeCaptacao, ParticipacaoDeGrupo } from "../../types";
+import type { ActorRef, CliqueDeLink, CriterioDeCaptacao, Grupo, Id, LinkDeCaptacao } from "../../types";
 import { motivoDeInelegibilidade, proximoGrupoDoLink } from "../../derive-ferramentas";
 import { memberActor, nextId, recordActivity, systemActor } from "../activity";
-import { receberPedidoDeEntrada, registrarEntradaNoGrupo } from "./grupos";
 import { recusaDeMembroAtivo } from "./permissoes";
 
 const now = (): string => new Date().toISOString();
@@ -33,7 +33,7 @@ export const slugDe = (texto: string): string =>
 /** Por que um Grupo não pode ser elegível deste Link — para a opção desligada dizer. */
 export function recusaDeElegibilidade(state: DataState, grupo: Grupo, tipoDeCanal?: string): string | undefined {
   if (grupo.lifecycle === "naLixeira") return "O Grupo está na lixeira.";
-  if (grupo.papelNaComunidade === "avisos") return "O Grupo de avisos nunca é elegível (RN-COM-07).";
+  if (grupo.papelNaComunidade === "avisos") return "O Grupo de avisos nunca é elegível.";
   if (tipoDeCanal && grupo.tipoDeCanal !== tipoDeCanal) return "O Grupo é de outro Tipo de Canal.";
   return undefined;
 }
@@ -178,26 +178,4 @@ export function registrarClique(state: DataState, slugOuId: string): OperationRe
     return ok({ link, clique });
   }
   return ok({ link, clique, grupo });
-}
-
-/**
- * O provedor avisou que quem clicou entrou no grupo (em geral ele não
- * correlaciona; aqui a simulação correlaciona pelo Clique). Com
- * `administradoresAprovamEntrada`, vira Pedido de Entrada em vez de Participação.
- */
-export function simularEntradaPorClique(state: DataState, cliqueId: Id, numero: string, crm?: CrmDasFerramentas): OperationResult<{ readonly participacao?: ParticipacaoDeGrupo; readonly pedidoId?: Id; readonly grupo: Grupo }> {
-  const link = state.linksDeCaptacao.find((l) => l.cliques.some((c) => c.id === cliqueId));
-  const clique = link?.cliques.find((c) => c.id === cliqueId);
-  if (!link || !clique) return fail("Clique não encontrado.");
-  if (!clique.grupoId) return fail("Este Clique não foi encaminhado a Grupo nenhum.");
-  const grupo = state.grupos.find((g) => g.id === clique.grupoId);
-  if (!grupo) return fail("O Grupo do Clique não existe mais.");
-  if (grupo.configuracoes.administradoresAprovamEntrada) {
-    const pedido = receberPedidoDeEntrada(state, grupo.id, numero, { linkDeCaptacaoId: link.id }, crm);
-    if (!pedido.ok) return pedido;
-    return ok({ pedidoId: pedido.value.id, grupo });
-  }
-  const r = registrarEntradaNoGrupo(state, grupo.id, { numero, origem: "linkDeCaptacao", linkDeCaptacaoId: link.id, cliqueId: clique.id }, crm);
-  if (!r.ok) return r;
-  return ok({ participacao: r.value, grupo });
 }

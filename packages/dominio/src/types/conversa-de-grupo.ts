@@ -105,7 +105,6 @@ export interface ConversaDeGrupo extends Omit<RecordBase, "lifecycle" | "lifecyc
   starredBy: Id[];
   tagIds: Id[];
   fieldValues: FieldValue[];
-  groupIdentifier?: { readonly externalId: string; readonly name: string };
   participants: Participant[];
   messages: MensagemDeGrupo[];
   resolvedAt?: Instant;

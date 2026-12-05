@@ -8,14 +8,12 @@
  */
 
 import { fail, ok, type DataState, type OperationResult } from "../../state";
-import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Comunidade, type ConfiguracoesDaComunidade, type ConversaDeGrupo, type CrmDasFerramentas, type Grupo, type Id, type MensagemDeGrupo } from "../../types";
+import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type Comunidade, type ConfiguracoesDaComunidade, type CrmDasFerramentas, type Grupo, type Id } from "../../types";
 import { grupoDeAvisos, gruposComuns, gruposDaComunidade, membrosDoGrupo, participacoesVigentes } from "../../derive-ferramentas";
 import { memberActor, nextId, recordActivity } from "../activity";
-import { CAPACIDADES_DE_ATIVOS, LIMITE_DE_GRUPOS_POR_ESPACO } from "./capacidades";
-import { enviarMensagemAoGrupo } from "./grupos";
+import { capacidadesDeAtivosDoCanal, LIMITE_DE_GRUPOS_POR_ESPACO } from "./capacidades";
 import { abrirParticipacao, encerrarParticipacao, reconciliarGrupoDeAvisos } from "./participacoes";
 import { canalNoCrm, recusaDeAdministracao, recusaDeMembroAtivo, recusaDoCanal, recusaExternaNaComunidade, recusaExternaNoGrupo } from "./permissoes";
-import { gerarJid } from "./provedor-simulado";
 
 const now = (): string => new Date().toISOString();
 
@@ -39,6 +37,11 @@ export interface CriarComunidadeInput {
   readonly descricao?: string;
   readonly canalId: Id;
   readonly configuracoes?: Partial<ConfiguracoesDaComunidade>;
+  /**
+   * Sessão 6 (6.3.1) — os identificadores que o provedor DEVOLVEU ao criar a comunidade e o grupo de avisos: a plataforma
+   * nunca os inventa. A Evolution 2.4.0 não cria comunidades (6.1.2, opção A): a api não expõe esta Ferramenta.
+   */
+  readonly doProvedor: { readonly identificadorDaComunidade: string; readonly identificadorDoGrupoDeAvisos: string };
 }
 
 /** 25, 12.1 — o provedor cria a comunidade e o grupo de avisos; a plataforma grava os dois. */
@@ -50,13 +53,17 @@ export function criarComunidade(state: DataState, actingMemberId: Id, input: Cri
   if (canalRecusa) return fail(canalRecusa, "canal");
   const canal = canalNoCrm(noCrm, input.canalId);
   if (!canal) return fail("Canal não encontrado.", "canal");
-  const capacidades = CAPACIDADES_DE_ATIVOS[canal.tipo];
+  const capacidades = capacidadesDeAtivosDoCanal(canal);
   const nome = input.nome.trim();
   if (!nome) return fail("Dê um nome à Comunidade.", "nome");
   if (nome.length > capacidades.limiteDoNome) return fail(`O nome passa do limite do provedor (${capacidades.limiteDoNome} caracteres).`, "nome");
   if ((input.descricao?.length ?? 0) > capacidades.limiteDaDescricao) return fail(`A descrição passa do limite do provedor (${capacidades.limiteDaDescricao} caracteres).`, "descricao");
   const vivos = state.grupos.filter((g) => g.lifecycle !== "naLixeira").length;
   if (vivos + 1 > LIMITE_DE_GRUPOS_POR_ESPACO) return fail(`O Grupo de avisos excederia o Limite de ${LIMITE_DE_GRUPOS_POR_ESPACO} Grupos do Espaço de Trabalho.`);
+  const identificadorDaComunidade = input.doProvedor?.identificadorDaComunidade?.trim();
+  const identificadorDoGrupoDeAvisos = input.doProvedor?.identificadorDoGrupoDeAvisos?.trim();
+  if (!identificadorDaComunidade || !identificadorDoGrupoDeAvisos) return fail("O WhatsApp não devolveu os identificadores da comunidade.");
+  if (state.comunidades.some((c) => c.identificadorExterno === identificadorDaComunidade && c.lifecycle !== "naLixeira")) return fail("Esta comunidade do WhatsApp já está na plataforma.");
 
   const momento = now();
   const ator = memberActor(actingMemberId);
@@ -68,7 +75,7 @@ export function criarComunidade(state: DataState, actingMemberId: Id, input: Cri
     lifecycle: "ativo",
     nome,
     tipoDeCanal: canal.tipo,
-    identificadorExterno: gerarJid(state),
+    identificadorExterno: identificadorDaComunidade,
     canalId: canal.id,
     sincronizacao: { estado: "sincronizado", conferidoEm: momento, papelDoCanal: "administrador" },
     origemDeCriacao: "criadoPelaPlataforma",
@@ -87,7 +94,7 @@ export function criarComunidade(state: DataState, actingMemberId: Id, input: Cri
     lifecycle: "ativo",
     nome: `${nome} · Avisos`,
     tipoDeCanal: canal.tipo,
-    identificadorExterno: gerarJid(state),
+    identificadorExterno: identificadorDoGrupoDeAvisos,
     canalId: canal.id,
     sincronizacao: { estado: "sincronizado", conferidoEm: momento, papelDoCanal: "administrador" },
     origemDeCriacao: "criadoPelaPlataforma",
@@ -138,7 +145,7 @@ export function sincronizarComunidade(state: DataState, actingMemberId: Id, comu
   registrarNaComunidade(state, comunidade, {
     actor: memberActor(actingMemberId),
     action: semAvisos ? "Grupo de avisos ausente" : "Comunidade sincronizada",
-    ...(semAvisos ? { result: "failed" as const, detail: "A Sincronização não encontrou o Grupo de avisos: espelho inconsistente (INV-COM-02)." } : { before: antes, after: comunidade.sincronizacao.estado }),
+    ...(semAvisos ? { result: "failed" as const, detail: "A Sincronização não encontrou o Grupo de avisos: espelho inconsistente." } : { before: antes, after: comunidade.sincronizacao.estado }),
   });
   return ok(comunidade, comunidade.id);
 }
@@ -155,7 +162,7 @@ export function editarComunidade(state: DataState, actingMemberId: Id, comunidad
   if (!comunidade) return fail("Comunidade não encontrada.");
   const externa = recusaExternaNaComunidade(state, comunidade, "administrador", crm);
   if (externa) return fail(externa);
-  const capacidades = CAPACIDADES_DE_ATIVOS[comunidade.tipoDeCanal];
+  const capacidades = capacidadesDeAtivosDoCanal({ tipo: comunidade.tipoDeCanal, provedor: canalNoCrm(crm, comunidade.canalId)?.provedor ?? null });
   const mudancas: string[] = [];
   if (input.nome !== undefined && input.nome.trim() !== comunidade.nome) {
     const n = input.nome.trim();
@@ -195,11 +202,11 @@ export function alterarConfiguracoesDaComunidade(state: DataState, actingMemberI
 export function recusaDeVinculo(state: DataState, comunidade: Comunidade, grupo: Grupo): string | undefined {
   if (grupo.lifecycle !== "ativo") return "O Grupo não está ativo.";
   if (grupo.comunidadeId === comunidade.id) return "Já está nesta Comunidade.";
-  if (grupo.comunidadeId !== undefined) return "O Grupo já pertence a outra Comunidade (RN-COM-03).";
-  if (grupo.tipoDeCanal !== comunidade.tipoDeCanal) return "O Grupo é de outro Tipo de Canal (INV-COM-03).";
+  if (grupo.comunidadeId !== undefined) return "O Grupo já pertence a outra Comunidade.";
+  if (grupo.tipoDeCanal !== comunidade.tipoDeCanal) return "O Grupo é de outro Tipo de Canal.";
   if (grupo.canalId !== comunidade.canalId) return "O Grupo é administrado por outro Canal.";
   if (grupo.sincronizacao.papelDoCanal !== "administrador") return "O Canal não administra este Grupo.";
-  if (gruposDaComunidade(state, comunidade.id).length >= comunidade.limiteDeGruposDoProvedor) return `A Comunidade está no limite de ${comunidade.limiteDeGruposDoProvedor} Grupos (INV-COM-05).`;
+  if (gruposDaComunidade(state, comunidade.id).length >= comunidade.limiteDeGruposDoProvedor) return `A Comunidade está no limite de ${comunidade.limiteDeGruposDoProvedor} Grupos.`;
   return undefined;
 }
 
@@ -238,7 +245,7 @@ export function desvincularGrupoDaComunidade(state: DataState, actingMemberId: I
   if (externa) return fail(externa);
   const grupo = state.grupos.find((g) => g.id === grupoId);
   if (!grupo || grupo.comunidadeId !== comunidade.id) return fail("O Grupo não está nesta Comunidade.");
-  if (grupo.papelNaComunidade === "avisos") return fail("O Grupo de avisos não é desvinculável: ele nasce e morre com a Comunidade (INV-COM-02).");
+  if (grupo.papelNaComunidade === "avisos") return fail("O Grupo de avisos não é desvinculável: ele nasce e morre com a Comunidade.");
   const momento = now();
   delete grupo.comunidadeId;
   delete grupo.papelNaComunidade;
@@ -250,29 +257,22 @@ export function desvincularGrupoDaComunidade(state: DataState, actingMemberId: I
   return ok(grupo, grupo.id);
 }
 
-/** RN-COM-05 — enviar à Comunidade é enviar à Conversa de grupo do Grupo de avisos; Registro na Comunidade e na Mensagem. */
-export function enviarMensagemAComunidade(
-  state: DataState,
-  actingMemberId: Id,
-  comunidadeId: Id,
-  input: { readonly content: string; readonly templateProviderId?: string },
-  crm?: CrmDasFerramentas,
-): OperationResult<{ readonly conversa: ConversaDeGrupo; readonly mensagem: MensagemDeGrupo; readonly grupoDeAvisos: Grupo }> {
-  const membro = recusaDeMembroAtivo(state, actingMemberId);
-  if (membro) return fail(membro);
+/**
+ * RN-COM-05 — enviar à Comunidade é enviar ao Grupo de avisos dela. Sessão 6 (6.6.6): a Mensagem mora em
+ * `plataforma.mensagens` e quem grava é a api (`POST /ferramentas/grupos/:id/mensagens`); a tela manda ao Grupo de avisos
+ * que esta função devolve, com a recusa da Comunidade na mesma frase que o botão desligado mostra.
+ */
+export function grupoDeAvisosParaEnviar(state: DataState, comunidadeId: Id): OperationResult<Grupo> {
   const comunidade = comunidadePorId(state, comunidadeId);
   if (!comunidade) return fail("Comunidade não encontrada.");
   if (comunidade.lifecycle === "naLixeira") return fail("A Comunidade está na lixeira.");
   const avisos = grupoDeAvisos(state, comunidade.id);
-  if (!avisos) return fail("A Comunidade está sem Grupo de avisos: sincronize antes (INV-COM-02).");
-  const envio = enviarMensagemAoGrupo(state, actingMemberId, avisos.id, input, crm);
-  if (!envio.ok) return envio;
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Mensagem enviada à Comunidade", detail: `no Grupo de avisos · ${input.content.slice(0, 80)}` });
-  return ok({ ...envio.value, grupoDeAvisos: avisos }, envio.value.mensagem.id);
+  if (!avisos) return fail("A Comunidade está sem Grupo de avisos: sincronize antes.");
+  return ok(avisos);
 }
 
 /** Por que "enviar a todos os Grupos" não existe como Ferramenta (25, 20.4). */
-export const MOTIVO_SEM_ENVIO_A_TODOS = "Enviar a cada Grupo comum é uma Automação com N Mensagens, não uma Ferramenta da Comunidade (DO-COM-05). Enviar à Comunidade fala no Grupo de avisos, que todos leem.";
+export const MOTIVO_SEM_ENVIO_A_TODOS = "Enviar a cada Grupo comum é uma Automação com N Mensagens, não uma Ferramenta da Comunidade. Enviar à Comunidade fala no Grupo de avisos, que todos leem.";
 
 /**
  * 25, 12.4 — o Canal sai da comunidade E do Grupo de avisos; os Grupos
@@ -299,7 +299,7 @@ export function sairDaComunidade(state: DataState, actingMemberId: Id, comunidad
   }
   comunidade.sincronizacao = { estado: "inacessivel", conferidoEm: momento, papelDoCanal: "ausente", detalhe: "O Canal saiu da comunidade." };
   const comuns = gruposComuns(state, comunidade.id).length;
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Canal saiu da Comunidade", detail: `${irreversivel ? "Era administrador: irreversível. " : ""}${comuns} Grupo${comuns === 1 ? "" : "s"} comu${comuns === 1 ? "m" : "ns"} continua${comuns === 1 ? "" : "m"} com o Canal (RN-COM-08).` });
+  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Canal saiu da Comunidade", detail: `${irreversivel ? "Era administrador: irreversível. " : ""}${comuns} Grupo${comuns === 1 ? "" : "s"} comu${comuns === 1 ? "m" : "ns"} continua${comuns === 1 ? "" : "m"} com o Canal.` });
   return ok(comunidade, comunidade.id);
 }
 
@@ -313,7 +313,7 @@ export function arquivarComunidade(state: DataState, actingMemberId: Id, comunid
   if (comunidade.lifecycle !== "ativo") return fail("Só uma Comunidade ativa é arquivada.");
   comunidade.lifecycle = "arquivado";
   comunidade.archivedAt = now();
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade arquivada", detail: "Os Grupos continuam ativos, com a referência mantida (INV-COM-01); Captação e elegibilidade não mudam (RN-COM-12)." });
+  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade arquivada", detail: "Os Grupos continuam ativos, com a referência mantida; Captação e elegibilidade não mudam." });
   return ok(comunidade, comunidade.id);
 }
 
@@ -338,7 +338,7 @@ export function enviarComunidadeALixeira(state: DataState, actingMemberId: Id, c
   comunidade.lifecycleBeforeTrash = comunidade.lifecycle;
   comunidade.lifecycle = "naLixeira";
   comunidade.trashedAt = now();
-  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade enviada à lixeira", detail: "Nada muda no provedor nem nos Grupos (INV-ATV-05, INV-COM-01)." });
+  registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade enviada à lixeira", detail: "Nada muda no provedor nem nos Grupos." });
   return ok(comunidade);
 }
 
@@ -351,7 +351,7 @@ export function restaurarComunidadeDaLixeira(state: DataState, actingMemberId: I
   comunidade.lifecycle = comunidade.lifecycleBeforeTrash ?? "ativo";
   delete comunidade.lifecycleBeforeTrash;
   delete comunidade.trashedAt;
-  comunidade.sincronizacao = { ...comunidade.sincronizacao, estado: "nuncaConferido", detalhe: "Restaurada da lixeira: sincronize antes de qualquer Ferramenta externa (RN-ATV-08)." };
+  comunidade.sincronizacao = { ...comunidade.sincronizacao, estado: "nuncaConferido", detalhe: "Restaurada da lixeira: sincronize antes de qualquer Ferramenta externa." };
   registrarNaComunidade(state, comunidade, { actor: memberActor(actingMemberId), action: "Comunidade restaurada da lixeira", after: comunidade.lifecycle });
   return ok(comunidade, comunidade.id);
 }

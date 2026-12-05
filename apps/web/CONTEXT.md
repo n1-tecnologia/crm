@@ -230,6 +230,29 @@ número da própria Participação ou o título da Conversa, nunca um nome que a
 Grupo, os envios e as respostas de Flow seguem em `state.conversations` (F14-D-05); na Conversa do Grupo, quem
 falou numa Mensagem recebida aparece como "Participante" (o Identificador era do Contato do modelo antigo).
 `features/ferramentas/` não lê mais Contato nem Canal do store.
+**Sessão 6: os Grupos são grupos reais do WhatsApp.** Criar, importar, sincronizar (um e "Sincronizar tudo"), editar nome,
+descrição, imagem e configurações, adicionar, remover, promover e rebaixar participante, regenerar o link e sair do grupo não
+passam mais por `run()`: vão às rotas `/ferramentas/…` da api por `src/dados/ferramentas.ts`, e a api muda no WhatsApp (pela
+Evolution) antes de gravar. `features/ferramentas/gesto-no-whatsapp.ts` dá o `useGestoNoWhatsapp()` dessas telas: chama a rota,
+relê o Espaço (`rehidratar`) e devolve a recusa da api como frase; enquanto a ida ao WhatsApp não volta, o botão mostra "Enviando
+ao WhatsApp…" e os outros gestos externos ficam desligados com esse motivo. O que o WhatsApp avisou sem recusar (um administrador
+que ele não promoveu, uma mudança de configuração que não pegou) entra no fim da frase (`comAvisos`), e quem ele não adicionou volta
+com o motivo. Importar é escolher: a janela pergunta à api os grupos do número (`GET …/grupos-no-whatsapp`), mostra marcados e
+desligados os que já estão na plataforma e importa só os escolhidos. Só um WhatsApp não oficial conectado cria e administra grupo
+(6.2.1); a aprovação de entrada, a Comunidade e os Pedidos de Entrada saíram da tela porque a Evolution não os tem (6.1.2, opção A),
+e Comunidades e Flows saíram do menu de Ferramentas (as rotas ficam, para a Lixeira e as Automações que apontam para elas). Os
+gestos que ficam só na plataforma (arquivar, lixeira, restaurar, trocar o Canal do Grupo, o Link de Captação e as notas)
+continuam em `run()`. O endereço do Link de Captação que se compartilha é `/l/<slug>` desta web
+(`app/(publico)/l/[slug]/route.ts`, "Copiar endereço" no menu do Link): ele só manda o navegador a
+`GET /v1/public/captacao/:slug` da api, que grava o clique com o IP de quem clicou e redireciona ao convite. O `proxy.ts` não roda
+em `/l/` (fica fora do `matcher`).
+A Conversa de grupo (6.6.5 e 6.6.6) não está mais no estado: a Caixa a lista por `GET /conversas` como qualquer Conversa (o nome é
+o `grupoNome`, a estrela e os contadores são os da api), e a página `[conversa]` abre `ConversaDeGrupoNaCaixa` quando a Conversa
+vem com `grupoId` (resolver, reabrir, atribuir e lixeira pelas rotas de `/conversas/:id/*`). `features/ferramentas/conversa-do-grupo.tsx`
+é o fio do Grupo, na ficha do Grupo, na da Comunidade e na Caixa: lê `GET /conversas?grupoId=` e `GET /mensagens`, marca como lida
+como o fio do Contato (`features/crm/ler-e-abrir.ts`) e envia por `enviarMensagemAoGrupo` (`POST /ferramentas/grupos/:id/mensagens`),
+que invalida as chaves de Conversas e Mensagens. Quem escreveu aparece pelo Contato da Participação que tem o número, ou pelo
+número. A Comunidade não envia mais (a Mensagem à Comunidade era do modelo antigo): o compositor fica desligado com o motivo.
 Os números do Início do CRM novo vêm de `dados/crm/inicio.ts` (15-18): `usePanoramaDoCrm()`,
 `useLeadsAAtender(qualificacoes)` e `useEstatisticasDoCrm(janela, fuso)` leem `GET /crm/inicio/*`, que soma
 no servidor (nunca listas paginadas somadas no navegador, `paginaMaxima` é 200). "Meu" é o Membro da sessão:

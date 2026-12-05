@@ -199,3 +199,53 @@ saem com a chave nova e as antigas continuam legíveis. **Re-cifrar as antigas c
 a chave nova é tarefa futura**, não desta fase: enquanto não for feita, a chave
 anterior precisa continuar configurada. Guarde a cópia da chave nova fora da VPS
 antes de aposentar a antiga.
+
+## Grupos de WhatsApp (`ferramentas/`, Sessão 6)
+
+`ferramentas/grupos.ts` — `criarServicoDeGrupos(deps)`: todo gesto que muda o grupo de verdade (criar, importar,
+sincronizar, editar, Participantes, Link de convite, convites, sair) passa por aqui, chamado pelas rotas de
+`rotas/ferramentas.ts`, nunca por `POST /operacoes/:nome`. Cada gesto em três passos:
+
+1. **Confere** pela regra do domínio (`conferir…` de `@n1/dominio/operations/ferramentas/grupos`) sobre o estado e o CRM
+   lidos sem transação: a recusa da regra volta antes de o WhatsApp ser chamado.
+2. **Pede** ao WhatsApp pelo `ProvedorDeGrupos` do Canal, também fora da transação (segurar a trava do Espaço durante a
+   rede travaria o Espaço inteiro).
+3. **Grava** o que o WhatsApp respondeu pela operação do domínio (`doProvedor`) dentro de `executarGestoMisto`: o CRM
+   relido na transação e os Contatos novos dos participantes inseridos no mesmo commit.
+
+O WhatsApp não desfaz. Se ele aceitou e a gravação recusou (o estado mudou no meio), o serviço registra um aviso no log,
+relê o grupo e o espelha (`espelharGrupoPeloProvedor`). Ao criar, responde 409 `CRIADO_SEM_GRAVAR` e manda importar.
+Criar nunca é repetido sozinho: um 500 ou uma resposta perdida podem vir depois de o grupo existir (502
+`CRIACAO_AMBIGUA`). O que o WhatsApp fez só em parte (promover, uma configuração, a foto, o link) volta em `avisos`, e
+quem ele não promoveu é gravado como membro. Os convites saem pela Caixa (`criarEnvioDeTextoPelaCaixa`: a Conversa
+aberta do Contato com o Canal, ou uma nova), um por Contato, pela fila de saída.
+
+`ferramentas/avisos-do-whatsapp.ts` — `criarAvisosDeGrupo(deps)` (6.6.1): o processador de entrada chama `aplicar` para cada
+aviso de grupo da Evolution. O grupo é relido na fonte (`ProvedorDeGrupos.ler`) e gravado pelo Sistema por `gravarGestoDeGrupo`
+(o `gravar` do serviço de Grupos, exportado; sem Membro, o Contato novo de um participante tem o Proprietário padrão do Canal
+como autor). Espelha o grupo da plataforma no mesmo número (`espelharGrupoPeloProvedor`; o que o número não vê mais fica
+inacessível) e importa sozinho só o grupo com `criadoPeloCanal` (`importarGrupoPeloProvedor`, que também recusa sem ele). O
+grupo de outra pessoa, o grupo de outro número do Espaço e o aviso `lista` de um grupo conferido na última hora são ignorados
+sem chamar o WhatsApp. Devolve uma etiqueta para `webhooks_recebidos.resultado` (`grupo:importado`, `grupo:conferido`,
+`grupo:inacessivel`, `ignorado:…`), sem nome, número nem identificador.
+
+`ferramentas/conferencia-de-grupos.ts` — `criarConferenciaDeGrupos(opcoes)` (6.6.2), a rede para o aviso de grupo que se perdeu: de
+hora em hora, cada Grupo ativo de um número não oficial real, ativo e conectado, não conferido nas últimas 24 h, passa por
+`AvisosDeGrupo.aplicar` como um `mudou` (relido e espelhado), o mais antigo primeiro e com 1 s entre um e outro. A Evolution que
+não responde deixa o Grupo para a próxima rodada; outro erro encerra a rodada. Uma instância por vez (`pg_try_advisory_lock`) e
+só com `GRUPOS_CONFERENCIA_ATIVA=true` em `index.ts`; o registro leva só contagens.
+
+`ferramentas/mensagem-ao-grupo.ts` — `criarServicoDeMensagemAoGrupo(deps)` (6.6.5), por trás de
+`POST /ferramentas/grupos/:id/mensagens`: confere a regra (`conferirEnvioAoGrupo`, sobre o estado e o CRM lidos sem transação) e,
+numa transação do CRM, acha ou cria a Conversa do Grupo no Canal dele (`conversas.doGrupo` com trava; nasce na situação de
+`situacaoDaConversaDeGrupoNova`), grava a Mensagem `enviada` com o status inicial do Canal, enfileira `mensagem.enviar.v1` e avisa
+o tempo real, tudo no mesmo commit. O WhatsApp não é chamado aqui (é a fila de saída). A Mensagem que CHEGA de um grupo é do
+`processarNoGrupo` de `crm/recebimento.ts` (ver `../mensageria/CONTEXT.md`, "A Mensagem do grupo").
+
+`ferramentas/provedor-de-grupos.ts` — a porta `ProvedorDeGrupos` e o provedor SIMULADO, que vale só para Canal com
+`conexaoSimulada` (a regra do provedor de teste da mensageria, D-16-03) e guarda os grupos na memória do processo. A
+implementação real é a da Evolution (`mensageria/provedores/evolution/grupos.ts`, com o token da instância tirado do
+cofre). `criarObterProvedorDeGrupos` escolhe: simulado, Evolution para o WhatsApp não oficial, e recusa para o resto
+(409 `SEM_GRUPOS` para o oficial, 503 sem `EVOLUTION_URL` ou sem cofre, 409 `CANAL_SEM_CREDENCIAL`).
+
+Nada aqui loga número, nome de grupo, texto de convite nem token: o log leva ids e códigos.

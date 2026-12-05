@@ -41,6 +41,8 @@ export interface FiltroDeConversasNaTela {
   readonly estado?: EstadoDaConversa;
   readonly canalId?: string;
   readonly contatoId?: string;
+  /** Sessão 6: a Conversa de um Grupo (uma por Grupo e Canal fora da lixeira). */
+  readonly grupoId?: string;
   readonly situacao?: SituacaoDaConversa;
   readonly naoLidas?: boolean;
   readonly comEstrela?: boolean;
@@ -67,6 +69,7 @@ export function chaveDeConversas(filtro: FiltroDeConversasNaTela): string {
   parametros.set("estado", filtro.estado ?? "ativo");
   if (filtro.canalId !== undefined) parametros.set("canalId", filtro.canalId);
   if (filtro.contatoId !== undefined) parametros.set("contatoId", filtro.contatoId);
+  if (filtro.grupoId !== undefined) parametros.set("grupoId", filtro.grupoId);
   if (filtro.situacao !== undefined) parametros.set("situacao", filtro.situacao);
   if (filtro.naoLidas !== undefined) parametros.set("naoLidas", String(filtro.naoLidas));
   if (filtro.comEstrela !== undefined) parametros.set("comEstrela", String(filtro.comEstrela));

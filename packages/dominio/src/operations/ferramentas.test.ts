@@ -9,11 +9,10 @@ import { buildSeed } from "../seed";
 import type { DataState } from "../state";
 import { canalDeTeste } from "../testes/crm-de-teste";
 import { crmDasFerramentas, semearConversasDasFerramentas } from "../testes/crm-das-ferramentas";
-import type { CrmDasFerramentas, Flow, Grupo, VersaoDeFlow } from "../types";
+import type { CrmDasFerramentas, Flow, Grupo, GrupoDoProvedor, VersaoDeFlow } from "../types";
 import {
   camposDeFlow,
   cliquesContabilizados,
-  conversaDoGrupo,
   grupoDeAvisos,
   membrosDaComunidade,
   membrosDoGrupo,
@@ -41,7 +40,16 @@ import {
   criarFlow,
   criarGrupo,
   criarLinkDeCaptacao,
-  enviarLinkDeConvite,
+  conferirEdicaoDoGrupo,
+  conferirEnvioDeConvite,
+  editarGrupo,
+  espelharGrupoPeloProvedor,
+  gruposDoDemoNoProvedor,
+  importarGrupoPeloProvedor,
+  mudarPapelPeloProvedor,
+  registrarEnvioDeConvite,
+  registrarSaidaDoGrupo,
+  type CriarGrupoInput,
   criarRascunhoAPartirDe,
   descartarRascunho,
   despublicarFlow,
@@ -51,8 +59,8 @@ import {
   enviarFlow,
   enviarComunidadeALixeira,
   enviarGrupoALixeira,
-  enviarMensagemAComunidade,
-  enviarMensagemAoGrupo,
+  conferirEnvioAoGrupo,
+  grupoDeAvisosParaEnviar,
   importarGruposDoCanal,
   numeroExibido,
   numerosAResolver,
@@ -69,7 +77,6 @@ import {
   restaurarGrupoDaLixeira,
   sairDaComunidade,
   sairDoGrupo,
-  simularEntradaPorClique,
   sincronizarComunidade,
   sincronizarFlow,
   sincronizarGrupo,
@@ -77,6 +84,7 @@ import {
   vincularGrupoAComunidade,
   zerarCliques,
 } from "./ferramentas";
+import { ehNomeDeOperacao } from "./registro";
 
 let state: DataState;
 beforeEach(() => {
@@ -129,6 +137,62 @@ const unwrap = <T>(r: { ok: true; value: T } | { ok: false; error: string }): T 
   return r.value;
 };
 
+/** O CRM dos testes de Flow: o mesmo número, lido como o oficial (só ele publica Flows — Sessão 6, 6.2.1). */
+const crmDosFlows = (): CrmDasFerramentas => crmDasFerramentas({ provedorDoWhatsapp: "whatsapp-cloud" });
+
+/** Os grupos do demo como a Evolution os entregaria (todos: quem filtra os já importados é a operação). */
+const gruposDoDemo = (): GrupoDoProvedor[] => gruposDoDemoNoProvedor({ identificadorExterno: "+5511987654321" });
+
+/** O que a Evolution mostraria do Grupo gravado: o espelho dele, com as mudanças pedidas. */
+function remotoDe(g: Grupo, mudancas: Partial<GrupoDoProvedor> = {}): GrupoDoProvedor {
+  return {
+    identificadorExterno: g.identificadorExterno ?? "",
+    nome: g.nome,
+    descricao: g.descricao,
+    configuracoes: g.configuracoes,
+    papelDoCanal: g.sincronizacao.papelDoCanal,
+    participantes: participacoesVigentes(g).map((p) => ({ identificador: `${p.identificadorExternoDoParticipante}@s.whatsapp.net`, numero: p.identificadorExternoDoParticipante, papel: p.papel })),
+    ...(g.linkDeConvite ? { linkDeConvite: g.linkDeConvite.endereco } : {}),
+    ...mudancas,
+  };
+}
+
+let jids = 0;
+/**
+ * O que a Evolution devolveria ao criar o grupo: um JID novo, o link e quem ela de fato pôs no grupo (o número e os
+ * Contatos pedidos, menos os `recusados`). A plataforma grava isso; nunca o inventa (6.3.1).
+ */
+function criadoNoProvedor(input: CriarGrupoInput, crm: CrmDasFerramentas = crmDasFerramentas(), recusados: readonly string[] = []): CriarGrupoInput & { readonly doProvedor: GrupoDoProvedor } {
+  jids += 1;
+  const canal = crm.canais.find((c) => c.id === input.canalId);
+  const ids = [...new Set([...(input.contatoCriadorId ? [input.contatoCriadorId] : []), ...(input.participantesIniciaisContactIds ?? []), ...(input.administradoresContactIds ?? [])])];
+  const numeros = ids
+    .filter((id) => !recusados.includes(id))
+    .flatMap((id) => {
+      const whatsapp = crm.contatos.find((c) => c.id === id)?.whatsapp;
+      return whatsapp ? [whatsapp] : [];
+    });
+  return {
+    ...input,
+    doProvedor: {
+      identificadorExterno: `120363999${String(jids).padStart(9, "0")}@g.us`,
+      nome: input.nome,
+      descricao: input.descricao ?? "",
+      participantes: [
+        ...(canal ? [{ identificador: canal.identificadorExterno, numero: canal.identificadorExterno, papel: "administrador" as const }] : []),
+        ...numeros.map((n) => ({ identificador: `${n}@s.whatsapp.net`, numero: n, papel: "membro" as const })),
+      ],
+      linkDeConvite: `https://chat.whatsapp.com/Criado${jids}`,
+    },
+  };
+}
+
+/** Os identificadores que a Evolution devolveria ao criar a Comunidade (a api não a expõe: 6.1.2, opção A). */
+function naComunidade<T extends object>(input: T): T & { readonly doProvedor: { readonly identificadorDaComunidade: string; readonly identificadorDoGrupoDeAvisos: string } } {
+  jids += 1;
+  return { ...input, doProvedor: { identificadorDaComunidade: `120363888${String(jids).padStart(9, "0")}@g.us`, identificadorDoGrupoDeAvisos: `120363777${String(jids).padStart(9, "0")}@g.us` } };
+}
+
 describe("Grupos — Participações e Captação", () => {
   it("seed: a Turma #01 está cheia pelo Teto, o avisos espelha a união das Turmas, a Versão 1 do Flow é válida", () => {
     expect(ocupacao(grupo("grp_turma_01")).faixa).toBe("cheio");
@@ -171,14 +235,16 @@ describe("Grupos — Participações e Captação", () => {
     const r = adicionarParticipantes(state, "mem_julia", "grp_parceiros", { contactIds: ["cnt_20"] }, crmDoSeed(state));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/participante/);
-    expect(regenerarLinkDeConvite(state, "mem_julia", "grp_parceiros", crmDoSeed(state)).ok).toBe(false);
-    expect(sincronizarGrupo(state, "mem_julia", "grp_parceiros", crmDoSeed(state)).ok).toBe(true);
+    expect(regenerarLinkDeConvite(state, "mem_julia", "grp_parceiros", { linkDeConvite: "https://chat.whatsapp.com/Novo" }, crmDoSeed(state)).ok).toBe(false);
+    expect(sincronizarGrupo(state, "mem_julia", "grp_parceiros", { doProvedor: remotoDe(grupo("grp_parceiros")) }, crmDoSeed(state)).ok).toBe(true);
     expect(grupo("grp_parceiros").sincronizacao.estado).toBe("semPrivilegio");
   });
 
   it("RN-GRP-06 — regenerar o Link de convite não toca os Links de Captação", () => {
     const antes = grupo("grp_turma_02").linkDeConvite?.endereco;
-    unwrap(regenerarLinkDeConvite(state, "mem_julia", "grp_turma_02", crmDoSeed(state)));
+    unwrap(regenerarLinkDeConvite(state, "mem_julia", "grp_turma_02", { linkDeConvite: "https://chat.whatsapp.com/NovoDaTurma2" }, crmDoSeed(state)));
+    // o link novo é o que o WhatsApp devolveu, não um inventado
+    expect(grupo("grp_turma_02").linkDeConvite?.endereco).toBe("https://chat.whatsapp.com/NovoDaTurma2");
     expect(grupo("grp_turma_02").linkDeConvite?.endereco).not.toBe(antes);
     const link = state.linksDeCaptacao.find((l) => l.id === LINK_LANCAMENTO_ID);
     expect(link?.gruposElegiveisIds).toContain("grp_turma_02");
@@ -235,7 +301,7 @@ describe("Grupos — Participações e Captação", () => {
     const r = adicionarParticipantes(state, "mem_julia", "grp_turma_02", { contactIds: ["cnt_20"] }, crmDoSeed(state));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/Sincronize/);
-    unwrap(sincronizarGrupo(state, "mem_julia", "grp_turma_02", crmDoSeed(state)));
+    unwrap(sincronizarGrupo(state, "mem_julia", "grp_turma_02", { doProvedor: remotoDe(grupo("grp_turma_02")) }, crmDoSeed(state)));
     expect(adicionarParticipantes(state, "mem_julia", "grp_turma_02", { contactIds: ["cnt_20"] }, crmDoSeed(state)).ok).toBe(true);
   });
 
@@ -252,16 +318,17 @@ describe("Grupos — Participações e Captação", () => {
     const novo = unwrap(receberPedidoDeEntrada(state, t3.id, "5511999990000", {}, crmComContatosACriar(state, ["5511999990000"])));
     expect(novo.estado).toBe("pendente");
     t3.configuracoes.administradoresAprovamEntrada = false;
-    unwrap(sincronizarGrupo(state, "mem_julia", t3.id, crmDoSeed(state)));
+    unwrap(sincronizarGrupo(state, "mem_julia", t3.id, { doProvedor: remotoDe(t3) }, crmDoSeed(state)));
     expect(t3.pedidosDeEntrada.find((x) => x.id === novo.id)?.estado).toBe("expirado");
   });
 
   it("RN-GRP-10/11 — a importação usa o Contato que o servidor gerou para número desconhecido, nunca para o Canal, e é idempotente", () => {
-    const crm = crmDaOperacao(state, "importarGruposDoCanal", ["chn_wpp"]);
+    const grupos = gruposDoDemo();
+    const crm = crmDaOperacao(state, "importarGruposDoCanal", ["chn_wpp", { grupos }]);
     // 3 números desconhecidos pedem Contato novo; os outros já eram cnt_3..cnt_8; o número do Canal nunca entra
     expect(crm.contatosACriar).toHaveLength(3);
-    expect(numerosAResolver("importarGruposDoCanal", state, ["chn_wpp"], crm).some((n) => n.replace(/\D/g, "") === "5511987654321")).toBe(false);
-    const r = unwrap(importarGruposDoCanal(state, "mem_rafael", "chn_wpp", crm));
+    expect(numerosAResolver("importarGruposDoCanal", state, ["chn_wpp", { grupos }], crm).some((n) => n.replace(/\D/g, "") === "5511987654321")).toBe(false);
+    const r = unwrap(importarGruposDoCanal(state, "mem_rafael", "chn_wpp", { grupos }, crm));
     expect(r.importados.map((g) => g.nome)).toEqual(["Fornecedores Full Face", "Ex-alunos 2024"]);
     // a operação não escreve Contato em lugar nenhum: o INSERT é do `aoConfirmar`, em plataforma.contatos
     const idsNovos = new Set((crm.contatosACriar ?? []).map((c) => c.id));
@@ -269,43 +336,61 @@ describe("Grupos — Participações e Captação", () => {
     expect(new Set(usados)).toEqual(idsNovos);
     expect(state.activity.filter((a) => a.action === "Contato criado por Participação em Grupo")).toHaveLength(3);
     const fornecedores = r.importados[0] as Grupo;
+    // o identificador e o link são os que o WhatsApp mostrou
+    expect(fornecedores.identificadorExterno).toBe("120363301111111111@g.us");
+    expect(fornecedores.linkDeConvite?.endereco).toBe("https://chat.whatsapp.com/Forn3c3dor3sFF");
     expect(participacoesVigentes(fornecedores).some((p) => p.canalParticipanteId === "chn_wpp")).toBe(true);
     expect(participacoesVigentes(fornecedores).filter((p) => p.canalParticipanteId).every((p) => p.contactId === undefined)).toBe(true);
+    expect(participacoesVigentes(fornecedores).find((p) => p.contactId === "cnt_3")?.papel).toBe("administrador");
     expect(fornecedores.captacao.estado).toBe("inativa");
     expect((r.importados[1] as Grupo).sincronizacao.estado).toBe("semPrivilegio");
-    expect(numerosAResolver("importarGruposDoCanal", state, ["chn_wpp"], crmDoSeed(state))).toEqual([]);
-    const de_novo = unwrap(importarGruposDoCanal(state, "mem_rafael", "chn_wpp", crmDoSeed(state)));
+    expect((r.importados[1] as Grupo).linkDeConvite).toBeUndefined();
+    expect(numerosAResolver("importarGruposDoCanal", state, ["chn_wpp", { grupos }], crmDoSeed(state))).toEqual([]);
+    const de_novo = unwrap(importarGruposDoCanal(state, "mem_rafael", "chn_wpp", { grupos }, crmDoSeed(state)));
     expect(de_novo.importados).toHaveLength(0);
     expect(de_novo.jaExistiam).toBe(2);
     expect(state.grupos.filter((g) => g.identificadorExterno === fornecedores.identificadorExterno)).toHaveLength(1);
   });
 
+  it("Sessão 6 — só entram os grupos escolhidos; sem escolha, nada entra", () => {
+    const [fornecedores] = gruposDoDemo();
+    if (!fornecedores) throw new Error("o demo precisa dos Fornecedores");
+    const grupos = [fornecedores];
+    const crm = crmDaOperacao(state, "importarGruposDoCanal", ["chn_wpp", { grupos }]);
+    const r = unwrap(importarGruposDoCanal(state, "mem_rafael", "chn_wpp", { grupos }, crm));
+    expect(r.importados.map((g) => g.nome)).toEqual(["Fornecedores Full Face"]);
+    expect(state.grupos.some((g) => g.nome === "Ex-alunos 2024")).toBe(false);
+    const nada = importarGruposDoCanal(state, "mem_rafael", "chn_wpp", { grupos: [] }, crm);
+    expect(nada.ok).toBe(false);
+    if (!nada.ok) expect(nada.error).toBe("Escolha ao menos um grupo para importar.");
+  });
+
   it("RN-GRP-10 — sem o Contato do servidor a importação recusa antes de mexer no estado, sem inventar id e sem o número na frase", () => {
     const grupos = state.grupos.length;
     const atividades = state.activity.length;
-    const r = importarGruposDoCanal(state, "mem_rafael", "chn_wpp", crmDoSeed(state));
+    const r = importarGruposDoCanal(state, "mem_rafael", "chn_wpp", { grupos: gruposDoDemo() }, crmDoSeed(state));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("Contato do participante não resolvido.");
     expect(state.grupos.length).toBe(grupos);
     expect(state.activity.length).toBe(atividades);
   });
 
-  it("RN-GRP-13 / INV-GRP-05 — enviar cria a Conversa de grupo uma vez, sem Contato, aberta com Grupos habilitados; resolvida sem", () => {
+  it("RN-GRP-13 (6.6.6) — conferir o envio ao Grupo não grava nada e devolve por onde sai: o Canal e o identificador do grupo", () => {
     const t1 = grupo("grp_turma_01");
-    expect(conversaDoGrupo(state, t1)).toBeUndefined();
-    const a = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t1.id, { content: "Aula amanhã!" }, crmDoSeed(state)));
-    expect(a.conversa.contactId).toBeUndefined();
-    expect(a.conversa.groupIdentifier?.externalId).toBe(t1.identificadorExterno);
-    expect(a.conversa.state).toBe("aberta");
-    expect(a.mensagem.direction).toBe("enviada");
-    const b = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t1.id, { content: "Trazer dúvidas." }, crmDoSeed(state)));
-    expect(b.conversa.id).toBe(a.conversa.id);
-    expect(state.conversations.filter((c) => c.groupIdentifier?.externalId === t1.identificadorExterno)).toHaveLength(1);
-    expect(state.activity.filter((x) => x.action === "Mensagem enviada ao Grupo" && x.objectId === t1.id)).toHaveLength(2);
-    const semGrupos: CrmDasFerramentas = { ...crmDoSeed(state), canais: crmDoSeed(state).canais.map((c) => (c.id === "chn_wpp" ? { ...c, gruposHabilitados: false } : c)) };
-    const t3 = grupo("grp_turma_03");
-    const c = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t3.id, { content: "Oi" }, semGrupos));
-    expect(c.conversa.state).toBe("resolvida");
+    const conversas = state.conversations.length;
+    const atividades = state.activity.length;
+    const r = unwrap(conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "Aula amanhã!" }, crmDoSeed(state)));
+    expect(r.grupo.id).toBe(t1.id);
+    expect(r.canalId).toBe(t1.canalId);
+    expect(r.identificadorExterno).toBe(t1.identificadorExterno);
+    expect(state.conversations).toHaveLength(conversas);
+    expect(state.activity).toHaveLength(atividades);
+    const vazio = conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "   " }, crmDoSeed(state));
+    expect(vazio.ok).toBe(false);
+    if (!vazio.ok) expect(vazio.field).toBe("conteudo");
+    const longo = conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "x".repeat(10_001) }, crmDoSeed(state));
+    expect(longo.ok).toBe(false);
+    expect(conferirEnvioAoGrupo(state, "mem_julia", "grp_nao_existe", { conteudo: "Oi" }, crmDoSeed(state)).ok).toBe(false);
   });
 
   it("sair do Grupo — só administrar; único administrador exige confirmação; fica inacessível e o Link de convite some; não arquiva", () => {
@@ -324,88 +409,93 @@ describe("Grupos — Participações e Captação", () => {
   });
 
   it("criar Grupo — nasce sincronizado, com o Canal como administrador, Captação ativa e os participantes escolhidos", () => {
-    const g = unwrap(criarGrupo(state, "mem_julia", { nome: "Turma Full Face #04", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22", "cnt_23"], administradoresContactIds: ["cnt_22"], comunidadeId: COMUNIDADE_ALUNOS_ID }, crmDoSeed(state)));
+    const pedido = criadoNoProvedor({ nome: "Turma Full Face #04", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22", "cnt_23"], administradoresContactIds: ["cnt_22"], comunidadeId: COMUNIDADE_ALUNOS_ID });
+    const { grupo: g, naoAdicionados } = unwrap(criarGrupo(state, "mem_julia", pedido, crmDoSeed(state)));
     expect(g.sincronizacao).toMatchObject({ estado: "sincronizado", papelDoCanal: "administrador" });
     expect(g.captacao.estado).toBe("ativa");
-    expect(g.identificadorExterno).toMatch(/@g\.us$/);
+    // o identificador e o link são os que o WhatsApp devolveu
+    expect(g.identificadorExterno).toBe(pedido.doProvedor.identificadorExterno);
+    expect(g.linkDeConvite?.endereco).toBe(pedido.doProvedor.linkDeConvite);
+    expect(naoAdicionados).toEqual([]);
     expect(participacoesVigentes(g)).toHaveLength(3);
     expect(participacoesVigentes(g).find((p) => p.contactId === "cnt_22")?.papel).toBe("administrador");
     expect(g.comunidadeId).toBe(COMUNIDADE_ALUNOS_ID);
     expect(membrosDaComunidade(state, COMUNIDADE_ALUNOS_ID)).toContain("cnt_23");
     // um Contato na lixeira não entra
-    expect(criarGrupo(state, "mem_julia", { nome: "Outra", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_21"] }, crmDoSeed(state)).ok).toBe(false);
-    expect(criarGrupo(state, "mem_julia", { nome: "", canalId: "chn_wpp" }, crmDoSeed(state)).ok).toBe(false);
-    expect(criarGrupo(state, "mem_julia", { nome: "X", canalId: "chn_insta" }, crmDoSeed(state)).ok).toBe(false);
-    expect(criarGrupo(state, "mem_beatriz", { nome: "X", canalId: "chn_wpp" }, crmDoSeed(state)).ok).toBe(false);
+    expect(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Outra", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_21"] }), crmDoSeed(state)).ok).toBe(false);
+    expect(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] }), crmDoSeed(state)).ok).toBe(false);
+    expect(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "X", canalId: "chn_insta", participantesIniciaisContactIds: ["cnt_22"] }), crmDoSeed(state)).ok).toBe(false);
+    expect(criarGrupo(state, "mem_beatriz", criadoNoProvedor({ nome: "X", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] }), crmDoSeed(state)).ok).toBe(false);
+    // o WhatsApp não cria grupo só com o número
+    const sozinho = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Sozinho", canalId: "chn_wpp" }), crmDoSeed(state));
+    expect(sozinho.ok).toBe(false);
+    if (!sozinho.ok) expect(sozinho.error).toMatch(/ao menos um participante/);
+    // o mesmo grupo do WhatsApp nunca vira dois Grupos
+    const repetido = criarGrupo(state, "mem_julia", { ...criadoNoProvedor({ nome: "Repetido", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_24"] }), doProvedor: pedido.doProvedor }, crmDoSeed(state));
+    expect(repetido.ok).toBe(false);
   });
 
-  it("criar Grupo com Contato criador e enviar o Link de convite (C40) — o criador entra como administrador; o link sai numa Conversa com cada convidado", () => {
-    const g = unwrap(criarGrupo(state, "mem_julia", { nome: "Turma Full Face #05", canalId: "chn_wpp", contatoCriadorId: "cnt_22", administradoresContactIds: ["cnt_23"] }, crmDoSeed(state)));
+  it("criar Grupo com Contato criador e enviar o Link de convite (C40) — o criador entra como administrador; o convite leva o link a cada convidado", () => {
+    const { grupo: g } = unwrap(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Turma Full Face #05", canalId: "chn_wpp", contatoCriadorId: "cnt_22", administradoresContactIds: ["cnt_23"] }), crmDoSeed(state)));
     expect(g.contatoCriadorId).toBe("cnt_22");
-    // O JID é novo no Espaço: o seed tem JIDs fixos, e um repetido herdava a Conversa de grupo de outro.
     const jidsIguais = [...state.grupos, ...state.comunidades].filter((x) => x.identificadorExterno === g.identificadorExterno);
     expect(jidsIguais).toHaveLength(1);
     expect(participacoesVigentes(g).find((p) => p.contactId === "cnt_22")?.papel).toBe("administrador");
     expect(participacoesVigentes(g).find((p) => p.contactId === "cnt_23")?.papel).toBe("administrador");
-    // Dois convidados sem Conversa aberta no Canal (a janela de resposta não entra no caminho) e o criador, que já está no Grupo.
-    const semConversa = (id: string) => !state.conversations.some((c) => c.contactId === id && c.channelId === "chn_wpp" && c.lifecycle === "ativo" && c.state !== "resolvida");
-    const convidados = crmDoSeed(state).contatos.filter((c) => c.estado === "ativo" && c.whatsapp !== null).map((c) => c.id).filter((id) => id !== "cnt_22" && id !== "cnt_23" && semConversa(id)).slice(0, 2);
-    expect(convidados).toHaveLength(2);
-    const envio = unwrap(enviarLinkDeConvite(state, "mem_julia", g.id, [...convidados, "cnt_22"], crmDoSeed(state)));
-    expect(envio.enviados).toEqual(convidados);
-    expect(envio.falhas.map((f) => f.contactId)).toEqual(["cnt_22"]);
-    for (const id of convidados) {
-      const conversa = state.conversations.find((c) => c.contactId === id && c.channelId === "chn_wpp" && c.lifecycle === "ativo" && c.state !== "resolvida");
-      expect(conversa?.messages.at(-1)?.content).toContain(g.linkDeConvite?.endereco ?? "sem link");
-    }
+    const convidados = ["cnt_24", "cnt_25"];
+    const pedido = unwrap(conferirEnvioDeConvite(state, "mem_julia", g.id, [...convidados, "cnt_22", "cnt_21"], crmDoSeed(state)));
+    expect(pedido.convites.map((c) => c.contactId)).toEqual(convidados);
+    expect(pedido.falhas.map((f) => f.contactId)).toEqual(["cnt_22", "cnt_21"]);
+    for (const c of pedido.convites) expect(c.texto).toContain(g.linkDeConvite?.endereco ?? "sem link");
+    // conferir não mexe no estado; o Registro vem depois que a api mandou as Mensagens
+    expect(state.activity.some((a) => a.action === "Link de convite enviado" && a.objectId === g.id)).toBe(false);
+    unwrap(registrarEnvioDeConvite(state, "mem_julia", g.id, convidados, crmDoSeed(state)));
+    expect(state.activity.find((a) => a.action === "Link de convite enviado" && a.objectId === g.id)?.detail).toBe("para Camila Fonseca, Marcelo Guimarães");
     // O convite não é entrada: ninguém entrou ainda.
     expect(participacoesVigentes(g).filter((p) => p.contactId && convidados.includes(p.contactId))).toHaveLength(0);
     // Sem Contato escolhido, e com o Link de convite inválido, nada sai.
-    expect(enviarLinkDeConvite(state, "mem_julia", g.id, [], crmDoSeed(state)).ok).toBe(false);
+    expect(conferirEnvioDeConvite(state, "mem_julia", g.id, [], crmDoSeed(state)).ok).toBe(false);
     if (g.linkDeConvite) g.linkDeConvite.estado = "invalido";
-    expect(enviarLinkDeConvite(state, "mem_julia", g.id, convidados, crmDoSeed(state)).ok).toBe(false);
+    expect(conferirEnvioDeConvite(state, "mem_julia", g.id, convidados, crmDoSeed(state)).ok).toBe(false);
   });
 
   it("criar Grupo com foto e capa (C41) — viram Arquivos do Espaço; o que não é imagem, ou passa do teto, é recusado sem deixar nada", () => {
     const foto = { nome: "turma.jpg", url: "data:image/jpeg;base64,AAAA", tamanhoBytes: 3 };
     const capa = { nome: "capa.jpg", url: "data:image/jpeg;base64,BBBB", tamanhoBytes: 3 };
     const arquivosAntes = state.files.length;
-    const g = unwrap(criarGrupo(state, "mem_julia", { nome: "Turma com rosto", canalId: "chn_wpp", foto, capa }, crmDoSeed(state)));
+    const { grupo: g } = unwrap(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Turma com rosto", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"], foto, capa }), crmDoSeed(state)));
     expect(urlDoArquivo(state, g.fotoFileId)).toBe(foto.url);
     expect(urlDoArquivo(state, g.capaFileId)).toBe(capa.url);
     expect(state.files.filter((f) => f.id === g.fotoFileId || f.id === g.capaFileId).every((f) => f.mediaType === "image")).toBe(true);
     expect(state.files.length).toBe(arquivosAntes + 2);
     const grupos = state.grupos.length;
-    expect(criarGrupo(state, "mem_julia", { nome: "Sem foto", canalId: "chn_wpp", foto: { nome: "a.pdf", url: "data:application/pdf;base64,AA", tamanhoBytes: 2 } }, crmDoSeed(state)).ok).toBe(false);
-    expect(criarGrupo(state, "mem_julia", { nome: "Capa grande", canalId: "chn_wpp", capa: { ...capa, tamanhoBytes: 6 * 1024 * 1024 } }, crmDoSeed(state)).ok).toBe(false);
+    expect(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Sem foto", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"], foto: { nome: "a.pdf", url: "data:application/pdf;base64,AA", tamanhoBytes: 2 } }), crmDoSeed(state)).ok).toBe(false);
+    expect(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Capa grande", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"], capa: { ...capa, tamanhoBytes: 6 * 1024 * 1024 } }), crmDoSeed(state)).ok).toBe(false);
     expect(state.grupos.length).toBe(grupos);
     expect(state.files.length).toBe(arquivosAntes + 2);
   });
 
-  it("clique → entrada — a Participação nasce com origem linkDeCaptacao e o Contato desconhecido é criado", () => {
+  it("clique → entrada — o Clique cai no próximo Grupo elegível, e a entrada com o Clique nasce com origem linkDeCaptacao e cria o Contato desconhecido", () => {
     unwrap(inativarCaptacao(state, "mem_julia", "grp_turma_01"));
     const r = unwrap(registrarClique(state, "lancamento-setembro"));
     expect(r.grupo?.id).toBe("grp_turma_02");
-    const e = unwrap(simularEntradaPorClique(state, r.clique.id, "5511977770001", crmComContatosACriar(state, ["5511977770001"])));
-    expect(e.participacao?.origem).toBe("linkDeCaptacao");
-    expect(e.participacao?.cliqueId).toBe(r.clique.id);
+    const p = unwrap(
+      registrarEntradaNoGrupo(state, "grp_turma_02", { numero: "5511977770001", origem: "linkDeCaptacao", linkDeCaptacaoId: r.link.id, cliqueId: r.clique.id }, crmComContatosACriar(state, ["5511977770001"])),
+    );
+    expect(p.origem).toBe("linkDeCaptacao");
+    expect(p.cliqueId).toBe(r.clique.id);
     // o Contato é o que o servidor gerou (`contatosACriar`); a operação não o grava em lugar nenhum
-    expect(e.participacao?.contactId).toBe("cnt_novo_5511977770001");
+    expect(p.contactId).toBe("cnt_novo_5511977770001");
     expect(state.activity.some((a) => a.objectId === "cnt_novo_5511977770001" && a.action === "Contato criado por Participação em Grupo")).toBe(true);
-    // no Grupo que aprova entrada, o clique vira Pedido
+    // o próximo clique vai ao Grupo seguinte quando o primeiro sai da captação
     unwrap(inativarCaptacao(state, "mem_julia", "grp_turma_02"));
-    const r3 = unwrap(registrarClique(state, "lancamento-setembro"));
-    expect(r3.grupo?.id).toBe("grp_turma_03");
-    const e3 = unwrap(simularEntradaPorClique(state, r3.clique.id, "5511977770002", crmComContatosACriar(state, ["5511977770002"])));
-    expect(e3.pedidoId).toBeTruthy();
-    expect(e3.participacao).toBeUndefined();
+    expect(unwrap(registrarClique(state, "lancamento-setembro")).grupo?.id).toBe("grp_turma_03");
   });
 
   it("numerosAResolver — os eventos do provedor pedem o número do Participante, e o de um Canal do Espaço nunca entra", () => {
     const crm = crmDoSeed(state);
     expect(numerosAResolver("receberPedidoDeEntrada", state, ["grp_turma_03", "5511999990000"], crm)).toEqual(["5511999990000"]);
     expect(numerosAResolver("registrarEntradaNoGrupo", state, ["grp_turma_02", { numero: "5511999990001" }], crm)).toEqual(["5511999990001"]);
-    expect(numerosAResolver("simularEntradaPorClique", state, ["clq_1", "5511999990002"], crm)).toEqual(["5511999990002"]);
     expect(numerosAResolver("registrarEntradaNoGrupo", state, ["grp_turma_02", { numero: "+5511987654321" }], crm)).toEqual([]);
     expect(numerosAResolver("criarGrupo", state, [{ nome: "X", canalId: "chn_wpp" }], crm)).toEqual([]);
   });
@@ -465,17 +555,17 @@ describe("Grupos — Participações e Captação", () => {
 
 describe("Comunidades", () => {
   it("criar — o provedor cria a Comunidade e o Grupo de avisos; o avisos tem Captação inativa e só administradores enviam", () => {
-    const r = unwrap(criarComunidade(state, "mem_julia", { nome: "Mentoria", canalId: "chn_wpp" }, crmDoSeed(state)));
+    const r = unwrap(criarComunidade(state, "mem_julia", naComunidade({ nome: "Mentoria", canalId: "chn_wpp" }), crmDoSeed(state)));
     expect(r.grupoDeAvisos.papelNaComunidade).toBe("avisos");
     expect(r.grupoDeAvisos.comunidadeId).toBe(r.comunidade.id);
     expect(r.grupoDeAvisos.captacao.estado).toBe("inativa");
     expect(r.grupoDeAvisos.configuracoes.somenteAdministradoresEnviam).toBe(true);
     expect(grupoDeAvisos(state, r.comunidade.id)?.id).toBe(r.grupoDeAvisos.id);
-    expect(criarComunidade(state, "mem_julia", { nome: "X", canalId: "chn_mail" }, crmDoSeed(state)).ok).toBe(false);
+    expect(criarComunidade(state, "mem_julia", naComunidade({ nome: "X", canalId: "chn_mail" }), crmDoSeed(state)).ok).toBe(false);
   });
 
   it("RN-COM-03 / INV-COM-04 — vincular exige Grupo sem Comunidade, mesmo Canal e admin; desvincular preserva Participações e sai do avisos", () => {
-    const r = unwrap(criarComunidade(state, "mem_thiago", { nome: "Mentoria", canalId: "chn_wpp" }, crmDoSeed(state)));
+    const r = unwrap(criarComunidade(state, "mem_thiago", naComunidade({ nome: "Mentoria", canalId: "chn_wpp" }), crmDoSeed(state)));
     const jaVinculado = vincularGrupoAComunidade(state, "mem_thiago", r.comunidade.id, "grp_turma_02", crmDoSeed(state));
     expect(jaVinculado.ok).toBe(false);
     if (!jaVinculado.ok) expect(jaVinculado.error).toMatch(/outra Comunidade/);
@@ -506,7 +596,7 @@ describe("Comunidades", () => {
 
   it("25, 12.1 → 12.2 — nascer vinculado exige o que vincular exige: Comunidade inacessível recusa o Grupo novo", () => {
     unwrap(sairDaComunidade(state, "mem_thiago", COMUNIDADE_ALUNOS_ID, { entendiIrreversivel: true }, crmDoSeed(state)));
-    const r = criarGrupo(state, "mem_julia", { nome: "Turma #05", canalId: "chn_wpp", comunidadeId: COMUNIDADE_ALUNOS_ID }, crmDoSeed(state));
+    const r = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Turma #05", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"], comunidadeId: COMUNIDADE_ALUNOS_ID }), crmDoSeed(state));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/inacessível/);
   });
@@ -520,18 +610,14 @@ describe("Comunidades", () => {
     expect(membrosDoGrupo(avisos).filter((p) => p.contactId === "cnt_16")).toHaveLength(1);
   });
 
-  it("RN-COM-05 — enviar à Comunidade é enviar ao Grupo de avisos, com Registro na Comunidade", () => {
-    const r = unwrap(enviarMensagemAComunidade(state, "mem_julia", COMUNIDADE_ALUNOS_ID, { content: "Aviso geral" }, crmDoSeed(state)));
-    expect(r.grupoDeAvisos.id).toBe("grp_avisos_ff");
-    expect(r.conversa.id).toBe("cnv_grp_avisos");
-    expect(state.activity.find((a) => a.action === "Mensagem enviada à Comunidade" && a.objectId === COMUNIDADE_ALUNOS_ID && a.detail?.includes("Aviso geral"))).toBeTruthy();
-    expect(state.activity.find((a) => a.action === "Mensagem enviada ao Grupo" && a.objectId === "grp_avisos_ff" && a.detail?.includes("Aviso geral"))).toBeTruthy();
+  it("RN-COM-05 — enviar à Comunidade é enviar ao Grupo de avisos dela", () => {
+    expect(unwrap(grupoDeAvisosParaEnviar(state, COMUNIDADE_ALUNOS_ID)).id).toBe("grp_avisos_ff");
   });
 
   it("Comunidade na lixeira — enviar à Comunidade recusa pela Comunidade, mesmo com o Grupo de avisos ativo (INV-COM-01)", () => {
     unwrap(enviarComunidadeALixeira(state, "mem_thiago", COMUNIDADE_ALUNOS_ID));
     expect(grupo("grp_avisos_ff").lifecycle).toBe("ativo");
-    const r = enviarMensagemAComunidade(state, "mem_julia", COMUNIDADE_ALUNOS_ID, { content: "Oi" }, crmDoSeed(state));
+    const r = grupoDeAvisosParaEnviar(state, COMUNIDADE_ALUNOS_ID);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("A Comunidade está na lixeira.");
   });
@@ -660,7 +746,7 @@ describe("Flows — Versões, envio e resposta", () => {
 
   it("DO-FLW-03 / RN-FLW-02/04/06 — publicar torna a anterior obsoleta, o rascunho publicada e abre um rascunho novo; a publicada é imutável; inválida não publica", () => {
     const f = flow();
-    const r = unwrap(publicarVersao(state, "mem_thiago", f.id, { notas: "Agora com o WhatsApp da clínica." }, crmDoSeed(state)));
+    const r = unwrap(publicarVersao(state, "mem_thiago", f.id, { notas: "Agora com o WhatsApp da clínica." }, crmDosFlows()));
     expect(r.publicada.numero).toBe(2);
     expect(r.publicada.instantaneoPublicado).toContain("whatsapp_clinica");
     expect(r.rascunho.numero).toBe(3);
@@ -676,12 +762,12 @@ describe("Flows — Versões, envio e resposta", () => {
     const perfil = v3.telas.find((t) => t.identificador === "perfil");
     const rodape = perfil?.componentes.find((c) => c.tipo === "rodape");
     unwrap(editarComponente(state, "mem_thiago", f.id, perfil?.id ?? "", rodape?.id ?? "", { acao: { tipo: "navegar", telaDeDestino: "nada" } }));
-    const falha = publicarVersao(state, "mem_thiago", f.id, {}, crmDoSeed(state));
+    const falha = publicarVersao(state, "mem_thiago", f.id, {}, crmDosFlows());
     expect(falha.ok).toBe(false);
     expect(state.activity.find((a) => a.action === "Validação falhou" && a.objectId === f.id)?.result).toBe("failed");
     expect(versaoPublicada(f)?.numero).toBe(2);
     // publicar exige administrar
-    expect(publicarVersao(state, "mem_julia", f.id, {}, crmDoSeed(state)).ok).toBe(false);
+    expect(publicarVersao(state, "mem_julia", f.id, {}, crmDosFlows()).ok).toBe(false);
   });
 
   it("RN-FLW-03 / RN-FLW-05 — descartar o único rascunho é recusado; criar rascunho a partir de uma obsoleta traz a Proveniência", () => {
@@ -692,7 +778,7 @@ describe("Flows — Versões, envio e resposta", () => {
     expect(novo.numero).toBe(2);
     expect(novo.proveniencia?.numero).toBe(1);
     expect(criarRascunhoAPartirDe(state, "mem_thiago", f.id, "vfl_triagem_1").ok).toBe(false);
-    const solto = unwrap(criarFlow(state, "mem_julia", { nome: "Pesquisa", categoria: "pesquisa", canalId: "chn_wpp" }, crmDoSeed(state)));
+    const solto = unwrap(criarFlow(state, "mem_julia", { nome: "Pesquisa", categoria: "pesquisa", canalId: "chn_wpp" }, crmDosFlows()));
     expect(solto.versoes).toHaveLength(1);
     expect(descartarRascunho(state, "mem_julia", solto.id).ok).toBe(false);
     expect(validarVersao(solto, solto.versoes[0] as VersaoDeFlow, state.files)).toEqual([]);
@@ -701,38 +787,38 @@ describe("Flows — Versões, envio e resposta", () => {
   it("INV-FLW-02 / RN-FLW-01 / RN-FLW-13 — enviar leva a publicada dentro da Mensagem; despublicado, arquivado ou outro Canal recusam", () => {
     const f = flow();
     const cnv = state.conversations.find((c) => c.id === "cnv_5");
-    const r = unwrap(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "Me conta sobre você?", rotuloDoBotao: "Responder" }, crmDoSeed(state)));
+    const r = unwrap(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "Me conta sobre você?", rotuloDoBotao: "Responder" }, crmDosFlows()));
     expect(r.mensagem.flow).toMatchObject({ flowId: f.id, versaoId: "vfl_triagem_1", numeroDaVersao: 1, rotuloDoBotao: "Responder", telaInicial: "perfil" });
     expect(r.mensagem.attachments[0]?.mediaType).toBe("flow");
     expect(cnv?.messages.at(-1)?.id).toBe(r.mensagem.id);
     expect(metricasDoFlow(state, f.id).envios).toBe(5);
-    expect(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_2", corpo: "x" }, crmDoSeed(state)).ok).toBe(false);
-    expect(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_grp_avisos", corpo: "x" }, crmDoSeed(state)).ok).toBe(false);
+    expect(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_2", corpo: "x" }, crmDosFlows()).ok).toBe(false);
+    expect(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_grp_avisos", corpo: "x" }, crmDosFlows()).ok).toBe(false);
     unwrap(despublicarFlow(state, "mem_thiago", f.id));
-    const semPublicada = enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "x" }, crmDoSeed(state));
+    const semPublicada = enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "x" }, crmDosFlows());
     expect(semPublicada.ok).toBe(false);
     if (!semPublicada.ok) expect(semPublicada.error).toMatch(/publicada/);
-    unwrap(publicarVersao(state, "mem_thiago", f.id, {}, crmDoSeed(state)));
+    unwrap(publicarVersao(state, "mem_thiago", f.id, {}, crmDosFlows()));
     unwrap(arquivarFlow(state, "mem_thiago", f.id));
-    expect(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "x" }, crmDoSeed(state)).ok).toBe(false);
-    expect(publicarVersao(state, "mem_thiago", f.id, {}, crmDoSeed(state)).ok).toBe(false);
+    expect(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "x" }, crmDosFlows()).ok).toBe(false);
+    expect(publicarVersao(state, "mem_thiago", f.id, {}, crmDosFlows()).ok).toBe(false);
   });
 
   it("DO-FLW-02 / 20.1 / 20.5 — a Resposta entra como Mensagem recebida na Conversa 1:1; obsoleta aceita; Nome estranho marca não conforme; métricas por Versão", () => {
     const f = flow();
     const antes = metricasDoFlow(state, f.id);
     expect(antes).toEqual({ envios: 4, respostas: 3, taxa: 0.75 });
-    const r = unwrap(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_17", valores: { formacao: "dentista", cidade: "Osasco", aceite: true } }, crmDoSeed(state)));
+    const r = unwrap(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_17", valores: { formacao: "dentista", cidade: "Osasco", aceite: true } }, crmDosFlows()));
     expect(r.mensagem.direction).toBe("recebida");
     expect(r.mensagem.respostaDeFlow?.naoConforme).toBeUndefined();
     expect(r.conversa.id).toBe("cnv_17");
     expect(metricasDoFlow(state, f.id)).toEqual({ envios: 4, respostas: 4, taxa: 1 });
-    unwrap(publicarVersao(state, "mem_thiago", f.id, {}, crmDoSeed(state)));
-    const obsoleta = unwrap(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_5", versaoId: "vfl_triagem_1", valores: { formacao: "medico", cidade: "x", aceite: true, inventado: 1 } }, crmDoSeed(state)));
+    unwrap(publicarVersao(state, "mem_thiago", f.id, {}, crmDosFlows()));
+    const obsoleta = unwrap(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_5", versaoId: "vfl_triagem_1", valores: { formacao: "medico", cidade: "x", aceite: true, inventado: 1 } }, crmDosFlows()));
     expect(obsoleta.mensagem.respostaDeFlow?.numeroDaVersao).toBe(1);
     expect(obsoleta.mensagem.respostaDeFlow?.naoConforme).toBe(true);
     expect(metricasDoFlow(state, f.id, "vfl_triagem_1").respostas).toBe(5);
-    expect(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_5", versaoId: rascunho().id, valores: {} }, crmDoSeed(state)).ok).toBe(false);
+    expect(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_5", versaoId: rascunho().id, valores: {} }, crmDosFlows()).ok).toBe(false);
   });
 
   it("copiar — nasce com Proveniência, um rascunho copiado da corrente e chaves novas", () => {
@@ -746,25 +832,23 @@ describe("Flows — Versões, envio e resposta", () => {
   });
 });
 
-/** Realce (movimento §4.4): criar nomeia o Ativo; enviar ao Grupo nomeia a Mensagem — é ela que surge. */
+/** Realce (movimento §4.4): criar nomeia o Ativo — é ele que surge. */
 describe("Realce — o resultado nomeia o registro tocado", () => {
-  it("criarGrupo devolve o id do Grupo; enviarMensagemAoGrupo, o da Mensagem", () => {
-    const g = criarGrupo(state, "mem_julia", { nome: "Turma Realce", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] }, crmDoSeed(state));
+  it("criarGrupo devolve o id do Grupo", () => {
+    const g = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Turma Realce", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] }), crmDoSeed(state));
     expect(g.ok).toBe(true);
     if (!g.ok) return;
-    expect(g.id).toBe(g.value.id);
-    const m = enviarMensagemAoGrupo(state, "mem_julia", g.value.id, { content: "Acendeu?" }, crmDoSeed(state));
-    expect(m.ok).toBe(true);
-    if (m.ok) expect(m.id).toBe(m.value.mensagem.id);
+    expect(g.id).toBe(g.value.grupo.id);
   });
 });
 
 describe("criarGrupo — o Canal vem do CRM novo (Fase 15, 3.4.8)", () => {
-  const canalNovo = () => canalDeTeste({ id: "canal-da-tabela", nome: "WhatsApp da tabela", identificadorExterno: "+5511988880001" });
+  const canalNovo = () => canalDeTeste({ id: "canal-da-tabela", nome: "WhatsApp da tabela", provedor: "whatsapp-nao-oficial", identificadorExterno: "+5511988880001" });
+  const anaDaTabela = { id: "cnt-da-tabela", nome: "Ana da tabela", estado: "ativo", whatsapp: "5511900000001" };
 
   it("cria o Grupo com o Canal de crm.canais", () => {
-    const canais = [canalNovo()];
-    const r = unwrap(criarGrupo(state, "mem_julia", { nome: "Turma da tabela", canalId: "canal-da-tabela" }, { canais, contatos: [] }));
+    const crm: CrmDasFerramentas = { canais: [canalNovo()], contatos: [anaDaTabela] };
+    const { grupo: r } = unwrap(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Turma da tabela", canalId: "canal-da-tabela", participantesIniciaisContactIds: [anaDaTabela.id] }, crm), crm));
     expect(r.canalId).toBe("canal-da-tabela");
     expect(r.tipoDeCanal).toBe("whatsapp");
     expect(participacoesVigentes(r).some((p) => p.canalParticipanteId === "canal-da-tabela")).toBe(true);
@@ -772,34 +856,32 @@ describe("criarGrupo — o Canal vem do CRM novo (Fase 15, 3.4.8)", () => {
   });
 
   it("recusa 'Canal não encontrado' quando crm.canais não traz o Canal", () => {
-    const r = criarGrupo(state, "mem_julia", { nome: "Sem Canal", canalId: "chn_wpp" }, { canais: [], contatos: [] });
+    const r = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Sem Canal", canalId: "chn_wpp" }), { canais: [], contatos: [] });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("Canal não encontrado.");
   });
 
   it("sem crm (ausente) também recusa 'Canal não encontrado' e não lança", () => {
-    const r = criarGrupo(state, "mem_julia", { nome: "Sem crm", canalId: "chn_wpp" });
+    const r = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Sem crm", canalId: "chn_wpp" }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("Canal não encontrado.");
   });
 
   it("um Canal arquivado ou desconectado em crm.canais é recusado com a frase de sempre", () => {
-    const arquivado = criarGrupo(state, "mem_julia", { nome: "A", canalId: "canal-da-tabela" }, { canais: [{ ...canalNovo(), estado: "arquivado" }], contatos: [] });
+    const arquivado = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "A", canalId: "canal-da-tabela" }), { canais: [{ ...canalNovo(), estado: "arquivado" }], contatos: [] });
     expect(arquivado.ok).toBe(false);
     if (!arquivado.ok) expect(arquivado.error).toMatch(/arquivado/);
-    const desconectado = criarGrupo(state, "mem_julia", { nome: "B", canalId: "canal-da-tabela" }, { canais: [{ ...canalNovo(), conexao: "desconectada" }], contatos: [] });
+    const desconectado = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "B", canalId: "canal-da-tabela" }), { canais: [{ ...canalNovo(), conexao: "desconectada" }], contatos: [] });
     expect(desconectado.ok).toBe(false);
     if (!desconectado.ok) expect(desconectado.error).toMatch(/desconectado/);
   });
 
   it("os Contatos escolhidos são conferidos em crm.contatos, não no modelo antigo", () => {
-    const comContato = criarGrupo(state, "mem_julia", { nome: "Com Contato", canalId: "canal-da-tabela", participantesIniciaisContactIds: ["cnt-da-tabela"] }, {
-      canais: [canalNovo()],
-      contatos: [{ id: "cnt-da-tabela", nome: "Ana da tabela", estado: "ativo", whatsapp: "5511900000001" }],
-    });
+    const crm: CrmDasFerramentas = { canais: [canalNovo()], contatos: [anaDaTabela] };
+    const comContato = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Com Contato", canalId: "canal-da-tabela", participantesIniciaisContactIds: ["cnt-da-tabela"] }, crm), crm);
     expect(comContato.ok).toBe(true);
-    if (comContato.ok) expect(participacoesVigentes(comContato.value).some((p) => p.contactId === "cnt-da-tabela")).toBe(true);
-    const semContato = criarGrupo(state, "mem_julia", { nome: "Sem Contato", canalId: "canal-da-tabela", participantesIniciaisContactIds: ["cnt_22"] }, { canais: [canalNovo()], contatos: [] });
+    if (comContato.ok) expect(participacoesVigentes(comContato.value.grupo).some((p) => p.contactId === "cnt-da-tabela")).toBe(true);
+    const semContato = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Sem Contato", canalId: "canal-da-tabela", participantesIniciaisContactIds: ["cnt_22"] }), { canais: [canalNovo()], contatos: [] });
     expect(semContato.ok).toBe(false);
   });
 });
@@ -808,7 +890,7 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
   const vazio: CrmDasFerramentas = { canais: [], contatos: [] };
 
   it("Grupo — sincronizar com o Canal fora de crm.canais deixa o Grupo órfão, mesmo que o modelo antigo tenha o Canal", () => {
-    const g = unwrap(sincronizarGrupo(state, "mem_julia", "grp_turma_02", vazio));
+    const g = unwrap(sincronizarGrupo(state, "mem_julia", "grp_turma_02", { doProvedor: null }, vazio));
     expect(g.sincronizacao.estado).toBe("orfao");
   });
 
@@ -816,7 +898,7 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
     const r = adicionarParticipantes(state, "mem_julia", "grp_turma_02", { contactIds: ["cnt_20"] }, vazio);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("Canal não encontrado.");
-    const sem = regenerarLinkDeConvite(state, "mem_julia", "grp_turma_02");
+    const sem = regenerarLinkDeConvite(state, "mem_julia", "grp_turma_02", { linkDeConvite: "https://chat.whatsapp.com/X" });
     expect(sem.ok).toBe(false);
     if (!sem.ok) expect(sem.error).toBe("Canal não encontrado.");
   });
@@ -831,12 +913,11 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
     if (!fora.ok) expect(fora.error).toMatch(/não está ativo/);
   });
 
-  it("Grupo — enviar ao Grupo confere o Canal em crm.canais, e a Conversa do Grupo continua em state.conversations (F14-D-05)", () => {
-    const sem = enviarMensagemAoGrupo(state, "mem_julia", "grp_turma_01", { content: "Oi" }, vazio);
+  it("Grupo — enviar ao Grupo confere o Canal em crm.canais (a Conversa do Grupo mora nas tabelas desde a 6.6.6)", () => {
+    const sem = conferirEnvioAoGrupo(state, "mem_julia", "grp_turma_01", { conteudo: "Oi" }, vazio);
     expect(sem.ok).toBe(false);
-    const r = unwrap(enviarMensagemAoGrupo(state, "mem_julia", "grp_turma_01", { content: "Aula amanhã!" }, crmDoSeed(state)));
-    expect(state.conversations.some((c) => c.id === r.conversa.id)).toBe(true);
-    expect(r.conversa.groupIdentifier?.externalId).toBe(grupo("grp_turma_01").identificadorExterno);
+    const r = unwrap(conferirEnvioAoGrupo(state, "mem_julia", "grp_turma_01", { conteudo: "Aula amanhã!" }, crmDoSeed(state)));
+    expect(r.identificadorExterno).toBe(grupo("grp_turma_01").identificadorExterno);
   });
 
   it("Grupo — o nome do Canal e do Contato no Registro vêm de crm", () => {
@@ -851,11 +932,11 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
   it("Comunidade — sincronizar com o Canal fora de crm.canais deixa a Comunidade órfã; criar confere o Canal de crm.canais", () => {
     const c = unwrap(sincronizarComunidade(state, "mem_julia", COMUNIDADE_ALUNOS_ID, vazio));
     expect(c.sincronizacao.estado).toBe("orfao");
-    const canais = [canalDeTeste({ id: "canal-da-tabela", nome: "WhatsApp da tabela" })];
-    const nova = unwrap(criarComunidade(state, "mem_julia", { nome: "Mentoria da tabela", canalId: "canal-da-tabela" }, { canais, contatos: [] }));
+    const canais = [canalDeTeste({ id: "canal-da-tabela", nome: "WhatsApp da tabela", provedor: "whatsapp-nao-oficial" })];
+    const nova = unwrap(criarComunidade(state, "mem_julia", naComunidade({ nome: "Mentoria da tabela", canalId: "canal-da-tabela" }), { canais, contatos: [] }));
     expect(nova.comunidade.canalId).toBe("canal-da-tabela");
     expect(nova.grupoDeAvisos.canalId).toBe("canal-da-tabela");
-    const recusa = criarComunidade(state, "mem_julia", { nome: "Sem Canal", canalId: "chn_wpp" }, vazio);
+    const recusa = criarComunidade(state, "mem_julia", naComunidade({ nome: "Sem Canal", canalId: "chn_wpp" }), vazio);
     expect(recusa.ok).toBe(false);
     if (!recusa.ok) expect(recusa.error).toBe("Canal não encontrado.");
   });
@@ -865,7 +946,7 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
     const r = publicarVersao(state, "mem_thiago", f.id, {}, vazio);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe("Canal não encontrado.");
-    unwrap(publicarVersao(state, "mem_thiago", f.id, {}, crmDoSeed(state)));
+    unwrap(publicarVersao(state, "mem_thiago", f.id, {}, crmDosFlows()));
     const orfao = unwrap(sincronizarFlow(state, "mem_julia", f.id, vazio));
     expect(orfao.sincronizacao.estado).toBe("orfao");
   });
@@ -874,7 +955,7 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
     const f = flow();
     const sem = enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "x" }, vazio);
     expect(sem.ok).toBe(false);
-    const r = unwrap(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "Me conta sobre você?" }, crmDoSeed(state)));
+    const r = unwrap(enviarFlow(state, "mem_julia", { flowId: f.id, conversationId: "cnv_5", corpo: "Me conta sobre você?" }, crmDosFlows()));
     expect(state.conversations.find((c) => c.id === "cnv_5")?.messages.at(-1)?.id).toBe(r.mensagem.id);
   });
 
@@ -886,7 +967,7 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
     const semContato = receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_17", valores: { formacao: "dentista", cidade: "Osasco", aceite: true } }, vazio);
     expect(semContato.ok).toBe(false);
     if (!semContato.ok) expect(semContato.error).toBe("Contato não encontrado.");
-    unwrap(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_17", valores: { formacao: "dentista", cidade: "Osasco", aceite: true } }, crmDoSeed(state)));
+    unwrap(receberRespostaDeFlow(state, { flowId: f.id, contactId: "cnt_17", valores: { formacao: "dentista", cidade: "Osasco", aceite: true } }, crmDosFlows()));
   });
 });
 
@@ -894,34 +975,190 @@ describe("Grupo, Comunidade e Flow conferem Canal e Contato no CRM novo (Fase 15
 // O Canal do Grupo e do Flow existe só em `crm.canais` (o que o servidor lê da tabela): o envio, a abertura
 // de atendimento e a Resposta de Flow o acham ali (15-42: o estado nem é consultado).
 describe("Ferramentas — o Canal vem só de crm.canais (15-33, 15-42)", () => {
-  it("enviarMensagemAoGrupo envia pelo Canal que só existe em crm.canais", () => {
+  it("conferirEnvioAoGrupo aceita o Canal que só existe em crm.canais", () => {
     const crm = crmDoSeed(state);
     const t1 = grupo("grp_turma_01");
-    const r = unwrap(enviarMensagemAoGrupo(state, "mem_julia", t1.id, { content: "Aula amanhã!" }, crm));
-    expect(r.mensagem.direction).toBe("enviada");
-    expect(r.conversa.messages.at(-1)?.id).toBe(r.mensagem.id);
+    expect(unwrap(conferirEnvioAoGrupo(state, "mem_julia", t1.id, { conteudo: "Aula amanhã!" }, crm)).canalId).toBe(t1.canalId);
   });
 
   it("enviarFlow envia pelo Canal publicador que só existe em crm.canais", () => {
-    const crm = crmDoSeed(state);
+    const crm = crmDosFlows();
     const r = unwrap(enviarFlow(state, "mem_julia", { flowId: flow().id, conversationId: "cnv_5", corpo: "Me conta sobre você?" }, crm));
     expect(state.conversations.find((c) => c.id === "cnv_5")?.messages.at(-1)?.id).toBe(r.mensagem.id);
   });
 
-  it("enviarLinkDeConvite abre a Conversa 1:1 pelo Canal que só existe em crm.canais", () => {
+  it("o convite do Grupo confere o Canal que só existe em crm.canais", () => {
     const crm = crmDoSeed(state);
-    const g = unwrap(criarGrupo(state, "mem_julia", { nome: "Convites", canalId: "chn_wpp" }, crm));
-    const r = unwrap(enviarLinkDeConvite(state, "mem_julia", g.id, ["cnt_22"], crm));
-    expect(r.falhas.map((f) => f.motivo).join(" ")).not.toContain("Canal não encontrado");
+    const { grupo: g } = unwrap(criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Convites", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_23"] }), crm));
+    const r = unwrap(conferirEnvioDeConvite(state, "mem_julia", g.id, ["cnt_22"], crm));
+    expect(r.canalId).toBe("chn_wpp");
+    expect(r.convites.map((c) => c.contactId)).toEqual(["cnt_22"]);
+    expect(conferirEnvioDeConvite(state, "mem_julia", g.id, ["cnt_22"], { canais: [], contatos: [] }).ok).toBe(false);
   });
 
   it("receberRespostaDeFlow recebe pelo Canal que só existe em crm.canais", () => {
-    const crm = crmDoSeed(state);
+    const crm = crmDosFlows();
     unwrap(receberRespostaDeFlow(state, { flowId: flow().id, contactId: "cnt_17", valores: { formacao: "dentista", cidade: "Osasco", aceite: true } }, crm));
   });
 
   it("um Canal que crm.canais não tem continua recusado", () => {
-    const r = enviarMensagemAoGrupo(state, "mem_julia", grupo("grp_turma_01").id, { content: "x" }, { canais: [], contatos: [] });
+    const r = conferirEnvioAoGrupo(state, "mem_julia", grupo("grp_turma_01").id, { conteudo: "x" }, { canais: [], contatos: [] });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("Sessão 6 — o WhatsApp responde, a plataforma grava (6.2.1, 6.3.1)", () => {
+  it("6.2.1 — o número oficial não administra Grupos; o não oficial não publica Flows", () => {
+    const oficial = crmDosFlows();
+    const criar = criarGrupo(state, "mem_julia", criadoNoProvedor({ nome: "Pela Cloud", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] }, oficial), oficial);
+    expect(criar.ok).toBe(false);
+    if (!criar.ok) expect(criar.error).toBe("Este número não administra grupos.");
+    const importar = importarGruposDoCanal(state, "mem_rafael", "chn_wpp", { grupos: gruposDoDemo() }, oficial);
+    expect(importar.ok).toBe(false);
+    if (!importar.ok) expect(importar.error).toBe("Este número não administra grupos.");
+    const flowNoNaoOficial = criarFlow(state, "mem_julia", { nome: "Pesquisa", categoria: "pesquisa", canalId: "chn_wpp" }, crmDoSeed(state));
+    expect(flowNoNaoOficial.ok).toBe(false);
+    if (!flowNoNaoOficial.ok) expect(flowNoNaoOficial.error).toBe("Este número não publica Flows.");
+    const publicar = publicarVersao(state, "mem_thiago", FLOW_TRIAGEM_ID, {}, crmDoSeed(state));
+    expect(publicar.ok).toBe(false);
+    if (!publicar.ok) expect(publicar.error).toBe("Este número não publica Flows.");
+  });
+
+  it("as Ferramentas que gravam a resposta do WhatsApp não passam por POST /operacoes (o cliente forjaria a resposta)", () => {
+    for (const nome of ["criarGrupo", "importarGruposDoCanal", "sincronizarGrupo", "editarGrupo", "regenerarLinkDeConvite", "adicionarParticipantes", "removerParticipante", "promoverParticipante", "rebaixarParticipante", "sairDoGrupo", "aprovarPedidoDeEntrada", "recusarPedidoDeEntrada", "criarComunidade", "vincularGrupoAComunidade"]) {
+      expect(ehNomeDeOperacao(nome), nome).toBe(false);
+    }
+    for (const nome of ["arquivarGrupo", "restaurarGrupo", "ativarCaptacao", "inativarCaptacao", "definirCanalDoGrupo", "zerarCliques", "editarCaptacaoDoGrupo", "arquivarComunidade"]) {
+      expect(ehNomeDeOperacao(nome), nome).toBe(true);
+    }
+  });
+
+  it("criar — quem o WhatsApp não pôs no grupo volta em `naoAdicionados`, sem Participação (o convite resolve)", () => {
+    const pedido = criadoNoProvedor({ nome: "Turma com privacidade", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22", "cnt_23"] }, crmDoSeed(state), ["cnt_23"]);
+    const { grupo: g, naoAdicionados } = unwrap(criarGrupo(state, "mem_julia", pedido, crmDoSeed(state)));
+    expect(naoAdicionados).toEqual(["cnt_23"]);
+    expect(participacoesVigentes(g).some((p) => p.contactId === "cnt_23")).toBe(false);
+    expect(participacoesVigentes(g).some((p) => p.contactId === "cnt_22")).toBe(true);
+    expect(state.activity.find((a) => a.action === "Grupo criado" && a.objectId === g.id)?.detail).toMatch(/1 não entrou/);
+  });
+
+  it("criar — o número com ou sem o nono dígito é o mesmo celular", () => {
+    const pedido = criadoNoProvedor({ nome: "Nono dígito", canalId: "chn_wpp", participantesIniciaisContactIds: ["cnt_22"] });
+    // a Evolution devolve o número sem o 9 (5511 70025977 em vez de 5511 970025977)
+    const semNove = { ...pedido, doProvedor: { ...pedido.doProvedor, participantes: pedido.doProvedor.participantes.map((p) => (p.numero === "5511970025977" ? { ...p, numero: "551170025977" } : p)) } };
+    const { grupo: g, naoAdicionados } = unwrap(criarGrupo(state, "mem_julia", semNove, crmDoSeed(state)));
+    expect(naoAdicionados).toEqual([]);
+    expect(participacoesVigentes(g).find((p) => p.contactId === "cnt_22")?.identificadorExternoDoParticipante).toBe("551170025977");
+  });
+
+  it("sincronizar espelha o que o WhatsApp mostra: nome trocado no celular, quem entrou, quem saiu e o Papel do número", () => {
+    const t2 = grupo("grp_turma_02");
+    const quemSai = participacoesVigentes(t2).find((p) => p.contactId === "cnt_11");
+    if (!quemSai) throw new Error("o seed precisa do cnt_11 na Turma #02");
+    const remoto = remotoDe(t2, { nome: "Turma #02 (renomeada no celular)" });
+    const mostrado: GrupoDoProvedor = {
+      ...remoto,
+      participantes: [...remoto.participantes.filter((p) => p.numero !== quemSai.identificadorExternoDoParticipante), { identificador: "5511999007788@s.whatsapp.net", numero: "5511999007788", papel: "membro" }],
+    };
+    const crm = crmDaOperacao(state, "sincronizarGrupo", [t2.id, { doProvedor: mostrado }]);
+    expect(crm.contatosACriar?.map((c) => c.whatsapp)).toEqual(["5511999007788"]);
+    unwrap(sincronizarGrupo(state, "mem_julia", t2.id, { doProvedor: mostrado }, crm));
+    expect(t2.nome).toBe("Turma #02 (renomeada no celular)");
+    expect(quemSai.saidaEm).toBeTruthy();
+    expect(quemSai.saidaEstimada).toBe(true);
+    expect(participacoesVigentes(t2).some((p) => p.contactId === "cnt_novo_5511999007788")).toBe(true);
+    const registro = state.activity.find((a) => a.action === "Grupo sincronizado" && a.objectId === t2.id);
+    expect(registro?.detail).toMatch(/1 entrou/);
+    expect(registro?.detail).toMatch(/1 saiu/);
+    // o número foi rebaixado no celular: o Grupo fica sem privilégio e o link some
+    unwrap(sincronizarGrupo(state, "mem_julia", t2.id, { doProvedor: remotoDe(t2, { papelDoCanal: "participante" }) }, crmDoSeed(state)));
+    expect(t2.sincronizacao.estado).toBe("semPrivilegio");
+    expect(t2.linkDeConvite).toBeUndefined();
+    expect(participacoesVigentes(t2).find((p) => p.canalParticipanteId === "chn_wpp")?.papel).toBe("membro");
+  });
+
+  it("sincronizar sem resposta do WhatsApp (o número não alcança mais o grupo) deixa o Grupo inacessível", () => {
+    const t2 = grupo("grp_turma_02");
+    unwrap(sincronizarGrupo(state, "mem_julia", t2.id, { doProvedor: null }, crmDoSeed(state)));
+    expect(t2.sincronizacao).toMatchObject({ estado: "inacessivel", papelDoCanal: "ausente" });
+    expect(participacoesVigentes(t2).some((p) => p.canalParticipanteId === "chn_wpp")).toBe(false);
+    expect(t2.linkDeConvite).toBeUndefined();
+  });
+
+  it("espelhar pelo provedor (o Sistema) só registra quando algo mudou", () => {
+    const t2 = grupo("grp_turma_02");
+    const antes = state.activity.length;
+    unwrap(espelharGrupoPeloProvedor(state, t2.id, remotoDe(t2), crmDoSeed(state)));
+    expect(state.activity.length).toBe(antes);
+    unwrap(espelharGrupoPeloProvedor(state, t2.id, remotoDe(t2, { descricao: "Nova descrição pelo celular" }), crmDoSeed(state)));
+    expect(t2.descricao).toBe("Nova descrição pelo celular");
+    expect(state.activity.find((a) => a.action === "Grupo conferido no WhatsApp" && a.objectId === t2.id)?.actor.kind).toBe("system");
+  });
+
+  it("adicionar — quem o WhatsApp recusou (privacidade) volta com o motivo, sem Participação", () => {
+    const r = unwrap(adicionarParticipantes(state, "mem_julia", "grp_turma_02", { contactIds: ["cnt_20", "cnt_22"], recusadosPeloProvedor: [{ numero: "5511970025977", motivo: "A pessoa só entra por convite." }] }, crmDoSeed(state)));
+    expect(r.adicionados.map((p) => p.contactId)).toEqual(["cnt_20"]);
+    expect(r.naoAdicionados).toEqual([{ contactId: "cnt_22", motivo: "A pessoa só entra por convite." }]);
+    expect(participacoesVigentes(grupo("grp_turma_02")).some((p) => p.contactId === "cnt_22")).toBe(false);
+  });
+
+  it("eventos do provedor — quem o WhatsApp só identifica por `@lid` entra sem Contato; sai e muda de Papel pelo mesmo identificador", () => {
+    const t2 = grupo("grp_turma_02");
+    const lid = "203040506070809@lid";
+    expect(numerosAResolver("registrarEntradaNoGrupo", state, [t2.id, { identificador: lid }], crmDoSeed(state))).toEqual([]);
+    const entrada = unwrap(registrarEntradaNoGrupo(state, t2.id, { identificador: lid, origem: "linkDeConvite" }, crmDoSeed(state)));
+    expect(entrada.contactId).toBeUndefined();
+    expect(entrada.identificadorExternoDoParticipante).toBe(lid);
+    // repetir o aviso não abre outra
+    expect(unwrap(registrarEntradaNoGrupo(state, t2.id, { identificador: lid }, crmDoSeed(state))).id).toBe(entrada.id);
+    unwrap(mudarPapelPeloProvedor(state, t2.id, { identificador: lid, papel: "administrador" }, crmDoSeed(state)));
+    expect(entrada.papel).toBe("administrador");
+    unwrap(registrarSaidaDoGrupo(state, t2.id, { identificador: lid }, crmDoSeed(state)));
+    expect(entrada.saidaEm).toBeTruthy();
+    expect(registrarEntradaNoGrupo(state, t2.id, {}, crmDoSeed(state)).ok).toBe(false);
+  });
+
+  it("eventos do provedor — a saída acha o participante com ou sem o nono dígito; o número rebaixado no celular perde o privilégio", () => {
+    const t2 = grupo("grp_turma_02");
+    const cnt11 = participacoesVigentes(t2).find((p) => p.contactId === "cnt_11");
+    if (!cnt11) throw new Error("o seed precisa do cnt_11 na Turma #02");
+    // 5511 970012370, sem o 9
+    unwrap(registrarSaidaDoGrupo(state, t2.id, { numero: "551170012370" }, crmDoSeed(state)));
+    expect(cnt11.saidaEm).toBeTruthy();
+    unwrap(mudarPapelPeloProvedor(state, t2.id, { numero: "+5511987654321", papel: "membro" }, crmDoSeed(state)));
+    expect(t2.sincronizacao.estado).toBe("semPrivilegio");
+    expect(t2.linkDeConvite).toBeUndefined();
+  });
+
+  it("importar pelo provedor (grupo criado no celular depois de conectado) entra sozinho, uma vez", () => {
+    const [doDemo] = gruposDoDemo();
+    if (!doDemo) throw new Error("o demo precisa dos Fornecedores");
+    // O grupo em que outra pessoa pôs o número não entra sozinho: espera alguém escolhê-lo em "Importar".
+    const deOutro = importarGrupoPeloProvedor(state, "chn_wpp", doDemo, crmDaOperacao(state, "importarGrupoPeloProvedor", ["chn_wpp", doDemo]));
+    expect(deOutro.ok).toBe(false);
+    expect(state.grupos.some((g) => g.identificadorExterno === doDemo.identificadorExterno)).toBe(false);
+    const fornecedores = { ...doDemo, criadoPeloCanal: true };
+    const crm = crmDaOperacao(state, "importarGrupoPeloProvedor", ["chn_wpp", fornecedores]);
+    const g = unwrap(importarGrupoPeloProvedor(state, "chn_wpp", fornecedores, crm));
+    expect(g?.origemDeCriacao).toBe("importado");
+    expect(g?.createdBy.kind).toBe("system");
+    expect(g?.captacao.estado).toBe("inativa");
+    expect(unwrap(importarGrupoPeloProvedor(state, "chn_wpp", fornecedores, crm))).toBeUndefined();
+    expect(importarGrupoPeloProvedor(state, "chn_wpp", fornecedores, crmDosFlows()).ok).toBe(false);
+  });
+
+  it("editar — a conferência devolve só o que muda (o que a api pede ao WhatsApp); a operação grava", () => {
+    const t2 = grupo("grp_turma_02");
+    const enviam = !t2.configuracoes.somenteAdministradoresEnviam;
+    const conferido = unwrap(
+      conferirEdicaoDoGrupo(state, "mem_julia", t2.id, { nome: t2.nome, descricao: "Nova", configuracoes: { somenteAdministradoresEnviam: enviam, somenteAdministradoresEditamDados: t2.configuracoes.somenteAdministradoresEditamDados } }, crmDoSeed(state)),
+    );
+    expect(conferido.nome).toBeUndefined();
+    expect(conferido.descricao).toBe("Nova");
+    expect(conferido.configuracoes).toEqual({ somenteAdministradoresEnviam: enviam });
+    unwrap(editarGrupo(state, "mem_julia", t2.id, { descricao: "Nova", configuracoes: { somenteAdministradoresEnviam: enviam } }, crmDoSeed(state)));
+    expect(t2.descricao).toBe("Nova");
+    expect(t2.configuracoes.somenteAdministradoresEnviam).toBe(enviam);
+    expect(conferirEdicaoDoGrupo(state, "mem_julia", "grp_parceiros", { nome: "X" }, crmDoSeed(state)).ok).toBe(false);
   });
 });

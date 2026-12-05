@@ -27,20 +27,18 @@ import { describe, expect, it } from "vitest";
 const CONGELADOS: readonly string[] = [];
 
 /**
- * Os arquivos de `packages/dominio/src` que citam `state.conversations`: só Grupo e Flow (F14-D-05).
- * `members.ts` passa as Conversas de Grupo ao Sucessor (D-15-08), `ia/agentes.ts` lê as do Agente,
- * `seed-ferramentas.ts` monta as duas do demo, `testes/crm-das-ferramentas.ts` as monta nos testes
- * e `types/conversa-de-grupo.ts` as descreve.
+ * Os arquivos de `packages/dominio/src` que citam `state.conversations`: só Flow e o que sobrou ao redor
+ * dele (F14-D-05). A Conversa de grupo saiu do estado na Sessão 6 (6.6.6), e com ela `grupos.ts` e
+ * `seed-ferramentas.ts` deixaram a lista. `members.ts` passa as Conversas ao Sucessor (D-15-08),
+ * `ia/agentes.ts` lê as do Agente, `testes/crm-das-ferramentas.ts` as monta nos testes e
+ * `types/conversa-de-grupo.ts` as descreve.
  */
 const DE_GRUPO_E_FLOW: readonly string[] = [
   "derive-ferramentas.ts",
   "operations/ferramentas/conversa-de-grupo.ts",
   "operations/ferramentas/flows.ts",
-  "operations/ferramentas/grupos.ts",
-  "operations/ferramentas/provedor-simulado.ts",
   "operations/ia/agentes.ts",
   "operations/members.ts",
-  "seed-ferramentas.ts",
   "testes/crm-das-ferramentas.ts",
   "types/conversa-de-grupo.ts",
 ];

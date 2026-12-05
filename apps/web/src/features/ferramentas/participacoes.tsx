@@ -6,25 +6,31 @@
  * pedir, porque nunca são eliminadas (INV-GRP-07). As ações por linha
  * (promover, rebaixar, remover) são Ferramentas externas: desligadas com o
  * motivo quando o Canal não administra o Grupo (RN-GRP-05).
+ *
+ * Sessão 6 (6.4.1): adicionar, remover, promover e rebaixar vão à api, que muda
+ * no WhatsApp e só então grava. Quem o WhatsApp recusou (a privacidade da pessoa
+ * só aceita convite) volta com o motivo e não entra.
  */
 
 import Link from "next/link";
 import { useState } from "react";
-import { useData, useRun } from "@/dados/store";
-import { adicionarParticipantes, promoverParticipante, rebaixarParticipante, recusaExternaNoGrupo, removerParticipante } from "@n1/dominio/operations";
+import { useData } from "@/dados/store";
+import { adicionarParticipantesNoWhatsapp, mudarPapelNoWhatsapp, removerParticipanteNoWhatsapp } from "@/dados/ferramentas";
+import { recusaExternaNoGrupo } from "@n1/dominio/operations";
 import { participacoesVigentes } from "@n1/dominio/derive-ferramentas";
 import type { Grupo, ParticipacaoDeGrupo } from "@n1/dominio/types";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
 import { ActionMenu, ActorAvatar, Button, ConfirmDialog, contagem, EmptyState, Field, formatarNumero, MultiSelect, Pilula, ReguaDeSecao, TextInput, Toggle } from "@/features/shell/ui";
 import { nomeDe as nomeNoLote, useNomesDoCrm } from "@/dados/crm/nomes";
-import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas, useSeletorDeContatos, montarCrmDasFerramentas } from "./crm-das-ferramentas";
+import { recusaSePronta, useCanaisDasFerramentas, useCrmDasFerramentas, useSeletorDeContatos } from "./crm-das-ferramentas";
+import { comAvisos, ENVIANDO_AO_WHATSAPP, useGestoNoWhatsapp } from "./gesto-no-whatsapp";
 import { CAUSA_DA_SAIDA_LABEL, ORIGEM_DA_PARTICIPACAO_LABEL, PAPEL_NA_PARTICIPACAO_LABEL } from "./rotulos";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo; readonly report: Report }) {
   const state = useData((data) => data);
-  const run = useRun();
+  const { executar, ocupado } = useGestoNoWhatsapp();
   const fmt = useFormat();
   const [encerradas, setEncerradas] = useState(false);
   const [adicionando, setAdicionando] = useState(false);
@@ -38,7 +44,11 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
   const canaisDoCrm = useCanaisDasFerramentas();
   const crm = useCrmDasFerramentas(canaisDoCrm);
   const nomes = useNomesDoCrm(lista.flatMap((p) => (p.contactId && !p.canalParticipanteId ? [{ tipo: "contact" as const, id: p.contactId }] : [])));
-  const externa = recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "administrador", crm));
+  const externa = ocupado ? ENVIANDO_AO_WHATSAPP : recusaSePronta(canaisDoCrm, () => recusaExternaNoGrupo(state, grupo, "administrador", crm));
+  const noWhatsapp = async (chamada: () => Promise<{ readonly avisos: readonly string[] }>, mensagem: string) => {
+    const r = await executar(chamada);
+    report(r.ok ? { ok: true } : r, r.ok ? comAvisos(mensagem, r.avisos) : "");
+  };
   const motivoAvisos = grupo.papelNaComunidade === "avisos" ? "O provedor mantém os participantes do Grupo de avisos: a plataforma só espelha." : undefined;
   const motivoAdicionar = motivoAvisos ?? externa;
 
@@ -135,13 +145,13 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
                     <ActionMenu
                       items={[
                         p.papel === "administrador"
-                          ? { label: "Rebaixar a membro", onSelect: () => report(run((data, me) => rebaixarParticipante(data, me, grupo.id, p.id, crm)), `${quem.nome} agora é membro.`), ...(motivoLinha ? { disabledReason: motivoLinha } : ehOCanal ? { disabledReason: "Rebaixar o próprio Canal tiraria da plataforma o privilégio de administrar." } : {}) }
-                          : { label: "Promover a administrador", onSelect: () => report(run((data, me) => promoverParticipante(data, me, grupo.id, p.id, crm)), `${quem.nome} agora administra.`), ...(motivoLinha ? { disabledReason: motivoLinha } : {}) },
+                          ? { label: "Rebaixar a membro", onSelect: () => void noWhatsapp(() => mudarPapelNoWhatsapp(grupo.id, p.id, "membro"), `${quem.nome} agora é membro.`), ...(motivoLinha ? { disabledReason: motivoLinha } : ehOCanal ? { disabledReason: "Rebaixar o próprio número tiraria da plataforma o privilégio de administrar." } : {}) }
+                          : { label: "Promover a administrador", onSelect: () => void noWhatsapp(() => mudarPapelNoWhatsapp(grupo.id, p.id, "administrador"), `${quem.nome} agora administra.`), ...(motivoLinha ? { disabledReason: motivoLinha } : {}) },
                         {
                           label: "Remover do Grupo",
                           destructive: true,
-                          onSelect: () => report(run((data, me) => removerParticipante(data, me, grupo.id, p.id, crm)), `${quem.nome} removido; a Participação fica encerrada na história.`),
-                          ...(motivoLinha ? { disabledReason: motivoLinha } : ehOCanal ? { disabledReason: "Para tirar o próprio Canal, use “Sair do Grupo”." } : {}),
+                          onSelect: () => void noWhatsapp(() => removerParticipanteNoWhatsapp(grupo.id, p.id), `${quem.nome} removido do grupo; a Participação fica encerrada na história.`),
+                          ...(motivoLinha ? { disabledReason: motivoLinha } : ehOCanal ? { disabledReason: "Para tirar o próprio número, use “Sair do Grupo”." } : {}),
                         },
                       ]}
                     />
@@ -158,14 +168,12 @@ export function SecaoDeParticipacoes({ grupo, report }: { readonly grupo: Grupo;
 }
 
 function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grupo: Grupo; readonly onClose: () => void; readonly report: Report }) {
-  const run = useRun();
+  const { executar, ocupado } = useGestoNoWhatsapp();
   const [ids, setIds] = useState<readonly string[]>([]);
   const [admin, setAdmin] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const canaisDoCrm = useCanaisDasFerramentas();
   // Só Contatos com WhatsApp, da api; a busca vai como `q` (3.4.8).
   const seletor = useSeletorDeContatos(ids);
-  const crm = montarCrmDasFerramentas(canaisDoCrm, seletor.contatosDoCrm);
   const jaEstao = new Set(participacoesVigentes(grupo).map((p) => p.contactId));
   const opcoes = seletor.opcoes.map((o) => ({ ...o, ...(jaEstao.has(o.value) ? { disabledReason: "Já está no Grupo." } : {}) }));
   return (
@@ -173,18 +181,28 @@ function AdicionarParticipanteDialog({ grupo, onClose, report }: { readonly grup
       modo="formulario"
       open
       title={`Adicionar participante a ${grupo.nome}`}
-      description="Ferramenta externa: o provedor adiciona; a plataforma abre a Participação com origem “adicionado” e por quem."
+      description="O WhatsApp adiciona pelo número do Grupo; a plataforma abre a Participação com origem “adicionado” e por quem."
       confirmLabel={ids.length > 1 ? `Adicionar ${formatarNumero(ids.length)}` : "Adicionar"}
-      {...(ids.length === 0 ? { confirmDisabledReason: "Escolha ao menos um Contato." } : {})}
-      onConfirm={() => {
-        const r = run((data, me) => adicionarParticipantes(data, me, grupo.id, { contactIds: ids, comoAdministrador: admin }, crm));
-        if (!r.ok) {
-          setErro(semCodigoDeRegra(r.error));
-          return;
-        }
-        report(r, `${contagem(r.value.adicionados.length, "adicionado", "adicionados")}${r.value.jaEstavam > 0 ? `; ${contagem(r.value.jaEstavam, "já estava", "já estavam")}` : ""}.`);
-        onClose();
-      }}
+      confirmCarregando={ocupado}
+      {...(ocupado ? { confirmDisabledReason: ENVIANDO_AO_WHATSAPP } : ids.length === 0 ? { confirmDisabledReason: "Escolha ao menos um Contato." } : {})}
+      onConfirm={() =>
+        void (async () => {
+          setErro(null);
+          const r = await executar(() => adicionarParticipantesNoWhatsapp(grupo.id, { contactIds: ids, comoAdministrador: admin }));
+          if (!r.ok) {
+            setErro(semCodigoDeRegra(r.error));
+            return;
+          }
+          const { adicionados, jaEstavam, naoAdicionados } = r.value.value;
+          const nomeDoContato = seletor.nomeDoContato;
+          const recusados = naoAdicionados.length === 0 ? "" : ` Não ${naoAdicionados.length === 1 ? "entrou" : "entraram"}: ${naoAdicionados.map((n) => `${nomeDoContato(n.contactId)} (${semCodigoDeRegra(n.motivo)})`).join("; ")}.`;
+          report(
+            adicionados.length === 0 && naoAdicionados.length > 0 ? { ok: false, error: `Ninguém entrou no grupo.${recusados}` } : { ok: true },
+            comAvisos(`${contagem(adicionados.length, "adicionado", "adicionados")}${jaEstavam > 0 ? `; ${contagem(jaEstavam, "já estava", "já estavam")}` : ""}.${recusados}`, r.avisos),
+          );
+          onClose();
+        })()
+      }
       onCancel={onClose}
     >
       <div className="grid gap-4">

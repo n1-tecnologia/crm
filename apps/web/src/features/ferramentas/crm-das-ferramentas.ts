@@ -15,8 +15,6 @@
 import { useMemo, useState } from "react";
 import type { Canal } from "@n1/dominio/crm/canais";
 import type { ContatoACriar, ContatoResumo } from "@n1/dominio/crm/contatos";
-import { numeroExibido, numerosAResolver } from "@n1/dominio/operations";
-import type { DataState } from "@n1/dominio/state";
 import type { ContatoDaFerramenta, CrmDasFerramentas } from "@n1/dominio/types";
 import { LIMITES_CRM } from "@n1/dominio/crm/comum";
 import { useCanais } from "@/dados/crm/canais";
@@ -84,18 +82,6 @@ export function montarCrmDasFerramentas(
     contatos: contatos.slice(0, PAGINA_MAXIMA),
     ...(contatosACriar && contatosACriar.length > 0 ? { contatosACriar } : {}),
   };
-}
-
-/**
- * O `crm` para a execução LOCAL de uma operação que cria Contato de Participante (importar Grupos,
- * Pedido de Entrada e clique de Captação simulados, RN-GRP-10): cada número ainda sem Contato ganha um
- * `ContatoACriar` só da aplicação otimista, com id do navegador. O servidor lê os Contatos de
- * `plataforma.contatos`, gera os ids dos que faltam e descarta o que o navegador mandar (15-17).
- */
-export function crmParaSimular(nome: string, state: DataState, args: readonly unknown[], canais: CanaisDasFerramentas, contatos: readonly ContatoDaFerramenta[] = []): CrmDasFerramentas {
-  const base = montarCrmDasFerramentas(canais, contatos);
-  const aCriar = numerosAResolver(nome, state, args, base).map((numero) => ({ id: crypto.randomUUID(), nome: numeroExibido(numero), whatsapp: numero }));
-  return montarCrmDasFerramentas(canais, contatos, aCriar);
 }
 
 /** O `crm` da tela, memorizado pelos Canais e Contatos (muda só quando eles mudam). */

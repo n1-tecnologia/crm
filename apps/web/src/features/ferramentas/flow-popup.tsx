@@ -534,8 +534,8 @@ export function EnviarFlowDialog({ flow, onClose, report }: { readonly flow: Flo
   // O instante de abertura: a Janela de resposta não muda enquanto o diálogo está aberto.
   const [agora] = useState(() => Date.now());
 
-  // A Conversa 1:1 segue em `state.conversations` (F14-D-05); o nome do Contato vem de POST /crm/nomes.
-  const candidatas = state.conversations.filter((c) => c.lifecycle === "ativo" && c.channelId === flow.canalId && !c.groupIdentifier && c.contactId);
+  // A Conversa 1:1 segue em `state.conversations` (F14-D-05; a de grupo saiu dali na Sessão 6); o nome do Contato vem de POST /crm/nomes.
+  const candidatas = state.conversations.filter((c) => c.lifecycle === "ativo" && c.channelId === flow.canalId && c.contactId);
   const nomes = useNomesDoCrm(candidatas.flatMap((c) => (c.contactId ? [{ tipo: "contact" as const, id: c.contactId }] : [])));
   const conversas = candidatas
     .map((c) => {

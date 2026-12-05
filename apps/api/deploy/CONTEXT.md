@@ -107,7 +107,8 @@ ssh root@VPS 'bash /tmp/n1-crm-deploy/preparar-vps.sh crm-n1-api.<ip>.nip.io /tm
 ## Limite e máscara no nginx (Fase 9)
 
 Dois arquivos, e só `/v1/public/` (rotas sem login: Formulário e Tarefa por
-link) é limitado na borda:
+link e, desde a Sessão 6, o endereço do Link de Captação, `/v1/public/captacao/<slug>`, que já entra no mesmo
+`location` sem mudar o nginx) é limitado na borda:
 
 | Arquivo (repositório) | Onde fica na VPS | O que tem |
 |---|---|---|
@@ -417,6 +418,7 @@ coisas no `api.env` do servidor (o `n1crm` o edita; reinicie com `sudo systemctl
 |---|---|
 | `EVOLUTION_API_KEY` | a chave GLOBAL da Evolution (o `AUTHENTICATION_API_KEY` do `evolution.env` da instalação da Evolution, modo 600, que só o root lê). A api a usa para criar a instância de cada Canal e apagá-la ao arquivar. Ela apaga QUALQUER instância, inclusive a `numeropvmarcos` do Financeiro: o CRM só cria e apaga `n1-<espaço>-<canal>`, mas é uma chave de poder total, então ela só vive nesse arquivo (modo 600) |
 | `EVOLUTION_CONFERENCIA_ATIVA=true` | liga a conferência de 5 min (opcional; sem ela, só o webhook atualiza a conexão) |
+| `GRUPOS_CONFERENCIA_ATIVA=true` | Sessão 6: liga a conferência diária dos Grupos (opcional; de hora em hora relê na Evolution, um por vez, os Grupos não conferidos nas últimas 24 h; sem ela, só os avisos de grupo do webhook os atualizam) |
 | `PERMITIR_CONEXAO_SIMULADA` | **não defina em produção.** Sem ela, "Simular conexão" não existe (a rota responde 404). Se algum Canal de demonstração precisar dela, defina `true` e reinicie |
 
 **Antes do primeiro "Conectar", rode a fumaça** (com `EVOLUTION_API_KEY` já no `api.env`):
@@ -434,8 +436,8 @@ porque, depois de um `connect`, a Evolution 2.4.0 ainda lista a instância (`clo
 o passo confere por até ~10 s antes de reprovar. Para rodá-la na VM carregue o `api.env` antes
 (`set -a; . /opt/n1-crm/shared/api.env; set +a`): o comando lê `EVOLUTION_URL`, `EVOLUTION_API_KEY` e `API_URL_PUBLICA` do ambiente.
 
-**Depois de publicar uma versão que muda os eventos do webhook (4.4.5: tique, apagada e editada)**, a instância que já estava
-conectada continua com a lista velha. Reaplique-a, sem novo QR code e sem trocar o segredo:
+**Depois de publicar uma versão que muda os eventos do webhook (4.4.5: tique, apagada e editada; Sessão 6: os avisos de grupo
+`GROUPS_UPSERT`, `GROUP_UPDATE` e `GROUP_PARTICIPANTS_UPDATE`)**, a instância que já estava conectada continua com a lista velha. Reaplique-a, sem novo QR code e sem trocar o segredo:
 
 ```bash
 cd /opt/n1-crm/current && set -a && . /opt/n1-crm/shared/api.env && set +a \
@@ -630,6 +632,23 @@ e-mail cujo servidor resolva para um endereço dessas faixas é recusada.
 de revogação, o token fica só apagado do nosso lado); se o SMTP do Microsoft 365 com senha ainda é aceito (A11: há uma
 retirada anunciada do login básico, sem data confirmada aqui); a autoridade `common` do login da Microsoft para contas
 pessoais e de trabalho (A12). O roteiro é o `17-PROVA-REAL.md` da fase.
+
+## Conversas de grupo (Sessão 6)
+
+A `018` leva a Conversa de um Grupo do modelo antigo (`plataforma.registros`, coleção `conversations`) para
+`plataforma.conversas` e **apaga as linhas antigas de `registros`** depois de copiá-las para `plataforma.registros_crm_antigo`
+(ver `src/persistencia/CONTEXT.md`). Depois de aplicada é imutável (voltar seria uma `019`, ou o backup).
+
+1. Backup manual do schema `plataforma` (`pg_dump -Fc --schema=plataforma --no-owner --no-acl`), restaurado num Postgres
+   descartável para conferir as contagens, como antes da `013` e da `017`.
+2. `npm run migrar -w @n1/api -- --seco`: só as migrações ainda não aplicadas (a `018`, e a `017` se ainda não subiu) devem
+   aparecer `pendente`.
+3. `publicar.sh` (o `instalar-release.sh` roda `migrar` e `banco:conceder`). **Só o `publicar.sh` do dono aplica a `018` em
+   produção.** A api e a web desta versão sobem juntas, api primeiro: a web velha procuraria a Conversa de grupo no estado, que
+   já não a tem.
+4. Depois: `npm run canal:atualizar-webhook-evolution -w @n1/api` para as instâncias já ligadas assinarem os avisos de grupo
+   (ver "Evolution API"), e, se o dono quiser, o drop-in de `GRUPOS_CONFERENCIA_ATIVA=true`. Sem `MENSAGERIA_WORKER_ATIVO=true`
+   nada de grupo entra nem sai.
 
 ## Por que assim
 

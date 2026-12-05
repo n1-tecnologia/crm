@@ -121,6 +121,9 @@ function digitosDoDestino(valor: string): string {
   return valor.replace(/\D/g, "");
 }
 
+/** O identificador de um grupo do WhatsApp como a Evolution o devolve: dígitos (às vezes com um hífen) e `@g.us`. */
+const JID_DE_GRUPO = /^\d+(-\d+)?@g\.us$/;
+
 export function criarProvedorEvolution(opcoes: OpcoesDoProvedorEvolution): ProvedorDeMensageria {
   const cliente = criarClienteDaEvolution({
     url: opcoes.url,
@@ -165,15 +168,19 @@ export function criarProvedorEvolution(opcoes: OpcoesDoProvedorEvolution): Prove
     async enviar(canal: CanalParaProvedor, envio: EnvioAoProvedor): Promise<ResultadoDoEnvio> {
       const credencial = lerCredencial(canal);
       if (!credencial) return recusa(FALHAS.semCredencial.codigo, FALHAS.semCredencial.motivo);
-      if (envio.destino.tipo !== "whatsapp") return recusa("DESTINO_INVALIDO", "Este Canal só envia para um número de WhatsApp.");
-      const numero = digitosDoDestino(envio.destino.valor);
+      // Sessão 6 (6.6.5): a Mensagem ao Grupo vai ao identificador do grupo como o WhatsApp o conhece (`…@g.us`), sem tirar
+      // o que não é dígito; a Evolution aceita o grupo no mesmo campo `number`.
+      const paraGrupo = envio.destino.tipo === "grupo";
+      if (envio.destino.tipo !== "whatsapp" && !paraGrupo) return recusa("DESTINO_INVALIDO", "Este Canal só envia para um número de WhatsApp.");
+      if (paraGrupo && !JID_DE_GRUPO.test(envio.destino.valor)) return recusa("DESTINO_INVALIDO", "O identificador do grupo não é válido.");
+      const numero = paraGrupo ? envio.destino.valor : digitosDoDestino(envio.destino.valor);
       const texto = envio.conteudo ?? "";
       // 4.4.4: a resposta citada leva o id da Mensagem, o chat, de quem ela era e o texto que aparece na citação.
       const citada: CitacaoParaEvolution | undefined =
         envio.emRespostaAIdExterno === undefined
           ? undefined
           : {
-              key: { id: envio.emRespostaAIdExterno, remoteJid: `${numero}@s.whatsapp.net`, fromMe: envio.emRespostaADetalhes?.nossa ?? false },
+              key: { id: envio.emRespostaAIdExterno, remoteJid: paraGrupo ? numero : `${numero}@s.whatsapp.net`, fromMe: envio.emRespostaADetalhes?.nossa ?? false },
               message: { conversation: envio.emRespostaADetalhes?.texto ?? "" },
             };
       const comCitacao = citada === undefined ? {} : { citada };

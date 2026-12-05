@@ -6,7 +6,10 @@
  * O traçador (15-22, Task 1): criar um Grupo com dois Contatos da ficha nova. As coleções do CRM
  * antigo no seed (Contatos, Canais) ficam VAZIAS aqui, então tudo o que a tela mostra vem da api
  * falsa (`fetch` falso): `GET /canais`, `GET /contatos?comIdentificador=whatsapp` e `POST /crm/nomes`.
- * A operação sai com o `crm` do navegador como último argumento (o servidor o descarta e relê, 15-07).
+ *
+ * Sessão 6 (6.4.1): criar, importar e adicionar participante não passam mais por `run()`: vão às rotas
+ * `/ferramentas/…` da api (que fala com o WhatsApp), e nada sai por `POST /operacoes`. Os Pedidos de
+ * Entrada e a criação de Comunidade saíram da tela (6.1.2, opção A).
  */
 
 import type { ReactNode } from "react";
@@ -24,13 +27,13 @@ import { AbaFlows } from "./aba-flows";
 import { AbaGrupos } from "./aba-grupos";
 import { ConversaDoGrupo } from "./conversa-do-grupo";
 import { ComunidadeCompleta } from "./comunidade-popup";
-import { CriarComunidadeDialog } from "./criar-comunidade-dialog";
 import { CriarFlowDialog } from "./criar-flow-dialog";
 import { CriarGrupoDialog } from "./criar-grupo-dialog";
-import { EnviarFlowDialog } from "./flow-popup";
+import { EnviarFlowDialog, FlowCompleto } from "./flow-popup";
+import { GrupoCompleto } from "./grupo-popup";
 import { ImportarGruposDialog } from "./importar-grupos-dialog";
+import { CriarLinkDialog } from "./links-de-captacao";
 import { SecaoDeParticipacoes } from "./participacoes";
-import { SecaoDePedidosDeEntrada } from "./pedidos-de-entrada";
 
 const { obterSessao } = vi.hoisted(() => ({ obterSessao: vi.fn() }));
 vi.mock("@/autenticacao/cliente-navegador", () => ({
@@ -46,6 +49,8 @@ vi.mock("next/navigation", () => ({
 const CANAL = "55555555-5555-4555-8555-555555555555";
 /** O Canal do seed (`chn_wpp`) como a tabela o devolve: os Grupos do seed apontam para ele. */
 const CANAL_DO_SEED = "chn_wpp";
+/** O WhatsApp oficial: só ele publica Flows (6.2.1). */
+const CANAL_OFICIAL = "66666666-6666-4666-8666-666666666666";
 const CONTATO_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const CONTATO_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 /** Um Contato sem Identificador de WhatsApp: a api só o devolve quando o filtro `comIdentificador` não vem. */
@@ -104,9 +109,13 @@ beforeEach(() => {
   // Sem as coleções do CRM antigo: tudo o que a tela mostra de Canal e Contato vem da api.
   Object.assign(state, { contacts: [], channels: [] });
   gravados = [];
-  canaisDaApi = [canal({ id: CANAL, nome: "WhatsApp Vendas" }), canal({ id: CANAL_DO_SEED, nome: "Canal do CRM novo", identificadorExterno: "+5511987654321" })];
+  canaisDaApi = [
+    canal({ id: CANAL, nome: "WhatsApp Vendas" }),
+    canal({ id: CANAL_DO_SEED, nome: "Canal do CRM novo", identificadorExterno: "+5511987654321" }),
+    canal({ id: CANAL_OFICIAL, nome: "WhatsApp Oficial", provedor: "whatsapp-cloud", identificadorExterno: "+5511900000009" }),
+  ];
   nomesDaApi = { [CONTATO_A]: "Ana Lima", [CONTATO_B]: "Bruno Reis" };
-  fetchMock = vi.fn(async (url: string, init?: { body?: string }) => {
+  fetchMock = vi.fn(async (url: string, init?: { body?: string; method?: string }) => {
     const caminho = String(url).replace("http://api", "");
     const parametros = new URL(`http://x${caminho}`).searchParams;
     if (caminho.startsWith("/crm/nomes")) {
@@ -117,6 +126,30 @@ beforeEach(() => {
     if (caminho.startsWith("/canais")) {
       const itens = parametros.get("estado") === "arquivado" ? [] : canaisDaApi;
       return resposta({ ok: true, itens, total: itens.length });
+    }
+    // As rotas de Grupo da Sessão 6: a api falsa responde o caminho feliz.
+    if (caminho === "/ferramentas/grupos" && init?.method === "POST") {
+      return resposta({ ok: true, dados: { ok: true, value: { grupo: { id: "grp_novo" }, naoAdicionados: [] }, avisos: [], naoAdicionados: [] } });
+    }
+    if (/^\/ferramentas\/canais\/[^/]+\/grupos-no-whatsapp$/.test(caminho)) {
+      return resposta({
+        ok: true,
+        dados: {
+          grupos: [
+            { identificadorExterno: "120363309999999991@g.us", nome: "Fornecedores Full Face", participantes: 3, papelDoCanal: "administrador" },
+            { identificadorExterno: "120363309999999992@g.us", nome: "Turma antiga", participantes: 8, papelDoCanal: "participante", grupoId: "grp_turma_01" },
+          ],
+        },
+      });
+    }
+    if (/^\/ferramentas\/canais\/[^/]+\/importar-grupos$/.test(caminho)) {
+      return resposta({ ok: true, dados: { ok: true, value: { importados: [{ id: "grp_importado" }], jaExistiam: 0 }, avisos: [] } });
+    }
+    if (/^\/ferramentas\/grupos\/[^/]+\/participantes$/.test(caminho)) {
+      return resposta({
+        ok: true,
+        dados: { ok: true, value: { adicionados: [{ id: "ptc_x" }], jaEstavam: 0, naoAdicionados: [{ contactId: CONTATO_B, motivo: "A privacidade da pessoa só aceita entrar por convite." }] }, avisos: [] },
+      });
     }
     if (caminho.startsWith("/contatos")) {
       const q = (parametros.get("q") ?? "").toLowerCase();
@@ -163,6 +196,8 @@ async function montar(filho: ReactNode) {
 }
 
 const chamadasA = (caminho: RegExp) => fetchMock.mock.calls.filter(([url]) => caminho.test(String(url)));
+/** O corpo JSON do pedido `n` (0 = o primeiro) que foi a `caminho`. */
+const corpoDe = (caminho: RegExp, n = 0) => JSON.parse(String((chamadasA(caminho)[n]?.[1] as { body?: string } | undefined)?.body ?? "null")) as Record<string, unknown> | null;
 
 // ── Task 1 (traçador): criar Grupo com dois Contatos da ficha nova ────────────────────────────────
 
@@ -172,7 +207,7 @@ describe("Criar Grupo no CRM novo (15-22, traçador)", () => {
     await montar(<CriarGrupoDialog open onClose={() => undefined} onCreated={aoCriar} />);
     fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Turma Full Face" } });
     // O Canal vem de GET /canais (o store está vazio).
-    fireEvent.click(screen.getByLabelText(/Canal administrador/));
+    fireEvent.click(screen.getByLabelText(/Número que cria o grupo/));
     await waitFor(() => expect(screen.getByRole("option", { name: /WhatsApp Vendas/ })).toBeTruthy());
     fireEvent.click(screen.getByRole("option", { name: /WhatsApp Vendas/ }));
     return aoCriar;
@@ -197,7 +232,7 @@ describe("Criar Grupo no CRM novo (15-22, traçador)", () => {
     expect(chamadasA(/\/contatos\?/).every(([url]) => /comIdentificador=whatsapp/.test(String(url)))).toBe(true);
   });
 
-  it("(b) escolher o Canal K e os Contatos A e B cria o Grupo: criarGrupo leva os ids novos e o `crm` do navegador", async () => {
+  it("(b) escolher o número K e os Contatos A e B cria o Grupo pela api (POST /ferramentas/grupos), nunca por POST /operacoes", async () => {
     const aoCriar = await abrirEPreencher();
     await escolherParticipantes("Ana Lima", "Bruno Reis");
 
@@ -205,27 +240,22 @@ describe("Criar Grupo no CRM novo (15-22, traçador)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Criar Grupo" }));
     });
 
-    const chamada = gravados[0]?.chamadas[0];
-    expect(chamada?.nome).toBe("criarGrupo");
-    expect(chamada?.args[0]).toMatchObject({ canalId: CANAL, participantesIniciaisContactIds: [CONTATO_A, CONTATO_B] });
-    const crm = chamada?.args[1] as { canais: Array<{ id: string }>; contatos: Array<{ id: string }> };
-    expect(crm.canais.map((c) => c.id)).toContain(CANAL);
-    expect(crm.contatos.map((c) => c.id).sort()).toEqual([CONTATO_A, CONTATO_B]);
-    // O Grupo nasce com uma Participação por Contato, com o id de plataforma.contatos.
-    const grupo = gravados[0]?.copia.grupos.find((g) => g.nome === "Turma Full Face");
-    expect(grupo?.canalId).toBe(CANAL);
-    expect(grupo?.participacoes.filter((p) => p.contactId === CONTATO_A)).toHaveLength(1);
-    expect(grupo?.participacoes.filter((p) => p.contactId === CONTATO_B)).toHaveLength(1);
-    expect(aoCriar).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(aoCriar).toHaveBeenCalledWith("grp_novo"));
+    expect(corpoDe(/\/ferramentas\/grupos$/)).toMatchObject({ canalId: CANAL, nome: "Turma Full Face", participantesIniciaisContactIds: [CONTATO_A, CONTATO_B] });
+    // A Comunidade e a aprovação de entrada não viajam: a Evolution não as tem (6.1.2).
+    const corpo = corpoDe(/\/ferramentas\/grupos$/);
+    expect(corpo).not.toHaveProperty("comunidadeId");
+    expect(corpo?.configuracoes).not.toHaveProperty("administradoresAprovamEntrada");
+    expect(gravados).toHaveLength(0);
   });
 
-  it("(c) borda UCR-08: um Contato sem WhatsApp não aparece no seletor, e escolher o mesmo Contato duas vezes não duplica a Participação", async () => {
+  it("(c) borda UCR-08: um Contato sem WhatsApp não aparece no seletor, e escolher o mesmo Contato duas vezes não o repete no pedido", async () => {
     await abrirEPreencher();
     fireEvent.click(abrirParticipantes());
     await waitFor(() => expect(screen.getByRole("option", { name: /Ana Lima/ })).toBeTruthy());
     expect(screen.queryByRole("option", { name: /Carla Sem Zap/ })).toBeNull();
 
-    // Ana entra, sai e entra de novo; Ana como Criador a tira de Participantes (um papel por Contato).
+    // Ana entra, sai e entra de novo.
     fireEvent.click(screen.getByRole("option", { name: /Ana Lima/ }));
     fireEvent.click(screen.getByRole("option", { name: /Ana Lima/ }));
     fireEvent.click(screen.getByRole("option", { name: /Ana Lima/ }));
@@ -233,14 +263,12 @@ describe("Criar Grupo no CRM novo (15-22, traçador)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Criar Grupo" }));
     });
-    const chamada = gravados[0]?.chamadas[0];
-    expect(chamada?.args[0]).toMatchObject({ participantesIniciaisContactIds: [CONTATO_A] });
-    const grupo = gravados[0]?.copia.grupos.find((g) => g.nome === "Turma Full Face");
-    expect(grupo?.participacoes.filter((p) => p.contactId === CONTATO_A)).toHaveLength(1);
+    await waitFor(() => expect(chamadasA(/\/ferramentas\/grupos$/)).toHaveLength(1));
+    expect(corpoDe(/\/ferramentas\/grupos$/)).toMatchObject({ participantesIniciaisContactIds: [CONTATO_A] });
   });
 });
 
-// ── Task 2: Grupos — importar, aba, Participações, Pedidos de Entrada e a Conversa do Grupo ──────────
+// ── Task 2: Grupos — importar, aba, Participações e a Conversa do Grupo ───────────────────────────────
 
 const grupoDoSeed = (id: string) => {
   const g = state.grupos.find((x) => x.id === id);
@@ -269,57 +297,29 @@ describe("Grupos no CRM novo (15-22)", () => {
     expect(screen.getByText(semNome?.identificadorExternoDoParticipante ?? "?")).toBeTruthy();
   });
 
-  it("(e) os Pedidos de Entrada nomeiam o solicitante pela api, e aprovar manda o `crm` com os Canais", async () => {
-    nomesDaApi = { cnt_29: "Paula Souza" };
-    const grupo = grupoDoSeed("grp_turma_03");
-    await montar(<SecaoDePedidosDeEntrada grupo={grupo} report={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("Paula Souza")).toBeTruthy());
-
-    // Os botões só valem depois que os Canais chegaram (a recusa de Canal não pisca antes).
-    await waitFor(() => expect((screen.getAllByRole("button", { name: "Aprovar" })[0] as HTMLButtonElement).disabled).toBe(false));
-    await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Aprovar" })[0] as HTMLElement);
-    });
-    const chamada = gravados[0]?.chamadas[0];
-    expect(chamada?.nome).toBe("aprovarPedidoDeEntrada");
-    const crm = chamada?.args[2] as { canais: Array<{ id: string }> };
-    expect(crm.canais.map((c) => c.id)).toContain(CANAL_DO_SEED);
-  });
-
-  it("(f) simular um Pedido de Entrada no navegador funciona de novo: o Contato do número nasce só na execução local (WINDOWS #17)", async () => {
-    const grupo = grupoDoSeed("grp_turma_03");
-    const report = vi.fn();
-    await montar(<SecaoDePedidosDeEntrada grupo={grupo} report={report} />);
-    await waitFor(() => expect(chamadasA(/\/canais\?/).length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByRole("button", { name: "Simular pedido" }));
-    fireEvent.change(screen.getByLabelText(/Número de WhatsApp/), { target: { value: "5511988776655" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "Receber Pedido" }) as HTMLButtonElement).disabled).toBe(false));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Receber Pedido" }));
-    });
-    expect(report).toHaveBeenCalledTimes(1);
-    expect((report.mock.calls[0]?.[0] as { ok: boolean }).ok).toBe(true);
-  });
-
-  it("(g) importar Grupos do Canal lista o Canal da api e manda `importarGruposDoCanal` com o `crm`", async () => {
+  it("(g) importar lista os grupos do número pela api e importa só os escolhidos (POST …/importar-grupos)", async () => {
     const report = vi.fn();
     await montar(<ImportarGruposDialog open onClose={() => undefined} report={report} />);
-    fireEvent.click(screen.getByLabelText(/^Canal/));
+    fireEvent.click(screen.getByLabelText(/^Número/));
     await waitFor(() => expect(screen.getByRole("option", { name: /Canal do CRM novo/ })).toBeTruthy());
     fireEvent.click(screen.getByRole("option", { name: /Canal do CRM novo/ }));
-    // O provedor simulado conhece os grupos pelo Identificador externo do Canal da tabela.
-    expect(screen.getByText("Fornecedores Full Face")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Fornecedores Full Face")).toBeTruthy());
+    expect(chamadasA(new RegExp(`/ferramentas/canais/${CANAL_DO_SEED}/grupos-no-whatsapp$`)).length).toBeGreaterThan(0);
+    // O que já está na plataforma vem marcado e desligado; nada entra sem ser escolhido.
+    const jaAqui = screen.getByRole("checkbox", { name: /Turma antiga/ }) as HTMLInputElement;
+    expect(jaAqui.disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Importar" }) as HTMLButtonElement).getAttribute("aria-disabled") === "true" || (screen.getByRole("button", { name: "Importar" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Fornecedores Full Face/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Importar 2/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Importar 1/ }));
     });
-    const chamada = gravados[0]?.chamadas[0];
-    expect(chamada?.nome).toBe("importarGruposDoCanal");
-    expect(chamada?.args[0]).toBe(CANAL_DO_SEED);
-    expect((chamada?.args[1] as { canais: Array<{ id: string }> }).canais.map((c) => c.id)).toContain(CANAL_DO_SEED);
+    await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+    expect(corpoDe(/\/importar-grupos$/)).toEqual({ grupos: ["120363309999999991@g.us"] });
     expect((report.mock.calls[0]?.[0] as { ok: boolean }).ok).toBe(true);
+    expect(gravados).toHaveLength(0);
   });
 
-  it("(j) adicionar participante lista só Contatos com WhatsApp da api e manda `adicionarParticipantes` com os escolhidos no `crm`", async () => {
+  it("(j) adicionar participante lista só Contatos com WhatsApp da api, vai à api e diz quem o WhatsApp recusou", async () => {
     const grupo = grupoDoSeed("grp_turma_03");
     const report = vi.fn();
     await montar(<SecaoDeParticipacoes grupo={grupo} report={report} />);
@@ -333,10 +333,13 @@ describe("Grupos no CRM novo (15-22)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Adicionar" }));
     });
-    const chamada = gravados[0]?.chamadas[0];
-    expect(chamada?.nome).toBe("adicionarParticipantes");
-    expect(chamada?.args[1]).toEqual({ contactIds: [CONTATO_A], comoAdministrador: false });
-    expect((chamada?.args[2] as { contatos: Array<{ id: string }> }).contatos.map((c) => c.id)).toEqual([CONTATO_A]);
+    await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+    expect(corpoDe(/\/ferramentas\/grupos\/grp_turma_03\/participantes$/)).toEqual({ contactIds: [CONTATO_A], comoAdministrador: false });
+    const [resultado, frase] = report.mock.calls[0] as [{ ok: boolean }, string];
+    expect(resultado.ok).toBe(true);
+    expect(frase).toMatch(/1 adicionado/);
+    expect(frase).toMatch(/privacidade da pessoa só aceita entrar por convite/);
+    expect(gravados).toHaveLength(0);
   });
 
   it("(h) a aba lista o Canal de cada Grupo pelo GET /canais", async () => {
@@ -344,38 +347,58 @@ describe("Grupos no CRM novo (15-22)", () => {
     await waitFor(() => expect(screen.getAllByText("Canal do CRM novo").length).toBeGreaterThan(0));
   });
 
-  it("(i) a Conversa do Grupo continua lida de state.conversations (F14-D-05) e a caixa de envio confere o Canal da api", async () => {
-    await montar(<ConversaDoGrupo grupoId="grp_turma_02" report={vi.fn()} />);
-    // As Mensagens vêm de `state.conversations`: o store do teste não tem Canais nem Contatos.
-    expect(screen.getByText(/Turma #02, sejam bem-vindos/)).toBeTruthy();
+  it("(i) a Conversa do Grupo vem de GET /conversas?grupoId= e GET /mensagens, e enviar vai por POST /ferramentas/grupos/:id/mensagens", async () => {
+    // Sessão 6 (6.6.5): a Conversa de grupo mora em `plataforma.conversas`; o estado antigo não tem mais nenhuma.
+    const conversa = { id: "cnv_turma_02", canalId: CANAL_DO_SEED, contatoId: null, grupoId: "grp_turma_02", situacao: "aberta", naoLidas: 0 };
+    const mensagem = {
+      id: "msg_1",
+      conversaId: conversa.id,
+      canalId: CANAL_DO_SEED,
+      direcao: "recebida",
+      ator: { tipo: "integration", id: CANAL_DO_SEED },
+      remetenteExterno: "+5511900000001",
+      conteudo: "Turma #02, sejam bem-vindos!",
+      anexos: [],
+      marcacaoExclusao: null,
+      criadoEm: "2026-10-02T10:00:00.000Z",
+    };
+    const corpos: unknown[] = [];
+    const padrao = fetchMock.getMockImplementation() as (url: string, init?: { body?: string; method?: string }) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: { body?: string; method?: string }) => {
+      const alvo = new URL(String(url));
+      if (alvo.pathname === "/conversas") return resposta({ ok: true, itens: alvo.searchParams.get("grupoId") === "grp_turma_02" ? [conversa] : [], total: 1 });
+      if (alvo.pathname === "/mensagens") return resposta({ ok: true, itens: alvo.searchParams.get("conversaId") === conversa.id ? [mensagem] : [], total: 1 });
+      if (alvo.pathname === "/ferramentas/grupos/grp_turma_02/mensagens" && init?.method === "POST") {
+        corpos.push(JSON.parse(init.body ?? "{}"));
+        return resposta({ ok: true, dados: { conversa, mensagem: { ...mensagem, id: "msg_2", direcao: "enviada" } } });
+      }
+      return padrao(url, init);
+    });
+    const report = vi.fn();
+    await montar(<ConversaDoGrupo grupoId="grp_turma_02" report={report} />);
+
+    await waitFor(() => expect(screen.getByText("Turma #02, sejam bem-vindos!")).toBeTruthy());
+    expect(chamadasA(/\/conversas\?.*grupoId=grp_turma_02/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Abrir na Caixa de Entrada" }).getAttribute("href")).toBe("/crm/caixa-de-entrada/cnv_turma_02");
+
     const caixa = screen.getByLabelText("Mensagem ao Grupo") as HTMLTextAreaElement;
     // Enquanto os Canais não chegam a recusa fica quieta; depois disso o Canal da api (`chn_wpp`) libera a caixa.
     await waitFor(() => expect(chamadasA(/\/canais\?/).length).toBeGreaterThan(0));
     await act(async () => undefined);
     expect(caixa.readOnly).toBe(false);
+    fireEvent.change(caixa, { target: { value: "Aula amanhã às 9h." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    });
+    await waitFor(() => expect(report).toHaveBeenCalledWith({ ok: true }, "Mensagem enviada ao Grupo."));
+    expect(corpos).toEqual([{ conteudo: "Aula amanhã às 9h." }]);
+    expect(gravados).toHaveLength(0);
   });
 });
 
 // ── Task 3: Comunidades e Flows ───────────────────────────────────────────────────────────────────
 
 describe("Comunidades e Flows no CRM novo (15-22)", () => {
-  it("(k) criar Comunidade com o Canal da tabela manda `criarComunidade` com o `crm`", async () => {
-    const aoCriar = vi.fn();
-    await montar(<CriarComunidadeDialog open onClose={() => undefined} onCreated={aoCriar} />);
-    fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Alunos 2027" } });
-    fireEvent.click(screen.getByLabelText(/^Canal administrador/));
-    await waitFor(() => expect(screen.getByRole("option", { name: /WhatsApp Vendas/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole("option", { name: /WhatsApp Vendas/ }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Criar Comunidade" }));
-    });
-    const chamada = gravados[0]?.chamadas[0];
-    expect(chamada?.nome).toBe("criarComunidade");
-    expect(chamada?.args[0]).toMatchObject({ nome: "Alunos 2027", canalId: CANAL });
-    expect((chamada?.args[1] as { canais: Array<{ id: string }> }).canais.map((c) => c.id)).toContain(CANAL);
-    expect(aoCriar).toHaveBeenCalledTimes(1);
-  });
-
   it("(l) a aba de Comunidades mostra o Canal de cada uma pelo GET /canais", async () => {
     await montar(<AbaComunidades />);
     await waitFor(() => expect(screen.getAllByText("Canal do CRM novo").length).toBeGreaterThan(0));
@@ -391,15 +414,15 @@ describe("Comunidades e Flows no CRM novo (15-22)", () => {
     await montar(<CriarFlowDialog open onClose={() => undefined} onCreated={aoCriar} />);
     fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Agendamento" } });
     fireEvent.click(screen.getByLabelText(/^Canal publicador/));
-    await waitFor(() => expect(screen.getByRole("option", { name: /WhatsApp Vendas/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole("option", { name: /WhatsApp Vendas/ }));
+    await waitFor(() => expect(screen.getByRole("option", { name: /WhatsApp Oficial/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("option", { name: /WhatsApp Oficial/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Criar e abrir o construtor" }));
     });
     const chamada = gravados[0]?.chamadas[0];
     expect(chamada?.nome).toBe("criarFlow");
-    expect(chamada?.args[0]).toMatchObject({ nome: "Agendamento", canalId: CANAL });
-    expect((chamada?.args[1] as { canais: Array<{ id: string }> }).canais.map((c) => c.id)).toContain(CANAL);
+    expect(chamada?.args[0]).toMatchObject({ nome: "Agendamento", canalId: CANAL_OFICIAL });
+    expect((chamada?.args[1] as { canais: Array<{ id: string }> }).canais.map((c) => c.id)).toContain(CANAL_OFICIAL);
     expect(aoCriar).toHaveBeenCalledTimes(1);
   });
 
@@ -419,5 +442,45 @@ describe("Comunidades e Flows no CRM novo (15-22)", () => {
     await waitFor(() => expect(nomesPedidos().length).toBeGreaterThan(0));
     fireEvent.click(screen.getByLabelText(/^Conversa/));
     await waitFor(() => expect(screen.getByRole("option", { name: /Marina Alves/ })).toBeTruthy());
+  });
+});
+
+// ── Sessão 6 (6.7.2): nenhuma tela das Ferramentas mostra código de regra ─────────────────────────────
+
+describe("Ferramentas sem código de regra (6.7.2)", () => {
+  /** O código interno da regra: "RN-FLW-01", "INV-COM-02", "DO-FLW-03". */
+  const CODIGO = /\b(RN|INV|DO)-[A-Z]+-[0-9]+/;
+  /** O texto da tela, mais o que só aparece no `title` (o motivo de um controle desligado), no leitor de tela e no campo vazio. */
+  const textoDaTela = () =>
+    [
+      document.body.textContent ?? "",
+      ...[...document.querySelectorAll("[title],[aria-label],[placeholder]")].flatMap((el) => ["title", "aria-label", "placeholder"].map((a) => el.getAttribute(a) ?? "")),
+    ].join("\n");
+
+  const fichaDoGrupo = (id: string): [string, () => ReactNode] => [`a ficha do Grupo ${id}`, () => <GrupoCompleto grupoId={id} modo="pagina" />];
+  const telas: Array<[string, () => ReactNode]> = [
+    ["a aba Grupos", () => <AbaGrupos report={vi.fn()} />],
+    ["a aba Comunidades", () => <AbaComunidades />],
+    ["a aba Flows", () => <AbaFlows onAbrirConstrutor={() => undefined} />],
+    ...["grp_turma_01", "grp_turma_02", "grp_turma_03", "grp_avisos_ff", "grp_parceiros"].map(fichaDoGrupo),
+    ["a ficha da Comunidade", () => <ComunidadeCompleta comunidadeId="com_alunos_ff" modo="pagina" />],
+    ["a ficha do Flow", () => <FlowCompleto flowId="flw_triagem" onAbrirConstrutor={() => undefined} />],
+    ["o Novo Grupo", () => <CriarGrupoDialog open onClose={() => undefined} onCreated={() => undefined} />],
+    ["o Importar grupos", () => <ImportarGruposDialog open onClose={() => undefined} report={vi.fn()} />],
+    ["o Novo Link de Captação", () => <CriarLinkDialog open onClose={() => undefined} report={vi.fn()} />],
+    ["o Novo Flow", () => <CriarFlowDialog open onClose={() => undefined} onCreated={() => undefined} />],
+  ];
+
+  it.each(telas)("%s não mostra RN-, INV- nem DO-", async (_nome, tela) => {
+    await montar(tela());
+    // Os Canais e os nomes do CRM chegam depois do primeiro quadro (a api falsa responde na hora): as recusas que
+    // dependem deles também. Três voltas bastam para as leituras encadeadas (Canais, depois os nomes).
+    for (let volta = 0; volta < 3; volta++) {
+      await act(async () => {
+        await new Promise((pronto) => setTimeout(pronto, 0));
+      });
+    }
+    expect(document.body.textContent?.length ?? 0).toBeGreaterThan(0);
+    expect(textoDaTela()).not.toMatch(CODIGO);
   });
 });

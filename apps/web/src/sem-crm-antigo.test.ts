@@ -24,16 +24,11 @@ import { describe, expect, it } from "vitest";
 /** Os arquivos de `apps/web/src` que leem o CRM antigo hoje: nenhum (15-33). */
 const CONGELADOS: readonly string[] = [];
 
-/** Os arquivos de `apps/web/src` que citam `state.conversations`: só Grupo e Flow (F14-D-05). */
-const DE_GRUPO_E_FLOW: readonly string[] = [
-  "app/(shell)/configuracoes/campos/page.tsx",
-  "app/(shell)/crm/caixa-de-entrada/[conversa]/page.tsx",
-  "app/(shell)/crm/caixa-de-entrada/page.tsx",
-  "features/crm/conversa-de-grupo-na-caixa.tsx",
-  "features/crm/inbox-columns.tsx",
-  "features/ferramentas/conversa-do-grupo.tsx",
-  "features/ferramentas/flow-popup.tsx",
-];
+/**
+ * Os arquivos de `apps/web/src` que citam `state.conversations`: só o Flow (F14-D-05). A Conversa de grupo saiu do estado
+ * na Sessão 6 (6.6.6): a Caixa e a Conversa do Grupo a leem de `plataforma.conversas`.
+ */
+const DE_GRUPO_E_FLOW: readonly string[] = ["app/(shell)/configuracoes/campos/page.tsx", "features/ferramentas/flow-popup.tsx"];
 
 const LE_O_CRM_ANTIGO =
   /\b(state|data|estado|s|d)\.(contacts|companies|deals|funnels|channels|contactCompanyLinks|companyCompanyLinks|distinctFromLinks)\b/;

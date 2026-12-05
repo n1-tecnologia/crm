@@ -10,6 +10,7 @@ Os arquivos deste diretório, desde o Plan 01-04 (`esquemas-de-argumentos.ts` ch
 - `estado.ts` — `GET /estado`, a carga inicial do Espaço de Trabalho (sem os inativos, Fase 18), e `GET /estado/inativos`, o que saiu dela sob demanda; e `GET /estado/estrutura`, o Espaço sem Tarefas (Degrau 2 da Fase 18).
 - `tarefas.ts` — as rotas por recurso das Tarefas (Fase 18, Degrau 2): `GET /listas/:listId/tarefas`, `GET /listas/contagens`, `GET /tarefas/:taskId` e `POST /tarefas/por-ids`, sobre `../servicos/tarefas/leitura.ts`; e, no 18-10, as consultas de várias Listas (`GET /tarefas`, `/tarefas/digesto`, `/tarefas/minhas`, `/tarefas/estatisticas`, `/tarefas/usos`, `/tarefas/sucessao` e `/tarefas/atividade`), sobre `../servicos/tarefas/consultas.ts`.
 - `gesto-no-crm/` — as tabelas do gesto misto de `POST /operacoes/:nome` (Fase 15, 15-01): `LER_DO_CRM` (o que a operação confere contra as tabelas do CRM antes de decidir) e `AO_CONFIRMAR` (o que grava nelas no mesmo commit), um arquivo por módulo (`estrutura.ts`, `membros.ts`, `ferramentas.ts`, `ia.ts`, `financeiro.ts`), compostas em `index.ts`, que lança se uma operação aparece em dois módulos. É o mapa de leituras do CRM: `operacoes.ts` só o consome.
+- `ferramentas.ts` — as rotas de Grupo que mexem no WhatsApp (Sessão 6, 6.4.1), sobre `../servicos/ferramentas/grupos.ts`: saíram de `POST /operacoes` (ver "Rotas de Grupo (Sessão 6)").
 - `esquemas-de-argumentos.ts` — compõe `esquemas/<modulo>.ts` (um por módulo do domínio) sob `satisfies EsquemasCompletos`: toda operação de `OPERACOES` tem schema; a rota valida antes de `executar()`, forma errada é 400, regra de negócio continua no domínio (recusa em 200).
 - `esquemas/` — a FORMA dos `args` por operação (tipos espelhados da assinatura do domínio, não regras), um arquivo por módulo — ver [`esquemas/CONTEXT.md`](esquemas/CONTEXT.md).
 
@@ -214,9 +215,9 @@ raros. Não gravam nas tabelas do CRM nem avançam a revisão do Espaço por for
 `executar()`.
 
 **Ferramentas do Canal conferem Canal e Contato nas tabelas (Fase 15, 15-07, 3.4.8, UCR-08).**
-As 28 operações de Grupo, Comunidade e Flow que conferem Canal ou Contato
-(`criarGrupo`, `adicionarParticipantes`, `criarComunidade`, `publicarVersao`,
-`enviarFlow` e as demais de `gesto-no-crm/ferramentas.ts`) recebem do servidor,
+As operações de Grupo e Flow que ainda passam por `POST /operacoes` e conferem Canal ou Contato
+(`definirCanalDoGrupo`, `enviarMensagemAoGrupo`, `criarFlow`, `editarFlow`, `publicarVersao`,
+`sincronizarFlow` e `enviarFlow`, as de `gesto-no-crm/ferramentas.ts`) recebem do servidor,
 como ÚLTIMO argumento, o `crm` (`CrmDasFerramentas`, de `@n1/dominio`): os Canais
 de `plataforma.canais` em qualquer estado e os Contatos de `plataforma.contatos`
 que os `args` citam (`resumidosPorIds`, do Espaço da sessão, teto de 500 ids).
@@ -227,10 +228,20 @@ Grupo e Flow continuam gravando a Conversa de Grupo e o envio de Flow em
 `state.conversations` (F14-D-05); só a conferência de Canal e de Contato vem das
 tabelas.
 
+Desde a Sessão 6 (6.3.1), as 17 operações que mexem no grupo de verdade saíram de `OPERACOES` e
+respondem 404 em `POST /operacoes/:nome`: criar, importar, sincronizar e editar Grupo, regenerar e
+enviar o Link de convite, adicionar, remover, promover e rebaixar Participante, sair do Grupo, aprovar
+e recusar Pedido de Entrada, e as externas da Comunidade (criar, sincronizar, vincular, sair). Com elas
+no navegador, o cliente mandaria o `doProvedor` (a resposta do WhatsApp) e a plataforma gravaria o que
+ele quisesse. Os gestos de Grupo viraram rotas de `ferramentas.ts` (seção "Rotas de Grupo", abaixo); a
+Comunidade e o Pedido de Entrada ficam escondidos até a Evolution os ter (6.1.2, opção A).
+
 **O Contato do Participante de Grupo nasce em `plataforma.contatos` (Fase 15, 15-17, 3.4.8, UCR-08).**
-`importarGruposDoCanal` (e, quando ganharem rota, os eventos do provedor: Pedido de Entrada, entrada no
-Grupo, clique de Captação) precisa do Contato de cada número de WhatsApp do Grupo. A leitura
-(`leituraDaImportacaoDeGrupos`) pede os números a `numerosAResolver` (a mesma função que a operação usa),
+Importar, sincronizar e o espelho do Grupo (e, quando ganharem rota, os eventos do provedor: entrada no
+Grupo, clique de Captação) precisam do Contato de cada número de WhatsApp do Grupo. Desde a Sessão 6 quem
+lê é o serviço de Grupos (`servicos/ferramentas/grupos.ts`, por `executarGestoMisto`), com os ajudantes
+`lerContatosDosParticipantes` e `confirmarContatosDosParticipantes` de `gesto-no-crm/ferramentas.ts`. A
+leitura pede os números a `numerosAResolver` (a mesma função que a operação usa),
 procura cada um por Identificador `whatsapp` em `contato_identificadores` (`resolverContatosPorWhatsapp`;
 mesclado resolve ao sobrevivente) e GERA com `randomUUID()` o id dos que faltam (`contatosACriar`) — nunca
 vem do navegador (T-15-42). A operação pura só usa o id; o `aoConfirmar` insere, no mesmo commit
@@ -238,7 +249,7 @@ vem do navegador (T-15-42). A operação pura só usa o id; o `aoConfirmar` inse
 Entrada, com `modo_criacao = 'automatico_automacao'`, sem nome (o de exibição é o número), Proprietário
 pela cadeia Canal → Fila → Caixa → Proprietário do Espaço (DO-CXE-05, `padroesDoContatoCriado`) e Origem
 padrão do Canal pelo nome. A corrida entre duas importações do mesmo Grupo é resolvida pela trava do
-Espaço em `executar()`; `contato_identificadores_unico` derruba a transação inteira se ainda assim o
+Espaço (`executarGestoMisto` roda na transação de `executar()`); `contato_identificadores_unico` derruba a transação inteira se ainda assim o
 Identificador colidir. O número de telefone nunca vai para log nem para erro (T-15-44). A Atividade
 "Contato criado por Participação em Grupo" segue em `plataforma.registros` (não em `crm_atividades`).
 
@@ -413,6 +424,49 @@ rotas desde os planos 14-15 e 14-16, que sobem com o corte da Fase 15 (`15-CORTE
 No mesmo deploy, o 14-17 tirou de `POST /operacoes/:nome` as quatro operações antigas (`criarTarefaConversacional` e
 as outras três): daí em diante a Tarefa conversacional só nasce e muda por estas rotas
 e `POST /operacoes/criarTarefaConversacional` responde 404.
+
+## Rotas de Grupo (Sessão 6)
+
+`ferramentas.ts` — `rotasDeFerramentas(app, opcoes)`, registrada na raiz de `app.ts` depois das do CRM: herda o JWT
+de Membro e o suspenso não escreve (`recusarSuspensoNaEscrita`, 403). O envelope é o do CRM (`crm/comum.ts`):
+`{ ok: true, dados }`, e a recusa nunca viaja em 200. `dados` é a gravação recortada para o Membro (o mesmo recorte de
+`POST /operacoes`, `recortarResposta`) mais `avisos`: o que o WhatsApp não fez quando fez só parte.
+
+| Rota | O que faz |
+|---|---|
+| `POST /ferramentas/grupos` | Cria o grupo no WhatsApp e grava o Grupo (201). Corpo até 16 MiB (foto e capa em data URL). |
+| `GET /ferramentas/canais/:canalId/grupos-no-whatsapp` | Os grupos do número para escolher (sem Comunidade), com o `grupoId` do que já está na plataforma. |
+| `POST /ferramentas/canais/:canalId/importar-grupos` | Importa os escolhidos (`{ grupos: ["…@g.us"] }`, 1 a 50), relendo cada um. |
+| `POST /ferramentas/grupos/:id/sincronizar` | Relê o grupo; o 404 da Evolution o deixa `inacessivel`. |
+| `PATCH /ferramentas/grupos/:id` | Nome, descrição e as três Configurações que a Evolution muda (a aprovação de entrada não). |
+| `POST /ferramentas/grupos/:id/participantes` | Adiciona Contatos; os que o WhatsApp recusou voltam em `naoAdicionados`, com o motivo. |
+| `DELETE /ferramentas/grupos/:id/participantes/:participacaoId` | Remove. |
+| `POST …/participantes/:participacaoId/promover` e `…/rebaixar` | Muda o Papel. |
+| `POST /ferramentas/grupos/:id/link/regenerar` | Invalida o convite e grava o novo. |
+| `POST /ferramentas/grupos/:id/convites` | Manda o Link a Contatos pela Caixa (uma Mensagem por Contato, pela fila de saída). |
+| `POST /ferramentas/grupos/:id/sair` | O número sai do grupo; o único administrador precisa de `{ entendiIrreversivel: true }`. |
+| `POST /ferramentas/grupos/:id/mensagens` | A Mensagem ao Grupo (6.6.5, `{ conteudo }`, só texto): grava a Mensagem `pendente` na Conversa do Grupo (a primeira a cria) e a põe na fila de saída (201, `{ conversa, mensagem }`). Não chama o WhatsApp na hora: quem entrega é o worker de saída. |
+
+Cada gesto CONFERE pela regra do domínio, PEDE ao WhatsApp e só então GRAVA (ver `servicos/CONTEXT.md`). A falha do
+WhatsApp vira 502 (`WHATSAPP_INDISPONIVEL`, `CREDENCIAL_RECUSADA`, `WHATSAPP_SEM_CONFIRMACAO`; criar é
+`CRIACAO_AMBIGUA` e nunca é repetido) ou 409 quando ele recusou o pedido (`WHATSAPP_RECUSOU`, `GRUPO_INACESSIVEL`). O
+Canal que não é WhatsApp não oficial responde 409 "Este número não administra grupos.". Provado em `ferramentas.test.ts`
+contra um Postgres local e a Evolution falsa (`testes/servidor-falso.ts`); `opcoes.provedorDoCanal` e `opcoes.grupos`
+existem só para teste.
+
+**A Conversa de Grupo nas rotas do CRM (6.6.5).** Ela é uma Conversa como as outras: `GET /conversas` aceita `grupoId` e devolve
+`grupoNome` em cada item (a busca `q` também acha pelo nome do Grupo), e `GET /conversas/:id`, resolver, reabrir, atribuir, lixeira,
+restaurar e marcar valem para ela. `contatoId` vem `null`. `POST /mensagens` recusa `enviada` nela (409 `CONVERSA_DE_GRUPO`): a
+Mensagem ao Grupo só sai pela rota acima.
+
+**O endereço público do Link de Captação (6.6.3).** `captacao-publica.ts` registra `GET /v1/public/captacao/:slug`, sem
+`Authorization` (`config: { publica: true }`, como o Formulário e a Tarefa públicos, no Espaço da instância): grava o Clique por
+`registrarClique` dentro de `executar` e responde 302 ao convite do Grupo escolhido pelo Critério do Link, só se ele for
+`https://chat.whatsapp.com/<código>`. Sem Grupo aberto, grava o Clique "sem destino" e responde uma página curta (404); endereço
+que não existe, Link desativado e o id do Link no lugar do slug respondem a MESMA página 404. As páginas são HTML mínimo (quem
+as vê está num celular), com `Cache-Control: no-store` e CSP sem script. Limite de 60 por IP por minuto, e o nginx soma o do
+`location /v1/public/`. A web serve o endereço que se compartilha, `/l/<slug>`, e só redireciona para cá. Quem clicou e
+entrou não é casado com o Clique: a entrada chega pelo aviso de grupo. Provado em `captacao-publica.test.ts`.
 
 ## Rotas por recurso das Tarefas (Fase 18)
 

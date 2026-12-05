@@ -148,6 +148,51 @@ export interface CitacaoParaEvolution {
   readonly message: { readonly conversation: string };
 }
 
+/**
+ * Um participante de grupo como a Evolution 2.4 (Baileys 7) o devolve: `id` é o identificador que o grupo usa (o número em
+ * `…@s.whatsapp.net` ou o interno `…@lid`); `phoneNumber` vem quando `id` é `@lid` e o WhatsApp revela o telefone; `lid` vem
+ * quando `id` é o número.
+ */
+export interface ParticipanteDaEvolution {
+  readonly id: string;
+  readonly phoneNumber?: string;
+  readonly lid?: string;
+  readonly admin: "admin" | "superadmin" | null;
+}
+
+/**
+ * O grupo como a Evolution o descreve (Sessão 6). `create` devolve o `groupMetadata` cru do Baileys (com `memberAddMode` e
+ * `joinApprovalMode`); `fetchAllGroups` e `findGroupInfos` devolvem um recorte sem esses dois. Só o que o CRM lê fica aqui.
+ */
+export interface GrupoDaEvolution {
+  readonly id: string;
+  readonly subject: string;
+  readonly desc?: string;
+  readonly owner?: string;
+  readonly ownerPn?: string;
+  readonly announce?: boolean;
+  readonly restrict?: boolean;
+  readonly memberAddMode?: boolean;
+  readonly joinApprovalMode?: boolean;
+  readonly isCommunity?: boolean;
+  readonly isCommunityAnnounce?: boolean;
+  readonly linkedParent?: string;
+  readonly participants?: readonly ParticipanteDaEvolution[];
+}
+
+/** O desfecho de `updateParticipant` para um participante: o `jid` que o WhatsApp devolveu e o status (`200`, `403`, `409`…). */
+export interface ParticipanteAtualizado {
+  readonly jid: string;
+  readonly status: string;
+}
+
+export type AcaoSobreParticipantes = "add" | "remove" | "promote" | "demote";
+export type ConfiguracaoDoGrupoNaEvolution = "announcement" | "not_announcement" | "locked" | "unlocked";
+export type ModoDeAdicionarNaEvolution = "admin_add" | "all_member_add";
+
+/** `fetchAllGroups` faz uma busca de foto por grupo e é lento num número com muitos grupos (issue #1883): prazo próprio. */
+export const TIMEOUT_DA_LISTA_DE_GRUPOS_MS = 60_000;
+
 export interface ClienteDaEvolution {
   versao(apikeyGlobal: string): Promise<string>;
   buscarInstancia(apikeyGlobal: string, nome: string): Promise<InstanciaDaEvolution | undefined>;
@@ -177,6 +222,32 @@ export interface ClienteDaEvolution {
   ): Promise<RespostaDaEvolution>;
   enviarAudio(apikey: string, instancia: string, envio: { readonly numero: string; readonly audio: string; readonly citada?: CitacaoParaEvolution }): Promise<RespostaDaEvolution>;
   baixarMidia(apikey: string, instancia: string, pedido: { readonly message: unknown; readonly tetoBytes: number }): Promise<MidiaDaEvolution>;
+
+  // ── Grupos (Sessão 6). Todas com o token da INSTÂNCIA, nunca com a chave global. ──
+
+  /**
+   * `POST /group/create`: `participantes` só com dígitos. A Evolution descarta em silêncio quem não tem WhatsApp e devolve o
+   * grupo criado. Um 500 pode vir DEPOIS de o grupo existir (a descrição falhou, por exemplo): quem chama nunca repete.
+   */
+  criarGrupo(apikey: string, instancia: string, pedido: { readonly nome: string; readonly descricao?: string; readonly participantes: readonly string[] }): Promise<GrupoDaEvolution>;
+  /** `GET /group/fetchAllGroups?getParticipants=true`: todos os grupos em que o número está, com os participantes. */
+  listarGrupos(apikey: string, instancia: string): Promise<GrupoDaEvolution[]>;
+  /** `GET /group/findGroupInfos`: um grupo. `undefined` quando o WhatsApp não o mostra mais ao número (404). */
+  lerGrupo(apikey: string, instancia: string, jid: string): Promise<GrupoDaEvolution | undefined>;
+  /** `POST /group/updateParticipant`: um desfecho por participante, na ordem que o WhatsApp devolveu. */
+  atualizarParticipantes(apikey: string, instancia: string, jid: string, acao: AcaoSobreParticipantes, participantes: readonly string[]): Promise<ParticipanteAtualizado[]>;
+  mudarNomeDoGrupo(apikey: string, instancia: string, jid: string, nome: string): Promise<void>;
+  mudarDescricaoDoGrupo(apikey: string, instancia: string, jid: string, descricao: string): Promise<void>;
+  mudarConfiguracaoDoGrupo(apikey: string, instancia: string, jid: string, acao: ConfiguracaoDoGrupoNaEvolution): Promise<void>;
+  mudarModoDeAdicionar(apikey: string, instancia: string, jid: string, modo: ModoDeAdicionarNaEvolution): Promise<void>;
+  /** `POST /group/updateGroupPicture` com a imagem em base64 puro (sem o prefixo `data:`). */
+  mudarFotoDoGrupo(apikey: string, instancia: string, jid: string, base64: string): Promise<void>;
+  /** `GET /group/inviteCode`: o endereço do convite. `undefined` quando o número não pode vê-lo (não administra: 404). */
+  linkDeConvite(apikey: string, instancia: string, jid: string): Promise<string | undefined>;
+  /** `POST /group/revokeInviteCode`: invalida o convite vigente e devolve o endereço NOVO. */
+  revogarLinkDeConvite(apikey: string, instancia: string, jid: string): Promise<string>;
+  /** `DELETE /group/leaveGroup`: o número sai do grupo. */
+  sairDoGrupo(apikey: string, instancia: string, jid: string): Promise<void>;
 }
 
 function ehObjeto(valor: unknown): valor is Record<string, unknown> {
@@ -234,24 +305,86 @@ function qrCodeDe(corpo: unknown): QrCodeDaEvolution | undefined {
   return { imagem, ...(codigo === undefined ? {} : { codigoDePareamento: codigo }) };
 }
 
+const textoOuNada = (valor: unknown): string | undefined => (typeof valor === "string" && valor !== "" ? valor : undefined);
+const booleanoOuNada = (valor: unknown): boolean | undefined => (typeof valor === "boolean" ? valor : undefined);
+
+function participanteDaEvolutionDe(bruto: unknown): ParticipanteDaEvolution | undefined {
+  if (!ehObjeto(bruto)) return undefined;
+  const id = textoOuNada(bruto.id);
+  if (id === undefined) return undefined;
+  const phoneNumber = textoOuNada(bruto.phoneNumber);
+  const lid = textoOuNada(bruto.lid);
+  return {
+    id,
+    ...(phoneNumber === undefined ? {} : { phoneNumber }),
+    ...(lid === undefined ? {} : { lid }),
+    admin: bruto.admin === "admin" || bruto.admin === "superadmin" ? bruto.admin : null,
+  };
+}
+
+/** Um grupo da resposta da Evolution, ou `undefined` sem um `id` de grupo (`…@g.us`). Campo com tipo errado fica de fora. */
+export function grupoDaEvolutionDe(bruto: unknown): GrupoDaEvolution | undefined {
+  if (!ehObjeto(bruto)) return undefined;
+  const id = textoOuNada(bruto.id);
+  if (id === undefined || !id.endsWith("@g.us")) return undefined;
+  const opcionais: Record<string, unknown> = {
+    desc: textoOuNada(bruto.desc),
+    owner: textoOuNada(bruto.owner),
+    ownerPn: textoOuNada(bruto.ownerPn),
+    linkedParent: textoOuNada(bruto.linkedParent),
+    announce: booleanoOuNada(bruto.announce),
+    restrict: booleanoOuNada(bruto.restrict),
+    memberAddMode: booleanoOuNada(bruto.memberAddMode),
+    joinApprovalMode: booleanoOuNada(bruto.joinApprovalMode),
+    isCommunity: booleanoOuNada(bruto.isCommunity),
+    isCommunityAnnounce: booleanoOuNada(bruto.isCommunityAnnounce),
+  };
+  const participants = Array.isArray(bruto.participants)
+    ? bruto.participants.map(participanteDaEvolutionDe).filter((p): p is ParticipanteDaEvolution => p !== undefined)
+    : undefined;
+  return {
+    id,
+    subject: typeof bruto.subject === "string" ? bruto.subject : "",
+    ...Object.fromEntries(Object.entries(opcionais).filter(([, valor]) => valor !== undefined)),
+    ...(participants === undefined ? {} : { participants }),
+  };
+}
+
+/** O código de um convite do WhatsApp (letras e dígitos). Nada além disso vai ao endereço que a tela mostra. */
+const CODIGO_DE_CONVITE = /^[A-Za-z0-9]{10,40}$/;
+
+/** `https://chat.whatsapp.com/<código>`, ou `undefined` se o que veio não é um convite do WhatsApp. */
+export function enderecoDeConvite(bruto: unknown): string | undefined {
+  if (typeof bruto !== "string") return undefined;
+  const texto = bruto.trim();
+  const codigo = texto.startsWith("https://chat.whatsapp.com/") ? texto.slice("https://chat.whatsapp.com/".length) : texto;
+  return CODIGO_DE_CONVITE.test(codigo) ? `https://chat.whatsapp.com/${codigo}` : undefined;
+}
+
+/** A resposta 2xx que não se lê: o pedido chegou e pode ter agido, então é tratada como ambígua por quem chama. */
+const RESPOSTA_ILEGIVEL = () => new ErroDeProvedor("PROVEDOR_INDISPONIVEL", "A Evolution respondeu num formato que não se lê.");
+
 export function criarClienteDaEvolution(opcoes: OpcoesDoClienteDaEvolution): ClienteDaEvolution {
   const base = opcoes.url.replace(/\/+$/, "");
   const fetchImpl = opcoes.fetchImpl ?? fetch;
   const timeoutMs = opcoes.timeoutMs ?? TIMEOUT_PADRAO_DA_EVOLUTION_MS;
 
   /** Uma chamada: a Response, ou `ErroDaEvolution` de transporte. Nunca lança o status HTTP. */
-  async function chamar(metodo: Metodo, caminho: string, apikey: string, corpo?: unknown): Promise<Response> {
+  async function chamar(metodo: Metodo, caminho: string, apikey: string, corpo?: unknown, prazoMs: number = timeoutMs): Promise<Response> {
     try {
       return await fetchImpl(`${base}${caminho}`, {
         method: metodo,
         headers: { apikey, ...(corpo === undefined ? {} : { "content-type": "application/json" }) },
         ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(prazoMs),
       });
     } catch (erro) {
       throw classificarFalhaDeTransporte(erro);
     }
   }
+
+  /** O caminho de uma rota de grupo: a instância no caminho e o grupo em `?groupJid=` (o que a Evolution lê primeiro no corpo, depois na query). */
+  const doGrupo = (rota: string, instancia: string, jid: string) => `/group/${rota}/${encodeURIComponent(instancia)}?groupJid=${encodeURIComponent(jid)}`;
 
   /** Solta a conexão de uma resposta cujo corpo não interessa. */
   async function descartar(resposta: Response): Promise<void> {
@@ -259,8 +392,8 @@ export function criarClienteDaEvolution(opcoes: OpcoesDoClienteDaEvolution): Cli
   }
 
   /** O JSON de uma resposta 2xx; qualquer outro status lança `http`; falha ao ler o corpo é falha de transporte. */
-  async function lerJson(metodo: Metodo, caminho: string, apikey: string, corpo?: unknown): Promise<unknown> {
-    const resposta = await chamar(metodo, caminho, apikey, corpo);
+  async function lerJson(metodo: Metodo, caminho: string, apikey: string, corpo?: unknown, prazoMs?: number): Promise<unknown> {
+    const resposta = await chamar(metodo, caminho, apikey, corpo, prazoMs);
     if (resposta.status < 200 || resposta.status >= 300) {
       await descartar(resposta);
       throw new ErroDaEvolution("http", resposta.status);
@@ -270,6 +403,13 @@ export function criarClienteDaEvolution(opcoes: OpcoesDoClienteDaEvolution): Cli
     } catch (erro) {
       throw classificarFalhaDeTransporte(erro);
     }
+  }
+
+  /** Um gesto cuja resposta não interessa (mudar nome, configuração, foto, sair): um 2xx basta, mesmo sem corpo. */
+  async function exigirSucesso(metodo: Metodo, caminho: string, apikey: string, corpo?: unknown): Promise<void> {
+    const resposta = await chamar(metodo, caminho, apikey, corpo);
+    await descartar(resposta);
+    if (resposta.status < 200 || resposta.status >= 300) throw new ErroDaEvolution("http", resposta.status);
   }
 
   /** Um envio: a `RespostaDaEvolution` de qualquer status. Só o 400 tem o corpo lido (para saber se o número não tem WhatsApp). */
@@ -457,6 +597,90 @@ export function criarClienteDaEvolution(opcoes: OpcoesDoClienteDaEvolution): Cli
         mimetype: mimetype === "" ? "application/octet-stream" : mimetype,
         ...(fileName === undefined ? {} : { fileName }),
       };
+    },
+
+    async criarGrupo(apikey, instancia, { nome, descricao, participantes }) {
+      const corpo = await lerJson("POST", `/group/create/${encodeURIComponent(instancia)}`, apikey, {
+        subject: nome,
+        participants: [...participantes],
+        ...(descricao === undefined || descricao === "" ? {} : { description: descricao }),
+      });
+      const grupo = grupoDaEvolutionDe(corpo);
+      if (!grupo) throw RESPOSTA_ILEGIVEL();
+      return grupo;
+    },
+
+    async listarGrupos(apikey, instancia) {
+      const corpo = await lerJson("GET", `/group/fetchAllGroups/${encodeURIComponent(instancia)}?getParticipants=true`, apikey, undefined, TIMEOUT_DA_LISTA_DE_GRUPOS_MS);
+      if (!Array.isArray(corpo)) throw RESPOSTA_ILEGIVEL();
+      return corpo.map(grupoDaEvolutionDe).filter((g): g is GrupoDaEvolution => g !== undefined);
+    },
+
+    async lerGrupo(apikey, instancia, jid) {
+      let corpo: unknown;
+      try {
+        corpo = await lerJson("GET", doGrupo("findGroupInfos", instancia, jid), apikey);
+      } catch (erro) {
+        // `findGroup` responde 404 quando o WhatsApp não mostra o grupo ao número (saiu, foi removido, o grupo acabou).
+        if (erro instanceof ErroDaEvolution && erro.tipo === "http" && erro.status === 404) return undefined;
+        throw erro;
+      }
+      return grupoDaEvolutionDe(corpo);
+    },
+
+    async atualizarParticipantes(apikey, instancia, jid, acao, participantes) {
+      const corpo = await lerJson("POST", doGrupo("updateParticipant", instancia, jid), apikey, { action: acao, participants: [...participantes] });
+      const lista = ehObjeto(corpo) && Array.isArray(corpo.updateParticipants) ? corpo.updateParticipants : undefined;
+      if (lista === undefined) throw RESPOSTA_ILEGIVEL();
+      return lista.flatMap((item): ParticipanteAtualizado[] => {
+        if (!ehObjeto(item)) return [];
+        const jidDoItem = textoOuNada(item.jid);
+        const status = typeof item.status === "number" ? String(item.status) : textoOuNada(item.status);
+        return jidDoItem === undefined || status === undefined ? [] : [{ jid: jidDoItem, status }];
+      });
+    },
+
+    async mudarNomeDoGrupo(apikey, instancia, jid, nome) {
+      await exigirSucesso("POST", doGrupo("updateGroupSubject", instancia, jid), apikey, { subject: nome });
+    },
+
+    async mudarDescricaoDoGrupo(apikey, instancia, jid, descricao) {
+      await exigirSucesso("POST", doGrupo("updateGroupDescription", instancia, jid), apikey, { description: descricao });
+    },
+
+    async mudarConfiguracaoDoGrupo(apikey, instancia, jid, acao) {
+      await exigirSucesso("POST", doGrupo("updateSetting", instancia, jid), apikey, { action: acao });
+    },
+
+    async mudarModoDeAdicionar(apikey, instancia, jid, modo) {
+      await exigirSucesso("POST", doGrupo("updateMemberAddMode", instancia, jid), apikey, { mode: modo });
+    },
+
+    async mudarFotoDoGrupo(apikey, instancia, jid, base64) {
+      await exigirSucesso("POST", doGrupo("updateGroupPicture", instancia, jid), apikey, { image: base64 });
+    },
+
+    async linkDeConvite(apikey, instancia, jid) {
+      let corpo: unknown;
+      try {
+        corpo = await lerJson("GET", doGrupo("inviteCode", instancia, jid), apikey);
+      } catch (erro) {
+        // 404 "No invite code": o número não administra o grupo e o WhatsApp não mostra o convite.
+        if (erro instanceof ErroDaEvolution && erro.tipo === "http" && erro.status === 404) return undefined;
+        throw erro;
+      }
+      return ehObjeto(corpo) ? (enderecoDeConvite(corpo.inviteUrl) ?? enderecoDeConvite(corpo.inviteCode)) : undefined;
+    },
+
+    async revogarLinkDeConvite(apikey, instancia, jid) {
+      const corpo = await lerJson("POST", doGrupo("revokeInviteCode", instancia, jid), apikey, {});
+      const endereco = ehObjeto(corpo) ? enderecoDeConvite(corpo.inviteCode) : undefined;
+      if (endereco === undefined) throw RESPOSTA_ILEGIVEL();
+      return endereco;
+    },
+
+    async sairDoGrupo(apikey, instancia, jid) {
+      await exigirSucesso("DELETE", doGrupo("leaveGroup", instancia, jid), apikey);
     },
   };
 }

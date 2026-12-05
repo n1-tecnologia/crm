@@ -56,9 +56,52 @@ existe**, o Instagram (`instagram-graph`, Sessão 8) **só com `INSTAGRAM_APP_ID
 `META_APP_SECRET`** (`provedores/whatsapp-cloud/do-ambiente.ts`): sem elas, um Canal real continua recusando com
 `PROVEDOR_INDISPONIVEL`. A credencial do Canal é o JSON
 `{ instancia, apikey }` com o token da INSTÂNCIA (nunca a chave global da Evolution), no cofre com
-`tipo = "whatsapp-nao-oficial"`. A Evolution traduz `MESSAGES_UPSERT` e, desde a Sessão 4, `connection.update` e a mensagem que a pessoa digita no
+`tipo = "whatsapp-nao-oficial"`. A mesma credencial serve aos Grupos (Sessão 6): o cliente da Evolution
+(`provedores/evolution/cliente.ts`) também cria, lê, lista e administra grupos, e `provedores/evolution/grupos.ts` traduz
+isso para o `ProvedorDeGrupos` de `servicos/ferramentas/`. Isso não faz parte do contrato do provedor de mensageria. A Evolution traduz `MESSAGES_UPSERT` e, desde a Sessão 4, `connection.update` e a mensagem que a pessoa digita no
 celular (`fromMe`, 4.4.2, abaixo); desde a 4.4.5, o tique, a Mensagem apagada, a editada e a Reação (ver "O que muda uma
 Mensagem que já existe").
+
+## Avisos de grupo (Sessão 6, 6.6.1)
+
+O tradutor da Evolution transforma `groups.upsert`, `groups.update` e `group-participants.update` em
+`{ tipo: "grupo", identificadorExterno, aviso }`, só com o `…@g.us`: nome, participantes e autor do corpo nunca são lidos. O
+aviso é `entrou` (o número entrou num grupo ou o criou), `mudou` (um campo ou os participantes mudaram) ou `lista` (o
+`groups.update` com o grupo inteiro, que o Baileys manda para TODOS os grupos a cada leitura da lista, inclusive a do "Importar
+grupos": não diz que algo mudou). O processador o passa a `servicos/ferramentas/avisos-do-whatsapp.ts`, que relê o grupo na
+fonte com o token da instância e grava pelo Sistema, numa transação própria: espelha o grupo que já está na plataforma e importa
+sozinho só o grupo que o WhatsApp mostra como criado pelo número (o dono, ou o superadministrador quando o dono vem só como
+`@lid`). Um aviso de grupo que não está na plataforma não chama o WhatsApp, e `lista` não relê o grupo conferido na última hora.
+A Evolution fora do ar faz a linha voltar à fila, e reaplicar é inofensivo. A instância ligada antes desta versão precisa de
+`npm run canal:atualizar-webhook-evolution` para assinar os três eventos novos. O aviso que se perdeu é corrigido pela
+conferência diária dos Grupos (`servicos/ferramentas/conferencia-de-grupos.ts`, `GRUPOS_CONFERENCIA_ATIVA=true`).
+
+## A Mensagem do grupo (Sessão 6, 6.6.5)
+
+A Conversa de um Grupo é uma linha de `plataforma.conversas` com `grupo_id` e `contato_id` nulo (migração `018`): uma por
+(Grupo, Canal) fora da lixeira (`conversas_do_grupo_uq`), com o fio, o tempo real, a mídia e a fila de saída da Conversa com
+Contato.
+
+- **Entrada.** O tradutor da Evolution entrega a mensagem de um `…@g.us` com `grupo: { identificadorExterno }` e o número de
+  quem escreveu em `remetente` (de `participant`, ou de `participantAlt`/`participantPn` quando ele vem como `@lid`; a digitada no
+  celular do Canal leva o número do próprio Canal). Sem número, `grupo_sem_remetente`; a Reação num grupo é ignorada
+  (`reacao_em_grupo`); o tique, a apagada e a editada passam como em qualquer Conversa. O processador confere, ANTES de baixar
+  mídia, se o grupo está importado naquele Canal e fora da lixeira (`grupoQueRecebe`): não estando, a chamada fica
+  `ignorado:grupo_nao_importado`. `receberMensagem` passa a `processarNoGrupo` (`servicos/crm/recebimento.ts`), que nunca cria nem
+  reativa Contato: quem escreveu fica em `remetente_externo`, e `identificador_id` só quando um Contato já tem aquele número (com
+  as variantes do nono dígito). Sem Conversa, ela nasce `aberta` quando o Canal atende Grupos (`gruposHabilitados`) e `resolvida`
+  quando não; a recebida volta a pendente para aberta e reabre a resolvida só com `gruposHabilitados`; a digitada no celular nunca
+  muda a situação (`destinoDaMensagemNoGrupo`, no domínio). Não há janela de reabertura: o grupo é um fio só. A citação só vale
+  dentro da mesma Conversa. A Tarefa conversacional (Sessão 5) não nasce de Mensagem de grupo. Duas primeiras Mensagens do mesmo
+  grupo ao mesmo tempo caem no índice único, e a segunda tenta de novo (`CONSTRAINTS_DA_CORRIDA`).
+- **Saída.** Só `POST /ferramentas/grupos/:id/mensagens` envia ao grupo (texto, `servicos/ferramentas/mensagem-ao-grupo.ts`): a
+  regra do Grupo (`conferirEnvioAoGrupo`), a Mensagem `pendente` e o `mensagem.enviar.v1` no mesmo commit; a primeira cria a
+  Conversa. `POST /mensagens` recusa `enviada` numa Conversa de grupo (409 `CONVERSA_DE_GRUPO`), e a nota `interna` vale. O
+  entregador manda ao destino `{ tipo: "grupo", valor: "<…@g.us>" }`, lido do Grupo na hora do envio; o Grupo que foi à lixeira
+  ou trocou de Canal faz a Mensagem `falhou` (`GRUPO_INDISPONIVEL`). Só a Evolution aceita esse destino (`JID_DE_GRUPO`); os outros
+  provedores já recusam o destino que não é do tipo deles.
+- **Ainda não:** anexo e Reação na Mensagem ao Grupo, citar pela tela a Mensagem de um participante e o nome que o participante usa
+  no WhatsApp (a tela mostra o Contato da Participação que tem o número, ou o número). Nada disso passou por um celular.
 
 ## A Mensagem digitada no celular (Sessão 4, 4.4.2)
 
@@ -114,10 +157,10 @@ antes da plataforma) e `ignorado:<...>_sem_efeito` (repetida, ou que não muda n
   do Canal e o texto, ou "📎 Anexo") e a Evolution recebe `quoted: { key: { id, remoteJid, fromMe }, message: { conversation } }` no
   topo do corpo, em texto, mídia e áudio. Sem `message`, a Evolution procuraria no banco dela e mandaria a resposta SEM citação e sem
   erro. A tela só oferece "Responder" no WhatsApp não oficial e em Mensagem com id do provedor.
-- **Os eventos assinados** (`EVENTOS_DO_WEBHOOK`) são `MESSAGES_UPSERT`, `CONNECTION_UPDATE`, `MESSAGES_UPDATE`, `MESSAGES_DELETE` e
-  `MESSAGES_EDITED`. Uma instância que já estava conectada guarda a lista de quando foi ligada: depois de publicar, rode
+- **Os eventos assinados** (`EVENTOS_DO_WEBHOOK`) são `MESSAGES_UPSERT`, `CONNECTION_UPDATE`, `MESSAGES_UPDATE`, `MESSAGES_DELETE`,
+  `MESSAGES_EDITED` e, desde a Sessão 6, `GROUPS_UPSERT`, `GROUP_UPDATE` e `GROUP_PARTICIPANTS_UPDATE` (ver "Avisos de grupo"). Uma instância que já estava conectada guarda a lista de quando foi ligada: depois de publicar, rode
   `npm run canal:atualizar-webhook-evolution` (em "Ligar um Canal real") para reaplicá-la, sem novo QR code e sem trocar o segredo.
-- **Não cobre:** reação, edição e apagada em grupo (Sessão 6); a Reação que um Membro dá pela tela (a tela só mostra); apagar "só para
+- **Não cobre:** reação, edição e apagada em grupo (as Mensagens de grupo ainda não entram); a Reação que um Membro dá pela tela (a tela só mostra); apagar "só para
   mim"; o Instagram (o tradutor dele ainda ignora `is_echo` e reações).
 
 ## O nono dígito do celular brasileiro (Sessão 4, 4.4.3)
@@ -318,6 +361,30 @@ Adaptador mínimo da Evolution v2 para o Canal `whatsapp-nao-oficial` (D-16-04 a
   leva um anexo só.
 - O `e2e/mensageria-evolution.test.ts` prova a ida e a volta contra o servidor falso (`../testes/servidor-falso.ts`).
   **Nada rodou contra a Evolution real**: os pressupostos A1 a A4 e A10 são da prova ao vivo (16-15 e 16-16).
+
+### Os Grupos na Evolution (Sessão 6, 6.1.1)
+
+Cada gesto de Grupo do domínio e a chamada da Evolution 2.4.0-rc2 que o faz (`cliente.ts`, traduzido por `grupos.ts`).
+A tabela saiu da pesquisa da 6.1 e foi provada só contra o servidor falso: **nenhuma chamada rodou contra um número de
+verdade.**
+
+| Gesto do domínio | Chamada da Evolution | Situação |
+|---|---|---|
+| `criarGrupo` | `POST /group/create` | Existe com diferença: descarta em silêncio quem não tem WhatsApp, e um 500 pode vir depois de o grupo existir (nunca se repete). |
+| `importarGruposDoCanal` | `GET /group/fetchAllGroups?getParticipants=true` | Existe com diferença: não traz `memberAddMode` nem `joinApprovalMode`. Comunidade e Grupo de avisos ficam fora da lista. |
+| `sincronizarGrupo` (e o aviso de grupo) | `GET /group/findGroupInfos` e `GET /group/inviteCode` | Existe. 404 quer dizer que o número não vê mais o grupo; o convite dá 404 a quem não administra. |
+| `editarGrupo`: nome e descrição | `POST /group/updateGroupSubject` e `POST /group/updateGroupDescription` | Existe. |
+| `editarGrupo`: só administradores enviam ou editam os dados | `POST /group/updateSetting` (`announcement`/`not_announcement`, `locked`/`unlocked`) | Existe. |
+| `editarGrupo`: só administradores adicionam | `POST /group/updateMemberAddMode` | Existe (o plano não a listava). |
+| `editarGrupo`: foto | `POST /group/updateGroupPicture` | Existe: base64 sem o prefixo `data:`. |
+| `adicionarParticipantes`, `removerParticipante`, `promoverParticipante`, `rebaixarParticipante` | `POST /group/updateParticipant` (`add`, `remove`, `promote`, `demote`) | Existe com diferença: um status por pessoa (`200` entrou, `403` só aceita convite, `409` já estava, `408` saiu há pouco). O participante pode vir como `@lid`; remover, promover e rebaixar usam o id exato relido do grupo. |
+| `regenerarLinkDeConvite` | `POST /group/revokeInviteCode` | Existe: devolve o endereço novo. |
+| `sairDoGrupo` | `DELETE /group/leaveGroup` | Existe. |
+| `enviarLinkDeConvite` | Nenhuma de grupo | O Link vai a cada Contato como Mensagem da Caixa, pela saída de sempre. |
+| A Mensagem ao Grupo | As de envio (`/message/sendText` e as de mídia) com o identificador do grupo como destino | Existe (ver "A Mensagem do grupo"). |
+| Comunidade: criar, vincular Grupo, Grupo de avisos | Nenhuma | Não existe na 2.4.0-rc2. Escondido na tela (6.1.2, opção A). |
+| Pedido de Entrada: listar, aprovar, recusar | Nenhuma | Não existe. Escondido (6.1.2, opção A). |
+| `administradoresAprovamEntrada` | Só leitura (`joinApprovalMode`, que vem no `create`) | Não há chamada para mudar. Escondido (6.1.2, opção A). |
 
 ## O Instagram (`provedores/instagram/`)
 

@@ -171,54 +171,37 @@ import { archiveContainer, createFolder, createList, createSpace, moveContainer,
 import { archiveDoc, createDoc, moveDoc, reorderDocs, restoreDoc, trashDoc, updateDoc } from "./docs";
 
 // ── ferramentas/conversa-de-grupo.ts ────────────────────────────────────
-// Só as cinco que a Conversa de grupo na Caixa ainda chama (F14-D-05); o resto do módulo é
-// composição interna das Ferramentas e não entra aqui.
-import {
-  assignConversation,
-  reopenConversation,
-  resolveConversation,
-  toggleConversationStar,
-  trashConversation,
-} from "./ferramentas/conversa-de-grupo";
+// Nenhuma (Sessão 6, 6.6.6): a Conversa de grupo passou a `plataforma.conversas` e se resolve, reabre,
+// atribui e vai à lixeira pelas rotas da Caixa. O que sobrou do módulo é composição interna de Flow e
+// Automação (Sessão 7) e nunca entrou aqui.
 
 // ── ferramentas/notas.ts ───────────────────────────────────────────────
 import { adicionarNotaNoAtivo } from "./ferramentas/notas";
 
 // ── ferramentas/captacao.ts ─────────────────────────────────────────────
-// registrarClique e simularEntradaPorClique ficam de fora: são Eventos do
-// provedor/do clique público, sem actingMemberId (mesmo critério que exclui
-// receberPedidoDeEntrada e registrarEntradaNoGrupo, ver ferramentas/grupos.ts).
+// registrarClique fica de fora: é o Evento do clique público, sem actingMemberId (mesmo critério que exclui
+// receberPedidoDeEntrada e registrarEntradaNoGrupo, ver ferramentas/grupos.ts). A rota pública da api a chama
+// (6.6.3); `simularEntradaPorClique` saiu na 6.7.1.
 import { criarLinkDeCaptacao, editarLinkDeCaptacao, enviarLinkALixeira, restaurarLinkDaLixeira } from "./ferramentas/captacao";
 
 // ── ferramentas/grupos.ts ───────────────────────────────────────────────
-// receberPedidoDeEntrada, registrarEntradaNoGrupo e registrarSaidaDoGrupo
-// ficam de fora — Eventos do provedor, sem actingMemberId.
-// conversaDoGrupoOuCriar fica de fora — o 2º parâmetro é ActorRef, não
-// Id (não é um caso de uso de Membro: é chamada por outras operações com
-// o Ator já resolvido, inclusive `systemActor`).
+// Só as Ferramentas que não mexem no WhatsApp (Captação, Canal administrador, ciclo de vida). O envio ao Grupo
+// saiu na 6.6.6: a Mensagem mora em `plataforma.mensagens` e sai por `POST /ferramentas/grupos/:id/mensagens`.
+// As que mexem no WhatsApp (criar, importar,
+// sincronizar, editar, Link de convite, Participantes, sair) gravam o que o provedor RESPONDEU (`doProvedor`):
+// passam por `apps/api/src/rotas/ferramentas.ts`, que chama a Evolution antes. Aqui um cliente poderia forjar a
+// resposta do provedor. Pedidos de Entrada saem pelo mesmo motivo e porque a Evolution 2.4.0 não os tem (6.1.2).
+// receberPedidoDeEntrada, registrarEntradaNoGrupo, registrarSaidaDoGrupo e mudarPapelPeloProvedor ficam de
+// fora — Eventos do provedor, sem actingMemberId.
 import {
-  adicionarParticipantes,
-  aprovarPedidoDeEntrada,
   arquivarGrupo,
   ativarCaptacao,
-  criarGrupo,
   definirCanalDoGrupo,
   editarCaptacaoDoGrupo,
-  editarGrupo,
   enviarGrupoALixeira,
-  enviarLinkDeConvite,
-  enviarMensagemAoGrupo,
-  importarGruposDoCanal,
   inativarCaptacao,
-  promoverParticipante,
-  rebaixarParticipante,
-  recusarPedidoDeEntrada,
-  regenerarLinkDeConvite,
-  removerParticipante,
   restaurarGrupo,
   restaurarGrupoDaLixeira,
-  sairDoGrupo,
-  sincronizarGrupo,
   zerarCliques,
 } from "./ferramentas/grupos";
 
@@ -256,21 +239,15 @@ import {
 } from "./ferramentas/flows";
 
 // ── ferramentas/comunidades.ts ──────────────────────────────────────────
+// Só o ciclo de vida, que não mexe no WhatsApp. As Ferramentas externas da Comunidade ficam fora: a Evolution
+// 2.4.0 não tem rota para comunidades (Sessão 6, 6.1.2, opção A) e a tela as esconde.
 // recusaDeVinculo (recusa pré-calculada) e resumoDaComunidade (leitura) ficam
 // de fora — mesmo critério do cabeçalho.
 import {
-  alterarConfiguracoesDaComunidade,
   arquivarComunidade,
-  criarComunidade,
-  desvincularGrupoDaComunidade,
   enviarComunidadeALixeira,
-  enviarMensagemAComunidade,
-  editarComunidade,
   restaurarComunidade,
   restaurarComunidadeDaLixeira,
-  sairDaComunidade,
-  sincronizarComunidade,
-  vincularGrupoAComunidade,
 } from "./ferramentas/comunidades";
 
 // ── tarefas-conversacionais.ts ───────────────────────────────────────────
@@ -392,12 +369,6 @@ export const OPERACOES = {
   resolveTaskComment,
   setTaskTags,
   watchTask,
-  // ferramentas/conversa-de-grupo.ts
-  resolveConversation,
-  reopenConversation,
-  assignConversation,
-  trashConversation,
-  toggleConversationStar,
   // ai.ts
   decideApproval,
   decideProcessApproval,
@@ -530,29 +501,15 @@ export const OPERACOES = {
   enviarLinkALixeira,
   restaurarLinkDaLixeira,
   // ferramentas/grupos.ts
-  criarGrupo,
-  importarGruposDoCanal,
-  sincronizarGrupo,
-  editarGrupo,
   definirCanalDoGrupo,
   editarCaptacaoDoGrupo,
   ativarCaptacao,
   inativarCaptacao,
   zerarCliques,
-  regenerarLinkDeConvite,
-  enviarLinkDeConvite,
-  adicionarParticipantes,
-  removerParticipante,
-  promoverParticipante,
-  rebaixarParticipante,
-  sairDoGrupo,
   arquivarGrupo,
   restaurarGrupo,
   enviarGrupoALixeira,
   restaurarGrupoDaLixeira,
-  aprovarPedidoDeEntrada,
-  recusarPedidoDeEntrada,
-  enviarMensagemAoGrupo,
   // ferramentas/flows.ts
   criarFlow,
   editarFlow,
@@ -581,14 +538,6 @@ export const OPERACOES = {
   sincronizarFlow,
   enviarFlow,
   // ferramentas/comunidades.ts
-  criarComunidade,
-  sincronizarComunidade,
-  editarComunidade,
-  alterarConfiguracoesDaComunidade,
-  vincularGrupoAComunidade,
-  desvincularGrupoDaComunidade,
-  enviarMensagemAComunidade,
-  sairDaComunidade,
   arquivarComunidade,
   restaurarComunidade,
   enviarComunidadeALixeira,

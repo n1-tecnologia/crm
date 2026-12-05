@@ -27,6 +27,7 @@ import {
 } from "./plugins/autenticacao-servico";
 import { rotasDeClassificacoes, type OpcoesDeClassificacoes } from "./rotas/classificacoes";
 import { rotasDeCrm, type OpcoesDeCrm } from "./rotas/crm";
+import { rotasDeFerramentas, type OpcoesDeFerramentas } from "./rotas/ferramentas";
 import { rotasDeEstado } from "./rotas/estado";
 import { rotasDeEventos, type OpcoesDeEventos } from "./rotas/eventos";
 import { rotasDeAnexosDaTarefa } from "./rotas/anexos-da-tarefa";
@@ -35,6 +36,7 @@ import { rotasDeFormulariosPublicos, type OpcoesDeFormulariosPublicos } from "./
 import { rotasDeDocs, type OpcoesDeDocs } from "./rotas/docs";
 import { rotasDeTarefas, type OpcoesDeTarefas } from "./rotas/tarefas";
 import { rotasDeTarefasPublicas, type OpcoesDeTarefasPublicas } from "./rotas/tarefas-publicas";
+import { rotasDaCaptacaoPublica, type OpcoesDaCaptacaoPublica } from "./rotas/captacao-publica";
 import { rotasDeWebhookMeta, type OpcoesDeWebhookMeta } from "./rotas/webhook-meta";
 import { rotasDeWebhooksDeMensageria, type OpcoesDeWebhooksDeMensageria } from "./rotas/webhooks-de-mensageria";
 import { criarEsquecimentoDoInstagram } from "./mensageria/provedores/instagram/desautorizacao";
@@ -95,6 +97,8 @@ export interface OpcoesDoApp {
   readonly formulariosPublicos?: Omit<OpcoesDeFormulariosPublicos, "workspaceId">;
   /** PARA-05 — a leitura pública da Tarefa por link, mesmo gancho `publica: true`. */
   readonly tarefasPublicas?: Omit<OpcoesDeTarefasPublicas, "workspaceId">;
+  /** Sessão 6 (6.6.3) — o endereço público do Link de Captação, mesmo gancho `publica: true`. */
+  readonly captacaoPublica?: Omit<OpcoesDaCaptacaoPublica, "workspaceId">;
   /** Os webhooks da Meta (WhatsApp oficial e Instagram): testes injetam o token e os segredos em vez de ler o ambiente. */
   readonly webhookMeta?: OpcoesDeWebhookMeta;
   /**
@@ -118,6 +122,8 @@ export interface OpcoesDoApp {
   readonly docs?: OpcoesDeDocs;
   /** Fase 7 (07-01) — SÓ PARA TESTE: troca o serviço (ou o pool) do CRM por um falso, sem banco. */
   readonly crm?: OpcoesDeCrm;
+  /** Sessão 6 (6.4.1) — SÓ PARA TESTE: troca o serviço de Grupos, ou só o WhatsApp dele, por um falso. */
+  readonly ferramentas?: OpcoesDeFerramentas;
   /** 12.3.2 — o Auth do reenvio de convite; os testes passam um falso. */
   readonly membros?: OpcoesDeMembros;
   /**
@@ -291,6 +297,8 @@ export function buildApp(opcoes: OpcoesDoApp = {}): FastifyInstance {
   app.register(rotasDeFinanceiro, opcoes.financeiro ?? {});
   // Fase 7 (D-03) — o CRM em REST por recurso, na RAIZ para herdar o JWT de Membro.
   app.register(rotasDeCrm, opcoes.crm ?? {});
+  // Sessão 6 (6.4.1) — os gestos de Grupo que mexem no WhatsApp, fora de `POST /operacoes`; na RAIZ para herdar o JWT de Membro.
+  app.register(rotasDeFerramentas, opcoes.ferramentas ?? {});
   // Fase 16 (16-07) — o fluxo de eventos do CRM, na RAIZ para herdar o JWT de Membro (sem `publica`).
   app.register(rotasDeEventos, opcoes.eventos ?? {});
   // D-02 — as únicas rotas SEM `Authorization: Bearer` desta instância: cada
@@ -300,6 +308,7 @@ export function buildApp(opcoes: OpcoesDoApp = {}): FastifyInstance {
   // então o `delegator` de CORS acima aplica a mesma origem do resto do app.
   app.register(rotasDeFormulariosPublicos, { workspaceId, ...opcoes.formulariosPublicos });
   app.register(rotasDeTarefasPublicas, { workspaceId, ...opcoes.tarefasPublicas });
+  app.register(rotasDaCaptacaoPublica, { workspaceId, ...opcoes.captacaoPublica });
   // O webhook da Meta chama de servidor, sem JWT: a confiança vem do token de
   // verificação (GET) e da assinatura do corpo (POST), não de Authorization.
   // Sessão 7 (7.3.2): quem sincroniza os modelos de mensagem quando a Meta avisa que um mudou. Sem timer aqui: a rodada de hora

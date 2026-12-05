@@ -1,12 +1,10 @@
 /**
- * O provedor, simulado em memória. Não há back-end: importar, sincronizar,
- * publicar e enviar têm o efeito que o provedor teria, e o Registro de
- * Atividade grava o que aconteceu. O que o provedor "sabe" e a plataforma
- * ainda não espelhou vive aqui — os grupos que uma importação traria.
+ * O provedor simulado que sobrou. Desde a Sessão 6 (6.3.1) Grupos e Comunidades não inventam mais o identificador nem
+ * o Link de convite: gravam o que a Evolution respondeu, pela api. Ficam aqui os grupos do demo (para os testes e o
+ * demo de desenvolvimento) e os geradores dos Flows, que só passam ao provedor real na Sessão 7.4.
  */
 
-import type { DataState } from "../../state";
-import type { ConfiguracoesDoGrupo, PapelDoCanal } from "../../types";
+import type { ConfiguracoesDoGrupo, GrupoDoProvedor, PapelDoCanal } from "../../types";
 
 export interface GrupoNoProvedor {
   readonly jid: string;
@@ -53,42 +51,31 @@ export const GRUPOS_NO_PROVEDOR: Record<string, readonly GrupoNoProvedor[]> = {
 };
 
 /**
- * Os Grupos que o provedor mostra para o Canal e que o Espaço de Trabalho ainda não espelhou. Fonte única
- * de `importarGruposDoCanal` e de `numerosAResolver`: a operação e a leitura do servidor enxergam os
- * mesmos Participantes.
+ * Um grupo do demo como a api o entregaria às operações depois de ler a Evolution (`GrupoDoProvedor`): o próprio Canal
+ * entra na lista com o Papel dele. Só para testes e para o demo; o que a importação traz de verdade vem da api.
  */
-export function gruposNovosDoProvedor(state: DataState, canal: { readonly identificadorExterno: string }): readonly GrupoNoProvedor[] {
-  const existentes = new Set(state.grupos.map((g) => g.identificadorExterno));
-  return (GRUPOS_NO_PROVEDOR[canal.identificadorExterno] ?? []).filter((g) => !existentes.has(g.jid));
+export function comoGrupoDoProvedor(g: GrupoNoProvedor, canal: { readonly identificadorExterno: string }): GrupoDoProvedor {
+  const admins = new Set(g.administradores);
+  return {
+    identificadorExterno: g.jid,
+    nome: g.nome,
+    descricao: g.descricao,
+    configuracoes: g.configuracoes,
+    papelDoCanal: g.papelDoCanal,
+    participantes: [
+      ...(g.papelDoCanal === "ausente" ? [] : [{ identificador: canal.identificadorExterno, numero: canal.identificadorExterno, papel: g.papelDoCanal === "administrador" ? ("administrador" as const) : ("membro" as const) }]),
+      ...g.participantes.map((n) => ({ identificador: `${n}@s.whatsapp.net`, numero: n, papel: admins.has(n) ? ("administrador" as const) : ("membro" as const) })),
+    ],
+    ...(g.linkDeConvite ? { linkDeConvite: g.linkDeConvite } : {}),
+  };
+}
+
+/** Os grupos do demo que o número `canal` mostraria (todos, os já importados inclusive: quem filtra é a operação). */
+export function gruposDoDemoNoProvedor(canal: { readonly identificadorExterno: string }): GrupoDoProvedor[] {
+  return (GRUPOS_NO_PROVEDOR[canal.identificadorExterno] ?? []).map((g) => comoGrupoDoProvedor(g, canal));
 }
 
 let sequencia = 0;
-
-/**
- * Um Identificador externo de grupo no formato do provedor — nunca um que o
- * Espaço de Trabalho já usa. Os do seed são fixos (…001, …002, …011…), e a
- * sequência começava neles: o primeiro Grupo criado herdava o JID de um
- * semeado e, com ele, a Conversa de grupo desse outro (achada pelo JID —
- * `conversaDoGrupo`), com a janela de resposta dele. A sequência é do módulo
- * e não volta a zero; o que garante a unicidade é a conferência no estado.
- */
-export function gerarJid(state: DataState): string {
-  const emUso = new Set<string>();
-  for (const g of state.grupos) if (g.identificadorExterno) emUso.add(g.identificadorExterno);
-  for (const c of state.comunidades) if (c.identificadorExterno) emUso.add(c.identificadorExterno);
-  for (const c of state.conversations) if (c.groupIdentifier?.externalId) emUso.add(c.groupIdentifier.externalId);
-  let jid: string;
-  do {
-    sequencia += 1;
-    jid = `1203633${String(sequencia).padStart(11, "0")}@g.us`;
-  } while (emUso.has(jid));
-  return jid;
-}
-
-export function gerarEnderecoDeConvite(): string {
-  sequencia += 1;
-  return `https://chat.whatsapp.com/${Math.abs(sequencia * 2654435761 % 2 ** 32).toString(36).toUpperCase().padStart(8, "0")}${sequencia.toString(36)}`;
-}
 
 /** Identificador externo de um Flow publicado no provedor. */
 export function gerarIdentificadorDeFlow(): string {

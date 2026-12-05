@@ -1,16 +1,19 @@
 /**
- * A Conversa do CRM novo: o fio de Mensagens entre um Contato e um Canal. Tipos
+ * A Conversa do CRM novo: o fio de Mensagens entre um Contato e um Canal, ou entre
+ * um Grupo do WhatsApp e o Canal que está nele (Sessão 6, migração 018). Tipos
  * camelCase dos campos de `plataforma.conversas` (008), mais as regras que
  * valem dos dois lados da fronteira — a tela pré-valida e o endpoint aplica as
  * MESMAS funções.
  *
- * Convive com o `Conversation` inglês de `types/crm.ts` até a fase de
- * unificação (D-11). Decisões do modelo:
+ * Decisões do modelo:
  *   - Participantes são uma lista na própria Conversa e a Fila é só um id
  *     textual (D-09): nenhuma das duas ganhou tabela.
  *   - Uma Conversa pertence a UM Canal, para sempre (INV-CXE-04): `canalId` não
  *     tem edição.
  *   - A Conversa nasce com a primeira Mensagem (INV-CXE-05).
+ *   - A Conversa de grupo (6.6.5, escolha A) tem `grupoId` e não tem Contato: uma
+ *     por (Grupo, Canal) fora da lixeira (`conversas_do_grupo_uq`), e o que se pode
+ *     fazer com ela (mover de Contato não, abrir pela Caixa não) é decidido aqui.
  * Nenhum tipo aqui carrega `workspaceId`: o Espaço vem da sessão, nunca do corpo.
  *
  * Os valores discretos abaixo são cópia literal da 008:
@@ -48,7 +51,13 @@ export type Atribuicao = { readonly tipo: "membro" | "agente"; readonly id: stri
 export interface Conversa {
   readonly id: string;
   readonly canalId: string;
-  readonly contatoId: string;
+  /**
+   * O Contato com quem a Conversa acontece. `null` só na Conversa de um Grupo do WhatsApp (Sessão 6, 018): lá quem fala é
+   * o grupo, e o banco garante que exatamente um dos dois, `contatoId` ou `grupoId`, existe (`conversas_contato_ou_grupo_ck`).
+   */
+  readonly contatoId: string | null;
+  /** O Grupo (de `plataforma.registros`, coleção `grupos`) da Conversa de grupo; `null` na Conversa com um Contato. */
+  readonly grupoId: string | null;
   readonly titulo: string;
   readonly tituloEditado: boolean;
   readonly situacao: SituacaoDaConversa;
@@ -67,6 +76,18 @@ export interface Conversa {
   readonly criadoEm: string;
   readonly atualizadoEm: string;
 }
+
+/** A Conversa com um Contato: a de toda a Caixa, menos a de grupo. */
+export type ConversaComContato = Conversa & { readonly contatoId: string; readonly grupoId: null };
+
+/** A Conversa de um Grupo do WhatsApp (Sessão 6): sem Contato, quem fala é o grupo. */
+export type ConversaDeGrupoNaTabela = Conversa & { readonly contatoId: null; readonly grupoId: string };
+
+export const ehConversaDeGrupo = <C extends Pick<Conversa, "contatoId" | "grupoId">>(conversa: C): conversa is C & { readonly contatoId: null; readonly grupoId: string } =>
+  conversa.grupoId !== null;
+
+export const ehConversaComContato = <C extends Pick<Conversa, "contatoId" | "grupoId">>(conversa: C): conversa is C & { readonly contatoId: string; readonly grupoId: null } =>
+  conversa.contatoId !== null;
 
 export interface ConversaDetalhada {
   readonly conversa: Conversa;
@@ -89,6 +110,8 @@ export interface FiltroDeConversas {
   readonly deslocamento: number;
   readonly canalId?: string;
   readonly contatoId?: string;
+  /** Só a Conversa deste Grupo (Sessão 6): a aba de conversa do Grupo acha a dela por aqui. */
+  readonly grupoId?: string;
   readonly situacao?: SituacaoDaConversa;
   /** O Atribuído, Membro ou Agente: o id basta, a coluna do tipo anda junto com ele. */
   readonly atribuidoId?: string;
@@ -112,6 +135,8 @@ export interface FiltroDeConversas {
  */
 export interface ConversaNaLista extends Conversa {
   readonly contatoNome: string | null;
+  /** O nome atual do Grupo, na Conversa de grupo (lido a cada leitura, como `contatoNome`); `null` na Conversa com Contato. */
+  readonly grupoNome: string | null;
   readonly estrela: boolean;
   readonly naoLidas: number;
   /**
@@ -180,6 +205,12 @@ export function validarNovaConversa(entrada: NovaConversa): OperationResult<Nova
   return ok(entrada);
 }
 
+/**
+ * Sessão 6 (14, 20.18): a Conversa de um Grupo nasce aberta quando o Canal atende Grupos na Caixa (`gruposHabilitados`) e
+ * resolvida quando não atende: o histórico fica guardado, mas o grupo não entra na fila de ninguém.
+ */
+export const situacaoDaConversaDeGrupoNova = (gruposHabilitados: boolean): "aberta" | "resolvida" => (gruposHabilitados ? "aberta" : "resolvida");
+
 export type AcaoDeSituacao = "resolver" | "reabrir";
 
 /**
@@ -227,6 +258,7 @@ export function validarMover(
   conversa: Pick<Conversa, "estado" | "contatoId">,
   destino: Pick<Contato, "id" | "estado">,
 ): OperationResult<void> {
+  if (conversa.contatoId === null) return fail("A Conversa de um Grupo não tem Contato para trocar.");
   if (conversa.estado === "na_lixeira") return fail("Uma Conversa na lixeira não muda de Contato.");
   if (destino.id === conversa.contatoId) return fail("A Conversa já é deste Contato.", "contatoId");
   if (destino.estado !== "ativo") return fail("Escolha um Contato ativo.", "contatoId");
@@ -276,14 +308,15 @@ export function validarLixeira(conversa: Pick<Conversa, "situacao" | "estado">):
  * Restaurar (3.2.6): só a Conversa que está na lixeira volta, e não para um
  * Contato que também está lá (uma Conversa sem Contato resolvido não é
  * roteável). Contato arquivado ou mesclado não impede: a Conversa volta e o
- * resto segue as regras desses estados.
+ * resto segue as regras desses estados. A Conversa de um Grupo não tem Contato
+ * (`contato` é `null`); a regra do Grupo ativo é de quem chama, que lê o Grupo.
  */
 export function validarRestauracao(
   conversa: Pick<Conversa, "estado">,
-  contato: Pick<Contato, "estado">,
+  contato: Pick<Contato, "estado"> | null,
 ): OperationResult<void> {
   if (conversa.estado !== "na_lixeira") return fail("A Conversa não está na lixeira.");
-  if (contato.estado === "na_lixeira") {
+  if (contato?.estado === "na_lixeira") {
     return fail("O Contato está na lixeira. Restaure o Contato antes: uma Conversa sem Contato resolvido não é roteável.");
   }
   return ok(undefined);

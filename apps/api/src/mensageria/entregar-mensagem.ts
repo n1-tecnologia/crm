@@ -80,6 +80,7 @@ export const FRASES_DA_SAIDA = {
   recusou: "O provedor recusou a Mensagem.",
   provedorNaoLigado: "O provedor deste Canal ainda não está ligado.",
   arquivoIndisponivel: "O arquivo desta Mensagem não está disponível.",
+  grupoIndisponivel: "O Grupo desta Conversa não está mais neste Canal.",
 } as const;
 
 type FrasesDaSaida = { readonly [K in keyof typeof FRASES_DA_SAIDA]: string };
@@ -181,6 +182,20 @@ export function criarEntregadorDeMensagens(deps: DependenciasDoEntregador = {}):
     return permanente(code, motivo);
   }
 
+  /** O identificador do Grupo da Conversa no WhatsApp: só o do Espaço, do Canal da Mensagem e fora da lixeira. */
+  async function identificadorDoGrupo(workspaceId: string, grupoId: string, canalId: string): Promise<string | undefined> {
+    const { rows } = await pool().query<{ identificador: string | null }>(
+      `select dados->>'identificadorExterno' as identificador
+         from plataforma.registros
+        where workspace_id = $1 and colecao = 'grupos' and id = $2
+          and dados->>'canalId' = $3
+          and coalesce(dados->>'lifecycle', 'ativo') <> 'naLixeira'`,
+      [workspaceId, grupoId, canalId],
+    );
+    const identificador = rows[0]?.identificador ?? "";
+    return identificador.trim() === "" ? undefined : identificador;
+  }
+
   /** O que o preparo devolve: ou um desfecho já decidido (nada vai ao provedor), ou tudo que o `enviar` precisa. */
   type Preparo =
     | { readonly pronto: false; readonly desfecho: DesfechoDaEntrega }
@@ -219,20 +234,33 @@ export function criarEntregadorDeMensagens(deps: DependenciasDoEntregador = {}):
     const conversa = await criarRepositorioDeConversasPg(pool()).obter(workspaceId, mensagem.conversaId);
     if (!conversa) return encerra(permanente("CONVERSA_NAO_ENCONTRADA", "A Conversa da Mensagem não existe mais."));
 
-    // T-16-19: o destino é sempre um Identificador do Contato DA Conversa, de uma leitura com `workspace_id`. WR-04: a
-    // resposta vai por onde o Contato escreveu por último nesta Conversa; o id de quem escreveu só escolhe DENTRO dessa
-    // lista (um número que passou a ser de outro Contato some dela e a resposta volta ao principal).
-    const contatos = criarRepositorioDeContatosPg(pool());
-    const identificadoresDoContato = await contatos.listarIdentificadores(workspaceId, conversa.contatoId);
-    const idDeQuemEscreveu = await mensagens.identificadorDaUltimaRecebida(workspaceId, conversa.id);
-    const destino = identificadorDeResposta(identificadoresDoContato, canal, idDeQuemEscreveu);
-    if (!destino) return encerra(await recusarEnvio(workspaceId, mensagem.id, semIdentificador(canal), "CONTATO_SEM_IDENTIFICADOR_DO_CANAL"));
-    // 4.4.3: o WhatsApp antigo entrega o celular sem o nono dígito e o Identificador guarda a forma com ele; a resposta sai pelo
-    // número como o WhatsApp o conhece (o da última recebida), só quando é o mesmo celular do Identificador.
-    const valorDoDestino =
-      destino.tipo === "whatsapp"
-        ? numeroParaResponderNoWhatsapp(destino.valor, await mensagens.remetenteExternoDaUltimaRecebida(workspaceId, conversa.id))
-        : destino.valor;
+    let destinoDoEnvio: EnvioAoProvedor["destino"];
+    if (conversa.grupoId !== null) {
+      // Sessão 6 (6.6.5): a Conversa de um Grupo responde ao grupo. O identificador vem do Grupo DESTE Espaço e DESTE Canal,
+      // fora da lixeira (o Grupo mora em `plataforma.registros`, 6.6.4); sem ele, a Mensagem falha sem chamar o provedor.
+      const identificador = await identificadorDoGrupo(workspaceId, conversa.grupoId, canal.id);
+      if (identificador === undefined) return encerra(await recusarEnvio(workspaceId, mensagem.id, FRASES_DA_SAIDA.grupoIndisponivel, "GRUPO_INDISPONIVEL"));
+      destinoDoEnvio = { tipo: "grupo", valor: identificador };
+    } else if (conversa.contatoId === null) {
+      // `conversas_contato_ou_grupo_ck` (018) impede: uma Conversa tem Contato ou Grupo.
+      return encerra(permanente("CONVERSA_SEM_DESTINO", "A Conversa não tem Contato nem Grupo."));
+    } else {
+      // T-16-19: o destino é sempre um Identificador do Contato DA Conversa, de uma leitura com `workspace_id`. WR-04: a
+      // resposta vai por onde o Contato escreveu por último nesta Conversa; o id de quem escreveu só escolhe DENTRO dessa
+      // lista (um número que passou a ser de outro Contato some dela e a resposta volta ao principal).
+      const contatos = criarRepositorioDeContatosPg(pool());
+      const identificadoresDoContato = await contatos.listarIdentificadores(workspaceId, conversa.contatoId);
+      const idDeQuemEscreveu = await mensagens.identificadorDaUltimaRecebida(workspaceId, conversa.id);
+      const destino = identificadorDeResposta(identificadoresDoContato, canal, idDeQuemEscreveu);
+      if (!destino) return encerra(await recusarEnvio(workspaceId, mensagem.id, semIdentificador(canal), "CONTATO_SEM_IDENTIFICADOR_DO_CANAL"));
+      // 4.4.3: o WhatsApp antigo entrega o celular sem o nono dígito e o Identificador guarda a forma com ele; a resposta sai pelo
+      // número como o WhatsApp o conhece (o da última recebida), só quando é o mesmo celular do Identificador.
+      const valorDoDestino =
+        destino.tipo === "whatsapp"
+          ? numeroParaResponderNoWhatsapp(destino.valor, await mensagens.remetenteExternoDaUltimaRecebida(workspaceId, conversa.id))
+          : destino.valor;
+      destinoDoEnvio = { tipo: destino.tipo, valor: valorDoDestino };
+    }
 
     // 16-10: o envio exige anexo confirmado e guardado; um `baixado: false` aqui é dado inconsistente, e nada sai.
     if (mensagem.anexos.some((anexo) => !anexo.baixado || !anexo.objectKey)) {
@@ -248,7 +276,7 @@ export function criarEntregadorDeMensagens(deps: DependenciasDoEntregador = {}):
     const idDaResposta = idDaCitada ?? (ehEmail ? ((await mensagens.idExternoDaUltimaRecebida(workspaceId, conversa.id)) ?? undefined) : undefined);
     const envio: EnvioAoProvedor = {
       mensagemId: mensagem.id,
-      destino: { tipo: destino.tipo, valor: valorDoDestino },
+      destino: destinoDoEnvio,
       ...(mensagem.conteudo === null ? {} : { conteudo: mensagem.conteudo }),
       // Sessão 7 (7.3): a Mensagem de modelo sai pelo nome e idioma do modelo; o texto em `conteudo` é só para o fio do CRM.
       ...(mensagem.modeloUsado?.idioma !== undefined

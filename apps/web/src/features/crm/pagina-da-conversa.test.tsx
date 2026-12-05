@@ -31,6 +31,7 @@ import { SWRConfig, useSWRConfig } from "swr";
 import { buildSeed } from "@n1/dominio/seed";
 import type { Canal } from "@n1/dominio/crm/canais";
 import type { ConversaDetalhada } from "@n1/dominio/crm/conversas";
+import type { Mensagem } from "@n1/dominio/crm/mensagens";
 import type { DataState } from "@n1/dominio/state";
 import type { ConversaDeGrupo } from "@n1/dominio/types";
 import { StoreProvider } from "@/dados/store";
@@ -147,6 +148,7 @@ function conversaDeTeste(sobre: Partial<ConversaDetalhada["conversa"]> = {}): Co
       id: CONVERSA_ID,
       canalId: "chn_wpp",
       contatoId: CONTATO_ID,
+      grupoId: null,
       titulo: "Ana Souza",
       tituloEditado: false,
       situacao: "aberta",
@@ -476,14 +478,71 @@ describe("página da Conversa pelo CRM novo — gestos por REST (3.4.1, UCR-05)"
   });
 });
 
-describe("página da Conversa — id que a api não conhece (F14-D-05)", () => {
-  it("(6) 404 e Conversa de Grupo em state.conversations abre a Conversa do Grupo", async () => {
-    conversaDaApi = null;
-    const grupal = estado.conversations.find((c) => c.id === "cnv_grp_turma_02")!;
-    expect(grupal.groupIdentifier).toBeDefined();
-    await montarPagina(grupal.id);
-    await waitFor(() => expect(screen.getByText(/Turma #02, sejam bem-vindos!/)).toBeTruthy());
-    expect(screen.queryByText("Conversa não encontrada.")).toBeNull();
+/** Uma Mensagem recebida num grupo: quem escreveu vem só pelo número (`remetenteExterno`). */
+function recebidaNoGrupo(conversaId: string, canalId: string, conteudo: string): Mensagem {
+  return {
+    id: "msg_grupo_1",
+    conversaId,
+    canalId,
+    seq: 1,
+    direcao: "recebida",
+    ator: { tipo: "integration", id: canalId },
+    delegante: null,
+    remetenteParticipanteId: null,
+    identificadorId: null,
+    remetenteExterno: "+5511900000001",
+    conteudo,
+    anexos: [],
+    assunto: null,
+    enderecosAdicionais: [],
+    emRespostaAId: null,
+    modeloUsado: null,
+    idExterno: "ext_1",
+    statusEntrega: null,
+    statusEntregaEm: null,
+    motivoFalha: null,
+    leiturasInternas: [],
+    reacoes: [],
+    marcacaoExclusao: null,
+    edicoesExternas: [],
+    anonimizada: false,
+    criadoEm: "2026-10-02T10:00:00.000Z",
+    registradoEm: "2026-10-02T10:00:00.000Z",
+  } as Mensagem;
+}
+
+describe("página da Conversa — a Conversa de Grupo e o id que a api não conhece (Sessão 6)", () => {
+  it("(6) a api devolve uma Conversa com grupoId: a página abre a Conversa do Grupo, com o histórico da tabela", async () => {
+    const grupo = estado.grupos.find((g) => g.id === "grp_turma_02")!;
+    const canalId = grupo.canalId ?? "chn_wpp";
+    conversaDaApi = conversaDeTeste({ contatoId: null, grupoId: grupo.id, canalId, titulo: "Nome de quando nasceu" });
+    const mensagens = [recebidaNoGrupo(CONVERSA_ID, canalId, "Turma #02, sejam bem-vindos!")];
+    const padrao = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      new URL(url).pathname === "/mensagens" ? resposta(200, { ok: true, itens: mensagens, total: mensagens.length }) : padrao(url, init),
+    );
+    await montarPagina();
+
+    await waitFor(() => expect(screen.getByText("Turma #02, sejam bem-vindos!")).toBeTruthy());
+    expect(screen.getAllByText(grupo.nome).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Conversa de grupo/)).toBeTruthy();
+    // Quem escreveu e não é Contato da plataforma aparece pelo número.
+    expect(screen.getByText(/\+5511900000001/)).toBeTruthy();
+    // Sem Contato, nada do fio do Contato (nem Negócio, nem Mover).
+    expect(screen.queryByTestId("fio")).toBeNull();
+    expect(fetchMock.mock.calls.some((c) => new URL(String(c[0])).pathname.startsWith("/contatos/"))).toBe(false);
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/operacoes/"))).toBe(false);
+  });
+
+  it("(6b) Resolver a Conversa de Grupo vai pela rota da Conversa, como a de qualquer Contato", async () => {
+    const grupo = estado.grupos.find((g) => g.id === "grp_turma_02")!;
+    conversaDaApi = conversaDeTeste({ contatoId: null, grupoId: grupo.id, canalId: grupo.canalId ?? "chn_wpp" });
+    await montarPagina();
+    await paginaPronta();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resolver" }));
+    await waitFor(() => expect(screen.getByText("Conversa resolvida.")).toBeTruthy());
+    expect(gravacoes()).toEqual([{ caminho: `/conversas/${CONVERSA_ID}/resolver`, metodo: "POST", corpo: undefined }]);
   });
 
   it("(7) 404 e Conversa 1:1 do modelo antigo mostra 'Conversa não encontrada.' (sem ponte de id)", async () => {
@@ -508,7 +567,6 @@ describe("página da Conversa — id que a api não conhece (F14-D-05)", () => {
       reopenCount: 0,
     } as unknown as ConversaDeGrupo;
     estado.conversations.push(antiga);
-    expect(antiga.groupIdentifier).toBeUndefined();
     await montarPagina(antiga.id);
     await waitFor(() => expect(screen.getAllByText("Conversa não encontrada.").length).toBeGreaterThan(0));
     expect(screen.queryByTestId("fio")).toBeNull();
@@ -1132,11 +1190,11 @@ describe("WP3 (revisão) — a página e o fio concordam, e o que se faz dá ret
 
 describe("Fechamento · Frente D2 (U-064): a redação da Conversa", () => {
   it("(D2-1) a Conversa de Grupo diz 'Ninguém atribuído' e 'Sem Fila' como a Conversa 1:1, e o milhar nas Reaberturas", async () => {
-    conversaDaApi = null;
-    const grupal = estado.conversations.find((c) => c.id === "cnv_grp_turma_02")!;
-    Object.assign(grupal, { queueId: undefined, assignee: undefined, reopenCount: 1234 });
-    await montarPagina(grupal.id);
-    await waitFor(() => expect(screen.getByText(/Turma #02, sejam bem-vindos!/)).toBeTruthy());
+    // Sessão 6: a Conversa de Grupo vem da api, como a 1:1.
+    const grupo = estado.grupos.find((g) => g.id === "grp_turma_02")!;
+    conversaDaApi = conversaDeTeste({ contatoId: null, grupoId: grupo.id, canalId: grupo.canalId ?? "chn_wpp", filaId: null, atribuido: null, reaberturas: 1234 });
+    await montarPagina();
+    await paginaPronta();
     fireEvent.click(screen.getByRole("button", { name: "Dados do Grupo" }));
     expect(screen.getByRole("combobox", { name: "Atribuído" }).textContent).toContain("Ninguém atribuído");
     expect(screen.getByText("Sem Fila")).toBeTruthy();

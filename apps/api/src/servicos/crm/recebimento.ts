@@ -23,12 +23,18 @@
  *      entra na Conversa do fio com o remetente verdadeiro e o Contato da Conversa não muda;
  *   6. a Mensagem entra pelo `inserirRecebida` de sempre.
  *
+ * A Mensagem escrita num Grupo do WhatsApp (`evento.grupo`, Sessão 6, 6.6.5) toma outro caminho depois da repetida: o Grupo vem
+ * de `grupoQueRecebe` (o importado deste Canal com aquele identificador, fora da lixeira; sem ele a Mensagem não entra,
+ * `GRUPO_NAO_IMPORTADO`), nenhum Contato nasce nem volta à ativa (quem escreve num grupo não escreveu à empresa), o participante
+ * fica em `remetente_externo` e, quando um Contato já tem o número, no Identificador, e a Conversa é a do (Grupo, Canal), decidida
+ * por `destinoDaMensagemNoGrupo`, sem janela de reabertura.
+ *
  * A Mensagem digitada no celular do Canal (`digitadaNoAparelho`, 4.4.2) passa pelo mesmo caminho, com três diferenças: entra
  * `enviada` (Ator: o Canal), não reativa o Contato arquivado ou na lixeira (a pessoa não escreveu: o Contato não voltou) e a
  * Conversa vem de `destinoDaDigitadaNoAparelho`, que nunca reabre uma resolvida nem acorda uma pendente.
  *
  * A corrida (Pitfall 11): dois eventos do mesmo número novo disputam `contato_identificadores_unico`
- * (ou `conversas_nao_resolvida_uq`); quem perde leva `23505`, e a transação inteira é refeita uma vez
+ * (ou `conversas_nao_resolvida_uq`, ou, no Grupo, `conversas_do_grupo_uq`); quem perde leva `23505`, e a transação inteira é refeita uma vez
  * (agora o detentor ou a aberta já existem). A segunda falha, ou qualquer outro erro, sobe.
  *
  * Não sobe a revisão do Espaço (a função de `repositorios/crm/referencias.ts` que a avança): travaria a linha do Espaço a cada Mensagem
@@ -40,6 +46,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import type { Canal } from "@n1/dominio/crm/canais";
 import type { Conversa, ParticipanteDaConversa } from "@n1/dominio/crm/conversas";
 import { TIPO_DE_IDENTIFICADOR_DO_CANAL, tituloDaConversa } from "@n1/dominio/crm/conversas";
 import type { AnexoDaMensagem, Mensagem } from "@n1/dominio/crm/mensagens";
@@ -49,6 +56,7 @@ import {
   JANELA_DE_REABERTURA_PADRAO_HORAS,
   contatoDaRecebida,
   destinoDaDigitadaNoAparelho,
+  destinoDaMensagemNoGrupo,
   destinoDaRecebida,
   destinoDoFio,
   type DestinoDaRecebida,
@@ -66,7 +74,8 @@ import { comTransacao } from "./transacao";
 export interface ResultadoDoRecebimento {
   readonly mensagem: Mensagem;
   readonly conversa: Conversa;
-  readonly contatoId: string;
+  /** O Contato da Conversa; `null` na Conversa de um Grupo (Sessão 6), que não tem Contato. */
+  readonly contatoId: string | null;
   readonly contatoNovo: boolean;
   readonly conversaNova: boolean;
   readonly conversaReaberta: boolean;
@@ -88,8 +97,11 @@ export interface ServicoDeRecebimento {
   ): Promise<ResultadoCrm<ResultadoDoRecebimento>>;
 }
 
-/** Os dois índices únicos que a corrida do número novo pode estourar (Pitfall 11). */
-const CONSTRAINTS_DA_CORRIDA: ReadonlySet<string> = new Set(["contato_identificadores_unico", "conversas_nao_resolvida_uq"]);
+/** Os índices únicos que a corrida do número novo pode estourar (Pitfall 11); o terceiro é o da primeira Mensagem de um Grupo (018). */
+const CONSTRAINTS_DA_CORRIDA: ReadonlySet<string> = new Set(["contato_identificadores_unico", "conversas_nao_resolvida_uq", "conversas_do_grupo_uq"]);
+
+/** O grupo do WhatsApp não foi importado (ou está na lixeira): a Mensagem dele não entra. O processador de entrada a ignora. */
+export const GRUPO_NAO_IMPORTADO = "GRUPO_NAO_IMPORTADO";
 
 /** Sentinela interna: o `idExterno` foi gravado por outra transação entre a checagem e o INSERT. */
 const REPETIDA_NA_CORRIDA = "RECEBIMENTO_REPETIDA_NA_CORRIDA";
@@ -160,6 +172,52 @@ async function ultimaResolvidaDoPar(cliente: PoolClient, workspaceId: string, co
   );
   const linha = rows[0];
   return linha ? { id: linha.id, resolvidaEm: linha.resolvida_em.toISOString(), naLixeira: linha.estado === "na_lixeira" } : null;
+}
+
+/**
+ * Sessão 6 (6.6.5): o Grupo importado deste Canal que tem este identificador no WhatsApp, fora da lixeira (o Grupo mora na coleção
+ * `grupos` de `plataforma.registros`, 6.6.4). `undefined` quando o grupo não foi importado: importar é escolher (6.2), e a Mensagem
+ * de um grupo que ninguém escolheu não entra. Exportada para o processador de entrada não baixar a mídia de um grupo que não entra.
+ */
+export async function grupoQueRecebe(
+  cliente: Pick<PoolClient, "query">,
+  workspaceId: string,
+  canalId: string,
+  identificadorExterno: string,
+): Promise<{ readonly id: string; readonly nome: string } | undefined> {
+  const { rows } = await cliente.query<{ id: string; nome: string | null }>(
+    `select id, dados->>'nome' as nome
+       from plataforma.registros
+      where workspace_id = $1 and colecao = 'grupos'
+        and dados->>'canalId' = $2 and dados->>'identificadorExterno' = $3
+        and coalesce(dados->>'lifecycle', 'ativo') <> 'naLixeira'
+      order by id
+      limit 1`,
+    [workspaceId, canalId, identificadorExterno],
+  );
+  const linha = rows[0];
+  if (!linha) return undefined;
+  const nome = (linha.nome ?? "").trim();
+  return { id: linha.id, nome: nome === "" ? "Grupo" : nome };
+}
+
+/** Pendente → aberta: o Adiamento acaba (`conversas_adiamento_ck`) e não conta como reabertura. */
+async function voltarParaAberta(cliente: PoolClient, workspaceId: string, conversaId: string): Promise<void> {
+  await cliente.query(
+    `update plataforma.conversas
+        set situacao = 'aberta', adiada_ate = null, adiamento_motivo = null
+      where workspace_id = $1 and id = $2`,
+    [workspaceId, conversaId],
+  );
+}
+
+/** Com a entrada de mídia (16-10) os anexos chegam prontos (`baixado: true` e a chave); sem ela, só a referência do provedor. */
+function anexosDoEvento(evento: RecebidaDoProvedor, opcoes: OpcoesDoRecebimento): readonly AnexoDaMensagem[] {
+  return (
+    opcoes.anexos ??
+    evento.anexosGuardados ??
+    (evento.anexos ?? []).map((anexo) => ({ tipoDeMidia: anexo.tipoDeMidia, nome: anexo.nome, referenciaExterna: anexo.referenciaNoProvedor, baixado: false }))
+  );
 }
 
 /** O destino da Mensagem: a regra da `recebida`, ou a da digitada no celular (que só usa a Conversa que já existe, sem mudar o estado dela). */
@@ -257,6 +315,9 @@ async function processar(
     });
   }
 
+  // Sessão 6 (6.6.5): a Mensagem escrita num Grupo cai na Conversa do Grupo, nunca na de um Contato.
+  if (evento.grupo) return processarNoGrupo(cliente, workspaceId, canal, evento, evento.grupo, opcoes, formasParaProcurar);
+
   // O Contato: o detentor do valor normalizado exato, ou um novo (T-16-03).
   let detentor: Awaited<ReturnType<typeof contatos.detentorDoIdentificador>> = undefined;
   let valorDoDetentor = valor;
@@ -332,15 +393,7 @@ async function processar(
   let conversaNova = false;
   let conversaReaberta = false;
   if (destino.acao === "usar") {
-    if (destino.voltaParaAberta) {
-      // Pendente → aberta: o Adiamento acaba (`conversas_adiamento_ck`) e não conta como reabertura.
-      await cliente.query(
-        `update plataforma.conversas
-            set situacao = 'aberta', adiada_ate = null, adiamento_motivo = null
-          where workspace_id = $1 and id = $2`,
-        [workspaceId, destino.conversaId],
-      );
-    }
+    if (destino.voltaParaAberta) await voltarParaAberta(cliente, workspaceId, destino.conversaId);
     conversa = await conversas.obter(workspaceId, destino.conversaId);
   } else if (destino.acao === "reabrir") {
     conversa = await conversas.definirSituacao(workspaceId, destino.conversaId, "aberta");
@@ -374,11 +427,7 @@ async function processar(
     if (citada && citada.conversaId === conversa.id) emRespostaAId = citada.id;
   }
 
-  // Com a entrada de mídia (16-10) os anexos chegam prontos (`baixado: true` e a chave); sem ela, só a referência do provedor.
-  const anexosDaMensagem: readonly AnexoDaMensagem[] =
-    opcoes.anexos ??
-    evento.anexosGuardados ??
-    (evento.anexos ?? []).map((anexo) => ({ tipoDeMidia: anexo.tipoDeMidia, nome: anexo.nome, referenciaExterna: anexo.referenciaNoProvedor, baixado: false }));
+  const anexosDaMensagem = anexosDoEvento(evento, opcoes);
 
   const gravada = await mensagens.inserirRecebida(workspaceId, {
     conversaId: conversa.id,
@@ -415,6 +464,99 @@ async function processar(
     conversaReaberta,
     repetida: false,
   });
+}
+
+/**
+ * O ramo do Grupo (Sessão 6, 6.6.5). O Canal já foi conferido, o remetente normalizado e a repetida devolvida por `processar`.
+ * Nenhum Contato nasce nem volta à ativa: o participante fica em `remetente_externo` e, quando um Contato já tem o número (em
+ * qualquer das formas do nono dígito), no Identificador dele. A Conversa é a do (Grupo, Canal), travada para a decisão.
+ */
+async function processarNoGrupo(
+  cliente: PoolClient,
+  workspaceId: string,
+  canal: Canal,
+  evento: RecebidaDoProvedor,
+  doGrupo: { readonly identificadorExterno: string },
+  opcoes: OpcoesDoRecebimento,
+  formasParaProcurar: readonly string[],
+): Promise<ResultadoCrm<ResultadoDoRecebimento>> {
+  const contatos = criarRepositorioDeContatosPg(cliente);
+  const conversas = criarRepositorioDeConversasPg(cliente);
+  const mensagens = criarRepositorioDeMensagensPg(cliente);
+
+  const grupo = await grupoQueRecebe(cliente, workspaceId, canal.id, doGrupo.identificadorExterno);
+  if (!grupo) return recusa<never>(404, "Este grupo não foi importado.", { codigo: GRUPO_NAO_IMPORTADO });
+
+  let identificadorId: string | null = null;
+  for (const forma of formasParaProcurar) {
+    const detentor = await contatos.detentorDoIdentificador(workspaceId, evento.remetente.tipo, forma);
+    if (!detentor) continue;
+    const doBanco = (await contatos.listarIdentificadores(workspaceId, detentor.contatoId)).find((i) => i.tipo === evento.remetente.tipo && i.valor === forma);
+    identificadorId = doBanco?.id ?? null;
+    break;
+  }
+
+  const atual = await conversas.doGrupo(workspaceId, grupo.id, canal.id, { travar: true });
+  const destino = destinoDaMensagemNoGrupo({
+    conversa: atual ? { id: atual.id, situacao: atual.situacao } : null,
+    gruposHabilitados: canal.gruposHabilitados,
+    digitadaNoAparelho: evento.digitadaNoAparelho === true,
+  });
+
+  let conversa: Conversa | undefined;
+  let conversaNova = false;
+  let conversaReaberta = false;
+  if (destino.acao === "usar") {
+    if (destino.voltaParaAberta) await voltarParaAberta(cliente, workspaceId, destino.conversaId);
+    conversa = destino.voltaParaAberta ? await conversas.obter(workspaceId, destino.conversaId) : atual;
+  } else if (destino.acao === "reabrir") {
+    conversa = await conversas.definirSituacao(workspaceId, destino.conversaId, "aberta");
+    conversaReaberta = true;
+  } else {
+    conversa = await conversas.inserir(workspaceId, {
+      canalId: canal.id,
+      contatoId: null,
+      grupoId: grupo.id,
+      situacao: destino.situacao,
+      titulo: grupo.nome,
+      filaId: canal.filaPadraoId,
+      atribuido: null,
+      participantes: [],
+      criadoPor: { tipo: "integration", id: canal.id },
+    });
+    conversaNova = true;
+  }
+  if (!conversa) return recusa<never>(404, "Conversa não encontrada.", { codigo: "CONVERSA_NAO_ENCONTRADA" });
+
+  // A citação só liga a uma Mensagem desta Conversa (INV-CXE-10), como fora do grupo.
+  let emRespostaAId: string | null = null;
+  if (evento.emRespostaAIdExterno !== undefined) {
+    const citada = await mensagens.obterPorIdExterno(workspaceId, canal.id, evento.emRespostaAIdExterno);
+    if (citada && citada.conversaId === conversa.id) emRespostaAId = citada.id;
+  }
+
+  const anexosDaMensagem = anexosDoEvento(evento, opcoes);
+  const gravada = await mensagens.inserirRecebida(workspaceId, {
+    conversaId: conversa.id,
+    canalId: canal.id,
+    idExterno: evento.idExterno,
+    criadoEm: evento.criadoEm,
+    conteudo: conteudoDaMensagem(evento, anexosDaMensagem),
+    anexos: anexosDaMensagem,
+    assunto: null,
+    enderecosAdicionais: [],
+    corpoHtml: null,
+    emRespostaAId,
+    remetenteExterno: evento.remetente.valor,
+    identificadorId,
+    cargaBruta: evento.cargaBruta,
+    ...(evento.digitadaNoAparelho === true ? { digitadaNoAparelho: true } : {}),
+  });
+  if (!gravada) return recusa<never>(409, "Mensagem já recebida.", { codigo: REPETIDA_NA_CORRIDA });
+
+  await avisarCrm(cliente, { workspaceId, tipo: "mensagem.nova", conversaId: conversa.id, mensagemId: gravada.id });
+
+  return sucesso({ mensagem: gravada, conversa, contatoId: null, contatoNovo: false, conversaNova, conversaReaberta, repetida: false });
 }
 
 export function criarServicoDeRecebimento(deps: { readonly pool: () => Pool }): ServicoDeRecebimento {

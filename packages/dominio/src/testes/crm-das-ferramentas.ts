@@ -9,7 +9,7 @@
 import { nextId } from "../operations/activity";
 import { FLOW_TRIAGEM_ID } from "../seed-ferramentas";
 import type { DataState } from "../state";
-import type { ContatoDaFerramenta, ConversaDeGrupo, CrmDasFerramentas, MensagemDeGrupo } from "../types";
+import type { ContatoDaFerramenta, ConversaDeGrupo, CrmDasFerramentas, MensagemDeGrupo, ProvedorDeCanal } from "../types";
 import { canalDeTeste, conversaDeTeste } from "./crm-de-teste";
 
 /** [id, nome, WhatsApp, estado]: os Contatos do demo que os Grupos e Flows do seed referenciam. */
@@ -48,10 +48,19 @@ const CONTATOS: ReadonlyArray<readonly [string, string, string | null, string]> 
   ["cnt_35", "Iallas", "5511993451188", "ativo"],
 ];
 
+/**
+ * O provedor do WhatsApp do Comercial. Sessão 6 (6.2.1): quem administra Grupos é o não oficial (Evolution), e quem
+ * publica Flows é o oficial (Cloud API). O demo tem um número só, com os Grupos e o Flow de triagem: os testes de
+ * Grupo e Comunidade o leem como não oficial (o padrão), e os de Flow pedem o oficial.
+ */
+export interface OpcoesDoCrmDasFerramentas {
+  readonly provedorDoWhatsapp?: ProvedorDeCanal;
+}
+
 /** Os Canais do demo: o WhatsApp do Comercial (com Grupos), o Instagram desconectado e o e-mail. */
-export function canaisDasFerramentas() {
+export function canaisDasFerramentas(opcoes: OpcoesDoCrmDasFerramentas = {}) {
   return [
-    canalDeTeste({ id: "chn_wpp", nome: "Comercial SP", identificadorExterno: "+5511987654321", filaPadraoId: "fila_com", gruposHabilitados: true, criadoEm: "2025-11-21T09:00:00.000Z" }),
+    canalDeTeste({ id: "chn_wpp", nome: "Comercial SP", provedor: opcoes.provedorDoWhatsapp ?? "whatsapp-nao-oficial", identificadorExterno: "+5511987654321", filaPadraoId: "fila_com", gruposHabilitados: true, criadoEm: "2025-11-21T09:00:00.000Z" }),
     canalDeTeste({ id: "chn_insta", nome: "@institutoigoralves", tipo: "instagram", provedor: "instagram-graph", identificadorExterno: "institutoigoralves", conexao: "desconectada", gruposHabilitados: false }),
     canalDeTeste({ id: "chn_mail", nome: "contato@institutoigoralves.com.br", tipo: "email", provedor: "email-imap-smtp", identificadorExterno: "contato@institutoigoralves.com.br", gruposHabilitados: false }),
   ];
@@ -62,8 +71,8 @@ export function contatosDasFerramentas(): ContatoDaFerramenta[] {
 }
 
 /** O que o servidor leria das tabelas para as operações de Grupo, Comunidade e Flow. */
-export function crmDasFerramentas(): CrmDasFerramentas {
-  return { canais: canaisDasFerramentas(), contatos: contatosDasFerramentas() };
+export function crmDasFerramentas(opcoes: OpcoesDoCrmDasFerramentas = {}): CrmDasFerramentas {
+  return { canais: canaisDasFerramentas(opcoes), contatos: contatosDasFerramentas() };
 }
 
 const MARCA = (dias: number, hora: number): string => {

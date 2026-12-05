@@ -81,6 +81,7 @@ import { carregarEnv, encerrar, pool } from "./persistencia/conexao";
 import { criarOutboxWorker } from "./persistencia/outbox-worker";
 import { criarColetaDeOrfaos } from "./mensageria/coleta-de-orfaos";
 import { criarConferenciaDaEvolution } from "./mensageria/provedores/evolution/conferencia";
+import { criarConferenciaDeGrupos } from "./servicos/ferramentas/conferencia-de-grupos";
 import { criarLeitorDeEmail, deveIniciarOLeitorDeEmail } from "./mensageria/provedores/email/leitor";
 import { criarSincronizadorDeModelos } from "./mensageria/provedores/whatsapp-cloud/sincronizacao";
 import { criarWorkerDeSaida } from "./mensageria/entregar-mensagem";
@@ -375,6 +376,21 @@ if (process.env.EVOLUTION_CONFERENCIA_ATIVA === "true") {
   conferencia.iniciar();
   aoEncerrar(() => conferencia.parar());
   app.log.info("conferência da Evolution ativa");
+}
+
+// A conferência diária dos Grupos (Sessão 6, 6.6.2): de hora em hora relê na Evolution os Grupos que não foram conferidos nas
+// últimas 24 h e os espelha, para o aviso de grupo que se perdeu. Desligada por padrão: só com `GRUPOS_CONFERENCIA_ATIVA=true`
+// (e, para ter a quem perguntar, `EVOLUTION_URL`). A trava consultiva garante que duas instâncias nunca conferem juntas; o
+// registro leva só contagens.
+if (process.env.GRUPOS_CONFERENCIA_ATIVA === "true") {
+  const conferenciaDeGrupos = criarConferenciaDeGrupos({
+    registrar: (nivel, mensagem, dados) => {
+      app.log[nivel](dados ?? {}, mensagem);
+    },
+  });
+  conferenciaDeGrupos.iniciar();
+  aoEncerrar(() => conferenciaDeGrupos.parar());
+  app.log.info("conferência dos Grupos ativa");
 }
 
 // A sincronização dos modelos de mensagem do WhatsApp oficial (Sessão 7, 7.3.2): de hora em hora lê os modelos de cada Canal real

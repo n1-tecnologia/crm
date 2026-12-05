@@ -6,11 +6,11 @@
  */
 
 import type { DataState } from "../../state";
-import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type CrmDasFerramentas, type Grupo, type Id, type OrigemDaParticipacao, type PapelNaParticipacao, type ParticipacaoDeGrupo } from "../../types";
+import { CRM_DAS_FERRAMENTAS_VAZIO, type ActorRef, type CrmDasFerramentas, type Grupo, type GrupoDoProvedor, type Id, type OrigemDaParticipacao, type PapelNaParticipacao, type ParticipacaoDeGrupo } from "../../types";
 import { gruposComuns, membrosDoGrupo, participacoesVigentes } from "../../derive-ferramentas";
 import { nextId, recordActivity, systemActor } from "../activity";
 import { canalNoCrm, canalPeloNumeroNoCrm, canonicalIdentifier } from "./permissoes";
-import { gruposNovosDoProvedor } from "./provedor-simulado";
+import { mesmoNumero, participantesAEntrar } from "./participantes-do-provedor";
 
 const now = (): string => new Date().toISOString();
 
@@ -24,6 +24,25 @@ export function registrarNoGrupo(
 }
 
 const soDigitos = (valor: string): string => valor.replace(/\D/g, "");
+
+/** Os números dos participantes que o provedor revelou (o identificador interno não vira Contato). */
+const numerosDe = (participantes: ReadonlyArray<{ readonly numero?: string }>): string[] =>
+  participantes.flatMap((p) => (typeof p.numero === "string" && p.numero.trim() !== "" ? [p.numero] : []));
+
+/** Um `GrupoDoProvedor` vindo nos `args` (a forma já passou pelo esquema da rota); qualquer outra coisa é nada. */
+function grupoDoProvedorOuNada(valor: unknown): GrupoDoProvedor | undefined {
+  if (typeof valor !== "object" || valor === null) return undefined;
+  const g = valor as Partial<GrupoDoProvedor>;
+  return typeof g.identificadorExterno === "string" && Array.isArray(g.participantes) ? (g as GrupoDoProvedor) : undefined;
+}
+
+const gruposDoArgumento = (valor: unknown): GrupoDoProvedor[] => {
+  const grupos = typeof valor === "object" && valor !== null ? (valor as { grupos?: unknown }).grupos : undefined;
+  return Array.isArray(grupos) ? grupos.flatMap((g) => grupoDoProvedorOuNada(g) ?? []) : [];
+};
+
+const doProvedorDoArgumento = (valor: unknown): GrupoDoProvedor | undefined =>
+  typeof valor === "object" && valor !== null ? grupoDoProvedorOuNada((valor as { doProvedor?: unknown }).doProvedor) : undefined;
 
 /**
  * Os números que o servidor precisa resolver ANTES da operação (3.4.8): `ler` os procura em
@@ -40,17 +59,36 @@ export function numerosAResolver(nome: string, state: DataState, args: readonly 
   const texto = (v: unknown): string[] => (typeof v === "string" && v.trim() !== "" ? [v] : []);
   let numeros: string[];
   switch (nome) {
-    case "importarGruposDoCanal": {
+    // Sessão 6: os grupos vêm do provedor nos `args` (a api os leu da Evolution); só os ainda não espelhados contam.
+    case "importarGruposDoCanal": { // (canalId, { grupos })
       const canal = canalNoCrm(noCrm, typeof args[0] === "string" ? args[0] : undefined);
-      numeros = canal ? gruposNovosDoProvedor(state, canal).flatMap((g) => g.participantes) : [];
+      const existentes = new Set(state.grupos.map((g) => g.identificadorExterno));
+      numeros = canal
+        ? gruposDoArgumento(args[1])
+            .filter((g) => !existentes.has(g.identificadorExterno))
+            .flatMap((g) => numerosDe(participantesAEntrar(undefined, g, canal)))
+        : [];
+      break;
+    }
+    case "sincronizarGrupo": // (grupoId, { doProvedor })
+    case "espelharGrupoPeloProvedor": { // (grupoId, doProvedor)
+      const grupo = state.grupos.find((g) => g.id === args[0]);
+      const canal = canalNoCrm(noCrm, grupo?.canalId);
+      const remoto = nome === "sincronizarGrupo" ? doProvedorDoArgumento(args[1]) : grupoDoProvedorOuNada(args[1]);
+      numeros = grupo && canal && remoto ? numerosDe(participantesAEntrar(grupo, remoto, canal)) : [];
+      break;
+    }
+    case "importarGrupoPeloProvedor": { // (canalId, doProvedor)
+      const canal = canalNoCrm(noCrm, typeof args[0] === "string" ? args[0] : undefined);
+      const remoto = grupoDoProvedorOuNada(args[1]);
+      numeros = canal && remoto ? numerosDe(participantesAEntrar(undefined, remoto, canal)) : [];
       break;
     }
     // Eventos do provedor (não são operações de `POST /operacoes`): o servidor os lê com as mesmas funções.
     case "receberPedidoDeEntrada": // (grupoId, numero)
-    case "simularEntradaPorClique": // (cliqueId, numero)
       numeros = texto(args[1]);
       break;
-    case "registrarEntradaNoGrupo": { // (grupoId, { numero })
+    case "registrarEntradaNoGrupo": { // (grupoId, { numero?, identificador? }): sem número (só o identificador interno) não há Contato
       const entrada = args[1];
       numeros = typeof entrada === "object" && entrada !== null ? texto((entrada as { numero?: unknown }).numero) : [];
       break;
@@ -109,10 +147,10 @@ export const SEM_CONTATO_DO_PARTICIPANTE = "Contato do participante não resolvi
  */
 export function contatoJaResolvido(crm: CrmDasFerramentas | undefined, numero: string): (ContatoDoParticipante & { readonly novo: boolean }) | undefined {
   const noCrm = crm ?? CRM_DAS_FERRAMENTAS_VAZIO;
-  const digitos = soDigitos(canonicalIdentifier("identidadeDeWhatsApp", numero));
-  const existente = noCrm.contatos.find((c) => c.whatsapp !== null && soDigitos(c.whatsapp) === digitos);
+  // 4.4.3 — o mesmo celular com e sem o nono dígito é o mesmo Contato.
+  const existente = noCrm.contatos.find((c) => c.whatsapp !== null && mesmoNumero(c.whatsapp, numero));
   if (existente) return { id: existente.id, nome: existente.nome, novo: false };
-  const aCriar = (noCrm.contatosACriar ?? []).find((c) => soDigitos(c.whatsapp) === digitos);
+  const aCriar = (noCrm.contatosACriar ?? []).find((c) => mesmoNumero(c.whatsapp, numero));
   return aCriar ? { id: aCriar.id, nome: aCriar.nome, novo: true } : undefined;
 }
 

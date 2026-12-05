@@ -3,31 +3,22 @@
 /**
  * OS LINKS DE CAPTAÇÃO: a seção no topo da aba Grupos, um item por Link com
  * o endereço público, o Critério, os Grupos elegíveis agora e os cliques; e
- * o diálogo de criar/editar. "Simular clique" faz o que a pessoa faria ao
- * tocar no link — o Clique cai no próximo Grupo elegível (RN-GRP-07) — e,
- * no passo seguinte, "simular entrada" faz o provedor avisar que o número
- * entrou (ou pediu para entrar, quando o Grupo aprova).
+ * o diálogo de criar/editar. Desde a Sessão 6 (6.6.3, 6.7.1) o clique é de
+ * verdade: "Copiar endereço" dá o `/l/<slug>` que se compartilha, a api grava
+ * o Clique e leva ao convite do Grupo, e quem entra chega pelo aviso de grupo
+ * do WhatsApp. Os botões que simulavam o clique e a entrada saíram.
  */
 
 import { useState } from "react";
 import { Link2 } from "lucide-react";
 import { useData, useRun } from "@/dados/store";
-import {
-  criarLinkDeCaptacao,
-  editarLinkDeCaptacao,
-  enviarLinkALixeira,
-  recusaDeElegibilidade,
-  registrarClique,
-  simularEntradaPorClique,
-  zerarCliques,
-} from "@n1/dominio/operations";
+import { criarLinkDeCaptacao, editarLinkDeCaptacao, enviarLinkALixeira, recusaDeElegibilidade, zerarCliques } from "@n1/dominio/operations";
 import { gruposElegiveisDoLink, motivoDeInelegibilidade, proximoGrupoDoLink } from "@n1/dominio/derive-ferramentas";
 import type { CriterioDeCaptacao, LinkDeCaptacao } from "@n1/dominio/types";
 import { Selo } from "@/features/estrutura/icone-de-tipo";
 import type { Report } from "@/features/shell/ficha";
 import { useFormat } from "@/features/shell/use-format";
 import { ActionMenu, Button, ConfirmDialog, EmptyState, Field, MultiSelect, Pilula, ReguaDeSecao, Select, TextInput, TextoTruncado, Toggle } from "@/features/shell/ui";
-import { crmParaSimular, useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { CRITERIO_LABEL } from "./rotulos";
 import { useParametros } from "./url";
 import { motivoSemCodigo, semCodigoDeRegra } from "@/features/shell/sem-codigo";
@@ -38,38 +29,18 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
   const fmt = useFormat();
   const { set } = useParametros();
   const [editando, setEditando] = useState<string | null>(null);
-  const [ultimoClique, setUltimoClique] = useState<{ readonly cliqueId: string; readonly grupoNome: string; readonly linkId: string } | null>(null);
-  const [numero, setNumero] = useState("");
-  // O Canal vem de GET /canais (3.4.8); o Contato do número simulado nasce só na execução local (RN-GRP-10).
-  const canaisDoCrm = useCanaisDasFerramentas();
 
   const links = state.linksDeCaptacao.filter((l) => l.lifecycle !== "naLixeira");
   // WP6a (U-134): sem Grupo nenhum, um Link não tem para onde mandar o clique: o "Novo Link" desliga e diz o caminho.
   const semGrupo = !state.grupos.some((g) => g.lifecycle === "ativo") ? "Crie um Grupo primeiro: o Link manda cada clique para um Grupo." : undefined;
 
-  const clicar = (link: LinkDeCaptacao) => {
-    const r = run((data) => registrarClique(data, link.id));
-    if (!r.ok) {
-      report(r, "");
-      return;
-    }
-    if (r.value.grupo) {
-      setUltimoClique({ cliqueId: r.value.clique.id, grupoNome: r.value.grupo.nome, linkId: link.id });
-      report(r, `Clique encaminhado ao Grupo ${r.value.grupo.nome}. Simule a entrada do número para o provedor avisar.`);
-    } else {
-      setUltimoClique(null);
-      report({ ok: false, error: "Nenhum Grupo elegível: o Clique ficou sem destino (a captação está cega)." }, "");
-    }
-  };
-
-  const entrar = () => {
-    if (!ultimoClique) return;
-    const numeroDaEntrada = numero.trim() || `5511${String(Math.floor(900000000 + Math.random() * 99999999)).slice(0, 9)}`;
-    const r = run((data) => simularEntradaPorClique(data, ultimoClique.cliqueId, numeroDaEntrada, crmParaSimular("simularEntradaPorClique", data, [ultimoClique.cliqueId, numeroDaEntrada], canaisDoCrm)));
-    report(r, r.ok && r.value.pedidoId ? `O Grupo ${r.value.grupo.nome} aprova entradas: virou Pedido de Entrada.` : `Entrada registrada no Grupo ${r.ok ? r.value.grupo.nome : ""}: Participação com origem Link de Captação.`);
-    if (r.ok) {
-      setUltimoClique(null);
-      setNumero("");
+  // Sessão 6 (6.6.3): `/l/<slug>` desta web leva ao endereço público da api, que grava o clique e redireciona ao convite.
+  const copiarEndereco = async (link: LinkDeCaptacao) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/l/${link.slug}`);
+      report({ ok: true }, "Endereço do Link copiado.");
+    } catch {
+      report({ ok: false, error: "Não foi possível copiar: o endereço é esta página com /l/ e o slug do Link." }, "");
     }
   };
 
@@ -106,8 +77,14 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
                     {`${CRITERIO_LABEL[link.criterio]} · ${fmt.number(elegiveis.length)} de ${fmt.contagem(link.gruposElegiveisIds.length, "Grupo elegível", "Grupos elegíveis")} · ${fmt.contagem(link.cliques.length, "clique", "cliques")}${proximo ? ` · próximo: ${proximo.nome}` : ""}`}
                   </TextoTruncado>
                 </span>
-                <Button size="sm" onClick={() => clicar(link)} disabled={motivoSemDestino !== undefined} {...(motivoSemDestino ? { disabledReason: motivoSemDestino } : {})}>
-                  Simular clique
+                {motivoSemDestino ? (
+                  <span title={motivoSemDestino}>
+                    <Pilula tom="aviso">sem destino</Pilula>
+                  </span>
+                ) : null}
+                {/* Sessão 6 (6.6.3): o endereço público de verdade, que grava o clique e leva ao convite do grupo. */}
+                <Button size="sm" onClick={() => void copiarEndereco(link)}>
+                  Copiar endereço
                 </Button>
                 <ActionMenu
                   items={[
@@ -128,23 +105,6 @@ export function SecaoDeLinksDeCaptacao({ report }: { readonly report: Report }) 
           })}
         </ul>
       )}
-
-      {ultimoClique ? (
-        <div className="painel mt-2 flex flex-wrap items-center gap-2 px-3 py-2">
-          <span className="app-sm min-w-0 flex-1" style={{ color: "var(--texto-2)" }}>
-            O clique foi ao Grupo <strong style={{ color: "var(--texto)" }}>{ultimoClique.grupoNome}</strong>. Que número entrou?
-          </span>
-          <span className="w-44">
-            <TextInput value={numero} onChange={setNumero} placeholder="5511 9…" size="sm" />
-          </span>
-          <Button size="sm" variant="primary" onClick={entrar}>
-            Simular entrada
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setUltimoClique(null)}>
-            Ignorar
-          </Button>
-        </div>
-      ) : null}
 
       {editando ? <CriarLinkDialog open linkId={editando} onClose={() => setEditando(null)} report={report} /> : null}
     </section>

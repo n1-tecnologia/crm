@@ -34,10 +34,10 @@ import { memberActor, nextId, recordActivity, systemActor } from "../activity";
 import { CHANNEL_CAPABILITIES } from "../../crm/capacidades";
 import { receiveMessage, sendMessage } from "./conversa-de-grupo";
 import { emitirEventoDeFerramentas } from "./automacoes";
-import { CAPACIDADES_DE_ATIVOS, VERSAO_DE_ESQUEMA_CORRENTE } from "./capacidades";
+import { capacidadesDeAtivosDoCanal, VERSAO_DE_ESQUEMA_CORRENTE } from "./capacidades";
 import { CATALOGO_DE_COMPONENTES } from "./flows-catalogo";
 import { IDENTIFICADOR_DE_TELA, definicaoPublicavel, validarVersao, type ProblemaDeValidacao } from "./flows-validacao";
-import { canalNoCrm, contatoNoCrm, recusaDeAdministracao, recusaDeEnvioDeFlow, recusaDeMembroAtivo, recusaDePublicacao, recusaDoCanal } from "./permissoes";
+import { canalNoCrm, contatoNoCrm, recusaDeAdministracao, recusaDeCapacidade, recusaDeEnvioDeFlow, recusaDeMembroAtivo, recusaDePublicacao, recusaDoCanal } from "./permissoes";
 import { gerarChavePublica, gerarIdentificadorDeFlow, gerarIdentificadorDeResposta } from "./provedor-simulado";
 
 const now = (): string => new Date().toISOString();
@@ -108,7 +108,7 @@ function rascunhoEditavel(state: DataState, actingMemberId: Id, flowId: Id): Ope
   if (!flow) return fail("Flow não encontrado.");
   if (flow.lifecycle !== "ativo") return fail("Restaure o Flow antes de editar.");
   const versao = versaoCorrente(flow);
-  if (!versao) return fail("O Flow não tem rascunho: crie um a partir de uma Versão (RN-FLW-05).");
+  if (!versao) return fail("O Flow não tem rascunho: crie um a partir de uma Versão.");
   return ok({ flow, versao });
 }
 
@@ -132,7 +132,7 @@ export function criarFlow(state: DataState, actingMemberId: Id, input: CriarFlow
   if (input.canalId !== undefined) {
     const canal = canalNoCrm(crm, input.canalId);
     if (!canal || canal.estado !== "ativo") return fail("Escolha um Canal ativo.", "canal");
-    if (!CAPACIDADES_DE_ATIVOS[canal.tipo].formulariosInterativos) return fail(`O Tipo de Canal ${canal.tipo} não tem formulários interativos.`, "canal");
+    if (!capacidadesDeAtivosDoCanal(canal).formulariosInterativos) return fail(recusaDeCapacidade(canal.tipo, "formulariosInterativos"), "canal");
     tipoDeCanal = canal.tipo;
   }
   const momento = now();
@@ -201,7 +201,8 @@ export function editarFlow(state: DataState, actingMemberId: Id, flowId: Id, inp
     if (input.canalId !== null) {
       const canal = canalNoCrm(crm, input.canalId);
       if (!canal || canal.estado !== "ativo") return fail("Escolha um Canal ativo.", "canal");
-      if (!CAPACIDADES_DE_ATIVOS[canal.tipo].formulariosInterativos || canal.tipo !== flow.tipoDeCanal) return fail("O Canal publicador precisa ser do mesmo Tipo do Flow, com formulários interativos.", "canal");
+      if (canal.tipo !== flow.tipoDeCanal) return fail("O Canal publicador precisa ser do mesmo Tipo do Flow, com formulários interativos.", "canal");
+      if (!capacidadesDeAtivosDoCanal(canal).formulariosInterativos) return fail(recusaDeCapacidade(canal.tipo, "formulariosInterativos"), "canal");
     }
     const antes = canalNoCrm(crm, flow.canalId)?.nome ?? "—";
     if (input.canalId === null) delete flow.canalId;
@@ -212,8 +213,8 @@ export function editarFlow(state: DataState, actingMemberId: Id, flowId: Id, inp
       publicada.obsoletaEm = now();
       delete flow.identificadorExterno;
       delete flow.estadoNoProvedor;
-      flow.sincronizacao = { estado: "nuncaConferido", papelDoCanal: flow.canalId ? "administrador" : "ausente", detalhe: "Canal publicador trocado: republique pelo novo Canal (RN-FLW-09)." };
-      registrarNoFlow(state, flow, { actor: ator, action: "Versão tornada obsoleta", before: `v${publicada.numero} publicada`, after: `v${publicada.numero} obsoleta`, detail: "O objeto publicado pertence à conta anterior (RN-FLW-09)." });
+      flow.sincronizacao = { estado: "nuncaConferido", papelDoCanal: flow.canalId ? "administrador" : "ausente", detalhe: "Canal publicador trocado: republique pelo novo Canal." };
+      registrarNoFlow(state, flow, { actor: ator, action: "Versão tornada obsoleta", before: `v${publicada.numero} publicada`, after: `v${publicada.numero} obsoleta`, detail: "O objeto publicado pertence à conta anterior." });
     }
     registrarNoFlow(state, flow, { actor: ator, action: "Canal publicador alterado", before: antes, after: depois });
   }
@@ -230,7 +231,7 @@ export function definirPontoDeTrocaDeDados(state: DataState, actingMemberId: Id,
   if (!/^https:\/\/[^\s]+$/.test(url)) return fail("O endereço do Ponto de troca de dados começa por https://.", "endereco");
   const existia = flow.pontoDeTrocaDeDados !== undefined;
   flow.pontoDeTrocaDeDados = { endereco: url, chavePublica: flow.pontoDeTrocaDeDados?.chavePublica ?? gerarChavePublica(), chavesGeradasEm: flow.pontoDeTrocaDeDados?.chavesGeradasEm ?? now() };
-  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: existia ? "Ponto de troca de dados alterado" : "Ponto de troca de dados definido", after: url, ...(existia ? {} : { detail: "Par de chaves gerado; a privada não fica gravada (INV-FLW-09)." }) });
+  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: existia ? "Ponto de troca de dados alterado" : "Ponto de troca de dados definido", after: url, ...(existia ? {} : { detail: "Par de chaves gerado; a privada não fica gravada." }) });
   return ok(flow, flow.id);
 }
 
@@ -242,7 +243,7 @@ export function regenerarChavesDoPonto(state: DataState, actingMemberId: Id, flo
   if (!flow) return fail("Flow não encontrado.");
   if (!flow.pontoDeTrocaDeDados) return fail("O Flow não tem Ponto de troca de dados.");
   flow.pontoDeTrocaDeDados = { ...flow.pontoDeTrocaDeDados, chavePublica: gerarChavePublica(), chavesGeradasEm: now() };
-  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Chaves do Ponto de troca de dados regeneradas", detail: "O par anterior deixou de valer; republique a Versão (RN-FLW-10)." });
+  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Chaves do Ponto de troca de dados regeneradas", detail: "O par anterior deixou de valer; republique a Versão." });
   return ok(flow, flow.id);
 }
 
@@ -252,7 +253,7 @@ export function removerPontoDeTrocaDeDados(state: DataState, actingMemberId: Id,
   const { flow } = r.value;
   if (!flow.pontoDeTrocaDeDados) return ok(flow);
   delete flow.pontoDeTrocaDeDados;
-  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Ponto de troca de dados removido", detail: "Ações “troca de dados” do rascunho passam a falhar na validação (RN-FLW-10)." });
+  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Ponto de troca de dados removido", detail: "Ações “troca de dados” do rascunho passam a falhar na validação." });
   return ok(flow);
 }
 
@@ -457,11 +458,11 @@ export function adicionarComponente(state: DataState, actingMemberId: Id, flowId
     const pai = localizar(tela.componentes, input.paiId)?.componente;
     if (!pai) return fail("Contêiner não encontrado.");
     if (!CATALOGO_DE_COMPONENTES[pai.tipo].aceitaFilhos) return fail(`${CATALOGO_DE_COMPONENTES[pai.tipo].rotulo} não admite filhos: só Formulário e Condicional.`);
-    if (input.tipo === "rodape") return fail("O Rodapé fica no nível raiz da Tela (7.5.6).");
+    if (input.tipo === "rodape") return fail("O Rodapé fica no nível raiz da Tela.");
     pai.filhos ??= [];
     destino = pai.filhos;
   }
-  if (input.tipo === "rodape" && tela.componentes.some((c) => c.tipo === "rodape")) return fail("A Tela já tem um Rodapé; só cabe um (7.5.6).");
+  if (input.tipo === "rodape" && tela.componentes.some((c) => c.tipo === "rodape")) return fail("A Tela já tem um Rodapé; só cabe um.");
   const componente: ComponenteDeFlow = {
     id: nextId("cmp"),
     tipo: input.tipo,
@@ -500,7 +501,7 @@ export function editarComponente(state: DataState, actingMemberId: Id, flowId: I
     if (!def.entrada && nome) return fail(`${def.rotulo} não é Componente de entrada: não tem Nome.`, "nome");
     if (def.entrada) {
       if (nome && !/^[a-z][a-z0-9_]*$/.test(nome)) return fail("O Nome só admite letras minúsculas, dígitos e sublinhado, começando por letra.", "nome");
-      if (nome && camposDeFlow(versao).some((c) => c.nome === nome && c.componenteId !== componente.id)) return fail(`O Nome “${nome}” já existe nesta Versão (INV-FLW-04).`, "nome");
+      if (nome && camposDeFlow(versao).some((c) => c.nome === nome && c.componenteId !== componente.id)) return fail(`O Nome “${nome}” já existe nesta Versão.`, "nome");
       if (nome) componente.nome = nome;
       else delete componente.nome;
     }
@@ -543,7 +544,7 @@ export function moverComponente(state: DataState, actingMemberId: Id, flowId: Id
     if (destino < 0 || destino >= lista.length) return ok(tela);
     const outro = lista[destino];
     if (!outro) return ok(tela);
-    if (componente.tipo === "rodape" || outro.tipo === "rodape") return fail("O Rodapé é sempre o último Componente da Tela (7.5.6).");
+    if (componente.tipo === "rodape" || outro.tipo === "rodape") return fail("O Rodapé é sempre o último Componente da Tela.");
     lista[indice] = outro;
     lista[destino] = componente;
   } else {
@@ -579,7 +580,7 @@ export function duplicarComponente(state: DataState, actingMemberId: Id, flowId:
   if (!tela) return fail("Tela não encontrada.");
   const achado = localizar(tela.componentes, componenteId);
   if (!achado) return fail("Componente não encontrado.");
-  if (achado.componente.tipo === "rodape") return fail("A Tela só tem um Rodapé (7.5.6).");
+  if (achado.componente.tipo === "rodape") return fail("A Tela só tem um Rodapé.");
   const copia = copiarComponente(achado.componente);
   // Os Nomes das entradas copiadas ganham sufixo: dois iguais falhariam em INV-FLW-04.
   const renomear = (c: ComponenteDeFlow) => {
@@ -655,7 +656,7 @@ export function publicarVersao(state: DataState, actingMemberId: Id, flowId: Id,
   const numero = Math.max(...flow.versoes.map((v) => v.numero)) + 1;
   const novoRascunho = novaVersao(flow, numero, rascunho.telas.map(copiarTela), rascunho);
   flow.versoes.push(novoRascunho);
-  registrarNoFlow(state, flow, { actor: ator, action: "Versão publicada", after: `v${rascunho.numero}`, detail: `${anterior ? `v${anterior.numero} tornada obsoleta · ` : ""}v${numero} aberta em rascunho a partir da publicada (DO-FLW-03).` });
+  registrarNoFlow(state, flow, { actor: ator, action: "Versão publicada", after: `v${rascunho.numero}`, detail: `${anterior ? `v${anterior.numero} tornada obsoleta · ` : ""}v${numero} aberta em rascunho a partir da publicada.` });
   return ok({ publicada: rascunho, rascunho: novoRascunho });
 }
 
@@ -682,7 +683,7 @@ export function descartarRascunho(state: DataState, actingMemberId: Id, flowId: 
   if (!flow) return fail("Flow não encontrado.");
   const rascunho = versaoCorrente(flow);
   if (!rascunho) return fail("O Flow não tem rascunho.");
-  if (flow.versoes.length === 1) return fail("Este é a única Versão do Flow: descartá-la o deixaria vazio (RN-FLW-03).");
+  if (flow.versoes.length === 1) return fail("Esta é a única Versão do Flow: descartá-la o deixaria vazio.");
   flow.versoes = flow.versoes.filter((v) => v.id !== rascunho.id);
   registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Rascunho descartado", before: `v${rascunho.numero}` });
   return ok(flow, flow.id);
@@ -695,7 +696,7 @@ export function criarRascunhoAPartirDe(state: DataState, actingMemberId: Id, flo
   const flow = flowPorId(state, flowId);
   if (!flow) return fail("Flow não encontrado.");
   if (flow.lifecycle !== "ativo") return fail("Restaure o Flow antes.");
-  if (versaoCorrente(flow)) return fail("O Flow já tem um rascunho: descarte-o antes de abrir outro (RN-FLW-02).");
+  if (versaoCorrente(flow)) return fail("O Flow já tem um rascunho: descarte-o antes de abrir outro.");
   const origem = flow.versoes.find((v) => v.id === versaoId);
   if (!origem) return fail("Versão não encontrada.");
   const numero = Math.max(...flow.versoes.map((v) => v.numero)) + 1;
@@ -751,7 +752,7 @@ export function arquivarFlow(state: DataState, actingMemberId: Id, flowId: Id): 
   if (flow.lifecycle !== "ativo") return fail("Só um Flow ativo é arquivado.");
   flow.lifecycle = "arquivado";
   flow.archivedAt = now();
-  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Flow arquivado", detail: versaoPublicada(flow) ? "Não enviável; a publicada continua no provedor até você despublicar (12.5)." : "Não enviável; rascunho preservado." });
+  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Flow arquivado", detail: versaoPublicada(flow) ? "Não enviável; a publicada continua no provedor até você despublicar." : "Não enviável; rascunho preservado." });
   return ok(flow, flow.id);
 }
 
@@ -776,7 +777,7 @@ export function enviarFlowALixeira(state: DataState, actingMemberId: Id, flowId:
   flow.lifecycleBeforeTrash = flow.lifecycle;
   flow.lifecycle = "naLixeira";
   flow.trashedAt = now();
-  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Flow enviado à lixeira", detail: "As Mensagens mantêm o valor; o objeto no provedor não é tocado (INV-ATV-05)." });
+  registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Flow enviado à lixeira", detail: "As Mensagens mantêm o valor; o objeto no provedor não é tocado." });
   return ok(flow);
 }
 
@@ -805,12 +806,12 @@ export function sincronizarFlow(state: DataState, actingMemberId: Id, flowId: Id
   if (!flow.identificadorExterno) {
     flow.sincronizacao = { estado: "nuncaConferido", conferidoEm: momento, papelDoCanal: canal ? "administrador" : "ausente", detalhe: "Ainda não publicado: nada a conferir no provedor." };
   } else if (!canal || canal.estado !== "ativo") {
-    flow.sincronizacao = { estado: "orfao", conferidoEm: momento, papelDoCanal: "ausente", detalhe: "O Canal publicador foi arquivado (20.3)." };
+    flow.sincronizacao = { estado: "orfao", conferidoEm: momento, papelDoCanal: "ausente", detalhe: "O Canal publicador foi arquivado." };
     const publicada = versaoPublicada(flow);
     if (publicada) {
       publicada.estado = "obsoleta";
       publicada.obsoletaEm = momento;
-      registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Versão tornada obsoleta", before: `v${publicada.numero} publicada`, after: `v${publicada.numero} obsoleta`, detail: "Canal publicador arquivado (RN-FLW-09, 20.3)." });
+      registrarNoFlow(state, flow, { actor: memberActor(actingMemberId), action: "Versão tornada obsoleta", before: `v${publicada.numero} publicada`, after: `v${publicada.numero} obsoleta`, detail: "Canal publicador arquivado." });
     }
   } else {
     const recusa = recusaDoCanal(state, canal.id, "formulariosInterativos", crm);
@@ -851,11 +852,12 @@ export function enviarFlow(state: DataState, actingMemberId: Id, input: EnviarFl
   const recusa = recusaDeEnvioDeFlow(state, flow, crm);
   if (recusa) return fail(recusa);
   const publicada = versaoPublicada(flow);
-  if (!publicada) return fail("O Flow não tem Versão publicada (RN-FLW-01).");
+  if (!publicada) return fail("O Flow não tem Versão publicada.");
   const conversa = state.conversations.find((c) => c.id === input.conversationId);
   if (!conversa) return fail("Conversa não encontrada.");
   if (conversa.channelId !== flow.canalId) return fail("A Conversa é de outro Canal: o Flow só sai pelo Canal publicador.");
-  if (conversa.groupIdentifier) return fail("Um Flow é enviado a um Contato, não a um Grupo (7.6).");
+  // Sessão 6: a Conversa de grupo saiu do estado; a que sobrou aqui é a 1:1 que Flow e Automação abrem.
+  if (!conversa.contactId) return fail("Um Flow é enviado a um Contato, não a um Grupo.");
   const canal = canalNoCrm(crm, conversa.channelId);
   if (canal && !CHANNEL_CAPABILITIES[canal.tipo].sendableMediaTypes.includes("flow")) return fail("Este Canal não envia formulários interativos.");
   const inicial = input.telaInicial ?? telaInicial(publicada)?.identificador ?? "";
@@ -915,7 +917,7 @@ export function receberRespostaDeFlow(state: DataState, input: ReceberRespostaIn
   const versao = input.versaoId ? flow.versoes.find((v) => v.id === input.versaoId) : versaoPublicada(flow);
   if (!versao) return fail("Versão não encontrada.");
   if (versao.estado === "rascunho") return fail("Um rascunho nunca chegou ao aparelho de ninguém: não há Resposta para ele.");
-  if (!flow.canalId) return fail("O Flow está sem Canal: a Resposta não tem por onde entrar (20.3).");
+  if (!flow.canalId) return fail("O Flow está sem Canal: a Resposta não tem por onde entrar.");
   const contato = contatoNoCrm(crm, input.contactId);
   if (!contato) return fail("Contato não encontrado.");
   const nomes = new Set(camposDeFlow(versao).map((c) => c.nome));
@@ -943,7 +945,7 @@ export function receberRespostaDeFlow(state: DataState, input: ReceberRespostaIn
   };
   const mensagem: MensagemDeGrupo = { ...original, attachments: [{ fileId: flow.id, order: 0, mediaType: "flow", displayName: flow.nome }], respostaDeFlow: resposta };
   conversa.messages[indice] = mensagem;
-  registrarNoFlow(state, flow, { actor: systemActor, action: "Resposta de Flow recebida", ...(naoConforme ? { result: "failed" as const } : {}), detail: `v${versao.numero}${versao.estado === "obsoleta" ? " (obsoleta — 20.1)" : ""} · ${contato.nome}${naoConforme ? " · não conforme: Nome fora da Versão (20.5)" : ""}` });
+  registrarNoFlow(state, flow, { actor: systemActor, action: "Resposta de Flow recebida", ...(naoConforme ? { result: "failed" as const } : {}), detail: `v${versao.numero}${versao.estado === "obsoleta" ? " (obsoleta — 20.1)" : ""} · ${contato.nome}${naoConforme ? " · não conforme: Nome fora da Versão" : ""}` });
   emitirEventoDeFerramentas(state, { kind: "respostaDeFlowRecebida", flowId: flow.id, contactId: contato.id, conversationId: conversa.id, messageId: mensagem.id }, crm);
   return ok({ mensagem, conversa });
 }

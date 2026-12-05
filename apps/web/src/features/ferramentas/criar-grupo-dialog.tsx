@@ -2,9 +2,13 @@
 
 /**
  * NOVO GRUPO — a Ferramenta `criar Grupo` (24, 12.1): Nome, Descrição, o
- * Canal administrador (só WhatsApp conectado), a Comunidade (opcional, do
- * mesmo Canal), QUEM ENTRA, as Configurações do Grupo e a Captação. Montado
- * só enquanto aberto, para o estado nascer limpo a cada abertura.
+ * número que cria (só WhatsApp não oficial conectado), QUEM ENTRA, as
+ * Configurações do Grupo e a Captação. Montado só enquanto aberto, para o
+ * estado nascer limpo a cada abertura.
+ *
+ * Sessão 6 (6.4.1): criar vai à api (`POST /ferramentas/grupos`), que cria o
+ * grupo no WhatsApp e só então grava. A Comunidade e a aprovação de entrada
+ * saíram do formulário: a Evolution não as tem (6.1.2, opção A).
  *
  * Quem entra (2026-09-28: "quero que tenha como selecionar os contatos que
  * entrarão de adm, o contato que irá ser o criador do grupo e uma lista de
@@ -30,17 +34,17 @@
  */
 
 import { useId, useState } from "react";
-import { Lock, Megaphone, ShieldCheck, UserPlus, Link2 } from "lucide-react";
-import { useData, useRun } from "@/dados/store";
-import { CONFIGURACOES_PADRAO_DO_GRUPO, criarGrupo, enviarLinkDeConvite, recusaDoCanal, recusaExternaNaComunidade, type ImagemDoGrupo } from "@n1/dominio/operations";
-import { noLimiteDeGrupos } from "@n1/dominio/derive-ferramentas";
-import type { ConfiguracoesDoGrupo } from "@n1/dominio/types";
+import { Lock, Megaphone, UserPlus, Link2 } from "lucide-react";
+import { useData } from "@/dados/store";
+import { criarGrupoNoWhatsapp, enviarConvitesDoGrupo, type ConfiguracoesEditaveis } from "@/dados/ferramentas";
+import { CONFIGURACOES_PADRAO_DO_GRUPO, recusaDoCanal, type ImagemDoGrupo } from "@n1/dominio/operations";
 import { marcarChegada } from "@/features/shell/recente";
-import { ConfirmDialog, contagem, Field, limparMotivoDoDominio, MultiSelect, Select, TextArea, TextInput } from "@/features/shell/ui";
+import { concordar, ConfirmDialog, contagem, Field, limparMotivoDoDominio, MultiSelect, Select, TextArea, TextInput } from "@/features/shell/ui";
 import { CampoDeImagem, PreviaDoGrupo, type PapelNaPrevia } from "./aparencia-do-grupo";
 import { CaixaDeConfiguracoes } from "./caixa-de-configuracoes";
-import { montarCrmDasFerramentas, recusaSePronta, useCanaisDasFerramentas, useSeletorDeContatos } from "./crm-das-ferramentas";
-import { CONFIGURACAO_DO_GRUPO_LABEL, estadoDoCanal } from "./rotulos";
+import { montarCrmDasFerramentas, useCanaisDasFerramentas, useSeletorDeContatos } from "./crm-das-ferramentas";
+import { comAvisos, ENVIANDO_AO_WHATSAPP, useGestoNoWhatsapp } from "./gesto-no-whatsapp";
+import { CONFIGURACOES_NO_WHATSAPP, CONFIGURACAO_DO_GRUPO_LABEL, estadoDoCanal } from "./rotulos";
 import { semCodigoDeRegra } from "@/features/shell/sem-codigo";
 
 export function CriarGrupoDialog({ open, onClose, onCreated }: { readonly open: boolean; readonly onClose: () => void; readonly onCreated: (grupoId: string) => void }) {
@@ -51,13 +55,12 @@ export function CriarGrupoDialog({ open, onClose, onCreated }: { readonly open: 
 const ICONE_DA_CONFIGURACAO = {
   somenteAdministradoresEnviam: Megaphone,
   somenteAdministradoresEditamDados: Lock,
-  administradoresAprovamEntrada: ShieldCheck,
   somenteAdministradoresAdicionamParticipantes: UserPlus,
 } as const;
 
 function Formulario({ onClose, onCreated }: { readonly onClose: () => void; readonly onCreated: (grupoId: string) => void }) {
   const state = useData((data) => data);
-  const run = useRun();
+  const { executar, ocupado } = useGestoNoWhatsapp();
   // Canal e Contato vêm do CRM novo (GET /canais e GET /contatos), não do store (3.4.8).
   const canaisDoCrm = useCanaisDasFerramentas();
   const canais = canaisDoCrm.canaisDeWhatsApp;
@@ -67,8 +70,11 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
   const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null);
   const canalId = canalEscolhido ?? canais.find((c) => c.conexao === "conectada")?.id ?? "";
   const setCanalId = (id: string) => setCanalEscolhido(id);
-  const [comunidadeId, setComunidadeId] = useState("");
-  const [configuracoes, setConfiguracoes] = useState<ConfiguracoesDoGrupo>(CONFIGURACOES_PADRAO_DO_GRUPO);
+  const [configuracoes, setConfiguracoes] = useState<Required<ConfiguracoesEditaveis>>({
+    somenteAdministradoresEnviam: CONFIGURACOES_PADRAO_DO_GRUPO.somenteAdministradoresEnviam,
+    somenteAdministradoresEditamDados: CONFIGURACOES_PADRAO_DO_GRUPO.somenteAdministradoresEditamDados,
+    somenteAdministradoresAdicionamParticipantes: CONFIGURACOES_PADRAO_DO_GRUPO.somenteAdministradoresAdicionamParticipantes,
+  });
   const [captacaoAtiva, setCaptacaoAtiva] = useState(true);
   const [limite, setLimite] = useState("");
   const [criador, setCriador] = useState("");
@@ -122,44 +128,57 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
   const recusaCanal = limparMotivoDoDominio(recusaDoCanal(state, canalId || undefined, "gruposAdministraveis", crm));
   // Os Canais que não servem agora (com erro, desconectados), ditos à vista na ajuda do campo.
   const indisponiveis = canais.filter((c) => c.conexao !== "conectada");
-  const comunidades = state.comunidades.filter((c) => c.lifecycle !== "naLixeira");
   const limiteNumero = limite.trim() === "" ? undefined : Number(limite);
   const limiteInvalido = limiteNumero !== undefined && !(Number.isInteger(limiteNumero) && limiteNumero >= 0);
-  const motivo = !nome.trim() ? "Dê um nome ao Grupo." : recusaCanal ? semCodigoDeRegra(recusaCanal) : limiteInvalido ? "O Limite de cliques é um inteiro maior ou igual a zero." : undefined;
+  const semParticipante = !criador && administradores.length === 0 && participantes.length === 0 ? "Escolha ao menos um participante: o WhatsApp não cria grupo só com o número." : undefined;
+  const motivo = ocupado
+    ? ENVIANDO_AO_WHATSAPP
+    : !nome.trim()
+      ? "Dê um nome ao Grupo."
+      : recusaCanal
+        ? semCodigoDeRegra(recusaCanal)
+        : (semParticipante ?? (limiteInvalido ? "O Limite de cliques é um inteiro maior ou igual a zero." : undefined));
 
-  const confirmar = () => {
-    const r = run((data, me) =>
-      criarGrupo(data, me, {
+  const confirmar = async () => {
+    setErro(null);
+    const r = await executar(() =>
+      criarGrupoNoWhatsapp({
         nome,
         descricao,
         canalId,
         configuracoes,
-        ...(comunidadeId ? { comunidadeId } : {}),
         ...(criador ? { contatoCriadorId: criador } : {}),
         administradoresContactIds: administradores,
         participantesIniciaisContactIds: participantes,
         ...(foto ? { foto } : {}),
         ...(capa ? { capa } : {}),
         captacao: { estado: captacaoAtiva ? "ativa" : "inativa", ...(limiteNumero !== undefined && limiteNumero > 0 ? { limiteDeCliques: limiteNumero } : {}) },
-      }, crm),
+      }),
     );
     if (!r.ok) {
       setErro(semCodigoDeRegra(r.error));
       return;
     }
-    // O Grupo já existe: o link vai a cada convidado, e o resultado aparece
-    // dentro da ficha que abre em seguida (um aviso da página ficaria atrás
-    // do véu dela).
-    if (convidados.length > 0) {
-      const envio = run((data, me) => enviarLinkDeConvite(data, me, r.value.id, convidados, crm));
-      const texto = !envio.ok
-        ? `Grupo criado, mas o link de convite não saiu: ${semCodigoDeRegra(envio.error)}`
-        : envio.value.falhas.length === 0
-          ? `Grupo criado. Link de convite enviado a ${envio.value.enviados.map(nomeDe).join(", ")}.`
-          : `Grupo criado. Link de convite enviado a ${contagem(envio.value.enviados.length, "Contato", "Contatos")}; não saiu para ${contagem(envio.value.falhas.length, "Contato", "Contatos")}: ${envio.value.falhas.map((f) => semCodigoDeRegra(f.motivo)).join(" ")}`;
-      marcarChegada("/ferramentas/grupos", texto);
+    const grupoId = r.value.value.grupo.id;
+    // O que o WhatsApp não fez (quem não entrou, a foto, um administrador) e o envio do link aparecem dentro da ficha
+    // que abre em seguida (um aviso da página ficaria atrás do véu dela).
+    const frases: string[] = [];
+    const naoEntraram = r.value.naoAdicionados;
+    if (naoEntraram.length > 0) {
+      frases.push(`${naoEntraram.map(nomeDe).join(", ")} não ${concordar(naoEntraram.length, "entrou", "entraram")} no grupo: a privacidade da pessoa pode exigir o link de convite.`);
     }
-    onCreated(r.value.id);
+    if (convidados.length > 0) {
+      const envio = await executar(() => enviarConvitesDoGrupo(grupoId, convidados));
+      frases.push(
+        !envio.ok
+          ? `O link de convite não saiu: ${semCodigoDeRegra(envio.error)}`
+          : envio.value.falhas.length === 0
+            ? `Link de convite enviado a ${envio.value.enviados.map(nomeDe).join(", ")}.`
+            : `Link de convite enviado a ${contagem(envio.value.enviados.length, "Contato", "Contatos")}; não saiu para ${contagem(envio.value.falhas.length, "Contato", "Contatos")}: ${envio.value.falhas.map((f) => semCodigoDeRegra(f.motivo)).join(" ")}`,
+      );
+    }
+    marcarChegada("/ferramentas/grupos", comAvisos(["Grupo criado no WhatsApp.", ...frases].join(" "), r.avisos));
+    onCreated(grupoId);
   };
 
   return (
@@ -167,11 +186,12 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
       modo="formulario"
       open
       title="Novo Grupo"
-      description="O WhatsApp cria o grupo pelo Canal administrador, e a plataforma passa a acompanhá-lo."
+      description="O WhatsApp cria o grupo pelo número escolhido, e a plataforma passa a acompanhá-lo."
       confirmLabel="Criar Grupo"
       extraLargo
+      confirmCarregando={ocupado}
       {...(motivo ? { confirmDisabledReason: motivo } : {})}
-      onConfirm={confirmar}
+      onConfirm={() => void confirmar()}
       onCancel={onClose}
     >
       <div className="novo-grupo">
@@ -209,50 +229,31 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
           </Field>
         </section>
 
-        {/* ── o Canal que cria e a Comunidade ── */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* WP6a (U-148): o estado do Canal em português ("com erro", não "com_erro"), e os que não servem
-              ficam ditos na ajuda, à vista, além do title de cada opção. */}
-          <Field
-            label="Canal administrador"
-            required
-            hint={
-              indisponiveis.length > 0
-                ? `Só um Canal de WhatsApp conectado cria o grupo. Agora não servem: ${indisponiveis.map((c) => `${c.nome} (${estadoDoCanal(c.conexao)})`).join(", ")}.`
-                : "Só um Canal de WhatsApp conectado cria o grupo."
-            }
-          >
-            {(id) => (
-              <Select
-                id={id}
-                value={canalId}
-                onChange={setCanalId}
-                placeholder="Escolher o Canal"
-                options={canais.map((c) => {
-                  const recusa = limparMotivoDoDominio(recusaDoCanal(state, c.id, "gruposAdministraveis", crm));
-                  return { value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao), ...(recusa ? { disabledReason: semCodigoDeRegra(recusa) } : {}) };
-                })}
-              />
-            )}
-          </Field>
-          <Field label="Comunidade" hint="Opcional. O Grupo nasce já vinculado, como Grupo comum.">
-            {(id) => (
-              <Select
-                id={id}
-                value={comunidadeId}
-                onChange={setComunidadeId}
-                placeholder="Nenhuma"
-                options={[
-                  { value: "", label: "Nenhuma" },
-                  ...comunidades.map((c) => {
-                    const motivoC = c.lifecycle !== "ativo" ? "A Comunidade não está ativa." : (recusaSePronta(canaisDoCrm, () => recusaExternaNaComunidade(state, c, "administrador", crm)) ?? (c.canalId !== canalId ? "Administrada por outro Canal." : noLimiteDeGrupos(state, c) ? `No limite de ${contagem(c.limiteDeGruposDoProvedor, "Grupo", "Grupos")}.` : undefined));
-                    return { value: c.id, label: c.nome, ...(motivoC ? { disabledReason: semCodigoDeRegra(motivoC) } : {}) };
-                  }),
-                ]}
-              />
-            )}
-          </Field>
-        </div>
+        {/* ── o número que cria ── */}
+        {/* WP6a (U-148): o estado do Canal em português ("com erro", não "com_erro"), e os que não servem ficam ditos na
+            ajuda, à vista, além do title de cada opção. Sessão 6: só o WhatsApp não oficial administra grupos. */}
+        <Field
+          label="Número que cria o grupo"
+          required
+          hint={
+            indisponiveis.length > 0
+              ? `Só um WhatsApp não oficial conectado cria o grupo. Agora não servem: ${indisponiveis.map((c) => `${c.nome} (${estadoDoCanal(c.conexao)})`).join(", ")}.`
+              : "Só um WhatsApp não oficial conectado cria o grupo."
+          }
+        >
+          {(id) => (
+            <Select
+              id={id}
+              value={canalId}
+              onChange={setCanalId}
+              placeholder="Escolher o número"
+              options={canais.map((c) => {
+                const recusa = limparMotivoDoDominio(recusaDoCanal(state, c.id, "gruposAdministraveis", crm));
+                return { value: c.id, label: c.nome, detail: estadoDoCanal(c.conexao), ...(recusa ? { disabledReason: semCodigoDeRegra(recusa) } : {}) };
+              })}
+            />
+          )}
+        </Field>
 
         {/* ── quem entra: um papel por Contato, só Contatos com WhatsApp ── */}
         <section className="grid gap-3" aria-labelledby="novo-grupo-quem-entra">
@@ -280,11 +281,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
             </Field>
             <Field
               label="Enviar o link de convite para"
-              hint={
-                configuracoes.administradoresAprovamEntrada
-                  ? "Recebem o link numa Conversa com o Canal. Com “Administradores aprovam entrada”, quem abrir vira Pedido de Entrada."
-                  : "Recebem o link numa Conversa com o Canal e entram como participantes quando abrirem."
-              }
+              hint="Recebem o link numa Conversa com o número e entram como participantes quando abrirem."
             >
               {(id) => (
                 <MultiSelect
@@ -301,7 +298,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
 
         <CaixaDeConfiguracoes
           rotulo="Configurações do Grupo"
-          linhas={(Object.keys(CONFIGURACAO_DO_GRUPO_LABEL) as Array<keyof ConfiguracoesDoGrupo>).map((chave) => ({
+          linhas={CONFIGURACOES_NO_WHATSAPP.map((chave) => ({
             chave,
             titulo: CONFIGURACAO_DO_GRUPO_LABEL[chave].titulo,
             dica: CONFIGURACAO_DO_GRUPO_LABEL[chave].dica,
@@ -309,7 +306,7 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
             ligado: configuracoes[chave],
             onChange: (v) => setConfiguracoes((atual) => ({ ...atual, [chave]: v })),
           }))}
-          ajuda="Espelhadas no provedor: mudar depois é Ferramenta com efeito lá."
+          ajuda="Aplicadas no WhatsApp: mudar depois também muda lá."
         />
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -338,9 +335,9 @@ function Formulario({ onClose, onCreated }: { readonly onClose: () => void; read
           capa={capa?.url}
           idDaFoto={idDaFoto}
           idDaCapa={idDaCapa}
-          comunidade={comunidades.find((c) => c.id === comunidadeId)?.nome}
+          comunidade={undefined}
           somenteAdministradoresEnviam={configuracoes.somenteAdministradoresEnviam}
-          administradoresAprovamEntrada={configuracoes.administradoresAprovamEntrada}
+          administradoresAprovamEntrada={false}
           captacaoAtiva={captacaoAtiva}
           pessoas={pessoasDaPrevia}
           convidados={convidados.length}

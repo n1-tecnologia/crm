@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { buildSeed } from "../../seed";
 import type { DataState } from "../../state";
 import { versaoCorrenteDoAgente } from "../../derive-ia";
+import { conversaDeTeste } from "../../testes/crm-de-teste";
 import { createAgent, publishAgentVersion, type AgentDraft } from "../agent-builder";
 import { recusaDeRestaurarAgente, restoreAgent } from "../ai";
 import { concederHabilidade } from "./habilidades";
@@ -146,8 +147,9 @@ describe("Estado do Agente (12.1)", () => {
 
   it("25. arquivar libera Responsável e Atribuído no ato e preserva as Concessões; desarquivar devolve pausado (B94)", () => {
     const sdr = registro(state.agents, "agt_sdr");
-    const conversa = state.conversations[0];
-    if (!conversa) throw new Error("seed sem Conversa");
+    // A Conversa de grupo saiu do estado (6.6.6): a que o Agente atende aqui é uma 1:1 de Flow.
+    const conversa = conversaDeTeste("cnv_flow_sdr", "chn_wpp", "cnt_1");
+    state.conversations.push(conversa);
     conversa.assignee = { kind: "agent", id: sdr.id };
     const concessoes = state.skillGrants.filter((g) => g.agentId === sdr.id).length;
     expect(concessoes).toBeGreaterThan(0);

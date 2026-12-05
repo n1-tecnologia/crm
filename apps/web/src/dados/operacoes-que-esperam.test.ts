@@ -30,28 +30,24 @@ describe("OPERACOES_QUE_ESPERAM — a lista de D-13", () => {
 /**
  * O conjunto que o levantamento da Fase 12 (plano 07, Task 2) fechou, em ordem
  * alfabética: `12-PROVAS.md` § "Operações que esperam o servidor (D-13)". Mudar
- * a lista exige mudar esta constante — e o levantamento junto com ela.
+ * a lista exige mudar esta constante — e o levantamento junto com ela. A Sessão 6
+ * (6.3.1) tirou as de Grupo e Comunidade, que saíram de `OPERACOES`.
  */
 const ESPERADAS_PELO_LEVANTAMENTO: readonly string[] = [
   "copiarFlow",
   "createForm",
-  "criarComunidade",
-  "criarGrupo",
   "definirPontoDeTrocaDeDados",
   "inviteMember",
   "publicarVersao",
   "regenerarChavesDoPonto",
-  "regenerarLinkDeConvite",
   "rotateFormSecret",
   "runCalendarRecurrences",
   "runScheduledAutomations",
   "shareTaskPublicly",
-  "sincronizarGrupo",
 ];
 
 /** As candidatas que o levantamento leu e deixou otimistas: o valor local é o que o servidor grava. */
 const LIDAS_E_DEIXADAS_OTIMISTAS = [
-  "importarGruposDoCanal",
   "criarRascunhoAPartirDe",
   "enviarFlow",
   "ensaiarAgente",

@@ -290,7 +290,10 @@ describe("Sessão 8 — desautorização e exclusão de dados do Instagram", () 
     expect(situacao.body).toContain(codigo);
     expect(situacao.body).toContain("concluído");
 
-    const forjado = await app.inject({ method: "GET", url: `/webhooks/meta/instagram/exclusao-de-dados/${codigo.slice(0, -1)}A` });
+    // Troca o último caractere por um que NUNCA é o original: a assinatura é base64url, e em 1 de cada 64 códigos ela
+    // termina em "A" (trocar sempre por "A" devolvia o próprio código, e o teste falhava com 200 de vez em quando).
+    const outro = codigo.endsWith("A") ? "B" : "A";
+    const forjado = await app.inject({ method: "GET", url: `/webhooks/meta/instagram/exclusao-de-dados/${codigo.slice(0, -1)}${outro}` });
     expect(forjado.statusCode).toBe(404);
   });
 

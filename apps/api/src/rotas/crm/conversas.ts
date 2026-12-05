@@ -42,6 +42,8 @@ export const QUERY_LISTA_DE_CONVERSAS = z
     estado: z.enum(ESTADOS_DA_CONVERSA).default("ativo"),
     canalId: ID.optional(),
     contatoId: ID.optional(),
+    /** Sessão 6: só a Conversa deste Grupo (a aba de conversa do Grupo acha a dela por aqui). */
+    grupoId: ID.optional(),
     situacao: z.enum(SITUACOES_DA_CONVERSA).optional(),
     atribuidoId: ID.optional(),
     filaId: ID.optional(),
@@ -81,13 +83,14 @@ export async function rotasDeConversas(app: FastifyInstance, opcoes: { readonly 
   const { servico } = opcoes;
 
   rotas.get("/conversas", { schema: { querystring: QUERY_LISTA_DE_CONVERSAS } }, async (request, reply) => {
-    const { estado, canalId, contatoId, situacao, atribuidoId, filaId, comEstrela, naoLidas, q, limite, deslocamento } = request.query;
+    const { estado, canalId, contatoId, grupoId, situacao, atribuidoId, filaId, comEstrela, naoLidas, q, limite, deslocamento } = request.query;
     const filtro: FiltroDeConversas = {
       estado,
       limite,
       deslocamento,
       ...(canalId !== undefined ? { canalId } : {}),
       ...(contatoId !== undefined ? { contatoId } : {}),
+      ...(grupoId !== undefined ? { grupoId } : {}),
       ...(situacao !== undefined ? { situacao } : {}),
       ...(atribuidoId !== undefined ? { atribuidoId } : {}),
       ...(filaId !== undefined ? { filaId } : {}),

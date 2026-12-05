@@ -98,7 +98,7 @@ export function marcadoresDoGrupo(state: DataState, grupo: Grupo): MarcadorDoGru
  */
 export function motivoDeInelegibilidade(state: DataState, grupo: Grupo): string | undefined {
   if (grupo.lifecycle !== "ativo") return "O Grupo não está ativo.";
-  if (grupo.papelNaComunidade === "avisos") return "O Grupo de avisos de uma Comunidade não admite entrada direta (INV-GRP-06).";
+  if (grupo.papelNaComunidade === "avisos") return "O Grupo de avisos de uma Comunidade não admite entrada direta.";
   if (grupo.captacao.estado === "inativa") return "A Captação deste Grupo está inativa.";
   if (grupo.canalId === undefined || grupo.sincronizacao.estado === "orfao") return "O Grupo está sem Canal administrador.";
   if (grupo.sincronizacao.estado === "inacessivel" || grupo.sincronizacao.papelDoCanal === "ausente") return "O Grupo está inacessível: o Canal não está nele.";
@@ -139,17 +139,6 @@ export function proximoGrupoDoLink(state: DataState, link: LinkDeCaptacao): Grup
   const contagem = cliquesPorGrupo(state, link);
   return [...elegiveis].sort((a, b) => (contagem.get(a.id) ?? 0) - (contagem.get(b.id) ?? 0))[0];
 }
-
-/** INV-GRP-05 — a única Conversa não eliminada com o Identificador de grupo no Canal administrador. */
-export const conversaDoGrupo = (state: DataState, grupo: Grupo): ConversaDeGrupo | undefined =>
-  grupo.identificadorExterno === undefined
-    ? undefined
-    : state.conversations.find(
-        (c) =>
-          c.lifecycle === "ativo" &&
-          c.channelId === grupo.canalId &&
-          c.groupIdentifier?.externalId === grupo.identificadorExterno,
-      );
 
 export const pedidosPendentes = (grupo: Grupo): PedidoDeEntrada[] =>
   grupo.pedidosDeEntrada.filter((p) => p.estado === "pendente");

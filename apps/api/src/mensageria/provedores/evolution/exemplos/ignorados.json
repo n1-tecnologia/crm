@@ -1,7 +1,8 @@
 [
   {
-    "caso": "grupo",
-    "motivo": "grupo",
+    "caso": "grupo (não é ignorado desde a Sessão 6: vira Mensagem do grupo, do número do participante)",
+    "motivo": null,
+    "numero": "+5511987654322",
     "corpo": {
       "event": "messages.upsert",
       "instance": "inst-teste",

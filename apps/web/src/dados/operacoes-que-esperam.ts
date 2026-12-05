@@ -46,11 +46,9 @@ export const OPERACOES_QUE_ESPERAM: ReadonlyMap<NomeDeOperacao, string> = new Ma
   ["rotateFormSecret", "O novo segredo do link do Formulário é aleatório (scale.ts, secret()): o da cópia nunca é o do servidor."],
   ["shareTaskPublicly", "O segredo do link público da Tarefa é aleatório (scale.ts, secret()): o da cópia nunca é o do servidor."],
 
-  // Motivo 1 — JID, endereço de convite e chaves vêm de um contador de módulo (`ferramentas/provedor-simulado.ts`, `sequencia`).
-  ["criarGrupo", "O JID e o link de convite do Grupo saem do contador do provedor simulado (provedor-simulado.ts): cliente e servidor contam diferente."],
-  ["sincronizarGrupo", "O link de convite refeito na sincronização sai do contador do provedor simulado (grupos.ts, gerarEnderecoDeConvite): cliente e servidor contam diferente."],
-  ["regenerarLinkDeConvite", "O novo link de convite do Grupo sai do contador do provedor simulado (grupos.ts, gerarEnderecoDeConvite): cliente e servidor contam diferente."],
-  ["criarComunidade", "A Comunidade e o Grupo de avisos dela recebem JID do contador do provedor simulado (comunidades.ts, gerarJid): cliente e servidor contam diferente."],
+  // Motivo 1 — chaves e identificadores vêm de um contador de módulo (`ferramentas/flows.ts`). Os de Grupo e Comunidade
+  // (criarGrupo, sincronizarGrupo, regenerarLinkDeConvite, criarComunidade) saíram daqui na Sessão 6 (6.3.1): saíram de
+  // `OPERACOES` e viraram rotas da api, que fala com o WhatsApp (`@/dados/ferramentas`).
   ["definirPontoDeTrocaDeDados", "A chave pública do Ponto de troca de dados sai do contador do provedor simulado (flows.ts, gerarChavePublica): cliente e servidor contam diferente."],
   ["regenerarChavesDoPonto", "A nova chave pública do Ponto de troca de dados sai do contador do provedor simulado (flows.ts, gerarChavePublica): cliente e servidor contam diferente."],
   ["publicarVersao", "O identificador externo do Flow publicado sai do contador do provedor simulado (flows.ts, gerarIdentificadorDeFlow): cliente e servidor contam diferente."],

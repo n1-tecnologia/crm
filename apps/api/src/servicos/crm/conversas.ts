@@ -111,6 +111,8 @@ const FRASE_JA_ABERTA = "Este Contato já tem uma Conversa aberta neste Canal.";
 /** Rede contra corrida: o constraint que segurou vira esta frase, sem o nome dele. */
 export const FRASES_DE_CONVERSAS: FrasesDeRestricao = {
   conversas_nao_resolvida_uq: { codigo: "CONVERSA_JA_ABERTA", error: FRASE_JA_ABERTA },
+  // Sessão 6 (018): restaurar a Conversa de um Grupo que já tem outra fora da lixeira no mesmo Canal.
+  conversas_do_grupo_uq: { codigo: "CONVERSA_DO_GRUPO_JA_EXISTE", error: "Este Grupo já tem outra Conversa fora da lixeira neste Canal." },
 };
 
 const conversaNaoEncontrada = () => recusa<never>(404, "Conversa não encontrada.", { codigo: "CONVERSA_NAO_ENCONTRADA" });
@@ -195,7 +197,8 @@ export function criarServicoDeConversas(deps: { readonly pool: () => Pool; reado
         const proxima = proximaSituacao(atual, acao);
         if (!proxima.ok) return transicaoInvalida(proxima.error);
 
-        if (acao === "reabrir") {
+        // A Conversa de grupo não tem par (Contato, Canal): o índice dela vale em qualquer situação, então reabrir não colide.
+        if (acao === "reabrir" && atual.contatoId !== null) {
           const ocupante = await conversas.abertaDoPar(membro.workspaceId, atual.contatoId, atual.canalId);
           if (ocupante && ocupante.id !== atual.id) return jaAberta(ocupante);
         }
@@ -255,6 +258,11 @@ export function criarServicoDeConversas(deps: { readonly pool: () => Pool; reado
           // de id, e então a Conversa, conferindo que a origem não mudou.
           const lida = await conversas.obter(membro.workspaceId, id);
           if (!lida) return conversaNaoEncontrada();
+          // Sessão 6: a Conversa de um Grupo não tem Contato para trocar (a mesma frase de `validarMover`).
+          if (lida.contatoId === null) {
+            const semContato = validarMover(lida, { id: entrada.contatoId, estado: "ativo" });
+            return recusa<never>(409, semContato.ok ? "A Conversa de um Grupo não tem Contato para trocar." : semContato.error, { codigo: "MOVER_INVALIDO" });
+          }
           const [primeiro, segundo] = [lida.contatoId, entrada.contatoId].sort();
           const travados = new Map<string, Awaited<ReturnType<typeof contatos.obter>>>();
           for (const contatoId of new Set([primeiro!, segundo!])) {
@@ -406,8 +414,9 @@ export function criarServicoDeConversas(deps: { readonly pool: () => Pool; reado
           // Conversa, conferindo que o Contato não mudou no meio.
           const lida = await conversas.obter(membro.workspaceId, id);
           if (!lida) return conversaNaoEncontrada();
-          const contato = await contatos.obter(membro.workspaceId, lida.contatoId, { travar: true });
-          if (!contato) return contatoNaoEncontrado();
+          // Sessão 6: a Conversa de um Grupo não tem Contato; volta sem trava de Contato (a colisão é do índice do Grupo).
+          const contato = lida.contatoId === null ? null : await contatos.obter(membro.workspaceId, lida.contatoId, { travar: true });
+          if (lida.contatoId !== null && !contato) return contatoNaoEncontrado();
 
           const atual = await conversas.obter(membro.workspaceId, id, { travar: true });
           if (!atual) return conversaNaoEncontrada();
@@ -415,7 +424,7 @@ export function criarServicoDeConversas(deps: { readonly pool: () => Pool; reado
             return recusa<never>(409, "A Conversa mudou de Contato enquanto você a restaurava. Tente de novo.", { codigo: "CONFLITO" });
           }
 
-          const valida = validarRestauracao(atual, contato);
+          const valida = validarRestauracao(atual, contato ?? null);
           if (!valida.ok) return transicaoInvalida(valida.error);
 
           const atualizada = await conversas.restaurar(membro.workspaceId, id);

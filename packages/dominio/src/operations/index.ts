@@ -79,14 +79,6 @@ export const resolveTaskComment = instrumentar("resolveTaskComment");
 export const setTaskTags = instrumentar("setTaskTags");
 export const watchTask = instrumentar("watchTask");
 
-// ferramentas/conversa-de-grupo.ts
-// Só as cinco que a Conversa de grupo na Caixa ainda chama pelo store (F14-D-05).
-export const resolveConversation = instrumentar("resolveConversation");
-export const reopenConversation = instrumentar("reopenConversation");
-export const assignConversation = instrumentar("assignConversation");
-export const trashConversation = instrumentar("trashConversation");
-export const toggleConversationStar = instrumentar("toggleConversationStar");
-
 // ai.ts
 export const decideApproval = instrumentar("decideApproval");
 export const decideProcessApproval = instrumentar("decideProcessApproval");
@@ -241,30 +233,16 @@ export const editarLinkDeCaptacao = instrumentar("editarLinkDeCaptacao");
 export const enviarLinkALixeira = instrumentar("enviarLinkALixeira");
 export const restaurarLinkDaLixeira = instrumentar("restaurarLinkDaLixeira");
 
-// ferramentas/grupos.ts
-export const criarGrupo = instrumentar("criarGrupo");
-export const importarGruposDoCanal = instrumentar("importarGruposDoCanal");
-export const sincronizarGrupo = instrumentar("sincronizarGrupo");
-export const editarGrupo = instrumentar("editarGrupo");
+// ferramentas/grupos.ts — só as que não mexem no WhatsApp; as outras vão pelas rotas de `apps/api` (Sessão 6, ver registro.ts)
 export const definirCanalDoGrupo = instrumentar("definirCanalDoGrupo");
 export const editarCaptacaoDoGrupo = instrumentar("editarCaptacaoDoGrupo");
 export const ativarCaptacao = instrumentar("ativarCaptacao");
 export const inativarCaptacao = instrumentar("inativarCaptacao");
 export const zerarCliques = instrumentar("zerarCliques");
-export const regenerarLinkDeConvite = instrumentar("regenerarLinkDeConvite");
-export const enviarLinkDeConvite = instrumentar("enviarLinkDeConvite");
-export const adicionarParticipantes = instrumentar("adicionarParticipantes");
-export const removerParticipante = instrumentar("removerParticipante");
-export const promoverParticipante = instrumentar("promoverParticipante");
-export const rebaixarParticipante = instrumentar("rebaixarParticipante");
-export const sairDoGrupo = instrumentar("sairDoGrupo");
 export const arquivarGrupo = instrumentar("arquivarGrupo");
 export const restaurarGrupo = instrumentar("restaurarGrupo");
 export const enviarGrupoALixeira = instrumentar("enviarGrupoALixeira");
 export const restaurarGrupoDaLixeira = instrumentar("restaurarGrupoDaLixeira");
-export const aprovarPedidoDeEntrada = instrumentar("aprovarPedidoDeEntrada");
-export const recusarPedidoDeEntrada = instrumentar("recusarPedidoDeEntrada");
-export const enviarMensagemAoGrupo = instrumentar("enviarMensagemAoGrupo");
 
 // ferramentas/flows.ts
 export const criarFlow = instrumentar("criarFlow");
@@ -295,14 +273,6 @@ export const sincronizarFlow = instrumentar("sincronizarFlow");
 export const enviarFlow = instrumentar("enviarFlow");
 
 // ferramentas/comunidades.ts
-export const criarComunidade = instrumentar("criarComunidade");
-export const sincronizarComunidade = instrumentar("sincronizarComunidade");
-export const editarComunidade = instrumentar("editarComunidade");
-export const alterarConfiguracoesDaComunidade = instrumentar("alterarConfiguracoesDaComunidade");
-export const vincularGrupoAComunidade = instrumentar("vincularGrupoAComunidade");
-export const desvincularGrupoDaComunidade = instrumentar("desvincularGrupoDaComunidade");
-export const enviarMensagemAComunidade = instrumentar("enviarMensagemAComunidade");
-export const sairDaComunidade = instrumentar("sairDaComunidade");
 export const arquivarComunidade = instrumentar("arquivarComunidade");
 export const restaurarComunidade = instrumentar("restaurarComunidade");
 export const enviarComunidadeALixeira = instrumentar("enviarComunidadeALixeira");

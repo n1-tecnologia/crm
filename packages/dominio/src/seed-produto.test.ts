@@ -56,7 +56,8 @@ describe("seed do produto", () => {
     expect(state.comunidades.length).toBe(1);
     expect(state.linksDeCaptacao.length).toBe(1);
     expect(state.flows.length).toBe(1);
-    expect(state.conversations.length).toBeGreaterThan(0);
+    // A Conversa de grupo mora em plataforma.conversas (Sessão 6, 6.6.6): o seed não a cria.
+    expect(state.conversations).toHaveLength(0);
     // As Automações de Funil que criam Tarefas apontam para as Listas do espelho (que saíram do seed: linha aberta em WINDOWS).
     for (const a of state.automations.filter((x) => x.scopeType === "funnel")) {
       for (const v of a.versions) for (const act of v.actions) if (act.kind === "escrita" && act.toolId === "criar_tarefa") expect(act.targetExpression).toMatch(/^lst_funil_/);

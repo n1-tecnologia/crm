@@ -52,7 +52,7 @@
  */
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   AudioLines,
   FileText,
@@ -111,6 +111,7 @@ import { TIPO_DE_IDENTIFICADOR_DO_CANAL, type ConversaNaLista } from "@n1/domini
 import { LISTA_SEM_CANAIS } from "@n1/dominio/operations/canais";
 import { SeletorDeTipoDeTarefa } from "@/features/estrutura/seletor-de-tipo";
 import { AvatarDoContato } from "@/features/crm/avatar-do-contato";
+import { ultimaRecebidaDoFio, useAbaVisivel } from "@/features/crm/ler-e-abrir";
 import { BarraDeCanais, type OpcaoDaBarraDeCanais } from "@/features/crm/barra-de-canais";
 import { AnexoDaMensagemNoFio } from "@/features/crm/anexo-da-mensagem";
 import { CamposDoEmail, enderecosDosCampos, type ErrosDosCamposDoEmail } from "@/features/crm/campos-do-email";
@@ -211,30 +212,6 @@ type ConversaDaAba = Pick<ConversaNaLista, "id" | "canalId" | "situacao" | "ulti
   /** As não lidas do Membro da sessão, quando a Conversa veio da lista; ausente na que só veio por id. */
   readonly naoLidas?: number;
 };
-
-/** A aba do navegador está à vista? Uma aba escondida não marca nada como lido: ninguém leu. */
-function assinarVisibilidade(aoMudar: () => void): () => void {
-  document.addEventListener("visibilitychange", aoMudar);
-  return () => document.removeEventListener("visibilitychange", aoMudar);
-}
-
-function useAbaVisivel(): boolean {
-  return useSyncExternalStore(
-    assinarVisibilidade,
-    () => document.visibilityState !== "hidden",
-    () => false,
-  );
-}
-
-/** O `criadoEm` mais recente entre as recebidas do fio, ou `undefined` sem nenhuma. */
-function ultimaRecebidaDoFio(mensagens: readonly { readonly direcao: string; readonly criadoEm: string }[]): string | undefined {
-  let maior: string | undefined;
-  for (const mensagem of mensagens) {
-    if (mensagem.direcao !== "recebida") continue;
-    if (maior === undefined || Date.parse(mensagem.criadoEm) > Date.parse(maior)) maior = mensagem.criadoEm;
-  }
-  return maior;
-}
 
 /**
  * O campo de escrever do fio, para o foco pedido: o texto (se ligado), o seletor

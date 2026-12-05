@@ -340,6 +340,22 @@ describe("segunda passada · o cartão do Quadro (U-049, U-216)", () => {
 /* ── Terceira passada · P3-5 ─────────────────────────────────────────────────────────────────────────────────── */
 
 describe("Terceira passada · P3-5 — o cartão compacto do Quadro (U-034)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * O relógio às 15 h de UTC de hoje (meio-dia em Brasília). "Vencida" (`isOverdue`, no domínio) conta o dia no fuso do
+   * processo, e "vence hoje" conta no fuso do Espaço. Com o processo em UTC (o passo "testes em UTC" da CI), das 21 h
+   * à meia-noite de Brasília os dois discordam, e a Tarefa que vence hoje saía vencida. Ao meio-dia, os dois fusos
+   * estão no mesmo dia.
+   */
+  const noMeioDoDia = (): void => {
+    const d = new Date();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 15));
+  };
+
   /** O seed de verdade: a Lista, o Tipo padrão dela, os Membros e a conta a pagar. */
   function doSeed(): DataState {
     const dados = buildSeed();
@@ -389,6 +405,7 @@ describe("Terceira passada · P3-5 — o cartão compacto do Quadro (U-034)", ()
   });
 
   it("o prazo é um selo colorido na linha de metadados: vencida em vermelho (e dito ao leitor de tela), vence hoje em âmbar, adiante neutro", () => {
+    noMeioDoDia();
     const dados = doSeed();
     const t = daProspeccao(dados);
     const fuso = dados.workspace.locale.timezone;
@@ -418,6 +435,7 @@ describe("Terceira passada · P3-5 — o cartão compacto do Quadro (U-034)", ()
   const seloDoPrazo = () => screen.getByText((_, no) => no?.classList.contains("pilula") === true && /\d{2}\/\d{2}\/\d{4}/.test(no.textContent ?? ""));
 
   it("a Tarefa fechada (concluída ou cancelada) que vence hoje não «vence hoje»: o selo fica neutro, sem o âmbar (uma concluída nunca vence)", () => {
+    noMeioDoDia();
     const dados = doSeed();
     const t = daProspeccao(dados);
     t.dueDate = { form: "civilDay", value: diaCivilNoFuso(new Date(), dados.workspace.locale.timezone) };
@@ -435,6 +453,7 @@ describe("Terceira passada · P3-5 — o cartão compacto do Quadro (U-034)", ()
   });
 
   it("no Quadro do Financeiro, a conta paga ou negada que vence hoje também fica neutra; a aberta, âmbar", () => {
+    noMeioDoDia();
     const dados = doSeed();
     const conta = dados.tasks.find((x) => x.listId === CP.listId && x.parentTaskId === undefined && x.lifecycle === "ativo")!;
     conta.dueDate = { form: "civilDay", value: diaCivilNoFuso(new Date(), dados.workspace.locale.timezone) };

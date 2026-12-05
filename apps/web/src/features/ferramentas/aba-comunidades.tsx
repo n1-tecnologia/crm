@@ -15,7 +15,6 @@ import { RecordList } from "@/features/shell/record-list";
 import { AvisosFlutuantes, BarraDeFiltros, ConditionMarker, CorpoDeTela, Pilula, Select, StateSeal } from "@/features/shell/ui";
 import { ChaveDeFiltro } from "./chave-de-filtro";
 import { ComunidadePopup } from "./comunidade-popup";
-import { CriarComunidadeDialog } from "./criar-comunidade-dialog";
 import { MARCADOR_DA_COMUNIDADE_LABEL, MARCADOR_DA_COMUNIDADE_TOM, PAPEL_DO_CANAL_LABEL, PAPEL_DO_CANAL_TOM, SINCRONIZACAO_DA_COMUNIDADE_LABEL, SINCRONIZACAO_TOM } from "./rotulos";
 import { useCanaisDasFerramentas } from "./crm-das-ferramentas";
 import { useParametros } from "./url";
@@ -35,7 +34,6 @@ export function AbaComunidades({
   const arquivados = get("arquivados") === "1";
   const totalArquivadas = state.comunidades.filter((c) => c.lifecycle === "arquivado").length;
   const aberta = get("comunidade");
-  const criar = get("criar");
 
   const itens = state.comunidades
     .filter((c) => c.lifecycle !== "naLixeira")
@@ -65,7 +63,7 @@ export function AbaComunidades({
             items={itens}
             hrefOf={(c) => hrefCom({ comunidade: c.id })}
             emptyTitle="Nenhuma Comunidade ainda."
-            emptyHint="Crie uma pelo Canal: o provedor cria a comunidade e o Grupo de avisos juntos."
+            emptyHint="A integração com o WhatsApp ainda não administra Comunidades."
             columns={[
               {
                 key: "nome",
@@ -145,7 +143,6 @@ export function AbaComunidades({
 
       {/* O popup tem os próprios avisos: um Toast da página ficaria atrás do véu. */}
       <ComunidadePopup comunidadeId={aberta} onClose={() => set({ comunidade: null })} />
-      <CriarComunidadeDialog open={criar === "comunidade"} onClose={() => set({ criar: null })} onCreated={(id) => set({ criar: null, comunidade: id })} />
     </>
   );
 }
