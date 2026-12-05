@@ -75,7 +75,8 @@ interface Celula {
  * A Conversa de grupo do seed: o CRM antigo que ainda recebe escrita pela rota genérica (F14-D-05). Cada Papel a
  * estrela para si (a estrela é por Membro), então nenhuma célula depende da outra.
  */
-const CONVERSA_DE_GRUPO = "cnv_grp_avisos";
+/** Um Grupo do seed: zerar os Cliques dele é uma operação que ainda vai pela rota genérica (Sessão 6). */
+const GRUPO_DO_SEED = "grp_turma_01";
 
 /** O Membro da fábrica que faz o Papel. */
 const membroDoPapel = (espaco: EspacoDeVazamento, papel: Papel) =>
@@ -103,11 +104,12 @@ const CORPO_DO_TICKET = { nome: "nota.pdf", mime: "application/pdf" };
 const celulas = (linhas: readonly Celula[]): readonly Celula[] => linhas;
 
 const CELULAS = celulas([
-  // POST /operacoes/:nome — o que resta do CRM antigo (a Conversa de grupo), pela rota genérica. A recusa do Convidado viaja em 200 (é valor, não falha de transporte).
-  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/toggleConversationStar", corpo: () => ({ args: [CONVERSA_DE_GRUPO] }), papel: "convidado", esperado: { status: 200, ok: false } },
-  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/toggleConversationStar", corpo: () => ({ args: [CONVERSA_DE_GRUPO] }), papel: "membro", esperado: { status: 200, ok: true } },
-  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/toggleConversationStar", corpo: () => ({ args: [CONVERSA_DE_GRUPO] }), papel: "administrador", esperado: { status: 200, ok: true } },
-  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/toggleConversationStar", corpo: () => ({ args: [CONVERSA_DE_GRUPO] }), papel: "suspenso", esperado: { status: 403, ok: false, codigo: "SUSPENSO" } },
+  // POST /operacoes/:nome — uma operação que ficou na rota genérica (zerar os Cliques do Grupo; a de antes
+  // (toggleConversationStar) saiu com a Conversa de grupo antiga na Sessão 6). A recusa do Convidado viaja em 200 (é valor, não falha de transporte).
+  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/zerarCliques", corpo: () => ({ args: [GRUPO_DO_SEED] }), papel: "convidado", esperado: { status: 200, ok: false } },
+  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/zerarCliques", corpo: () => ({ args: [GRUPO_DO_SEED] }), papel: "membro", esperado: { status: 200, ok: true } },
+  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/zerarCliques", corpo: () => ({ args: [GRUPO_DO_SEED] }), papel: "administrador", esperado: { status: 200, ok: true } },
+  { familia: "operacoes", metodo: "POST", url: () => "/operacoes/zerarCliques", corpo: () => ({ args: [GRUPO_DO_SEED] }), papel: "suspenso", esperado: { status: 403, ok: false, codigo: "SUSPENSO" } },
 
   // POST /contatos — o CRM novo, em REST por recurso (`podeNoCrm`).
   { familia: "crm-contatos", metodo: "POST", url: () => "/contatos", corpo: () => ({ nome: "Contato da matriz" }), papel: "convidado", esperado: { status: 403, ok: false, codigo: "PERMISSAO" } },

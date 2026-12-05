@@ -564,10 +564,13 @@ describe("Início › um relógio só para a tela (Terceira passada · P3-2)", (
   /*
    * O relógio falso parte do DIA REAL: parte do app lê a data verdadeira antes do relógio falso (a seed e o "hoje" de
    * módulo), e os casos fixavam 26/11/2026, caindo no dia seguinte. A hora do caso continua a mesma.
+   *
+   * O dia é o de UTC, o mesmo que a seed usa (`BASE` em `seed.ts`): pelo dia local, das 21 h à meia-noite de Brasília o
+   * relógio falso caía um dia antes da seed, e o teste só falhava nessas três horas (a CI de 04/12, às 21 h).
    */
   const hojeAs = (h: number, m: number, s: number): Date => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, s);
+    return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m, s);
   };
   const diaCivil = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
